@@ -485,7 +485,9 @@
         listContext.view='people';listContext.orderService='';
         applyAttendanceSort(listContext,data.attendance_availability?.available);
         const states={CONFIRMED:'Partecipante',PENDING_PAYMENT:'Pagamento atteso',TRAVEL_PENDING: 'Prenotazione in attesa di un passaggio', WAITLISTED:'Lista d’attesa',WAITLIST_OFFERED:'Posto proposto',CANCELLED:'Annullata',EXPIRED:'Scaduta per mancato pagamento'};
+        const hasAssignedRide=row=>row.status==='TRAVEL_PENDING'&&row.travel_state==='ASSIGNED';
         const stateLabel=row=>{
+          if(hasAssignedRide(row))return 'Partecipante';
           if(row.status==='EXPIRED'&&!features.payments)return 'Scaduta';
           if(!features.payments||!['CONFIRMED','PENDING_PAYMENT'].includes(row.status))return states[row.status]||row.status;
           if(row.deposit_plan&&row.deposit_due===null)return 'Caparre da verificare';
@@ -493,7 +495,7 @@
           if(row.deposit_plan??features.deposit)return row.deposit_missing>0?'Caparra attesa':'Saldo atteso';
           return 'Pagamento atteso';
         };
-        const stateClass=row=>({CONFIRMED:'confirmed',PENDING_PAYMENT:'pending',TRAVEL_PENDING:'waitlist', WAITLISTED:'waitlist',WAITLIST_OFFERED:'offered',CANCELLED:'cancelled',EXPIRED:'expired'}[row.status]||'neutral');
+        const stateClass=row=>hasAssignedRide(row)?'confirmed':({CONFIRMED:'confirmed',PENDING_PAYMENT:'pending',TRAVEL_PENDING:'waitlist', WAITLISTED:'waitlist',WAITLIST_OFFERED:'offered',CANCELLED:'cancelled',EXPIRED:'expired'}[row.status]||'neutral');
         const search=content.querySelector('[data-query]');search.value=listContext.query;
         if(listContext.filter==='balance')listContext.filter='all';
         const criticalOptions=[['all','Tutte le iscrizioni'],['missing','Dati mancanti'],...(features.rooms?[['unassigned','Senza camera']]:[])];
