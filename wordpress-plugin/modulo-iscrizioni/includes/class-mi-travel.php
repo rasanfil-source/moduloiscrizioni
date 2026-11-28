@@ -899,7 +899,7 @@ final class MI_Travel {
 				$message = $row['first_name'] . ' ' . $row['last_name'] . ( 'need' === $action ? ' ha richiesto un passaggio' . ( $row['origin'] ? ' da ' . $row['origin'] : '' ) . '.' : ' partecipa con viaggio autonomo.' );
 				if ( 'ASSIGNED' === $row['state'] ) $message = 'Passaggio assegnato a ' . $row['first_name'] . ' ' . $row['last_name'] . '. ' . self::describe( $row ) . '.';
 				self::notify_locked( $row, 'Trasferimento aggiornato', $message );
-				self::notify_locked( $row, 'Trasferimento aggiornato', $message . ' Prenotazione ' . $row['order_code'] . '.', array(), true );
+				self::notify_locked( $row, 'Trasferimento aggiornato', $message, array(), true );
 			}
 			self::audit_locked( $row, 'TRAVEL_' . strtoupper( $action ), array_merge( $audit_context, array( 'previous_driver_id' => $audit_context['previous_driver_id'] ?? ( $by_id[$id]['driver_id'] ?? null ) ) ), $managed_event ? 'WP#' . get_current_user_id() : 'PARTICIPANT_LINK' );
 			self::refresh_booking_locked( $row['registration_id'] );

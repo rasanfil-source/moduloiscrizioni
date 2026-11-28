@@ -538,7 +538,8 @@ foreach ([false,true] as $manager) {
  foreach (['TRAVEL_NEED','TRAVEL_OWN'] as $type) check_travel($wpdb->get_var($wpdb->prepare('SELECT id FROM wp_mi_registration_events WHERE registration_id=%d AND event_type=%s AND actor_label=%s',$registration,$type,$manager?'WP#71':'PARTICIPANT_LINK')),'Missing actor audit');
 }
 foreach (['segreteria@example.invalid','ada@example.invalid'] as $recipient) {
- check_travel($wpdb->get_var($wpdb->prepare("SELECT id FROM wp_mi_email_outbox WHERE registration_id=%d AND recipient=%s AND payload_json LIKE %s",$registration,$recipient,'%ha richiesto un passaggio da Stazione%')),'Missing transfer notification');
+ $notice=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND recipient=%s AND payload_json LIKE %s ORDER BY id DESC LIMIT 1",$registration,$recipient,'%ha richiesto un passaggio da Stazione%'));
+ check_travel($notice&&!str_contains($notice,$pending['order_code']),'Missing transfer notification or booking code visible');
 }
 check_travel(true===MI_Travel::decide($reducingRow['participant_id'],$reducingToken,'update_seats',0,'',1),'Could not reopen a seat');
 $otherCar=create_travel_booking(array_replace($driverChoice,['origin'=>'Stazione Nord','seats'=>2]),161,159);
