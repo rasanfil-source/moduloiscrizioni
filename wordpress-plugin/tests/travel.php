@@ -541,9 +541,16 @@ foreach (['segreteria@example.invalid','ada@example.invalid'] as $recipient) {
  check_travel($wpdb->get_var($wpdb->prepare("SELECT id FROM wp_mi_email_outbox WHERE registration_id=%d AND recipient=%s AND payload_json LIKE %s",$registration,$recipient,'%ha richiesto un passaggio da Stazione%')),'Missing transfer notification');
 }
 check_travel(true===MI_Travel::decide($reducingRow['participant_id'],$reducingToken,'update_seats',0,'',1),'Could not reopen a seat');
-check_travel(true===MI_Travel::decide($id,$token,'need',0,'',0,['origin'=>'Roma','fallback'=>'ANYWAY']),'Optional request failed');
+$otherCar=create_travel_booking(array_replace($driverChoice,['origin'=>'Stazione Nord','seats'=>2]),161,159);
+$otherDriver=travel_row($otherCar)['participant_id'];
+$forms=[];
+MI_Travel::management_details(159,$registration,$forms);
+$selectedRide=$otherDriver.':'.ride_key(159,$otherDriver);
+check_travel(str_contains($forms[$id],$selectedRide)&&str_contains($forms[$id],'Stazione Nord')&&str_contains($forms[$id],'2 posti liberi'),'Available departures missing');
+check_travel(is_wp_error(MI_Travel::management_mode($id,159,$registration,'need',['ride'=>$otherDriver.':'.str_repeat('0',64),'fallback'=>'ANYWAY'])),'Stale route accepted');
+check_travel(true===MI_Travel::decide($id,$token,'need',0,'',0,['ride'=>$selectedRide,'fallback'=>'ANYWAY']),'Selected departure failed');
 $offer=travel_row($pending);
-check_travel($offer['state']==='OFFERED'&&$offer['driver_id']===$reducingRow['participant_id']&&$status()==='CONFIRMED','Automatic proposal or optional participation failed');
+check_travel($offer['state']==='OFFERED'&&$offer['driver_id']===$otherDriver&&$offer['origin']==='Stazione Nord'&&$status()==='CONFIRMED','Selected departure or optional participation failed');
 $forms=[];
 MI_Travel::management_details(159,$registration,$forms);
 check_travel(str_contains($forms[$id],'name="confirm_release"')&&str_contains($forms[$id],'proposto'),'Missing confirmation in participant detail');
