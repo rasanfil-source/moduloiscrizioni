@@ -91,13 +91,17 @@ final class MI_Portal_Management {
 			} elseif ( 'detail' === $operation ) {
 				$result = MI_Management_Service::detail( (int) $row['id'] );
 				if ( ! is_wp_error( $result ) && class_exists( 'MI_Travel' ) ) {
-					try { $result['travel_details'] = MI_Travel::management_details( $event_id, (int) $row['id'] ); }
+					$result['travel_forms'] = array();
+					try { $result['travel_details'] = MI_Travel::management_details( $event_id, (int) $row['id'], $result['travel_forms'] ); }
 					catch ( Throwable $error ) { wp_send_json_error( array( 'message' => 'Spostamenti non disponibili. Riprova.' ), 503 ); }
 				}
 				if ( ! is_wp_error( $result ) && class_exists( 'MI_Travel' ) && MI_Travel::config( $event_id )['enabled'] ) {
 					$result['travel_participant_ids'] = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE registration_id=%d", $row['id'] ) ) );
 					if ( $wpdb->last_error ) wp_send_json_error( array( 'message' => 'Viaggi non disponibili. Riprova.' ), 503 );
 				}
+			} elseif ( 'travel_mode' === $operation ) {
+				$result = MI_Travel::management_mode( absint( $_POST['participant_id'] ?? 0 ), $event_id, $row['id'], sanitize_key( wp_unslash( $_POST['travel_action'] ?? '' ) ), wp_unslash( $_POST ) );
+				if ( ! is_wp_error( $result ) ) $result = array( 'saved' => true, 'message' => 'Trasferimento aggiornato.' );
 			} elseif ( 'travel_link_replace' === $operation ) {
 				$participant_id = absint( $_POST['participant_id'] ?? 0 );
 				$belongs = $wpdb->get_var( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d AND registration_id=%d AND event_id=%d", $participant_id, $row['id'], $event_id ) );

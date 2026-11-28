@@ -385,9 +385,48 @@ final class MI_Modello_Email {
 
 	public static function crea_istantanea( $event_id, $values ) {
 		$settings = self::impostazioni( $event_id );
-		if ( in_array( strtoupper( (string) get_post_meta( $event_id, '_mi_pricing_mode', true ) ), array( 'NONE', 'ZERO' ), true ) && empty( $values['_payment_required'] ) ) {
+		$free = ! empty( $values['_payment_required'] ) ? false : (
+			array_key_exists( '_payment_expected', $values )
+				? empty( $values['_payment_expected'] )
+				: in_array( strtoupper( (string) get_post_meta( $event_id, '_mi_pricing_mode', true ) ), array( 'NONE', 'ZERO' ), true )
+		);
+		if ( $free ) {
 			$settings['html'] = self::rimuovi_riferimenti_pagamento_gratuito( $settings['html'], true );
 			$settings['text'] = self::rimuovi_riferimenti_pagamento_gratuito( $settings['text'] );
+		}
+		$confirmed = 'Confermata' === ( $values['{{ordine.stato}}'] ?? '' );
+		$pending_payment = 'Da pagare' === ( $values['{{ordine.stato}}'] ?? '' );
+		if ( $pending_payment && 'Iscrizione confermata — {{evento.titolo}}' === $settings['subject'] ) {
+			$settings['subject'] = 'DEPOSIT_BALANCE' === ( $values['_economic_mode'] ?? '' )
+				? 'Caparra da versare — {{evento.titolo}}'
+				: 'Quota da versare — {{evento.titolo}}';
+			$settings['html'] = str_replace(
+				'L’iscrizione a <strong>{{evento.titolo}}</strong> è stata registrata.',
+				'L’iscrizione a <strong>{{evento.titolo}}</strong> è stata registrata. Il posto sarà confermato dopo il versamento richiesto.',
+				$settings['html']
+			);
+			$settings['text'] = str_replace(
+				'L’iscrizione a {{evento.titolo}} è stata registrata.',
+				'L’iscrizione a {{evento.titolo}} è stata registrata. Il posto sarà confermato dopo il versamento richiesto.',
+				$settings['text']
+			);
+		}
+		$participation = trim( (string) ( $values['{{ordine.riepilogo}}'] ?? '' ) );
+		$hide_participation = in_array( $participation, array( '', 'Iscrizione', '1 partecipante' ), true );
+		$place = trim( (string) ( $values['{{evento.luogo}}'] ?? '' ) );
+		$title = trim( (string) ( $values['{{evento.titolo}}'] ?? '' ) );
+		$hide_place = '' === $place || 'Da definire' === $place || 0 === strcasecmp( $title, $place )
+			|| preg_match( '/^(?:viaggio|gita|visita|pellegrinaggio)\s+(?:a|ad|al|alla|in)\s+' . preg_quote( $place, '/' ) . '$/iu', $title );
+		foreach ( array(
+			'Stato' => array( $confirmed || $pending_payment, '{{ordine.stato}}' ),
+			'Partecipazione' => array( $hide_participation, '{{ordine.riepilogo}}' ),
+			'Dove' => array( $hide_place, '{{evento.luogo}}' ),
+		) as $label => list( $hide, $placeholder ) ) {
+			if ( ! $hide ) continue;
+			$settings['html'] = preg_replace( '~<br\s*/?>\s*(?:<strong>)?' . $label . ':(?:</strong>)?\s*' . preg_quote( $placeholder, '~' ) . '~iu', '', $settings['html'] );
+			foreach ( array( $label . ': ', '**' . $label . ':** ' ) as $prefix ) {
+				$settings['text'] = str_replace( "\n" . $prefix . $placeholder, '', $settings['text'] );
+			}
 		}
 		$participant_management = isset( $values['_participant_management'] ) && is_array( $values['_participant_management'] ) ? $values['_participant_management'] : array();
 		unset( $values['_participant_management'] );
@@ -670,6 +709,18 @@ final class MI_Modello_Email {
 			$snapshot['html'] = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p><p>Ecco le informazioni aggiornate per <strong>' . esc_html( $event_title ) . '</strong>.</p>' . self::formatta_comunicazione( $clean_message );
 			$snapshot['testo'] = "Buongiorno {$buyer_name}.\n\nEcco le informazioni aggiornate per {$event_title}.\n\n{$clean_message}";
 		}
+		return $snapshot;
+	}
+
+	/** Aggiorna un promemoria già pronto con i dati correnti, conservando il testo approvato in coda. */
+	public static function aggiorna_promemoria_pagamento( array $snapshot, $template_type, $message, array $values ) {
+		if ( ! in_array( $template_type, array( 'DEPOSIT_REMINDER', 'BALANCE_REMINDER' ), true ) ) return $snapshot;
+		$buyer_name = sanitize_text_field( (string) ( $values['{{sottoscrittore.nome_completo}}'] ?? '' ) );
+		$clean_message = trim( self::uniforma_testo_comunicazione( sanitize_textarea_field( (string) $message ) ) ) ?: self::default_communication_message( $template_type );
+		if ( 'DEPOSIT_REMINDER' === $template_type && 'FULL_PAYMENT' === ( $values['_economic_mode'] ?? '' ) && '' === trim( (string) $message ) ) $clean_message = str_replace( 'una caparra di', 'un pagamento di', $clean_message );
+		$rendered_message = self::renderizza( $clean_message, $values );
+		$snapshot['html'] = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p><div>' . self::formatta_comunicazione( $rendered_message ) . '</div>';
+		$snapshot['testo'] = "Buongiorno {$buyer_name}.\n\n{$rendered_message}";
 		return $snapshot;
 	}
 

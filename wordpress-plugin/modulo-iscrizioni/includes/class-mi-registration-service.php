@@ -615,7 +615,7 @@ final class MI_Registration_Service {
 				$email_snapshot['status_url'] = MI_Portal::status_url( $registration_id, $order_code, $buyer['email'] );
 			}
 			if ( 'TRAVEL_PENDING' === $status ) $email_snapshot = MI_Travel::pending_email( $event_id, $participant_management );
-			if ( 'WAITLISTED' !== $status && class_exists( 'MI_Travel' ) ) $email_snapshot = MI_Travel::confirmation_email( $email_snapshot, $event, $registration_id );
+			if ( 'WAITLISTED' !== $status && class_exists( 'MI_Travel' ) ) $email_snapshot = MI_Travel::booking_cards( $email_snapshot, $event, $registration_id );
 			// L'email può essere facoltativa: nessun invio partecipante da pianificare.
 			$email_status = '';
 			if ( $buyer['email'] ) {
@@ -1527,7 +1527,12 @@ final class MI_Registration_Service {
 				if ( class_exists( 'MI_Travel' ) && MI_Travel::needs_ride_locked( $registration_id ) ) $target = 'TRAVEL_PENDING';
 				$position = MI_Payment_People::read( $row, array() );
 				if ( empty( $position['quotes_known'] ) ) throw new RuntimeException( 'Quote individuali non disponibili.' );
-				$economic = self::riepilogo_economico( $event, (int) $row['total_cents'], $target, $active_qty, array_column( $position['people'], 'total' ) );
+				$active_people = array_values( array_filter( $position['people'], static function ( $person ) { return ! empty( $person['active'] ); } ) );
+				$active_totals = array_map( 'intval', array_column( $active_people, 'total' ) );
+				$active_total = array_sum( $active_totals );
+				$target = in_array( $event['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && $active_total > 0 ? 'PENDING_PAYMENT' : 'CONFIRMED';
+				if ( class_exists( 'MI_Travel' ) && MI_Travel::needs_ride_locked( $registration_id ) ) $target = 'TRAVEL_PENDING';
+				$economic = self::riepilogo_economico( $event, $active_total, $target, $active_qty, $active_totals );
 				if ( 'PENDING_PAYMENT' === $target && (int) $economic['initial_due_cents'] < 1 ) $target = 'CONFIRMED';
 				$payment_deadline = self::registration_expiry( $event, $target, $now );
 				if ( 'PENDING_PAYMENT' === $target && ( ! $payment_deadline || strtotime( $payment_deadline . ' UTC' ) <= time() ) ) {
@@ -1583,18 +1588,20 @@ final class MI_Registration_Service {
 		$participants = $wpdb->prefix . 'mi_participants';
 		$items_table = $wpdb->prefix . 'mi_registration_items';
 		$parent_id = (int) $row['id'];
-		$people = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
-		$by_id = array_column( $people, null, 'id' );
-		if ( 2 !== count( $people ) || ! isset( $by_id[$participant_id] ) || $by_id[$participant_id]['ticket_type_code'] !== $row['waitlist_partial_type'] ) throw new RuntimeException( 'Partecipante non compatibile con la proposta.' );
+		$people = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$participants} WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
+		$active = array_values( array_filter( $people, static function ( $person ) { return 'ACTIVE' === $person['status']; } ) );
+		$by_id = array_column( $active, null, 'id' );
+		if ( 2 !== count( $active ) || ! isset( $by_id[$participant_id] ) || $by_id[$participant_id]['ticket_type_code'] !== $row['waitlist_partial_type'] ) throw new RuntimeException( 'Partecipante non compatibile con la proposta.' );
 		$items = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$items_table} WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Quote della coppia non disponibili.' );
 		$by_type = array_column( $items, null, 'ticket_type_code' );
 		$ticket = $by_type[$row['waitlist_partial_type']] ?? null;
 		if ( ! $ticket || (int) $ticket['quantity'] < 1 ) throw new RuntimeException( 'Tipologia non disponibile.' );
 		$totals = MI_Payment_People::quote_totals( $row, $people, $items );
+		if ( array_sum( $totals ) !== (int) $row['total_cents'] ) throw new RuntimeException( 'Quote della prenotazione incoerenti.' );
 		$shares = MI_Payment_People::common_shares( $row, $people );
 		$adjustments = json_decode( $row['quote_adjustments_json'] ?? '{}', true ) ?: array();
-		$remaining_id = (int) ( (int) $people[0]['id'] === $participant_id ? $people[1]['id'] : $people[0]['id'] );
+		$remaining_id = (int) ( (int) $active[0]['id'] === $participant_id ? $active[1]['id'] : $active[0]['id'] );
 		// I servizi di prenotazione restano una sola volta sul documento originario.
 		// Due rettifiche opposte mantengono la quota concordata per ciascuna persona.
 		$share = $shares[$participant_id];
@@ -1621,11 +1628,22 @@ final class MI_Registration_Service {
 		$changed = (int) $ticket['quantity'] === 1 ? $wpdb->delete( $items_table, array( 'id' => $ticket['id'] ) ) : $wpdb->update( $items_table, array( 'quantity' => (int) $ticket['quantity'] - 1 ), array( 'id' => $ticket['id'] ) );
 		if ( 1 !== $changed || 1 !== $wpdb->update( $participants, array( 'registration_id' => $child['id'] ), array( 'id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Partecipazione individuale non trasferita.' );
 		if ( false === $wpdb->update( $wpdb->prefix . 'mi_travel', array( 'registration_id' => $child['id'] ), array( 'participant_id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Passaggio non aggiornato.' );
+		// Le quote degli annullati restano sul documento originario. Redistribuisce il
+		// costo comune tra le righe rimaste e compensa le differenze con rettifiche.
+		$parent_people = array_values( array_filter( $people, static function ( $person ) use ( $participant_id ) { return (int) $person['id'] !== (int) $participant_id; } ) );
+		$parent_registration = $row;
+		$parent_registration['common_allocations_json'] = null;
+		$parent_shares = MI_Payment_People::common_shares( $parent_registration, $parent_people );
+		$parent_adjustments = array();
+		foreach ( $parent_people as $person ) {
+			$id = (int) $person['id'];
+			$parent_adjustments[$id] = (int) ( $adjustments[$id] ?? 0 ) + (int) ( $shares[$id] ?? 0 ) - (int) ( $parent_shares[$id] ?? 0 );
+		}
 		$parent = array(
-			'status' => 'WAITLISTED', 'total_qty' => (int) $row['total_qty'] - 1, 'total_cents' => $totals[$remaining_id],
+			'status' => 'WAITLISTED', 'total_qty' => (int) $row['total_qty'] - 1, 'total_cents' => array_sum( array_diff_key( $totals, array( $participant_id => true ) ) ),
 			'initial_due_cents' => 0, 'balance_cents' => 0, 'waitlist_partial_type' => null, 'waitlist_offer_token_hash' => null,
-			'waitlist_offer_expires_at' => null, 'expires_at' => null, 'common_allocations_json' => null,
-			'quote_adjustments_json' => wp_json_encode( array( $remaining_id => ( $adjustments[$remaining_id] ?? 0 ) - $share ) ),
+			'waitlist_offer_expires_at' => null, 'expires_at' => null, 'common_allocations_json' => wp_json_encode( $parent_shares ),
+			'quote_adjustments_json' => wp_json_encode( $parent_adjustments ),
 		);
 		if ( 1 !== $wpdb->update( $registrations, $parent, array( 'id' => $parent_id, 'status' => 'WAITLIST_OFFERED' ) ) ) throw new RuntimeException( 'Posizione in lista non conservata.' );
 		if ( ! self::append_registration_event( $parent_id, 'WAITLIST_SPLIT', 'WAITLIST_OFFERED', 'WAITLISTED', 'PUBLIC_LINK', array( 'participant_id' => $participant_id, 'accepted_registration_id' => $child['id'] ) ) ) throw new RuntimeException( 'Separazione non registrata.' );
@@ -1646,7 +1664,7 @@ final class MI_Registration_Service {
 		}
 		$values['_participant_management'] = $management;
 		$snapshot = 'TRAVEL_PENDING' === $target ? MI_Travel::pending_email( (int) $row['event_id'], $management ) : MI_Modello_Email::crea_istantanea( (int) $row['event_id'], $values );
-		if ( class_exists( 'MI_Travel' ) ) $snapshot = MI_Travel::confirmation_email( $snapshot, $event, (int) $row['id'] );
+		if ( class_exists( 'MI_Travel' ) ) $snapshot = MI_Travel::booking_cards( $snapshot, $event, (int) $row['id'] );
 		if ( 'TRAVEL_PENDING' !== $target && in_array( $economic['mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && (int) ( $economic['total_cents'] ?? 0 ) > 0 ) {
 			$snapshot['status_url'] = MI_Portal::status_url( (int) $row['id'], $row['order_code'], $row['buyer_email'] );
 		}

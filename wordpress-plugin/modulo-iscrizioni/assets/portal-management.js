@@ -957,6 +957,23 @@
         }
         if(selectedPerson && b.travel_details?.[selectedPerson.id]){
           content.querySelector('[data-person-intro-end]').insertAdjacentHTML('beforebegin','<section aria-label="Spostamenti" class="mi-person-travel"><h4>Spostamenti</h4>'+b.travel_details[selectedPerson.id].map(line=>'<p>'+esc(line)+'</p>').join('')+'</section>');
+          const section=content.querySelector('.mi-person-travel');
+          section.insertAdjacentHTML('beforeend',b.travel_forms?.[selectedPerson.id]||'');
+          section.querySelector('[data-travel-mode]')?.addEventListener('submit',async e=>{
+            e.preventDefault();
+            e.stopPropagation();
+            const form=e.currentTarget;
+            if(busy||pending||(dirty&&dirtyForm!==form))return say('Salva prima le altre modifiche.');
+            busy=true;
+            form.inert=true;
+            try{
+              const result=await request('travel_mode',{...Object.fromEntries(new FormData(form)),participant_id:selectedPerson.id,event_id:b.event_id,order_code:b.order_code});
+              dirty=false;dirtyForm=null;busy=false;
+              await detail(b.order_code,selectedPerson.number);
+              say(result.message);
+            }catch(error){say(error.message);}
+            finally{busy=false;form.inert=false;}
+          });
         }
         if(selectedPerson){
           const contact=content.querySelector('[data-person-contact]');

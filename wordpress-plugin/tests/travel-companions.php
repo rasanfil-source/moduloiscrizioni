@@ -10,6 +10,15 @@ unset($rows[1]['companion_of']);
 if(MI_Travel::participant_summary($rows[1],$rows)!=='Trasferimento autonomo')throw new RuntimeException('Legacy guessed');
 if(!str_contains(MI_Travel::participant_summary($rows[0],$rows),'Posti offerti: 2'))throw new RuntimeException('Driver seats');
 $rows[1]['companion_of']=1;
+function esc_html($value){return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');}
+$summary = new ReflectionMethod(MI_Travel::class, 'render_summary');
+$driver = $rows[0] + ['person_status'=>'ACTIVE','booking_status'=>'CONFIRMED'];
+$companion = $rows[1] + ['person_status'=>'ACTIVE','booking_status'=>'CONFIRMED','state'=>'NONE'];
+$external = false;
+ob_start();
+$summary->invokeArgs(null, [$companion, [$driver, $companion], ['deadline'=>'','instructions'=>''], &$external]);
+$html = ob_get_clean();
+if (!str_contains($html, 'In auto con Caterina Comberiati') || str_contains($html, 'Viaggio autonomo')) throw new RuntimeException('Companion travel card');
 foreach($rows as &$row)$row+=['registration_id'=>42,'driver_id'=>null,'origin'=>'Roma','departure_at'=>'2027-01-01 10:00:00','price_cents'=>500,'state'=>'NONE','person_status'=>'ACTIVE'];unset($row);
 $rows[]=['participant_id'=>3,'registration_id'=>99,'mode'=>'NEED','driver_id'=>1,'first_name'=>'Anna','last_name'=>'Esempio','state'=>'ASSIGNED','person_status'=>'ACTIVE'];
 $wpdb=new class($rows){public $prefix='wp_',$last_error='';function __construct(public $rows){}function prepare($sql,...$args){return $sql;}function get_results(...$args){return $this->rows;}};

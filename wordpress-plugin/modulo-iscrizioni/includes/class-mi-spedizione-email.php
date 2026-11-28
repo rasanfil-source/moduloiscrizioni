@@ -333,7 +333,9 @@ final class MI_Spedizione_Email {
 					if ( '' !== $subject && ( $custom_allowed || 'SIMILAR_EVENTS_INVITE' === $template_type ) ) $snapshot['oggetto'] = $subject;
 					if ( '' !== $subject && $custom_allowed ) $snapshot['titolo'] = $subject;
 					$status = $test_only ? 'TEST_PENDING' : ( 'ANTEPRIMA' !== $effective_mode ? self::stato_nuova_email( $snapshot ) : 'PREVIEW' );
-					$payload_json = wp_json_encode( array( 'communication_id' => $communication_id, 'event_id' => $event_id, 'event_title' => $event['title'], 'order_code' => $test_only ? 'PROVA' : $registration['order_code'], 'template_type' => $template_type, 'portal_test_copy' => $test_only, 'test_recipient' => $test_only ? $test_recipient : '', 'email_preview' => $snapshot ) );
+					$payload_data = array( 'communication_id' => $communication_id, 'event_id' => $event_id, 'event_title' => $event['title'], 'order_code' => $test_only ? 'PROVA' : $registration['order_code'], 'template_type' => $template_type, 'portal_test_copy' => $test_only, 'test_recipient' => $test_only ? $test_recipient : '', 'email_preview' => $snapshot );
+					if ( ! $test_only && in_array( $template_type, array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) ) $payload_data['reminder_message'] = $message;
+					$payload_json = wp_json_encode( $payload_data );
 					if ( false === $payload_json ) throw new RuntimeException( 'Coda email non salvata.' );
 					$origin_key = hash( 'sha256', $communication_id . '|' . ( $test_only ? 'test' : $registration['id'] ) );
 					$origin_keys[] = $origin_key;
@@ -621,7 +623,10 @@ final class MI_Spedizione_Email {
 			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = %s, attempts = attempts + 1, processing_started_at = %s WHERE id = %d AND status = %s", $stato_invio, gmdate( 'Y-m-d H:i:s' ), $id, $riga['status'] ) ) ) {
 				continue;
 			}
-			$delivery_revision = '';
+			// Il lock evento rimane acquisito fino alla consegna del lotto: un versamento
+			// non può cambiare il saldo tra questa verifica e la spedizione.
+			if ( in_array( $riga['template_type'], array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) && ! self::refresh_payment_reminder( $riga ) ) continue;
+			$delivery_revision = in_array( $riga['template_type'], array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) ? '|' . hash( 'sha256', $riga['payload_json'] ) : '';
 			if ( 'BOOKING_UPDATED' === $riga['template_type'] ) {
 				try {
 					$fresh = MI_Booking_Update_Email::refresh( $riga );
@@ -673,6 +678,50 @@ final class MI_Spedizione_Email {
 			self::pianifica_spedizione( $deliveries ? 0 : 30 );
 		}
 		} finally { foreach ( $leases as $event_id => $held ) MI_Event_Deletion::release( $event_id ); }
+	}
+
+	/** Aggiorna i promemoria sospesi e lascia stabile la chiave finché il contenuto non cambia. */
+	private static function refresh_payment_reminder( array &$row ) {
+		global $wpdb;
+		$payload = json_decode( (string) $row['payload_json'], true );
+		if ( ! is_array( $payload ) ) throw new RuntimeException( 'Contenuto del promemoria non disponibile.' );
+		if ( ! isset( $payload['reminder_message'] ) || ! is_string( $payload['reminder_message'] ) ) {
+			return self::supersede_payment_reminder( $row, 'Promemoria precedente all’aggiornamento automatico: riaccodare per verificare il saldo corrente.' );
+		}
+		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ), ARRAY_A );
+		if ( $wpdb->last_error ) throw new RuntimeException( 'Prenotazione non disponibile per il promemoria.' );
+		if ( ! $registration || ! empty( $registration['capacity_released_at'] ) || ! in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) || ! in_array( $registration['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) return self::supersede_payment_reminder( $row, 'Promemoria superato: pagamento non più dovuto o partecipazione non ammessa.' );
+		$position = MI_Payment_Ledger::positions( array( $registration ) )[(int) $registration['id']] ?? null;
+		if ( ! is_array( $position ) || empty( $position['managed'] ) ) throw new RuntimeException( 'Saldo non disponibile per il promemoria.' );
+		$full_payment = 'FULL_PAYMENT' === $registration['economic_mode'];
+		$balance = (int) $position['effective_balance'];
+		$initial_due = $full_payment ? (int) $position['effective_total'] : ( ! empty( $position['individual_known'] ) ? (int) $position['individual_deposit_due'] : (int) $registration['initial_due_cents'] );
+		$deposit_missing = $full_payment ? $balance : ( ! empty( $position['individual_known'] ) ? (int) $position['individual_deposit_missing'] : max( 0, $initial_due - (int) $position['effective_paid'] ) );
+		$is_deposit = 'DEPOSIT_REMINDER' === $row['template_type'];
+		$due = $is_deposit ? $deposit_missing : $balance;
+		if ( $due < 1 ) return self::supersede_payment_reminder( $row, 'Promemoria superato: il pagamento risulta già registrato.' );
+		$event = MI_Registration_Service::public_event( (int) $registration['event_id'], true );
+		if ( is_wp_error( $event ) ) throw new RuntimeException( 'Evento non disponibile per aggiornare il promemoria.' );
+		$event['payment_deadline_at'] = '';
+		$deadline = (string) ( $registration['payment_deadline_at'] ?? '' );
+		$deadline_date = $deadline ? DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', $deadline, new DateTimeZone( 'UTC' ) ) : false;
+		if ( $deadline_date && $deadline_date->format( 'Y-m-d H:i:s' ) === $deadline ) $event['payment_deadline_at'] = wp_date( 'Y-m-d\\TH:i', $deadline_date->getTimestamp(), wp_timezone() );
+		$economic = array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $position['effective_total'], 'initial_due_cents' => $is_deposit ? $deposit_missing : $initial_due, 'balance_cents' => $balance, 'payment_methods' => json_decode( (string) ( $registration['payment_methods_json'] ?? '' ), true ) ?: array() );
+		$quantity = (int) ( $position['individual_active_count'] ?? 0 ) ?: (int) $registration['total_qty'];
+		$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare' );
+		$values = MI_Modello_Email::valori_ordine( $event, $registration['order_code'], $status_labels[$registration['status']] ?? $registration['status'], $quantity, trim( $registration['buyer_first_name'] . ' ' . $registration['buyer_last_name'] ), $economic, array(), $registration['buyer_first_name'] );
+		$payload['email_preview'] = MI_Modello_Email::aggiorna_promemoria_pagamento( (array) ( $payload['email_preview'] ?? array() ), $row['template_type'], $payload['reminder_message'], $values );
+		$payload['email_preview']['status_url'] = 'BALANCE_REMINDER' === $row['template_type'] ? MI_Portal::balance_url( (int) $registration['id'], $registration['order_code'], $registration['buyer_email'] ) : MI_Portal::status_url( (int) $registration['id'], $registration['order_code'], $registration['buyer_email'] );
+		$encoded = wp_json_encode( $payload );
+		if ( false === $encoded || false === $wpdb->update( $wpdb->prefix . 'mi_email_outbox', array( 'payload_json' => $encoded ), array( 'id' => $row['id'], 'status' => 'SENDING' ) ) ) throw new RuntimeException( 'Promemoria aggiornato non salvato.' );
+		$row['payload_json'] = $encoded;
+		return true;
+	}
+	private static function supersede_payment_reminder( array $row, $reason ) {
+		global $wpdb;
+		$status = 'TEST_PENDING' === $row['status'] ? 'TEST_SENDING' : 'SENDING';
+		if ( false === $wpdb->update( $wpdb->prefix . 'mi_email_outbox', array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => $reason ), array( 'id' => $row['id'], 'status' => $status ) ) ) throw new RuntimeException( 'Promemoria superato non archiviato.' );
+		return false;
 	}
 
 	/** Una richiesta firmata con esiti distinti e chiavi stabili per ogni destinatario. */
