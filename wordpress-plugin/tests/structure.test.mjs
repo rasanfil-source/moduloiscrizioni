@@ -505,7 +505,8 @@ test('ogni partecipante dispone di annullamento individuale confermato e auditab
   assert.match(service, /email_da_spedire\( \$secretariat_email_status \)/);
   const emailModel = await read('includes/class-mi-modello-email.php');
   assert.match(emailModel, /function crea_istantanea_annullamento_partecipazione_segreteria/);
-  assert.match(emailModel, /Persona iscritta:/);
+  assert.match(emailModel, /Annullamento iscrizione – /);
+  assert.match(emailModel, /È stata annullata l’iscrizione di <strong>/);
 });
 
 test('le email includono collegamenti personali senza inviare in modalità anteprima', async () => {

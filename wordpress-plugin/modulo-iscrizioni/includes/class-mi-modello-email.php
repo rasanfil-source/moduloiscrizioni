@@ -794,14 +794,21 @@ final class MI_Modello_Email {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$order_code = sanitize_text_field( (string) $order_code );
-		$subject = 'Partecipazione annullata — ' . $event_title;
-		$body = '<p>È stata annullata una partecipazione a <strong>' . esc_html( $event_title ) . '</strong>.</p><p><strong>Persona iscritta:</strong> ' . esc_html( $participant_name ) . '</p>';
-		$text = "È stata annullata una partecipazione a {$event_title}.\n\nPersona iscritta: {$participant_name}";
+		$mail_title = 'Gita al Greccio' === $event_title ? 'Gita a Greccio' : $event_title;
+		$subject = 'Annullamento iscrizione – ' . $mail_title;
+		$is_trip = 0 === strpos( $mail_title, 'Gita ' );
+		$event_phrase = $is_trip ? lcfirst( $mail_title ) : $mail_title;
+		$join = $is_trip ? ' alla ' : ' all’evento ';
+		$body = '<p>È stata annullata l’iscrizione di <strong>' . esc_html( $participant_name ) . '</strong>' . $join . '<strong>' . esc_html( $event_phrase ) . '</strong>.</p>';
+		$text = "È stata annullata l’iscrizione di {$participant_name}{$join}{$event_phrase}.";
 		if ( 'TRAVEL_DEADLINE' === $actor ) {
 			$body .= '<p>La cancellazione è automatica: entro il termine non è stato assegnato il passaggio richiesto. Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.</p>';
 			$text .= "\n\nCancellazione automatica: entro il termine non è stato assegnato il passaggio richiesto. Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.";
 		}
-		return self::crea_istantanea_istituzionale( $event_id, $subject, 'Una partecipazione è stata annullata.', $body, $text );
+		$snapshot = self::crea_istantanea_istituzionale( $event_id, $subject, '', $body, $text );
+		$snapshot['titolo'] = 'Partecipazione annullata — ' . $event_title;
+		unset( $snapshot['evento']['titolo'] );
+		return $snapshot;
 	}
 
 	/** La pubblicazione usa la veste istituzionale con logo e banner risolti dell'evento. */
@@ -973,6 +980,8 @@ final class MI_Modello_Email {
 		$reply_to = ! empty( $email_identity['indirizzo_risposte'] ) && is_email( $email_identity['indirizzo_risposte'] ) ? sanitize_email( $email_identity['indirizzo_risposte'] ) : '';
 		$assistance = $reply_to ? '<span style="white-space:nowrap;">Scrivere a:</span> <a href="mailto:' . esc_attr( $reply_to ) . '" style="color:' . esc_attr( $primary ) . ';text-decoration:none;font-weight:700;">' . esc_html( $reply_to ) . '</a>.' : 'È possibile rispondere direttamente a questa email.';
 		$activity_name = sanitize_text_field( (string) ( $identity['nome_attivita'] ?? '' ) );
+		$footer_contact = trim( (string) ( $identity['contatto'] ?? '' ) );
+		if ( 0 === strcasecmp( $reply_to, $footer_contact ) ) $footer_contact = '';
 		$body_html = self::rimuovi_frase_riferimenti( $istantanea['html'] ?? '', true );
 		$body = self::uniforma_tipografia_corpo( self::evidenzia_titolo_evento( self::sanitizza_html_email( $body_html ), $title ) );
 		if ( $event_url ) $body = self::firma_pagina_evento( $body, true );
@@ -1009,8 +1018,7 @@ final class MI_Modello_Email {
 			. '<div style="font-family:Arial,Helvetica,sans-serif;color:' . esc_attr( $secondary ) . ';font-size:14px;font-style:italic;font-weight:700;margin-top:18px;text-align:right;">' . $footer . '</div>'
 			. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#eef2ff" style="width:100%;margin-top:20px;background:#eef2ff;border-radius:14px;"><tr><td align="center" style="padding:16px 20px;font-family:Arial,Helvetica,sans-serif;color:#333333;text-align:center;"><div style="font-size:15px;font-weight:700;margin-bottom:8px;">Per assistenza</div><div style="font-size:15px;line-height:1.7;">' . $assistance . '</div></td></tr></table>'
 			. '</td></tr></table>'
-			. ( $event_url ? '<div style="font-family:Arial,Helvetica,sans-serif;color:#666666;font-size:12px;line-height:1.4;margin-top:12px;text-align:center;">Se il pulsante non funziona, è possibile utilizzare questo collegamento: <a href="' . $event_url . '" style="color:' . esc_attr( $secondary ) . ';">' . esc_html( $event_url ) . '</a></div>' : '' )
-			. '<div style="font-family:Arial,Helvetica,sans-serif;color:#6B7280;font-size:12px;line-height:1.6;margin-top:16px;text-align:center;">' . self::testo_identita_html( $identity['nome'] ?? '', $identity ) . ( ! empty( $identity['dettaglio'] ) ? '<br>' . esc_html( $identity['dettaglio'] ) : '' ) . ( ! empty( $identity['contatto'] ) ? '<br><a href="mailto:' . esc_attr( $identity['contatto'] ) . '" style="color:' . esc_attr( $primary ) . ';">' . esc_html( $identity['contatto'] ) . '</a>' : '' ) . '</div>'
+			. '<div style="font-family:Arial,Helvetica,sans-serif;color:#6B7280;font-size:12px;line-height:1.6;margin-top:16px;text-align:center;">' . self::testo_identita_html( $identity['nome'] ?? '', $identity ) . ( ! empty( $identity['dettaglio'] ) ? '<br>' . esc_html( $identity['dettaglio'] ) : '' ) . ( $footer_contact ? '<br><a href="mailto:' . esc_attr( $footer_contact ) . '" style="color:' . esc_attr( $primary ) . ';">' . esc_html( $footer_contact ) . '</a>' : '' ) . '</div>'
 			. '</td></tr></table></body></html>';
 	}
 
