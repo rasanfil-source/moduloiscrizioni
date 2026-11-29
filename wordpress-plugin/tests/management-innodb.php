@@ -29,6 +29,11 @@ foreach(['registrations','participants','rooms','payments','registration_events'
 preg_match('/CREATE TABLE \{\$items\} \((.*?)\) ENGINE=InnoDB/s',$schema,$item_schema);
 $wpdb->query('DROP TABLE IF EXISTS wp_mi_registration_items');
 check(false!==$wpdb->query('CREATE TABLE wp_mi_registration_items ('.$item_schema[1].') ENGINE=InnoDB'),$wpdb->last_error);
+$travel_source=file_get_contents(__DIR__.'/../modulo-iscrizioni/includes/class-mi-travel.php');
+preg_match('/CREATE TABLE \{\$wpdb->prefix\}mi_travel \((.*?)\) ENGINE=InnoDB/s',$travel_source,$travel_schema);
+check(!empty($travel_schema),'Schema passaggi assente');
+$wpdb->query('DROP TABLE IF EXISTS wp_mi_travel');
+check(false!==$wpdb->query('CREATE TABLE wp_mi_travel ('.$travel_schema[1].') ENGINE=InnoDB'),$wpdb->last_error);
 function inventory_version(){global $wpdb;$method=new ReflectionMethod(MI_Management_Service::class,'rooms');return hash('sha256',wp_json_encode($method->invoke(null,42)));}
 function php_worker_command(array $arguments){$command=[PHP_BINARY];if(PHP_OS_FAMILY==='Windows')array_push($command,'-d','extension_dir='.dirname(PHP_BINARY).'/ext','-d','extension=mbstring','-d','extension=mysqli');return array_merge($command,$arguments);}
 $empty_version=inventory_version();$inventory_data=['code'=>'PRE','name'=>'Prima camera','capacity'=>2];
