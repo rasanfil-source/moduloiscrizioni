@@ -1,6 +1,6 @@
 (() => {
   const crewScript=document.currentScript?.src;
-  function createTravelCrewsPanel(load,esc,isCurrent,save){
+  function createTravelCrewsPanel(load,esc,isCurrent,save,act){
     const panel=document.createElement('details');
     panel.className='mi-travel-crews';
     panel.innerHTML='<summary><span aria-hidden="true">🚗</span> Equipaggi e passaggi auto</summary><p role="status"></p>';
@@ -8,7 +8,7 @@
     const open=async()=>{if(!panel.open||loading)return;loading=true;
       try{const url=new URL('crew-board.js',crewScript);url.search=new URL(crewScript).search;
         if(!document.querySelector('link[data-mi-crews]')){const css=document.createElement('link');css.rel='stylesheet';css.href=url.href.replace('crew-board.js','crew-board.css');css.dataset.miCrews='';document.head.append(css);}
-        await import(url.href);if(!panel.open||!isCurrent())return;panel.removeEventListener('toggle',open);globalThis.MIMountCrews(panel,load,save,esc,isCurrent);
+        await import(url.href);if(!panel.open||!isCurrent())return;panel.removeEventListener('toggle',open);globalThis.MIMountCrews(panel,load,save,esc,isCurrent,act);
       }catch(e){panel.querySelector('p').textContent='Equipaggi non disponibili. Chiudi e riapri per riprovare.';}finally{loading=false;}
     };panel.addEventListener('toggle',open);return panel;
   }
@@ -413,7 +413,7 @@
         content.innerHTML=`<section class="mi-management-summary" aria-label="Riepilogo evento"><h3>Riepilogo</h3><div class="mi-management-summary-cards">${summaryCards}</div></section><p data-new-registration><a class="mi-primary mi-new-registration" href="${esc(data.registration_url||'#')}" target="_blank" rel="noopener">Inserisci nuova iscrizione</a></p><label>Cerca nome o codice <input type="search" data-query></label><button data-clear-query>Cancella ricerca</button><div data-list></div>`;
         if(hasTravelOverview){
           const selectedEvent=event;
-          const panel=createTravelCrewsPanel(()=>request('travel_crews',{event_id:selectedEvent}),esc,()=>ticket===generation&&event===selectedEvent,data=>request('travel_move',{...data,event_id:selectedEvent}));
+          const panel=createTravelCrewsPanel(()=>request('travel_crews',{event_id:selectedEvent}),esc,()=>ticket===generation&&event===selectedEvent,data=>request('travel_move',{...data,event_id:selectedEvent}),data=>request('travel_crew_action',{...data,event_id:selectedEvent,crew_action:data.action}));
           content.querySelector('.mi-management-summary').after(panel);
         }
         const newRegistration=content.querySelector('[data-new-registration]');

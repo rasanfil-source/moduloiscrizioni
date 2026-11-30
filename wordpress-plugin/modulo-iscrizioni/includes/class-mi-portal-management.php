@@ -45,6 +45,21 @@ final class MI_Portal_Management {
 			if ( is_wp_error( $result ) ) { $data = $result->get_error_data(); wp_send_json_error( array( 'message' => $result->get_error_message() ), (int) ( $data['status'] ?? 503 ) ); }
 			wp_send_json_success( $result );
 		}
+		if ( 'travel_crew_action' === $operation ) {
+			$id = absint( $_POST['participant_id'] ?? 0 );
+			$registration_id = absint( $_POST['registration_id'] ?? 0 );
+			$person = $wpdb->get_row( $wpdb->prepare( "SELECT p.status,r.status booking_status,r.economic_mode FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d AND p.registration_id=%d AND r.event_id=%d", $id, $registration_id, $event_id ), ARRAY_A );
+			if ( $wpdb->last_error || ! $person ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
+			if ( 'cancel' === sanitize_key( $_POST['crew_action'] ?? '' ) ) {
+				$result = MI_Registration_Service::cancel_participant( $id, 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
+				if ( ! is_wp_error( $result ) ) $result = array( 'message' => 'Partecipazione annullata. L’allineamento dei fogli può richiedere qualche istante.' );
+			} elseif ( 'own' === sanitize_key( $_POST['crew_action'] ?? '' ) ) {
+				$result = MI_Travel::management_mode( $id, $event_id, $registration_id, 'own', array() );
+				if ( ! is_wp_error( $result ) ) $result = array( 'message' => 'Passaggio annullato. La partecipazione resta attiva.' );
+			} else wp_send_json_error( array( 'message' => 'Azione non valida.' ), 400 );
+			if ( is_wp_error( $result ) ) wp_send_json_error( array( 'message' => $result->get_error_message() ), 409 );
+			wp_send_json_success( $result );
+		}
 		if ( 'open_sheet' === $operation ) {
 			$result = MI_Sheet_Open::step( $event_id, sanitize_text_field( wp_unslash( $_POST['token'] ?? '' ) ) );
 			if ( is_wp_error( $result ) ) wp_send_json_error( array( 'message' => $result->get_error_message() ), 400 );

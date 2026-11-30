@@ -1,4 +1,4 @@
-  globalThis.MIMountCrews=function(panel,load,save,esc,isCurrent){
+  globalThis.MIMountCrews=function(panel,load,save,esc,isCurrent,act){
     
     panel.innerHTML='<summary><span aria-hidden="true">🚗</span> Equipaggi e passaggi auto</summary><div data-crews-body hidden><p role="status" data-crews-status></p><div data-crews-results></div><button type="button" data-crews-refresh>Aggiorna equipaggi</button></div>';
     const body=panel.querySelector('[data-crews-body]'),status=panel.querySelector('[data-crews-status]'),results=panel.querySelector('[data-crews-results]'),refresh=panel.querySelector('[data-crews-refresh]');
@@ -55,7 +55,7 @@
           const details=offersSeats&&(departureText||price)?'<dl class="mi-crew-details">'+(departureText?'<div class="mi-crew-detail"><dt>Partenza</dt><dd>'+departureText+'</dd></div>':'')+price+'</dl>':'';
           const person=(item,kind)=>{
             const id=Number(item.participant_id);
-            return '<li data-person="'+id+'" draggable="'+!!item.movable+'" '+(item.movable?'tabindex="0" aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'class="mi-crew-chip mi-crew-chip--'+kind+'"><i aria-hidden="true">'+esc(initials(item.name))+'</i><span class="mi-person-name">'+esc(item.name)+'</span>'+(kind==='ok'?'<span class="mi-crew-sr-only">Passaggio confermato</span>':'<small>in attesa</small>')+'</li>';
+            return '<li data-person="'+id+'" data-registration="'+Number(item.registration_id)+'" data-name="'+esc(item.name)+'" draggable="'+!!item.movable+'" '+(item.movable?'tabindex="0" aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'class="mi-crew-chip mi-crew-chip--'+kind+'"><i aria-hidden="true">'+esc(initials(item.name))+'</i><span class="mi-person-name">'+esc(item.name)+'</span>'+(kind==='ok'?'<span class="mi-crew-sr-only">Passaggio confermato</span>':'<small>in attesa</small>')+'</li>';
           };
           const passengerItems=confirmed.map(item=>person(item,'ok')).concat(waiting.map(item=>person(item,'wait'))).join('');
           const passengers=offersSeats?'<div class="mi-crew-passengers"><h5>Passeggeri</h5>'+(passengerItems?'<ul>'+passengerItems+'</ul>':'<p>Nessun passeggero assegnato.</p>')+'</div>':'';
@@ -118,6 +118,50 @@
       tile.classList.add('mi-drag-source');
     };
     let touch=null,marked=null;
+    async function showPersonMenu(tile,x,y){
+      if(!tile||!act)return;
+      results.querySelector('.mi-crew-context')?.remove();
+      const menu=document.createElement('div');menu.className='mi-crew-context';menu.setAttribute('role','menu');
+      for(const [label,action] of [['Annulla prenotazione','cancel'],['Si organizza in altro modo','own']]){
+        const option=document.createElement('button');option.type='button';option.textContent=label;option.setAttribute('role','menuitem');
+        option.onclick=async()=>{
+          if(action==='cancel'&&!window.confirm('Annullare la partecipazione di '+tile.dataset.name+'?'))return;
+          option.disabled=true;status.textContent='Aggiornamento in corso…';
+          try{const response=await act({participant_id:Number(tile.dataset.person),registration_id:Number(tile.dataset.registration),action});menu.remove();await update();status.textContent=response.message;}
+          catch(error){status.textContent=error.message;option.disabled=false;}
+        };menu.append(option);
+      }
+      results.append(menu);menu.style.position='fixed';menu.style.zIndex='10001';menu.style.left=Math.min(x,innerWidth-menu.offsetWidth-8)+'px';menu.style.top=Math.min(y,innerHeight-menu.offsetHeight-8)+'px';menu.querySelector('button').focus();
+    }
+    results.addEventListener('contextmenu',e=>{const tile=e.target.closest('[data-person]');if(tile){e.preventDefault();showPersonMenu(tile,e.clientX,e.clientY);}});
+    let pressTimer,pressTile;
+    results.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&(pressTile=e.target.closest('[data-person]')))pressTimer=setTimeout(()=>showPersonMenu(pressTile,e.clientX,e.clientY),650);});
+    for(const name of ['pointerup','pointercancel','pointermove'])results.addEventListener(name,()=>{clearTimeout(pressTimer);pressTimer=null;});
+    results.addEventListener('keydown',e=>{if((e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))&&e.target.closest('[data-person]')){e.preventDefault();const tile=e.target.closest('[data-person]'),r=tile.getBoundingClientRect();showPersonMenu(tile,r.left,r.bottom);}});
+    let contextMenu=null;
+    function closeMenu(){contextMenu?.remove();contextMenu=null;}
+    async function openMenu(tile,x,y){
+      if(!tile||!act)return;
+      closeMenu();
+      const id=Number(tile.dataset.person),name=tile.dataset.name,menu=document.createElement('div');
+      menu.className='mi-crew-context';menu.setAttribute('role','menu');
+      for(const [label,action] of [['Annulla prenotazione','cancel'],['Si organizza in altro modo','own']]){
+        const option=document.createElement('button');option.type='button';option.role='menuitem';option.textContent=label;
+        option.onclick=async()=>{if(action==='cancel'&&!window.confirm('Annullare la partecipazione di '+name+'? Si applicano le regole di annullamento e le relative comunicazioni.'))return;
+          option.disabled=true;status.textContent='Aggiornamento in corso…';
+          try{const result=await act({participant_id:id,registration_id:Number(tile.dataset.registration),action});closeMenu();await update();status.textContent=result.message;}
+          catch(error){status.textContent=error.message;option.disabled=false;}
+        };menu.append(option);
+      }
+      document.body.append(menu);menu.style.left=Math.min(x,innerWidth-menu.offsetWidth-8)+'px';menu.style.top=Math.min(y,innerHeight-menu.offsetHeight-8)+'px';contextMenu=menu;menu.querySelector('button').focus();
+    }
+    results.addEventListener('contextmenu',e=>{const tile=e.target.closest('[data-person]');if(!tile)return;e.preventDefault();openMenu(tile,e.clientX,e.clientY);});
+    let holdTimer,holdTile;
+    results.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;holdTile=e.target.closest('[data-person]');if(holdTile)holdTimer=setTimeout(()=>openMenu(holdTile,e.clientX,e.clientY),600);});
+    results.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&holdTimer&&Math.hypot(e.movementX,e.movementY)>8){clearTimeout(holdTimer);holdTimer=null;}});
+    for(const eventName of ['pointerup','pointercancel'])results.addEventListener(eventName,()=>{clearTimeout(holdTimer);holdTimer=null;});
+    results.addEventListener('keydown',e=>{if((e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))&&e.target.closest('[data-person]')){e.preventDefault();const r=e.target.getBoundingClientRect();openMenu(e.target.closest('[data-person]'),r.left,r.bottom);}});
+    document.addEventListener('pointerdown',e=>{if(contextMenu&&!contextMenu.contains(e.target))closeMenu();});
     function clearMark(){if(marked)marked.classList.remove('mi-drop','mi-drop-invalid');marked=null;}
     function mark(card){
       clearMark();if(!card||!dragged)return false;

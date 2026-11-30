@@ -26,13 +26,13 @@
   },
   "crew-board.css": {
     "file": "min/crew-board.css",
-    "source": "ea1d666249314d700bc06aa3b215268cf88c4872d7ae3bed30404b9221f16dd2",
-    "hash": "d09108a4bce0bb33a597178140eed9ad13522ebafcc41a3b3ee693a88356491a"
+    "source": "76e6dc2b87f23326385940c8fdc3653deaa8b4c522241909755f1b8b85e06cd6",
+    "hash": "b16d05020f6eb13f0e52f5e96d9886801aea48908b54d73c0f0b1ab8c6fa93b1"
   },
   "crew-board.js": {
     "file": "min/crew-board.js",
-    "source": "f96a5ad67246bd47326999641c71508947d32d0625f745c36c314ccd42cd7f2e",
-    "hash": "b39d9cb0ee01223bb5e8eaac0c6a4f5ae1ab8b0938c4e50a753531861a58f683"
+    "source": "1aee41e86127a046cee38a2c8764fa04e60085122d87103c34cb9ba3c2a7768a",
+    "hash": "3062ddcdf5aa209f186891e8784d76db4023b6e4b73a6ec17ec3602acdea2b42"
   },
   "event-qr.js": {
     "file": "min/event-qr.js",
@@ -56,8 +56,8 @@
   },
   "portal-management.js": {
     "file": "min/portal-management.js",
-    "source": "1fe3c0c15358f806d89e3f401c6a1b73b279621997f0ac22a49ffec4dbc6f3e6",
-    "hash": "fc36e5815d79cf38d293b4c9a781b49d9445fb05f8eb999e0340551ed00a348d"
+    "source": "06cda282c4b770c2dfe3280fbf742d835d32cf57ef06d17f6b09fdd8c3c731b0",
+    "hash": "d9d161f70fbb9ce4f227e33ded8410958c9b853b74eb8dd8320d40bfdbb30dca"
   },
   "portal-payments.css": {
     "file": "min/portal-payments.css",
