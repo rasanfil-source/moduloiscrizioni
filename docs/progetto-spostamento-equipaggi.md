@@ -8,7 +8,7 @@ La tabella InnoDB definita in `class-mi-travel.php:23` associa ciascun partecipa
 
 ## b) Esperienza della segreteria
 
-Ogni auto mostra conducente, disponibilità e passeggeri. Si trascina una tessera con il mouse, si trascina la stessa tessera con il dito su touch, oppure si usano le frecce dalla tessera e si conferma con Invio. Durante il trascinamento l’area di rilascio viene evidenziata. Il rilascio prepara la bozza. Si possono annullare più modifiche o completare uno scambio fra auto piene. Il riepilogo elenca nominativi, auto di origine e destinazione e dettagli del viaggio. «Salva spostamenti» apre la conferma. Il ripristino dopo il salvataggio prepara una nuova operazione da confermare.
+Ogni auto mostra conducente, disponibilità e passeggeri. Si trascina una tessera con il mouse, si trascina la stessa tessera con il dito su touch, oppure si usano le frecce dalla tessera e si conferma con Invio. Durante il trascinamento l’area di rilascio viene evidenziata. Il rilascio prepara la bozza. La barra fissa in basso permette di confermare o annullare tutta la bozza. Le auto piene appaiono in rosso e rifiutano il rilascio. Il riepilogo elenca nominativi, auto di origine e destinazione e dettagli del viaggio. «Conferma modifica equipaggi» apre la conferma. Il ripristino dopo il salvataggio prepara una nuova operazione da confermare.
 
 ## c) Regole di assegnazione
 
@@ -47,7 +47,7 @@ Una bozza resta nella pagina corrente e si perde abbandonandola. Un esito di spe
 - `wordpress-plugin/modulo-iscrizioni/includes/class-mi-travel.php`, `class-mi-travel-crews.php` e `class-mi-portal-management.php` nella stessa directory.
 - `wordpress-plugin/modulo-iscrizioni/assets/portal-management.js`, `crew-board.js`, `crew-board.css` e le relative copie di distribuzione in `assets/min/`.
 - `wordpress-plugin/modulo-iscrizioni/modulo-iscrizioni.php`, `wordpress-plugin/tests/travel.php`, `tools/test-crew-board-browser.cjs`.
-- `docs/rilascio-3.27.160.md`, `docs/distribuzioni-conservate.md`, `tools/package-3.27.160.ps1` e i pacchetti con checksum in `dist/`.
+- `docs/rilascio-3.27.161.md`, `docs/distribuzioni-conservate.md`, `tools/package-3.27.161.ps1` e i pacchetti con checksum in `dist/`.
 
 ## Domande aperte
 

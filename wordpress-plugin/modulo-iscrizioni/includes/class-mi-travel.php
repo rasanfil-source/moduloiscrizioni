@@ -414,7 +414,7 @@ class MI_Travel {
 			}
 			if ( 'OWN' === $driver['mode'] && empty( $driver['companion_of'] ) ) {
 				$id = $driver['registration_id'];
-				$independent[$id]['code'] = (string) $driver['order_code'];
+				$independent[$id]['multiple'] = (int) ( $driver['booking_quantity'] ?? 0 ) > 1;
 				$independent[$id]['names'][] = trim( $driver['first_name'] . ' ' . $driver['last_name'] );
 			}
 			if ( 'DRIVER' !== $driver['mode'] ) continue;
