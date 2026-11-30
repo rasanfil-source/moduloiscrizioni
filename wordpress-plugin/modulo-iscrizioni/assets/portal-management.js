@@ -974,6 +974,15 @@
           content.querySelector('[data-person-intro-end]').insertAdjacentHTML('beforebegin','<section aria-label="Spostamenti" class="mi-person-travel"><h4>Spostamenti</h4>'+b.travel_details[selectedPerson.id].map(line=>'<p>'+esc(line)+'</p>').join('')+'</section>');
           const section=content.querySelector('.mi-person-travel');
           section.insertAdjacentHTML('beforeend',b.travel_forms?.[selectedPerson.id]||'');
+          section.querySelectorAll('[data-travel-departure]').forEach(input=>input.addEventListener('input',()=>{
+            const caret=input.selectionStart??input.value.length;
+            const before=input.value.slice(0,caret).replace(/\D/g,'').length;
+            const digits=input.value.replace(/\D/g,'').slice(0,12);
+            input.value=digits.slice(0,2)+(digits.length>2?'/'+digits.slice(2,4):'')+(digits.length>4?'/'+digits.slice(4,8):'')+(digits.length>8?' '+digits.slice(8,10):'')+(digits.length>10?':'+digits.slice(10,12):'');
+            let position=0,count=0;
+            while(position<input.value.length&&count<before){if(/\d/.test(input.value[position]))count++;position++;}
+            input.setSelectionRange(position,position);
+          }));
           section.querySelectorAll('[data-travel-mode]').forEach(travelForm=>travelForm.addEventListener('submit',async e=>{
             e.preventDefault();
             e.stopPropagation();

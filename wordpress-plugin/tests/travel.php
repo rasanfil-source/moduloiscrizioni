@@ -545,12 +545,22 @@ foreach ([false,true] as $manager) {
 $newCar=create_travel_booking(['mode'=>'OWN'],199,159);
 $newCarRow=travel_row($newCar);$newCarId=$newCarRow['participant_id'];$newCarRegistration=$newCarRow['registration_id'];
 $newCarToken=travel_link_token($newCarId);
-$carDetails=array_replace($driverChoice,['seats'=>2]);
+$carDetails=array_replace($driverChoice,['seats'=>2,'departure'=>'']);
+$driverForms=[];MI_Travel::management_details(159,$newCarRegistration,$driverForms);
+preg_match('/<input[^>]*name="departure"[^>]*>/',$driverForms[$newCarId],$departureInput);
+check_travel(isset($departureInput[0])&&!str_contains($departureInput[0],' required')&&str_contains($departureInput[0],'data-travel-departure'),'Common departure must make masked date input optional');
+$commonStart=$GLOBALS['meta'][159]['_mi_event_starts_at'];$GLOBALS['meta'][159]['_mi_event_starts_at']='';
+$driverForms=[];MI_Travel::management_details(159,$newCarRegistration,$driverForms);
+preg_match('/<input[^>]*name="departure"[^>]*>/',$driverForms[$newCarId],$departureInput);
+check_travel(str_contains($departureInput[0],' required'),'Missing common settings must require departure');
+check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',$carDetails)),'Missing common and custom departure accepted');
+$GLOBALS['meta'][159]['_mi_event_starts_at']=$commonStart;
 check_travel(is_wp_error(MI_Travel::decide($newCarId,$newCarToken,'driver',0,'',0,$carDetails)),'Personal link enabled administrator-only driver conversion');
 foreach([0,9,'1.5'] as $invalidSeats)check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',array_replace($carDetails,['seats'=>$invalidSeats]))),'Invalid driver conversion seats accepted');
 check_travel(true===MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',$carDetails),'Manager could not convert autonomous participant to driver');
 $converted=travel_row($newCar);
 check_travel($converted['mode']==='DRIVER'&&(int)$converted['seats']===2&&$converted['origin']===$carDetails['origin']&&$converted['driver_id']===null,'Driver conversion did not persist travel details');
+check_travel($converted['departure_at']===gmdate('Y-m-d H:i:s',MI_Travel::local_timestamp($commonStart)),'Blank custom departure did not inherit common event date and time');
 check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',$carDetails)),'Repeated driver conversion accepted');
 $confirmations=$wpdb->get_results($wpdb->prepare("SELECT recipient,payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$newCarRegistration,'%Conferma posti offerti in auto%'));
 check_travel(count($confirmations)===1&&$confirmations[0]['recipient']==='ada@example.invalid','Driver conversion must queue one confirmation to booking contact');
@@ -558,6 +568,28 @@ $confirmation=json_decode($confirmations[0]['payload_json'],true)['email_preview
 foreach(['Posti offerti per altri iscritti: 2','Partenza da: '.$converted['origin'],'Data e ora di partenza: '.wp_date('d/m/Y H:i',strtotime($converted['departure_at'].' UTC'),wp_timezone()),'Contributo per persona, andata e ritorno: '.number_format($converted['price_cents']/100,2,',','.').' €'] as $detail)check_travel(str_contains($confirmation['testo'],$detail),'Driver confirmation missing '.$detail);
 check_travel(count($confirmation['azioni'])===1&&$confirmation['azioni'][0]['url']===MI_Travel::url($newCarId),'Driver confirmation must link to converted participant travel page');
 echo 'PASS administrator driver conversion and invalid requests.' . PHP_EOL;
+foreach([false,true] as $extendBooking){
+ $ownGroupPayload=$groupPayload;$ownGroupPayload['travel_booking']=['mode'=>'OWN'];
+ $ownGroup=MI_Registration_Service::create(159,$ownGroupPayload,bin2hex(random_bytes(16)),false,'TEST',true);
+ check_travel(!is_wp_error($ownGroup),'Autonomous group fixture failed');
+ $ownDriver=travel_row($ownGroup);$ownRegistration=$ownDriver['registration_id'];
+ $ownPeople=$wpdb->get_results($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE registration_id=%d ORDER BY participant_id',$ownRegistration));
+ $otherPerson=$ownPeople[1];$forms=[];MI_Travel::management_details(159,$ownRegistration,$forms);
+ check_travel(str_contains($forms[$ownDriver['participant_id']],'name="extend_booking"')&&str_contains($forms[$ownDriver['participant_id']],'Persona B'),'Group conversion must offer named companions');
+ $economicBefore=$wpdb->get_row($wpdb->prepare('SELECT total_cents,paid_cents,snapshot_json FROM wp_mi_registrations WHERE id=%d',$ownRegistration));
+ check_travel(true===MI_Travel::management_mode($ownDriver['participant_id'],159,$ownRegistration,'driver',array_merge($carDetails,$extendBooking?['extend_booking'=>'1']:[])),'Group driver conversion failed');
+ $afterOther=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE participant_id=%d',$otherPerson['participant_id']));
+ check_travel((int)$afterOther['companion_of']===($extendBooking?(int)$ownDriver['participant_id']:0)&&$afterOther['mode']==='OWN'&&(int)$afterOther['seats']===0&&$afterOther['driver_id']===null,'Group extension must be opt-in and companions must not offer or consume seats');
+ check_travel((int)travel_row($ownGroup)['seats']===2,'Companion changed the offered seat count');
+ check_travel($economicBefore===$wpdb->get_row($wpdb->prepare('SELECT total_cents,paid_cents,snapshot_json FROM wp_mi_registrations WHERE id=%d',$ownRegistration)),'Group conversion changed economics');
+ if($extendBooking){
+  $groupConfirmation=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND payload_json LIKE %s ORDER BY id DESC LIMIT 1",$ownRegistration,'%Conferma posti offerti in auto%'));
+  check_travel(str_contains($groupConfirmation,'Accompagnatori già a bordo: Persona B'),'Group confirmation must list added companion');
+  $groupDetails=MI_Travel::management_details(159,$ownRegistration);
+  check_travel(str_contains(implode(' ',$groupDetails[$ownDriver['participant_id']]),'Accompagnatore: Persona B'),'Group details missing companion');
+ }
+}
+echo "PASS cambio prenotazione multipla: estensione facoltativa, accompagnatori, posti offerti invariati, email e quote.\n";
 foreach (['segreteria@example.invalid','ada@example.invalid'] as $recipient) {
  $notice=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND recipient=%s AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s ORDER BY id DESC LIMIT 1",$registration,$recipient,'%Richiesta di passaggio%'));
  $snapshot=json_decode($notice??'',true)['email_preview']??[];
