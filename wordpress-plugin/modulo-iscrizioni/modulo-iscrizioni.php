@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.27.148
+ * Version: 3.27.152
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -11,7 +11,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.27.148' );
+define( 'MI_VERSION', '3.27.152' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -72,3 +72,6 @@ register_activation_hook( __FILE__, array( 'MI_Activator', 'activate' ) );
 register_deactivation_hook( __FILE__, array( 'MI_Activator', 'deactivate' ) );
 
 MI_Plugin::instance()->boot();
+
+
+

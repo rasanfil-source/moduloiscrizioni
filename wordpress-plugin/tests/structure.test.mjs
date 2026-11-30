@@ -2137,7 +2137,8 @@ test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () =>
   assert.match(script, /const requestedRoomCode=person=>/);
   assert.match(script, /data\.room_types\?\.\[option\.code\]/);
   assert.match(script, /x\.room\|\|requestedRoomCode\(x\)\|\|'—'/);
-  assert.match(script, /const showParticipantStatus=individual&&list\.some\(person=>stateLabel\(person\)!=='Partecipante'\)/);
+  assert.match(script, /badge\.textContent=label/);
+  assert.match(script, /if\(label!=='Partecipante'\)/);
   assert.doesNotMatch(script, /missing\.push\('Camera da assegnare'\)/);
   assert.match(script, /<tr class="mi-participant-row" data-open=/);
   assert.match(script, /tabindex="0" aria-label="Apri la scheda di/);

@@ -13,6 +13,7 @@ function get_post_meta($id,$key,$single){return match($key){
 function wp_nonce_field($key){echo '<input type="hidden" name="_wpnonce" value="synthetic">';}
 function wp_die($message,...$args){throw new RuntimeException($message);}
 function nocache_headers(){}
+function wp_json_encode($value){return json_encode($value);}
 class MI_Portal_Management{static function allowed(){return true;}}
 class MI_Access{static function can_access_event($id){return true;}}
 class MI_Portal{static function balance_url(...$args){return 'https://example.invalid/saldo';}}
@@ -24,6 +25,13 @@ $fixtures=[$base,array_replace($base,['participant_id'=>2,'mode'=>'NEED','state'
 $wpdb=new class {public $prefix='wp_',$last_error='';function prepare($q,...$args){return $q;}function get_var($q){return 42;}function get_results(...$args){return $GLOBALS['fixtures'];}function get_row(...$args){return ['access_token'=>str_repeat('a',64)];}};
 $crews=MI_Travel::management_crews(42);
 if(count($crews)!==1||$crews[0]['booking_quantity']!==2||$crews[0]['assigned']!==1||$crews[0]['reserved']!==1||$crews[0]['available']!==1||count($crews[0]['members'])!==3)throw new RuntimeException('Crew counts or membership incorrect');
+$originalFixtures=$fixtures;
+foreach ([['Ada',1,'ACTIVE'],['Luca',0,'ACTIVE'],['Eva',1,'CANCELLED']] as $index=>[$name,$required,$status]) {
+    $fixtures[]=array_replace($base,['participant_id'=>6+$index,'mode'=>'NEED','state'=>'WAITING','first_name'=>$name,'required_ride'=>$required,'person_status'=>$status,'booking_status'=>$required?'TRAVEL_PENDING':'CONFIRMED']);
+}
+$groups=array_slice(MI_Travel::management_crews(42),1);
+if ($groups!==[['waiting'=>['Ada Esempio'],'required'=>true],['waiting'=>['Luca Esempio'],'required'=>false]]) throw new RuntimeException('Richieste di passaggio in attesa errate');
+$fixtures=$originalFixtures;
 if (getenv('MI_TRAVEL_PREVIEW_UNCOMMITTED')) $fixtures = [$base, $fixtures[3]];
 if (getenv('MI_TRAVEL_PREVIEW_PROPOSAL_ONLY')) unset($fixtures[1]);
 if (getenv('MI_TRAVEL_PREVIEW_EXTERNAL')) {

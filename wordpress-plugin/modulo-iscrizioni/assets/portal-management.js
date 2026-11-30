@@ -12,6 +12,9 @@
         if(ticket!==sequence||!panel.open||!panel.isConnected||!isCurrent())return;
         if(!Array.isArray(data.crews))throw new Error('Risposta non valida. Riprova.');
         const renderCrew=c=>{
+          if(Array.isArray(c.waiting)){
+            return '<article class="mi-travel-crew"><ul>'+c.waiting.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul></article>';
+          }
           if(Array.isArray(c.independent)){
             const bookings=c.independent.map(booking=>'<div class="mi-crew-people"><div class="mi-crew-group"><strong>Prenotazione '+esc(booking.code)+'</strong><ul>'+booking.names.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul></div></div>');
             return '<article class="mi-travel-crew">'+bookings.join('')+'</article>';
@@ -50,9 +53,12 @@
           const contacts=phone||email?'<div class="mi-travel-crew-contacts">'+(phone?'<span class="mi-crew-call">'+phone+whatsapp+'</span>':'')+email+'</div>':'';
           return '<article class="mi-travel-crew'+(offersSeats?' mi-travel-crew--driver':'')+'"><header class="mi-crew-heading"><span class="mi-crew-avatar" aria-hidden="true">'+esc(initials(c.driver))+'</span><div class="mi-crew-who"><h4>'+esc(c.driver)+'</h4>'+together+'</div>'+badge+'</header>'+(offersSeats?'<div class="mi-crew-body">'+occupancy+details+passengers+'</div>':'')+contacts+'</article>';
         };
-        const cars=data.crews.filter(crew=>!Array.isArray(crew.independent));
+        const cars=data.crews.filter(crew=>!Array.isArray(crew.independent)&&!Array.isArray(crew.waiting));
+        const waiting=data.crews.filter(crew=>Array.isArray(crew.waiting));
         const groups=[
           ['Auto che offrono posti',cars.filter(crew=>Number(crew.seats)>0)],
+          ['In attesa di un passaggio necessario per partecipare',waiting.filter(group=>group.required)],
+          ['In attesa di un passaggio facoltativo',waiting.filter(group=>!group.required)],
           ['Auto senza posti offerti',cars.filter(crew=>!(Number(crew.seats)>0))],
           ['Si organizzano diversamente',data.crews.filter(crew=>Array.isArray(crew.independent))]
         ];
@@ -793,7 +799,7 @@
             const selected=(person.options||[]).find(option=>Number(option.quantity||0)>0&&data.room_types?.[option.code]);
             return selected?data.room_types[selected.code].prefix+'-':'';
           };
-          const showParticipantStatus=individual&&list.some(person=>stateLabel(person)!=='Partecipante');
+          const showParticipantStatus=false;
           content.querySelector('[data-list]').innerHTML='<table><thead><tr>'+(individual?'<th class="mi-progressive-number">N.</th>'+(features.rooms?'<th class="mi-participant-room-code">Stanza</th>':'')+'<th class="mi-participant-name">Partecipante</th>'+(showParticipantStatus?'<th class="mi-participant-status">Stato</th>':'')+'<th class="mi-participant-contacts-cell">Contatti</th><th class="mi-participant-missing">Dati mancanti</th>':'<th>Prenotazione</th><th>Persone nella prenotazione</th><th>Stato</th><th>Versato</th><th>Residuo</th><th class="mi-participant-actions"></th>')+'</tr></thead><tbody>'+list.map((x,index)=>(individual?'<tr class="mi-participant-row" data-open="'+esc(x.code)+'" data-person-focus="'+x.number+'" tabindex="0" aria-label="Apri la scheda di '+esc(x.name)+'"><td class="mi-progressive-number">'+(index+1)+'</td>'+(features.rooms?'<td class="mi-participant-room-code">'+esc(x.room||requestedRoomCode(x)||'—')+'</td>':'')+'<td class="mi-participant-name"><span class="mi-participant-open-label">'+esc(x.name)+' <span class="mi-participant-chevron" aria-hidden="true">›</span></span></td>'+(showParticipantStatus?'<td class="mi-participant-status"><span class="mi-status-pill mi-status-pill--'+stateClass(x)+'">'+esc(stateLabel(x))+'</span></td>':'')+'<td class="mi-participant-contacts-cell">'+emailContact(x.email)+'<br>'+esc(x.phone)+'</td><td class="mi-participant-missing">'+(x.missing.length?'Mancano: '+esc(x.missing.join(', ')):'')+'</td></tr>':'<tr><td>'+esc(x.code)+'</td><td>'+esc(x.name)+(data.people||[]).filter(p=>p.code===x.code).map(p=>'<div>'+esc(p.name)+(p.status==='CANCELLED'?' (annullato)':p.status==='EXPIRED'?' (scaduto per mancato pagamento)':'')+'</div>').join('')+'</td><td><span class="mi-status-pill mi-status-pill--'+stateClass(x)+'">'+esc(stateLabel(x))+'</span></td><td>'+money(x.paid)+'</td><td>'+money(x.balance)+(x.deposit_plan?'<small>'+esc(depositText(x))+'</small>':'')+'</td><td class="mi-participant-actions"><button data-open="'+esc(x.code)+'">Gestisci</button></td></tr>')).join('')+'</tbody></table>'+(total>list.length?'<button data-more>Mostra altre 30</button>':'')+(all.length===0?'<p>Nessun risultato. Modifica la ricerca o i filtri.</p>':'');
           const participantStatusIndex=features.rooms?3:2,participantContactsIndex=participantStatusIndex+(showParticipantStatus?1:0),participantMissingIndex=participantContactsIndex+1;
           const showMissing=individual&&list.some(p=>(p.missing||[]).length);
@@ -802,6 +808,13 @@
             const missingIndex=participantMissingIndex;content.querySelector('[data-list] th:nth-child('+(missingIndex+1)+')').hidden=!showMissing;
             content.querySelectorAll('[data-list] tbody tr').forEach((row,index)=>{
               const person=list[index],missing=[...(person.missing||[])];
+              const label=stateLabel(person);
+              if(label!=='Partecipante'){
+                const badge=document.createElement('span');
+                badge.className='mi-status-pill mi-status-pill--'+stateClass(person);
+                badge.textContent=label;
+                row.querySelector('.mi-participant-name').append(badge);
+              }
               if(missing.length){const attention=document.createElement('small');attention.className='mi-row-attention';attention.textContent=missing.join(' · ');row.querySelector('.mi-participant-name').append(attention);}
               row.cells[missingIndex].textContent=missing.join(', ');row.cells[missingIndex].hidden=!showMissing;
             });
@@ -961,7 +974,7 @@
           content.querySelector('[data-person-intro-end]').insertAdjacentHTML('beforebegin','<section aria-label="Spostamenti" class="mi-person-travel"><h4>Spostamenti</h4>'+b.travel_details[selectedPerson.id].map(line=>'<p>'+esc(line)+'</p>').join('')+'</section>');
           const section=content.querySelector('.mi-person-travel');
           section.insertAdjacentHTML('beforeend',b.travel_forms?.[selectedPerson.id]||'');
-          section.querySelector('[data-travel-mode]')?.addEventListener('submit',async e=>{
+          section.querySelectorAll('[data-travel-mode]').forEach(travelForm=>travelForm.addEventListener('submit',async e=>{
             e.preventDefault();
             e.stopPropagation();
             const form=e.currentTarget;
@@ -975,7 +988,7 @@
               say(result.message);
             }catch(error){say(error.message);}
             finally{busy=false;form.inert=false;}
-          });
+          }));
         }
         if(selectedPerson){
           const contact=content.querySelector('[data-person-contact]');

@@ -64,6 +64,9 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-registration-service.ph
 function check_travel($condition,$message){if(!$condition)throw new RuntimeException($message);}
 $deadline=wp_date('Y-m-d\TH:i',time()+4*86400);
 $start=wp_date('Y-m-d\TH:i',time()+5*86400);
+$clock=1800000000;$boundaryStart=wp_date('Y-m-d\TH:i',$clock+3*86400);
+check_travel(MI_Travel::offer_seconds($boundaryStart,$clock-1)===86400,'More than three days must allow 24 hours');
+check_travel(MI_Travel::offer_seconds($boundaryStart,$clock)===43200&&MI_Travel::offer_seconds($boundaryStart,$clock+1)===43200,'Last three days must allow 12 hours including boundary');
 $event=['id'=>42,'title'=>'Evento sintetico','event_starts_at'=>$start,'travel'=>['enabled'=>true,'price_mode'=>'FIXED','price_cents'=>1200,'deadline'=>$deadline]];
 $person=['ticket_type_code'=>'standard','ticket_index'=>1,'first_name'=>'Ada','last_name'=>'Esempio'];
 $party=[$person,array_replace($person,['ticket_index'=>2,'first_name'=>'Luca'])];
@@ -213,6 +216,8 @@ $pendingSnapshot=json_decode($pendingEmail['payload_json']??'',true)['email_prev
 check_travel(str_contains($pendingSnapshot['html']??'','mi_travel='.$firstRow['participant_id'])&&str_contains($pendingSnapshot['html']??'','/cancel/'.$firstRow['participant_id']),'Pending email does not provide separate travel-management and cancellation links');
 $second=create_travel_booking($needChoice,3);$secondRow=travel_row($second);check_travel($secondRow['state']==='WAITING','Last car seat assigned twice');
 check_travel(abs(strtotime($firstRow['offer_expires_at'].' UTC')-time()-86400)<8,'Proposal is not exactly 24 hours');
+$earlyNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$firstRow['registration_id'])),true)['email_preview'];
+check_travel(str_contains($earlyNotice['testo'],'Hai 24 ore per accettare')&&!str_contains($earlyNotice['html'],'color:#b91c1c;'),'24-hour proposal must show duration without urgent red');
 $counter=$wpdb->get_row('SELECT * FROM wp_mi_event_counters WHERE event_id=42');check_travel((int)$counter['confirmed_count']===3,'Travel pending must reserve event capacity');
 $token=travel_link_token($firstRow['participant_id']);
 check_travel(is_wp_error(MI_Travel::decide($firstRow['participant_id'],'bad','accept',$driverRow['participant_id'],$firstRow['offer_expires_at'])),'Invalid token accepted');
@@ -537,9 +542,33 @@ foreach ([false,true] as $manager) {
  check_travel($ledger()===$paymentsBefore&&$bookingBefore===$wpdb->get_row($wpdb->prepare('SELECT total_cents,snapshot_json FROM wp_mi_registrations WHERE id=%d',$registration)),'Travel changed payment or booking data');
  foreach (['TRAVEL_NEED','TRAVEL_OWN'] as $type) check_travel($wpdb->get_var($wpdb->prepare('SELECT id FROM wp_mi_registration_events WHERE registration_id=%d AND event_type=%s AND actor_label=%s',$registration,$type,$manager?'WP#71':'PARTICIPANT_LINK')),'Missing actor audit');
 }
+$newCar=create_travel_booking(['mode'=>'OWN'],199,159);
+$newCarRow=travel_row($newCar);$newCarId=$newCarRow['participant_id'];$newCarRegistration=$newCarRow['registration_id'];
+$newCarToken=travel_link_token($newCarId);
+$carDetails=array_replace($driverChoice,['seats'=>2]);
+check_travel(is_wp_error(MI_Travel::decide($newCarId,$newCarToken,'driver',0,'',0,$carDetails)),'Personal link enabled administrator-only driver conversion');
+foreach([0,9,'1.5'] as $invalidSeats)check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',array_replace($carDetails,['seats'=>$invalidSeats]))),'Invalid driver conversion seats accepted');
+check_travel(true===MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',$carDetails),'Manager could not convert autonomous participant to driver');
+$converted=travel_row($newCar);
+check_travel($converted['mode']==='DRIVER'&&(int)$converted['seats']===2&&$converted['origin']===$carDetails['origin']&&$converted['driver_id']===null,'Driver conversion did not persist travel details');
+check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',$carDetails)),'Repeated driver conversion accepted');
+$confirmations=$wpdb->get_results($wpdb->prepare("SELECT recipient,payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$newCarRegistration,'%Conferma posti offerti in auto%'));
+check_travel(count($confirmations)===1&&$confirmations[0]['recipient']==='ada@example.invalid','Driver conversion must queue one confirmation to booking contact');
+$confirmation=json_decode($confirmations[0]['payload_json'],true)['email_preview'];
+foreach(['Posti offerti per altri iscritti: 2','Partenza da: '.$converted['origin'],'Data e ora di partenza: '.wp_date('d/m/Y H:i',strtotime($converted['departure_at'].' UTC'),wp_timezone()),'Contributo per persona, andata e ritorno: '.number_format($converted['price_cents']/100,2,',','.').' €'] as $detail)check_travel(str_contains($confirmation['testo'],$detail),'Driver confirmation missing '.$detail);
+check_travel(count($confirmation['azioni'])===1&&$confirmation['azioni'][0]['url']===MI_Travel::url($newCarId),'Driver confirmation must link to converted participant travel page');
+echo 'PASS administrator driver conversion and invalid requests.' . PHP_EOL;
 foreach (['segreteria@example.invalid','ada@example.invalid'] as $recipient) {
- $notice=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND recipient=%s AND payload_json LIKE %s ORDER BY id DESC LIMIT 1",$registration,$recipient,'%ha richiesto un passaggio da Stazione%'));
- check_travel($notice&&!str_contains($notice,$pending['order_code']),'Missing transfer notification or booking code visible');
+ $notice=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND recipient=%s AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s ORDER BY id DESC LIMIT 1",$registration,$recipient,'%Richiesta di passaggio%'));
+ $snapshot=json_decode($notice??'',true)['email_preview']??[];
+ $text=$snapshot['testo']??'';
+ check_travel(str_contains($text,'con partenza da Stazione'),'Missing transfer request departure for '.$recipient);
+ check_travel(!str_contains(strip_tags($snapshot['html']??''),$pending['order_code']),'Booking code visible in transfer request');
+ if($recipient==='segreteria@example.invalid')check_travel(str_contains($text,'ha richiesto un passaggio'),'Secretariat request notification missing');
+ else {
+  check_travel(str_contains($text,'Ora include una richiesta di passaggio')&&str_contains($text,'La richiesta è in attesa.')&&str_contains($text,'Il passaggio è necessario per partecipare.'),'Participant request outcome or fallback missing');
+  check_travel(count($snapshot['azioni']??[])===1&&str_contains($snapshot['azioni'][0]['url'],'mi_travel='),'Participant travel management link missing');
+ }
 }
 check_travel(true===MI_Travel::decide($reducingRow['participant_id'],$reducingToken,'update_seats',0,'',1),'Could not reopen a seat');
 $otherCar=create_travel_booking(array_replace($driverChoice,['origin'=>'Stazione Nord','seats'=>2]),161,159);
@@ -566,4 +595,36 @@ foreach (['EXPIRED','CANCELLED'] as $inactive) {
  $wpdb->update('wp_mi_participants',['status'=>$inactive],['id'=>$id]);
  check_travel(is_wp_error(MI_Travel::management_mode($id,159,$registration,'need',$details)),'Inactive participant changed mode');
 }
-echo "PASS cambi trasferimento da link personale e portale: proposte, conferme, quote, versamenti, stati, notifiche e audit.\n";
+$event['id']=260;$event['travel']['deadline']=wp_date('Y-m-d\TH:i',time()+18*3600);$event['event_starts_at']=wp_date('Y-m-d\TH:i',time()+2*86400);
+$wpdb->insert('wp_mi_event_revisions',['event_id'=>260,'revision_number'=>1,'config_hash'=>str_repeat('f',64),'config_json'=>json_encode($event),'created_at'=>gmdate('Y-m-d H:i:s')]);
+$GLOBALS['meta'][260]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_travel'=>$event['travel'],'_mi_capacity'=>50,'_mi_waitlist_enabled'=>'1','_mi_event_starts_at'=>$event['event_starts_at']];
+$lateCar=create_travel_booking(array_replace($driverChoice,['departure'=>'']),260,260);
+$latePassenger=create_travel_booking($needChoice,261,260);$lateOffer=travel_row($latePassenger);
+check_travel($lateOffer['state']==='OFFERED'&&abs(strtotime($lateOffer['offer_expires_at'].' UTC')-time()-43200)<8,'Last three days must generate a full 12-hour proposal even with less than 24 hours before deadline');
+$lateNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$lateOffer['registration_id'])),true)['email_preview'];
+check_travel(str_contains($lateNotice['testo'],'Hai 12 ore per accettare')&&str_contains($lateNotice['html'],'color:#b91c1c;')&&str_contains($lateNotice['testo'],wp_date('d/m/Y H:i',strtotime($lateOffer['offer_expires_at'].' UTC'),wp_timezone())),'12-hour proposal must show red duration and exact expiry');
+$savedExpiry=$lateOffer['offer_expires_at'];$GLOBALS['meta'][260]['_mi_event_starts_at']=wp_date('Y-m-d\TH:i',time()+5*86400);MI_Travel::tick(260);
+check_travel(travel_row($latePassenger)['offer_expires_at']===$savedExpiry,'Existing offer expiry changed after timing threshold change');
+$GLOBALS['meta'][260]['_mi_event_starts_at']=$event['event_starts_at'];$GLOBALS['meta'][260]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()+11*3600);
+$lateValidationEvent=$event;$lateValidationEvent['travel']=$GLOBALS['meta'][260]['_mi_travel'];
+check_travel(is_wp_error(MI_Travel::validate_people($lateValidationEvent,[$person],[array_merge($person,['travel'=>$needChoice])],'ada@example.invalid')),'Request accepted without full 12-hour window');
+$GLOBALS['meta'][260]['_mi_travel']['deadline']=$event['travel']['deadline'];
+$nextLate=create_travel_booking($needChoice,262,260);$thirdLate=create_travel_booking($needChoice,263,260);
+check_travel(travel_row($nextLate)['state']==='WAITING'&&travel_row($thirdLate)['state']==='WAITING','12-hour queue did not preserve occupied seat');
+// Advance the persisted offer to its expiry, then run the same maintenance used by cron.
+$wpdb->update('wp_mi_travel',['offer_expires_at'=>gmdate('Y-m-d H:i:s',time()-1)],['participant_id'=>$lateOffer['participant_id']]);
+MI_Travel::tick(260);
+$expiredLate=travel_row($latePassenger);$nextLateRow=travel_row($nextLate);$thirdLateRow=travel_row($thirdLate);
+check_travel($expiredLate['state']==='EXPIRED'&&$expiredLate['driver_id']===null&&$expiredLate['offer_expires_at']===null,'Unanswered 12-hour offer did not release its seat');
+check_travel($nextLateRow['state']==='OFFERED'&&$nextLateRow['driver_id']===travel_row($lateCar)['participant_id']&&abs(strtotime($nextLateRow['offer_expires_at'].' UTC')-time()-43200)<8,'Expired 12-hour seat was not proposed to next person for full 12 hours');
+check_travel($thirdLateRow['state']==='WAITING'&&$thirdLateRow['driver_id']===null,'Expired seat skipped FIFO or was proposed twice');
+$countNextNotice=fn()=>(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$nextLateRow['registration_id'],'%Hai 12 ore per accettare%'));
+check_travel($countNextNotice()===1,'Next waiting person did not receive one 12-hour proposal email');
+MI_Travel::tick(260);
+check_travel(travel_row($nextLate)['offer_expires_at']===$nextLateRow['offer_expires_at']&&$countNextNotice()===1,'Repeated cron duplicated or extended next proposal');
+$GLOBALS['meta'][260]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()+11*3600);
+$wpdb->update('wp_mi_travel',['offer_expires_at'=>gmdate('Y-m-d H:i:s',time()-1)],['participant_id'=>$nextLateRow['participant_id']]);
+MI_Travel::tick(260);
+check_travel(travel_row($nextLate)['state']==='EXPIRED'&&travel_row($nextLate)['driver_id']===null&&travel_row($thirdLate)['state']==='WAITING','Expiry must release seat without proposing it when fewer than 12 hours remain');
+echo "PASS scadenza 12 ore: posto liberato, proposta FIFO automatica, email unica, cron ripetibile e rispetto del termine finale.\n";
+echo "PASS cambi trasferimento, conferma conducente, proposte 24/12 ore, evidenza rossa e scadenze persistenti.\n";
