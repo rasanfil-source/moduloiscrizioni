@@ -27,6 +27,7 @@ foreach ([[false,true,'rooms',403,0],[true,false,'attendance',403,0],[true,true,
 }
 echo "Panel endpoint: nonce, event access and panel allowlist verified.\n";
 
+class MI_Travel_Crews {static function management_board($id){return ['crews'=>MI_Travel::management_crews($id)];}}
 class MI_Travel {
     static $crewCalls=0;
     static function management_crews($id){self::$crewCalls++;if(self::$fail)throw new RuntimeException('Errore sintetico');return [];}

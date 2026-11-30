@@ -1,81 +1,16 @@
 (() => {
-  function createTravelCrewsPanel(load,esc,isCurrent){
-    const panel=document.createElement('details');panel.className='mi-travel-crews';
-    panel.innerHTML='<summary>Equipaggi e passaggi auto</summary><div data-crews-body hidden><p role="status" data-crews-status></p><div data-crews-results></div><button type="button" data-crews-refresh>Aggiorna equipaggi</button></div>';
-    const body=panel.querySelector('[data-crews-body]'),status=panel.querySelector('[data-crews-status]'),results=panel.querySelector('[data-crews-results]'),refresh=panel.querySelector('[data-crews-refresh]');
-    let sequence=0;
-    const update=async()=>{
-      if(!panel.open||!isCurrent())return;
-      const ticket=++sequence;refresh.disabled=true;body.setAttribute('aria-busy','true');results.replaceChildren();status.textContent='Caricamento equipaggi…';
-      try{
-        const data=await load();
-        if(ticket!==sequence||!panel.open||!panel.isConnected||!isCurrent())return;
-        if(!Array.isArray(data.crews))throw new Error('Risposta non valida. Riprova.');
-        const renderCrew=c=>{
-          if(Array.isArray(c.waiting)){
-            return '<article class="mi-travel-crew"><ul>'+c.waiting.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul></article>';
-          }
-          if(Array.isArray(c.independent)){
-            const bookings=c.independent.map(booking=>'<div class="mi-crew-people"><div class="mi-crew-group"><strong>Prenotazione '+esc(booking.code)+'</strong><ul>'+booking.names.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul></div></div>');
-            return '<article class="mi-travel-crew">'+bookings.join('')+'</article>';
-          }
-          const members=Array.isArray(c.members)?c.members:[];
-          const withStatus=state=>members.filter(person=>person.status===state);
-          const companions=withStatus('Accompagnatore già a bordo'),confirmed=withStatus('Passaggio confermato'),waiting=withStatus('In attesa di risposta');
-          const count=(n,one,many)=>n+' '+(n===1?one:many);
-          const initials=name=>String(name??'').trim().split(/\s+/).filter(Boolean).map(word=>word[0]).slice(0,2).join('').toUpperCase();
-          const seats=Math.max(0,Number(c.seats)||0),available=Math.max(0,Number(c.available)||0);
-          const assigned=Math.max(0,Number(c.assigned)||0),reserved=Math.max(0,Number(c.reserved)||0);
-          const offersSeats=seats>0;
-          const badge=!offersSeats?'<span class="mi-crew-seats">Non offre posti</span>'
-            :available>0?'<span class="mi-crew-seats has-space">'+count(available,'posto libero','posti liberi')+'</span>'
-            :'<span class="mi-crew-seats is-full">Nessun posto libero</span>';
-          const together=companions.length?'<p class="mi-crew-together">Insieme con <strong>'+companions.map(person=>esc(person.name)).join(', ')+'</strong></p>':'';
-          const occupancy=offersSeats?'<div class="mi-crew-occupancy"><small>'+count(assigned,'confermato','confermati')+' · '+reserved+' in attesa di risposta</small></div>':'';
-          const price=offersSeats&&Number(c.price_cents)>0?'<div class="mi-crew-detail"><dt>Contributo A/R a persona</dt><dd class="mi-crew-price">'+esc(new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(c.price_cents)/100))+'</dd></div>':'';
-          const departure=[c.origin,c.departure].map(value=>String(value??'').trim())
-            .filter(value=>value&&value.toLowerCase()!=='da definire');
-          const departureText=[...new Set(departure)].map((value,index)=>index?'<small>'+esc(value)+'</small>':esc(value)).join('');
-          const details=offersSeats&&(departureText||price)?'<dl class="mi-crew-details">'+(departureText?'<div class="mi-crew-detail"><dt>Partenza</dt><dd>'+departureText+'</dd></div>':'')+price+'</dl>':'';
-          const person=(item,kind)=>'<li class="mi-crew-chip mi-crew-chip--'+kind+'"><i aria-hidden="true">'+esc(initials(item.name))+'</i>'+esc(item.name)+'<small>'+(kind==='ok'?'confermato':'in attesa')+'</small></li>';
-          const passengerItems=confirmed.map(item=>person(item,'ok')).concat(waiting.map(item=>person(item,'wait'))).join('');
-          const passengers=offersSeats?'<div class="mi-crew-passengers"><h5>Passeggeri</h5>'+(passengerItems?'<ul>'+passengerItems+'</ul>':'<p>Nessun passeggero assegnato.</p>')+'</div>':'';
-          const icon=path=>'<svg aria-hidden="true" viewBox="0 0 24 24">'+path+'</svg>';
-          const phoneIcon=icon('<path d="M5 3h4l2 5-3 2a13 13 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z"/>');
-          const mailIcon=icon('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/>');
-          const whatsappIcon=icon('<path d="M21 11.5a9 9 0 0 1-13.4 7.9L3 21l1.6-4.4A9 9 0 1 1 21 11.5Z"/><path d="M8 8c0 4 4 8 8 8l1-2-3-1-1 1a7 7 0 0 1-3-3l1-1-1-3Z"/>');
-          const number=String(c.phone??'').trim().replace(/[\s().-]/g,'').replace(/^00/,'+');
-          const canCall=/^\+?\d{7,15}$/.test(number);
-          const canWrite=/^\+[1-9]\d{6,14}$/.test(number);
-          const phone=c.phone?(canCall?'<a class="mi-crew-contact" href="tel:'+number+'" title="Chiama">'+phoneIcon+'<span>'+esc(c.phone)+'</span></a>':'<span class="mi-crew-contact">'+phoneIcon+'<span>'+esc(c.phone)+'</span></span>'):'';
-          const whatsapp=canWrite?'<a class="mi-crew-contact mi-crew-contact--whatsapp" href="https://wa.me/'+number.slice(1)+'" target="_blank" rel="noopener noreferrer" aria-label="Scrivi su WhatsApp a '+esc(c.driver)+'" title="Scrivi su WhatsApp">' +whatsappIcon+'<span>WhatsApp</span></a>':'';
-          const email=c.email?'<a class="mi-crew-contact" href="mailto:'+esc(c.email)+'" title="Scrivi un’email">'+mailIcon+'<span>'+esc(c.email)+'</span></a>':'';
-          const contacts=phone||email?'<div class="mi-travel-crew-contacts">'+(phone?'<span class="mi-crew-call">'+phone+whatsapp+'</span>':'')+email+'</div>':'';
-          return '<article class="mi-travel-crew'+(offersSeats?' mi-travel-crew--driver':'')+'"><header class="mi-crew-heading"><span class="mi-crew-avatar" aria-hidden="true">'+esc(initials(c.driver))+'</span><div class="mi-crew-who"><h4>'+esc(c.driver)+'</h4>'+together+'</div>'+badge+'</header>'+(offersSeats?'<div class="mi-crew-body">'+occupancy+details+passengers+'</div>':'')+contacts+'</article>';
-        };
-        const cars=data.crews.filter(crew=>!Array.isArray(crew.independent)&&!Array.isArray(crew.waiting));
-        const waiting=data.crews.filter(crew=>Array.isArray(crew.waiting));
-        const groups=[
-          ['Auto che offrono posti',cars.filter(crew=>Number(crew.seats)>0)],
-          ['In attesa di un passaggio necessario per partecipare',waiting.filter(group=>group.required)],
-          ['In attesa di un passaggio facoltativo',waiting.filter(group=>!group.required)],
-          ['Auto senza posti offerti',cars.filter(crew=>!(Number(crew.seats)>0))],
-          ['Si organizzano diversamente',data.crews.filter(crew=>Array.isArray(crew.independent))]
-        ];
-        results.innerHTML=groups.filter(([,crews])=>crews.length).map(([title,crews])=>
-          '<section class="mi-crew-section"><h3>'+title+'</h3><div class="mi-crew-grid">'+crews.map(renderCrew).join('')+'</div></section>'
-        ).join('');
-        status.textContent=data.crews.length?'':'Nessun trasferimento disponibile al momento.';
-      }catch(error){if(ticket===sequence&&panel.open&&isCurrent())status.textContent='Equipaggi non disponibili. '+error.message;}
-      finally{if(ticket===sequence){refresh.disabled=false;body.removeAttribute('aria-busy');}}
-    };
-    panel.addEventListener('toggle',()=>{
-      body.hidden=!panel.open;
-      if(panel.open)update();
-      else{++sequence;results.replaceChildren();status.textContent='';refresh.disabled=false;body.removeAttribute('aria-busy');}
-    });
-    refresh.addEventListener('click',update);
-    return panel;
+  const crewScript=document.currentScript?.src;
+  function createTravelCrewsPanel(load,esc,isCurrent,save){
+    const panel=document.createElement('details');
+    panel.className='mi-travel-crews';
+    panel.innerHTML='<summary><span aria-hidden="true">🚗</span> Equipaggi e passaggi auto</summary><p role="status"></p>';
+    let loading=false;
+    const open=async()=>{if(!panel.open||loading)return;loading=true;
+      try{const url=new URL('crew-board.js',crewScript);url.search=new URL(crewScript).search;
+        if(!document.querySelector('link[data-mi-crews]')){const css=document.createElement('link');css.rel='stylesheet';css.href=url.href.replace('crew-board.js','crew-board.css');css.dataset.miCrews='';document.head.append(css);}
+        await import(url.href);if(!panel.open||!isCurrent())return;panel.removeEventListener('toggle',open);globalThis.MIMountCrews(panel,load,save,esc,isCurrent);
+      }catch(e){panel.querySelector('p').textContent='Equipaggi non disponibili. Chiudi e riapri per riprovare.';}finally{loading=false;}
+    };panel.addEventListener('toggle',open);return panel;
   }
   const registrationSortOptions=[['name','Cognome','A–Z'],['created_at','Data iscrizione','Più recenti prima']];
   const registrationSortStorageKey='mi-registration-sort';
@@ -478,7 +413,7 @@
         content.innerHTML=`<section class="mi-management-summary" aria-label="Riepilogo evento"><h3>Riepilogo</h3><div class="mi-management-summary-cards">${summaryCards}</div></section><p data-new-registration><a class="mi-primary mi-new-registration" href="${esc(data.registration_url||'#')}" target="_blank" rel="noopener">Inserisci nuova iscrizione</a></p><label>Cerca nome o codice <input type="search" data-query></label><button data-clear-query>Cancella ricerca</button><div data-list></div>`;
         if(hasTravelOverview){
           const selectedEvent=event;
-          const panel=createTravelCrewsPanel(()=>request('travel_crews',{event_id:selectedEvent}),esc,()=>ticket===generation&&event===selectedEvent);
+          const panel=createTravelCrewsPanel(()=>request('travel_crews',{event_id:selectedEvent}),esc,()=>ticket===generation&&event===selectedEvent,data=>request('travel_move',{...data,event_id:selectedEvent}));
           content.querySelector('.mi-management-summary').after(panel);
         }
         const newRegistration=content.querySelector('[data-new-registration]');

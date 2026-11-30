@@ -33,9 +33,17 @@ final class MI_Portal_Management {
 		if ( ! $event_id || ! MI_Access::can_access_event( $event_id ) ) wp_send_json_error( array( 'message' => 'Evento non accessibile.' ), 403 );
 		if ( 'travel_crews' === $operation ) {
 			if ( ! class_exists( 'MI_Travel' ) || ! MI_Travel::config( $event_id )['enabled'] ) wp_send_json_error( array( 'message' => 'Passaggi auto non attivi per questo evento.' ), 400 );
-			try { $crews = MI_Travel::management_crews( $event_id ); }
+			if ( ! class_exists( 'MI_Travel_Crews', false ) ) require_once __DIR__ . '/class-mi-travel-crews.php';
+			try { $board = MI_Travel_Crews::management_board( $event_id ); }
 			catch ( Throwable $error ) { wp_send_json_error( array( 'message' => 'Equipaggi non disponibili. Riprova tra poco.' ), 503 ); }
-			wp_send_json_success( array( 'crews' => $crews ) );
+			if ( is_wp_error( $board ) ) wp_send_json_error( array( 'message' => $board->get_error_message() ), 503 );
+			wp_send_json_success( $board );
+		}
+		if ( 'travel_move' === $operation ) {
+			if ( ! class_exists( 'MI_Travel_Crews', false ) ) require_once __DIR__ . '/class-mi-travel-crews.php';
+			$result = MI_Travel_Crews::save_crews( $event_id, json_decode( wp_unslash( $_POST['data'] ?? 'null' ), true ), sanitize_text_field( wp_unslash( $_POST['version'] ?? '' ) ), sanitize_text_field( wp_unslash( $_POST['request_id'] ?? '' ) ) );
+			if ( is_wp_error( $result ) ) { $data = $result->get_error_data(); wp_send_json_error( array( 'message' => $result->get_error_message() ), (int) ( $data['status'] ?? 503 ) ); }
+			wp_send_json_success( $result );
 		}
 		if ( 'open_sheet' === $operation ) {
 			$result = MI_Sheet_Open::step( $event_id, sanitize_text_field( wp_unslash( $_POST['token'] ?? '' ) ) );
