@@ -50,9 +50,7 @@
           const details=offersSeats&&(departureText||price)?'<dl class="mi-crew-details">'+(departureText?'<div class="mi-crew-detail"><dt>Partenza</dt><dd>'+departureText+'</dd></div>':'')+price+'</dl>':'';
           const person=(item,kind)=>{
             const id=Number(item.participant_id);
-            const destinations=cars.filter(other=>other.editable&&other.driver_id!==c.driver_id);
-            const actions=item.movable&&destinations.length?'<details class="mi-crew-actions"><summary aria-label="Sposta '+esc(item.name)+' in…">⋯</summary><div><strong>Sposta in…</strong>'+destinations.map(other=>'<button type="button" data-move-to="'+Number(other.driver_id)+'">'+esc(other.driver)+'</button>').join('')+'</div></details>':'';
-            return '<li data-person="'+id+'" draggable="'+!!item.movable+'" class="mi-crew-chip mi-crew-chip--'+kind+'"><i aria-hidden="true">'+esc(initials(item.name))+'</i><span class="mi-person-name">'+esc(item.name)+'</span><small>'+(kind==='ok'?'confermato':'in attesa')+'</small>'+actions+'</li>';
+            return '<li data-person="'+id+'" draggable="'+!!item.movable+'" '+(item.movable?'tabindex="0" aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'class="mi-crew-chip mi-crew-chip--'+kind+'"><i aria-hidden="true">'+esc(initials(item.name))+'</i><span class="mi-person-name">'+esc(item.name)+'</span><small>'+(kind==='ok'?'confermato':'in attesa')+'</small></li>';
           };
           const passengerItems=confirmed.map(item=>person(item,'ok')).concat(waiting.map(item=>person(item,'wait'))).join('');
           const passengers=offersSeats?'<div class="mi-crew-passengers"><h5>Passeggeri</h5>'+(passengerItems?'<ul>'+passengerItems+'</ul>':'<p>Nessun passeggero assegnato.</p>')+'</div>':'';
@@ -101,17 +99,10 @@
       if(panel.open){if(draft.size)draw();else update();}
       else{++sequence;results.replaceChildren();status.textContent='';refresh.disabled=false;body.removeAttribute('aria-busy');}
     });
-    results.onclick=e=>{
-      const option=e.target.closest('[data-move-to]');
-      if(!option)return;
-      const id=Number(option.closest('[data-person]').dataset.person);
-      stage(id,Number(option.dataset.moveTo));
-      results.querySelector('[data-person="'+id+'"] summary')?.focus();
-    };
     let dragged=0;
     results.ondragstart=e=>{
       const tile=e.target.closest('[draggable=true]');
-      if(!tile||pending||touch||e.target.closest('.mi-crew-actions')){e.preventDefault();return;}
+      if(!tile||pending||touch){e.preventDefault();return;}
       dragged=Number(tile.dataset.person);
       e.dataTransfer.effectAllowed='move';
       e.dataTransfer.setData('text/plain',String(dragged));
@@ -130,9 +121,9 @@
     }
     results.addEventListener('pointerdown',e=>{
       const person=e.target.closest('[draggable=true]');
-      if(e.pointerType==='mouse'||!person||e.target.closest('.mi-crew-actions')||pending||touch||e.button!==0)return;
+      if(e.pointerType==='mouse'||!person||pending||touch||e.button!==0)return;
       e.preventDefault();dragged=Number(person.dataset.person);
-      const preview=person.cloneNode(true);preview.removeAttribute('data-person');preview.querySelector('.mi-crew-actions')?.remove();preview.classList.add('mi-crew-preview');
+      const preview=person.cloneNode(true);preview.removeAttribute('data-person');preview.classList.add('mi-crew-preview');
       preview.style.width=person.getBoundingClientRect().width+'px';
       document.body.append(preview);preview.style.left=e.clientX+'px';preview.style.top=e.clientY+'px';
       person.classList.add('mi-drag-source');
@@ -150,7 +141,24 @@
       stopTouch();if(valid)stage(id,Number(card.dataset.car));
     });
     results.addEventListener('lostpointercapture',e=>{if(touch?.id===e.pointerId)stopTouch();});
-    results.addEventListener('keydown',e=>{if(e.key==='Escape')stopTouch();});
+    results.addEventListener('keydown',e=>{
+      const tile=e.target.closest('[draggable=true]');
+      if(e.key==='Escape'){stopTouch();return;}
+      if(!tile||pending||touch)return;
+      const id=Number(tile.dataset.person);
+      if(e.key==='Enter'&&dragged===id&&marked){
+        e.preventDefault();const to=Number(marked.dataset.car);stopTouch();stage(id,to);
+        results.querySelector('[data-person="'+id+'"]')?.focus();return;
+      }
+      if(!['ArrowRight','ArrowLeft'].includes(e.key))return;
+      e.preventDefault();
+      const cars=Array.from(results.querySelectorAll('[data-car]')).filter(card=>card!==tile.closest('[data-car]')&&baseData.crews.some(c=>c.editable&&c.driver_id===Number(card.dataset.car)));
+      if(!cars.length)return;
+      const current=cars.indexOf(marked),step=e.key==='ArrowRight'?1:-1;
+      const card=cars[current<0?(step>0?0:cars.length-1):(current+step+cars.length)%cars.length];
+      dragged=id;mark(card);status.textContent=card.querySelector('h4').textContent+' · Invio per rilasciare, Esc per annullare.';
+    });
+    results.addEventListener('focusout',()=>{if(!touch&&marked){stopTouch();draw();}});
     const target=e=>{const card=e.target.closest('[data-car]');return card&&baseData.crews.some(c=>c.driver_id===Number(card.dataset.car)&&c.editable)?card:null;};
     results.ondragover=e=>{if(mark(e.target.closest('[data-car]')))e.preventDefault();};
     results.ondragleave=e=>e.target.closest('[data-car]')?.classList.remove('mi-drop');

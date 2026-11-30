@@ -8,7 +8,7 @@ La tabella InnoDB definita in `class-mi-travel.php:23` associa ciascun partecipa
 
 ## b) Esperienza della segreteria
 
-Ogni auto mostra conducente, disponibilità e passeggeri. Si trascina una tessera con il mouse, si trascina la stessa tessera con il dito su touch, oppure si apre «⋯» e si sceglie «Sposta in…» anche da tastiera. Durante il trascinamento l’area di rilascio viene evidenziata. Il rilascio prepara la bozza. Si possono annullare più modifiche o completare uno scambio fra auto piene. Il riepilogo elenca nominativi, auto di origine e destinazione e dettagli del viaggio. «Salva spostamenti» apre la conferma. Il ripristino dopo il salvataggio prepara una nuova operazione da confermare.
+Ogni auto mostra conducente, disponibilità e passeggeri. Si trascina una tessera con il mouse, si trascina la stessa tessera con il dito su touch, oppure si usano le frecce dalla tessera e si conferma con Invio. Durante il trascinamento l’area di rilascio viene evidenziata. Il rilascio prepara la bozza. Si possono annullare più modifiche o completare uno scambio fra auto piene. Il riepilogo elenca nominativi, auto di origine e destinazione e dettagli del viaggio. «Salva spostamenti» apre la conferma. Il ripristino dopo il salvataggio prepara una nuova operazione da confermare.
 
 ## c) Regole di assegnazione
 
@@ -36,7 +36,7 @@ Il pannello carica JavaScript, CSS e dati all’apertura. Lo spostamento marca l
 
 ## i) Verifica
 
-`wordpress-plugin/tests/travel.php` esercita assegnazioni multiple, capienza, concorrenza sull’ultimo posto, scambi, rollback, replay, versione obsoleta e accettazione della proposta aggiornata dal collegamento personale. `tools/test-crew-board-browser.cjs` esercita trascinamento, menu, annullamento e conferma in WebKit. Per il collaudo sul sito usare due sessioni di segreteria e recapiti di prova, verificare la ricezione effettiva delle email, il foglio sincronizzato e il gesto su dispositivo fisico.
+`wordpress-plugin/tests/travel.php` esercita assegnazioni multiple, capienza, concorrenza sull’ultimo posto, scambi, rollback, replay, versione obsoleta e accettazione della proposta aggiornata dal collegamento personale. `tools/test-crew-board-browser.cjs` esercita trascinamento, tastiera, annullamento e conferma in WebKit. Per il collaudo sul sito usare due sessioni di segreteria e recapiti di prova, verificare la ricezione effettiva delle email, il foglio sincronizzato e il gesto su dispositivo fisico.
 
 ## j) Rischi, alternative e sforzo
 
@@ -47,7 +47,7 @@ Una bozza resta nella pagina corrente e si perde abbandonandola. Un esito di spe
 - `wordpress-plugin/modulo-iscrizioni/includes/class-mi-travel.php`, `class-mi-travel-crews.php` e `class-mi-portal-management.php` nella stessa directory.
 - `wordpress-plugin/modulo-iscrizioni/assets/portal-management.js`, `crew-board.js`, `crew-board.css` e le relative copie di distribuzione in `assets/min/`.
 - `wordpress-plugin/modulo-iscrizioni/modulo-iscrizioni.php`, `wordpress-plugin/tests/travel.php`, `tools/test-crew-board-browser.cjs`.
-- `docs/rilascio-3.27.159.md`, `docs/distribuzioni-conservate.md`, `tools/package-3.27.159.ps1` e i pacchetti con checksum in `dist/`.
+- `docs/rilascio-3.27.160.md`, `docs/distribuzioni-conservate.md`, `tools/package-3.27.160.ps1` e i pacchetti con checksum in `dist/`.
 
 ## Domande aperte
 
