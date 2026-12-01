@@ -109,7 +109,7 @@
             :available>0?'<span class="mi-crew-seats has-space">'+count(available,'posto libero','posti liberi')+'</span>'
             :'<span class="mi-crew-seats is-full">Nessun posto libero</span>';
           const together=companions.length?'<p class="mi-crew-together">Insieme con <strong>'+companions.map(person=>esc(person.name)).join(', ')+'</strong></p>':'';
-          const bookingQuantity=Math.max(1,Number(c.booking_quantity)||1),totalPlaces=bookingQuantity+seats;
+          const bookingQuantity=1+companions.length,totalPlaces=bookingQuantity+seats;
           const occupancy=offersSeats?'<div class="mi-crew-occupancy"><small>'+count(totalPlaces,'posto','posti')+': '+bookingQuantity+' prenot.'+(assigned?' + '+assigned+' assegn.':'')+(reserved?' · '+count(reserved,'in attesa di risposta','in attesa di risposta'):'')+'</small></div>':'';
           const price=offersSeats&&Number(c.price_cents)>0?'<div class="mi-crew-detail"><dt>Contributo A/R a persona</dt><dd class="mi-crew-price">'+esc(new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(c.price_cents)/100))+'</dd></div>':'';
           const departure=[c.origin,c.departure].map(value=>String(value??'').trim())

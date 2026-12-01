@@ -191,7 +191,7 @@ final class MI_Modello_Email {
 			'preheader' => 'L’iscrizione è stata registrata. Di seguito il riepilogo e le prossime indicazioni.',
 			'html'      => '<p style="margin:0 0 16px;">Buongiorno {{sottoscrittore.nome_completo}}.</p><p style="margin:0 0 20px;">L’iscrizione a <strong>{{evento.titolo}}</strong> è stata registrata.</p><p style="margin:0 0 20px;"><strong>Quando:</strong> {{evento.data}}<br><strong>Dove:</strong> {{evento.luogo}}<br><strong>Stato:</strong> {{ordine.stato}}<br><strong>Partecipazione:</strong> {{ordine.riepilogo}}</p><p style="margin:0 0 20px;"><strong>Situazione economica:</strong><br>{{ordine.riepilogo_economico}}</p><p style="margin:0 0 20px;"><strong>Indicazioni per il pagamento:</strong><br>{{pagamento.istruzioni}}<br><strong>Scadenza:</strong> {{pagamento.scadenza}}<br><strong>Causale:</strong> {{pagamento.causale}}</p>',
 			'text'      => "Buongiorno {{sottoscrittore.nome_completo}}.\n\nL’iscrizione a {{evento.titolo}} è stata registrata.\n\nQuando: {{evento.data}}\nDove: {{evento.luogo}}\nStato: {{ordine.stato}}\nPartecipazione: {{ordine.riepilogo}}\n\nSituazione economica: {{ordine.riepilogo_economico}}\nIndicazioni per il pagamento: {{pagamento.istruzioni}}\nScadenza: {{pagamento.scadenza}}\nCausale: {{pagamento.causale}}",
-			'footer'    => 'A presto!',
+			'footer'    => '',
 		);
 		$saved = get_post_meta( $event_id, '_mi_email_template', true );
 		$settings = self::aggiorna_segnaposto( array_merge( $defaults, is_array( $saved ) ? $saved : array() ) );
@@ -254,7 +254,7 @@ final class MI_Modello_Email {
 				'Se non rispondi entro il termine' => 'Se non si risponde entro il termine',
 				'Non effettuare pagamenti prima di aver accettato.' => 'Il pagamento potrà essere effettuato soltanto dopo l’accettazione.',
 				'Accetta o rinuncia entro ' => 'Accettazione o rinuncia entro ',
-				'Rispondi alla proposta' => 'Risposta alla proposta',
+				'Rispondi alla proposta' => 'Rispondi alla proposta',
 				'Scegli chi partecipa oppure attendi due posti insieme entro ' => 'Scelta del partecipante o attesa di due posti insieme entro ',
 				'si è liberato 1 dei 2 posti che hai richiesto.' => 'si è liberato 1 dei 2 posti richiesti.',
 				'Se vuoi accettare il posto, scegli chi parteciperà.' => 'Per accettare il posto è necessario scegliere chi parteciperà.',
@@ -508,13 +508,17 @@ final class MI_Modello_Email {
 		$snapshot['oggetto'] = ( $single ? 'Si è liberato un posto — ' : 'Si sono liberati i posti richiesti — ' ) . $title;
 		$payment_note = ! empty( $values['_payment_expected'] ) ? 'Il pagamento potrà essere effettuato soltanto dopo l’accettazione.' : '';
 		$snapshot['preheader'] = 'Accettazione o rinuncia entro ' . $expires_label . '.';
-		$snapshot['html'] = '<p>Buongiorno ' . esc_html( $name ) . '.</p><p>' . esc_html( $availability ) . '<strong>' . esc_html( $title ) . '</strong>.</p><p>' . esc_html( $reservation ) . '<strong>' . esc_html( $expires_label ) . '</strong>.</p><p>Basta aprire il collegamento e scegliere <strong>Accetta il posto</strong> oppure <strong>Rinuncia</strong>. Se non si risponde entro il termine, la proposta scadrà e ' . esc_html( $expiry ) . ' alla richiesta successiva.</p>' . ( $payment_note ? '<p>' . esc_html( $payment_note ) . '</p>' : '' );
-		$snapshot['testo'] = "Buongiorno {$name}.\n\n{$availability}{$title}. {$reservation}{$expires_label}.\n\nBasta aprire il collegamento e scegliere Accetta il posto oppure Rinuncia. Se non si risponde entro il termine, la proposta scadrà e {$expiry} alla richiesta successiva." . ( $payment_note ? "\n\n" . $payment_note : '' );
+
+		$snapshot['html'] = '<p>Buongiorno ' . esc_html( $name ) . '.</p><p>' . esc_html( $availability ) . '<strong>' . esc_html( $title ) . '</strong>. ' . esc_html( $reservation ) . '<strong>' . esc_html( $expires_label ) . '</strong>.</p><p>' . self::pulsante_email( 'Rispondi alla proposta', $offer_url ) . '</p><p>Nel collegamento è possibile scegliere <strong>Accetta il posto</strong> oppure <strong>Rinuncia</strong>. Scaduto il termine, ' . esc_html( $expiry ) . ' alla richiesta successiva.</p>' . ( $payment_note ? '<p>' . esc_html( $payment_note ) . '</p>' : '' );
+		$snapshot['testo'] = "Buongiorno {$name}.\n\n{$availability}{$title}. {$reservation}{$expires_label}.\n\nRispondi alla proposta: {$offer_url}\n\nNel collegamento è possibile scegliere Accetta il posto oppure Rinuncia. Scaduto il termine, {$expiry} alla richiesta successiva." . ( $payment_note ? "\n\n" . $payment_note : '' );
+		$snapshot['inline_action'] = true;
 		$snapshot['identificativo'] = array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' );
 		$snapshot['gestione_partecipanti'] = array();
 		$snapshot['status_url'] = '';
 		$snapshot['action_url'] = esc_url_raw( (string) $offer_url );
-		$snapshot['action_label'] = 'Risposta alla proposta';
+		$snapshot['action_label'] = 'Rispondi alla proposta';
+		$snapshot['chiusura_sobria'] = true;
+		if ( 'A presto!' === $snapshot['footer'] ) $snapshot['footer'] = '';
 		return $snapshot;
 	}
 
@@ -549,11 +553,12 @@ final class MI_Modello_Email {
 			if ( isset( $buttons[$index] ) ) {
 				list( $action, $label ) = $buttons[$index];
 				$url = add_query_arg( 'mi_offer_choice', $action, $offer_url );
-				$html .= '<p><a style="display:inline-block;padding:12px 16px;background:#151b38;color:#fff;border-radius:8px" href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a></p>';
+				$html .= '<p>' . self::pulsante_email( $label, $url ) . '</p>';
 				$text[] = $label . ': ' . $url;
 			}
 		}
 		$mail['html'] = $html;
+		unset( $mail['inline_action'] );
 		$mail['testo'] = implode( "\n\n", $text );
 		unset( $mail['action_url'], $mail['action_label'] );
 		return $mail;
@@ -592,6 +597,7 @@ final class MI_Modello_Email {
 
 	public static function default_communication_message( $template_type ) {
 		$defaults = array(
+			'TRAVEL_DRIVER_SUMMARY' => 'Grazie per i posti messi a disposizione in auto per {{evento.titolo}}. Di seguito il riepilogo delle persone che viaggeranno con ciascun conducente. Per eventuali variazioni è possibile consultare la scheda di viaggio.',
 			'SIMILAR_EVENTS_INVITE' => "Buongiorno,\n\nin fase di prenotazione per {{evento.titolo}} è stato espresso il desiderio di ricevere notizie su eventi simili. Ci fa quindi piacere segnalare [nuova iniziativa o rassegna].\n\nIl prossimo appuntamento sarà [giorno e data] alle ore [ora], presso [luogo], con [titolo o breve descrizione].\n\nA presto!",
 			'PRE_DEPARTURE_REMINDER' => 'L’evento si avvicina. Si raccomanda di leggere con attenzione le indicazioni aggiornate riportate di seguito. Per chiarimenti è possibile contattare l’organizzazione.',
 			'PARTICIPATION_CANCELLATION_REMINDER' => "I posti disponibili per l’iniziativa stanno per esaurirsi.\n\nSe qualcuno non potrà partecipare, si chiede cortesemente di **annullare la relativa iscrizione** tramite il **collegamento personale riportato qui sotto**. Sarà così possibile offrire il posto a chi è in lista d’attesa.\n\nGrazie per la collaborazione.",
@@ -602,6 +608,7 @@ final class MI_Modello_Email {
 	}
 
 	public static function default_communication_help( $template_type ) {
+		if ( 'TRAVEL_DRIVER_SUMMARY' === $template_type ) return 'Destinato solo alle prenotazioni con conducenti che offrono posti. Il riepilogo di accompagnatori, passeggeri confermati e proposte in attesa è aggiunto automaticamente dai dati del viaggio. Il testo introduttivo è modificabile; la prova usa dati dimostrativi.';
 		if ( 'SIMILAR_EVENTS_INVITE' === $template_type ) return 'Completa i dettagli tra parentesi quadre. Il nome dell’evento selezionato sostituisce {{evento.titolo}}. Per una locandina online puoi aggiungere [Consulta la locandina](https://…).';
 		if ( 'BALANCE_REMINDER' === strtoupper( (string) $template_type ) ) return 'Il saldo, la scadenza e la causale vengono compilati per ciascun destinatario. Puoi modificare il testo e conservare i segnaposto {{evento.titolo}}, {{pagamento.saldo}}, {{pagamento.scadenza}} e {{pagamento.causale}}. Il pulsante di riepilogo viene aggiunto automaticamente.';
 		if ( 'PARTICIPATION_CANCELLATION_REMINDER' === strtoupper( (string) $template_type ) ) return 'Il testo è modificabile. I collegamenti personali per annullare le singole partecipazioni vengono aggiunti automaticamente nell’invio operativo.';
@@ -650,6 +657,14 @@ final class MI_Modello_Email {
 				return $name && $url ? array( 'nome' => $name, 'url' => $url ) : null;
 			}, (array) $participant_management ) ) );
 			$snapshot['status_url'] = '';
+		} elseif ( 'TRAVEL_DRIVER_SUMMARY' === $template_type ) {
+			$clean_message = self::renderizza( trim( $message ) ?: self::default_communication_message( $template_type ), $values );
+			$snapshot['oggetto'] = 'Riepilogo dei passaggi condivisi — ' . $event_title;
+			$snapshot['titolo'] = 'Riepilogo dei passaggi condivisi';
+			$snapshot['preheader'] = 'Accompagnatori, passeggeri e partenza per il viaggio in auto.';
+			$snapshot['html'] = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p>' . self::formatta_comunicazione( $clean_message );
+			$snapshot['testo'] = 'Buongiorno ' . $buyer_name . ".\n\n" . $clean_message;
+			$snapshot['status_url'] = '';
 		} elseif ( 'SIMILAR_EVENTS_INVITE' === $template_type ) {
 			$body = self::renderizza( trim( $message ) ?: self::default_communication_message( $template_type ), $values );
 			$snapshot['oggetto'] = 'Un nuovo appuntamento dopo ' . $event_title;
@@ -667,10 +682,12 @@ final class MI_Modello_Email {
 			$snapshot['html'] = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p><p>Si comunica che <strong>' . esc_html( $event_title ) . '</strong> è stato annullato.</p>' . ( $clean_message ? '<p><strong>Motivo comunicato:</strong><br>' . nl2br( esc_html( $clean_message ) ) . '</p>' : '' ) . '<p>' . esc_html( $follow_up ) . '</p>';
 			$snapshot['testo'] = "Buongiorno {$buyer_name}.\n\nL’evento {$event_title} è stato annullato." . ( $clean_message ? "\n\nMotivo comunicato:\n{$clean_message}" : '' ) . "\n\n" . $follow_up;
 			$contact = MI_Spedizione_Email::destinatario_evento( $event_id );
-			$snapshot['html'] .= '<p>Per maggiori informazioni, scrivere a <a href="mailto:' . esc_attr( $contact ) . '">' . esc_html( $contact ) . '</a>.</p>';
-			$snapshot['testo'] .= "\n\nPer maggiori informazioni, scrivere a: {$contact}.";
+
+
 			$snapshot['identita_email']['indirizzo_risposte'] = $contact;
 			$snapshot['titolo'] = 'Evento annullato';
+			$snapshot['chiusura_sobria'] = true;
+			$snapshot['footer'] = '';
 			$snapshot['status_url'] = '';
 		} elseif ( in_array( $template_type, array( 'DEPOSIT_REMINDER', 'BALANCE_REMINDER' ), true ) ) {
 			$is_deposit = 'DEPOSIT_REMINDER' === $template_type;
@@ -732,11 +749,11 @@ final class MI_Modello_Email {
 		$status = sanitize_text_field( (string) ( $values['{{ordine.stato}}'] ?? '' ) );
 		$quantity = absint( $values['{{ordine.partecipanti}}'] ?? 0 );
 		$subject = 'Nuova prenotazione — ' . $event_title;
-		$body = '<p>È stata registrata una nuova prenotazione per <strong>' . esc_html( $event_title ) . '</strong>.</p><p><strong>Prenotazione a nome di:</strong> ' . esc_html( $buyer_name ) . '<br><strong>Stato:</strong> ' . esc_html( $status ) . '<br><strong>Partecipanti:</strong> ' . $quantity . '</p>';
+		$body = '<p><strong>' . esc_html( $buyer_name ) . '</strong></p><table style="width:100%;border-collapse:collapse;"><tr><td style="padding:9px 0;border-bottom:1px solid #e0e5e9;">Stato</td><td style="padding:9px 0;border-bottom:1px solid #e0e5e9;text-align:right;"><strong>' . esc_html( $status ) . '</strong></td></tr><tr><td style="padding:9px 0;border-bottom:1px solid #e0e5e9;">Partecipanti</td><td style="padding:9px 0;border-bottom:1px solid #e0e5e9;text-align:right;"><strong>' . $quantity . '</strong></td></tr></table>';
 		$text = "È stata registrata una nuova prenotazione per {$event_title}.\n\nPrenotazione a nome di: {$buyer_name}\nStato: {$status}\nPartecipanti: {$quantity}";
 		$actions = array();
 		if ( absint( $registration_id ) && class_exists( 'MI_Portal_Management' ) ) {
-			$actions[] = array( 'label' => 'Dettagli della prenotazione', 'url' => MI_Portal_Management::url( $event_id, $order_code ) );
+			$actions[] = array( 'label' => 'Apri la prenotazione', 'url' => MI_Portal_Management::url( $event_id, $order_code ) );
 			$actions[] = array( 'label' => 'Elenco iscritti', 'url' => MI_Portal_Management::url( $event_id ) );
 		}
 		return self::crea_istantanea_istituzionale( $event_id, $subject, 'Una nuova prenotazione è stata registrata.', $body, $text, $actions );
@@ -750,9 +767,9 @@ final class MI_Modello_Email {
 		$contact = sanitize_email( (string) ( self::stile_risolto( $event_id )['contact_email'] ?? self::EMAIL_SEGRETERIA ) );
 		if ( ! is_email( $contact ) ) $contact = self::EMAIL_SEGRETERIA;
 		$subject = 'Iscrizione annullata — ' . $event_title;
-		$body = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p><p>Si comunica che l’iscrizione a <strong>' . esc_html( $event_title ) . '</strong> è stata annullata dalla segreteria.</p><p>Per chiarimenti è possibile contattare la segreteria scrivendo a <a href="mailto:' . esc_attr( $contact ) . '">' . esc_html( $contact ) . '</a>.</p>';
-		$text = "Buongiorno {$buyer_name}.\n\nSi comunica che l’iscrizione a {$event_title} è stata annullata dalla segreteria.\n\nPer chiarimenti è possibile contattare la segreteria scrivendo a {$contact}.";
-		$snapshot = self::crea_istantanea_istituzionale( $event_id, $subject, 'La segreteria ha annullato l’iscrizione.', $body, $text );
+		$body = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p><p>Si comunica che l’iscrizione a <strong>' . esc_html( $event_title ) . '</strong> è stata annullata dalla segreteria.</p>';
+		$text = "Buongiorno {$buyer_name}.\n\nSi comunica che l’iscrizione a {$event_title} è stata annullata dalla segreteria.";
+		$snapshot = self::crea_istantanea_istituzionale( $event_id, $subject, 'La segreteria ha annullato l’iscrizione.', $body, $text, array(), true );
 		$snapshot['identita_email']['indirizzo_risposte'] = $contact;
 		$style = self::stile_risolto( $event_id );
 		$snapshot['identita_email']['nome_mittente'] = $style['identity_name'];
@@ -786,7 +803,7 @@ final class MI_Modello_Email {
 			$body .= '<p>' . esc_html( $reason ) . '</p>';
 			$text .= "\n\n" . $reason;
 		}
-		$snapshot = self::crea_istantanea_istituzionale( $event_id, 'Partecipazione annullata — ' . $event_title, 'Conferma della cancellazione della partecipazione.', $body, $text );
+		$snapshot = self::crea_istantanea_istituzionale( $event_id, 'Partecipazione annullata — ' . $event_title, 'Conferma della cancellazione della partecipazione.', $body, $text, array(), true );
 		$style = self::stile_risolto( $event_id );
 		$snapshot['identita_email']['nome_mittente'] = $style['identity_name'];
 		$snapshot['identita_email']['indirizzo_mittente'] = $style['sender_email'] ?? self::EMAIL_SEGRETERIA;
@@ -811,7 +828,6 @@ final class MI_Modello_Email {
 		}
 		$snapshot = self::crea_istantanea_istituzionale( $event_id, $subject, '', $body, $text );
 		$snapshot['titolo'] = 'Partecipazione annullata — ' . $event_title;
-		unset( $snapshot['evento']['titolo'] );
 		return $snapshot;
 	}
 
@@ -822,15 +838,13 @@ final class MI_Modello_Email {
 		$place = sanitize_text_field( get_post_meta( $event_id, '_mi_event_location', true ) ) ?: 'Da definire';
 		$body = '<p><strong>Data di inizio:</strong> ' . esc_html( $date ) . '<br><strong>Luogo:</strong> ' . esc_html( $place ) . '</p>';
 		$snapshot = self::crea_istantanea_istituzionale( $event_id, $subject, $subject, $body, "Data di inizio: {$date}\nLuogo: {$place}", array( array( 'label' => 'Pagina dell’evento', 'url' => MI_Shortcode::url_iscrizione( $event_id ) ), array( 'label' => 'Gestione iscrizioni', 'url' => MI_Portal_Management::url( $event_id ) ) ) );
-		$style = self::stile_risolto( $event_id );
-		$snapshot['publication_assets'] = array( 'logo' => $style['logo_url'] ?? '', 'banner' => $style['banner_url'] ?? '', 'alt' => $style['identity_name'] ?? '' );
 		return $snapshot;
 	}
 
 	/** Le notifiche alla parrocchia non devono mai ereditare asset o colori dell'evento. */
-	public static function crea_istantanea_istituzionale( $event_id, $subject, $preheader, $body_html, $body_text, $actions = array() ) {
+	public static function crea_istantanea_istituzionale( $event_id, $subject, $preheader, $body_html, $body_text, $actions = array(), $participant = false ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
-		return array(
+		$snapshot = array(
 			'attivo' => true,
 			'layout' => 'INSTITUTIONAL',
 			'oggetto' => sanitize_text_field( $subject ),
@@ -847,6 +861,15 @@ final class MI_Modello_Email {
 			'identita_email' => array( 'nome_mittente' => self::NOME_SEGRETERIA, 'indirizzo_mittente' => self::EMAIL_SEGRETERIA, 'indirizzo_risposte' => MI_Spedizione_Email::destinatario_evento( $event_id ) ),
 			'identificativo' => array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' ),
 		);
+		if ( $participant ) {
+			$base = self::crea_istantanea( $event_id, array() );
+			$snapshot['layout'] = 'PARTICIPANT_NOTICE';
+			$snapshot['evento'] = $base['evento'];
+			unset( $snapshot['evento']['url'] );
+			$snapshot['identita'] = $base['identita'];
+			$snapshot['identita_email'] = $base['identita_email'];
+		}
+		return $snapshot;
 	}
 
 	public static function valori_ordine( $event, $order_code, $status_label, $quantity, $buyer_name, $economic_summary, $items = array(), $buyer_first_name = '' ) {
@@ -966,7 +989,7 @@ final class MI_Modello_Email {
 		$url = esc_url( $url );
 		if ( ! $url ) return '';
 
-		return '<a class="mi-email-button" href="' . $url . '" style="display:inline-block;padding:12px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;">' . esc_html( $label ) . '</a>';
+		return '<a class="mi-email-button" href="' . $url . '" style="display:inline-block;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;padding:12px 19px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:22px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;">' . esc_html( $label ) . '</a>';
 	}
 
 	private static function affianca_pulsanti_email( $first, $second ) {
@@ -983,23 +1006,24 @@ final class MI_Modello_Email {
 		$email_identity = isset( $istantanea['identita_email'] ) && is_array( $istantanea['identita_email'] ) ? $istantanea['identita_email'] : array();
 		$event = isset( $istantanea['evento'] ) && is_array( $istantanea['evento'] ) ? $istantanea['evento'] : array();
 		$primary = sanitize_hex_color( $identity['primary_color'] ?? '' ) ?: '#151b38';
-		$secondary = sanitize_hex_color( $identity['secondary_color'] ?? '' ) ?: '#337ab7';
 		$primary_text = in_array( $identity['primary_text_color'] ?? '', array( '#ffffff', '#000000' ), true ) ? $identity['primary_text_color'] : self::colore_testo_contrasto( $primary );
-		$secondary_text = in_array( $identity['secondary_text_color'] ?? '', array( '#ffffff', '#000000' ), true ) ? $identity['secondary_text_color'] : self::colore_testo_contrasto( $secondary );
 		$title = sanitize_text_field( (string) ( $event['titolo'] ?? '' ) );
 		$communication_title = sanitize_text_field( (string) ( $istantanea['titolo'] ?? $istantanea['oggetto'] ?? $title ) );
+		$suffix = ' — ' . $title;
+		if ( $title && substr( $communication_title, -strlen( $suffix ) ) === $suffix ) $communication_title = substr( $communication_title, 0, -strlen( $suffix ) );
 		$preheader = ! empty( $istantanea['preheader'] ) ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $istantanea['preheader'] ) . '</div>' : '';
 		$travel_confirmation = ! empty( $istantanea['travel_confirmation_buttons'] ) || ! empty( $istantanea['travel_driver_confirmation'] );
-		$event_button_style = 'display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;';
-		$management_button_style = 'display:inline-block;padding:9px 14px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.3;color:#ffffff;font-weight:700;text-decoration:none;border-radius:8px;';
+		$event_button_style = 'display:inline-block;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;padding:12px 19px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:22px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;';
+		$management_button_style = $event_button_style;
 		$logo = '';
 		if ( ! empty( $identity['logo_url'] ) ) {
 			$logo = '<img src="' . esc_url( $identity['logo_url'] ) . '" alt="' . esc_attr( $identity['logo_alt'] ?: ( $identity['nome_attivita'] ?? '' ) ) . '" width="44" height="44" style="display:block;width:44px;height:44px;border:2px solid #ffffff;border-radius:50%;object-fit:cover;background:#ffffff;">';
 		}
 		$event_banner = ! empty( $event['cover_url'] ) ? '<tr><td background="' . esc_url( $event['cover_url'] ) . '" style="height:210px;background-color:#e4e8ef;background-image:url(\'' . esc_url( $event['cover_url'] ) . '\');background-position:center;background-size:cover;background-repeat:no-repeat;"></td></tr>' : '';
 		$event_url = ! empty( $event['url'] ) ? esc_url( $event['url'] ) : '';
-		$cta_link = $travel_confirmation ? self::pulsante_email( 'Pagina dell’evento', $event['url'] ?? '' ) : '<a href="' . $event_url . '" style="' . esc_attr( $event_button_style ) . '">Pagina dell’evento</a>';
-		$cta = $event_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;margin-bottom:20px;"><tr><td bgcolor="#151b38" style="border-radius:' . ( $travel_confirmation ? '8' : '12' ) . 'px;">' . $cta_link . '</td></tr></table>' : '';
+
+		$cta_link = '<a href="' . $event_url . '" style="display:inline-block;padding:8px 0;color:#294c6a;text-decoration:underline;font-family:Arial,Helvetica,sans-serif;font-size:15px;">Pagina dell’evento</a>';
+		$cta = $event_url ? '<p style="margin-top:20px;">' . $cta_link . '</p>' : '';
 		$reply_to = ! empty( $email_identity['indirizzo_risposte'] ) && is_email( $email_identity['indirizzo_risposte'] ) ? sanitize_email( $email_identity['indirizzo_risposte'] ) : '';
 		$assistance = $reply_to ? '<span style="white-space:nowrap;">Scrivere a:</span> <a href="mailto:' . esc_attr( $reply_to ) . '" style="color:' . esc_attr( $primary ) . ';text-decoration:none;font-weight:700;">' . esc_html( $reply_to ) . '</a>.' : 'È possibile rispondere direttamente a questa email.';
 		$activity_name = sanitize_text_field( (string) ( $identity['nome_attivita'] ?? '' ) );
@@ -1007,7 +1031,7 @@ final class MI_Modello_Email {
 		if ( 0 === strcasecmp( $reply_to, $footer_contact ) ) $footer_contact = '';
 		$body_html = self::rimuovi_frase_riferimenti( $istantanea['html'] ?? '', true );
 		$body = self::uniforma_tipografia_corpo( self::evidenzia_titolo_evento( self::sanitizza_html_email( $body_html ), $title ) );
-		if ( $event_url ) $body = self::firma_pagina_evento( $body, true );
+		
 		$management_html = '';
 		$management_links = array();
 		$management_demo_html = '';
@@ -1032,9 +1056,16 @@ final class MI_Modello_Email {
 		$status_html = ! empty( $istantanea['status_url'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . esc_url( $istantanea['status_url'] ) . '" style="' . esc_attr( $event_button_style ) . '">Stato e saldo</a></td></tr></table>' : '';
 		$action_url = ! empty( $istantanea['action_url'] ) ? esc_url( $istantanea['action_url'] ) : '';
 		$action_label = sanitize_text_field( (string) ( $istantanea['action_label'] ?? 'Collegamento' ) );
-		$action_html = $action_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $action_url . '" style="' . esc_attr( $event_button_style ) . '">' . esc_html( $action_label ) . '</a></td></tr></table>' : '';
-		$buttons_html = ! empty( $istantanea['cancellation_before_event'] ) ? $action_html . $status_html . $management_html . $cta : $action_html . $cta . $status_html . $management_html;
-		$footer = nl2br( self::testo_identita_html( self::chiusura_email( $istantanea, (bool) $event_url ), $identity ) );
+		$action_html = $action_url && empty( $istantanea['inline_action'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $action_url . '" style="' . esc_attr( $event_button_style ) . '">' . esc_html( $action_label ) . '</a></td></tr></table>' : '';
+		$buttons_html = $action_html . $status_html . $management_html . $cta;
+		foreach ( (array) ( $istantanea['azioni'] ?? array() ) as $action ) {
+			$buttons_html .= '<p>' . ( 'Pagina dell’evento' === $action['label'] ? '<a href="' . esc_url( $action['url'] ) . '" style="color:#294c6a;text-decoration:underline;">' . esc_html( $action['label'] ) . '</a>' : self::pulsante_email( $action['label'], $action['url'] ) ) . '</p>';
+		}
+		$closing = self::chiusura_email( $istantanea );
+		$visible_body = html_entity_decode( strip_tags( $body ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		if ( $closing && substr( trim( $visible_body ), -strlen( $closing ) ) === $closing ) $closing = '';
+		if ( preg_match( '~A presto!\s*$~u', trim( $visible_body ) ) && 0 === strpos( $closing, "A presto!\n" ) ) $closing = substr( $closing, strlen( "A presto!\n" ) );
+		$footer = nl2br( self::testo_identita_html( $closing, $identity ) );
 		$code = (string) $codice_html;
 
 		return '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . esc_html( $title ?: 'Comunicazione iscrizione' ) . '</title></head><body style="margin:0;padding:0;background:#f6f8fc;">' . $preheader
@@ -1043,15 +1074,17 @@ final class MI_Modello_Email {
 			. $event_banner . '<tr><td bgcolor="' . esc_attr( $primary ) . '" style="background:' . esc_attr( $primary ) . ';padding:20px;color:' . esc_attr( $primary_text ) . ';font-family:Arial,Helvetica,sans-serif;">'
 			. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>'
 			. ( $logo ? '<td width="60" valign="top" style="width:60px;padding-right:12px;">' . $logo . '</td>' : '' )
-			. '<td valign="top"><div style="font-size:13px;line-height:1.4;opacity:0.9;">' . esc_html( $title ) . '</div>'
-			. '<div style="font-size:24px;font-weight:700;line-height:1.3;margin-top:5px;">' . esc_html( $communication_title ?: 'Comunicazione iscrizione' ) . '</div>'
+			 . '<td valign="top">' . ( ! empty( $identity['nome'] ) ? '<div style="font-size:13px;font-weight:700;line-height:1.4;margin-bottom:16px;">' . self::testo_identita_html( $identity['nome'], $identity ) . '</div>' : '' ) . '<div style="font-size:15px;line-height:1.4;opacity:0.9;">' . esc_html( $title ) . '</div>'
+			. '<div style="font-family:Georgia,serif;font-size:30px;font-weight:400;line-height:1.18;margin-top:5px;">' . esc_html( $communication_title ?: 'Comunicazione iscrizione' ) . '</div>'
 			. ( $activity_name ? '<div style="font-size:13px;line-height:1.4;margin-top:5px;opacity:0.9;">' . esc_html( $activity_name ) . '</div>' : '' )
 			. '</td></tr></table></td></tr><tr><td style="padding:26px 22px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:17px;line-height:1.68;">'
 			. $body . $code . $buttons_html
-			. '<div style="font-family:Arial,Helvetica,sans-serif;color:' . esc_attr( $secondary ) . ';font-size:14px;font-style:italic;font-weight:700;margin-top:18px;text-align:right;">' . $footer . '</div>'
-			. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#eef2ff" style="width:100%;margin-top:20px;background:#eef2ff;border-radius:14px;"><tr><td align="center" style="padding:16px 20px;font-family:Arial,Helvetica,sans-serif;color:#333333;text-align:center;"><div style="font-size:15px;font-weight:700;margin-bottom:8px;">Per assistenza</div><div style="font-size:15px;line-height:1.7;">' . $assistance . '</div></td></tr></table>'
-			. '</td></tr></table>'
-			. '<div style="font-family:Arial,Helvetica,sans-serif;color:#6B7280;font-size:12px;line-height:1.6;margin-top:16px;text-align:center;">' . self::testo_identita_html( $identity['nome'] ?? '', $identity ) . ( ! empty( $identity['dettaglio'] ) ? '<br>' . esc_html( $identity['dettaglio'] ) : '' ) . ( $footer_contact ? '<br><a href="mailto:' . esc_attr( $footer_contact ) . '" style="color:' . esc_attr( $primary ) . ';">' . esc_html( $footer_contact ) . '</a>' : '' ) . '</div>'
+			. '<div style="border-top:1px solid #dbe1e7;margin-top:22px;padding-top:16px;font:14px/1.65 Arial,Helvetica,sans-serif;color:#46556a;">'
+			. ( $footer ? '<strong>' . $footer . '</strong><br>' : '' )
+			. ( ! empty( $identity['dettaglio'] ) ? esc_html( $identity['dettaglio'] ) . '<br>' : '' )
+			. ( $footer_contact ? '<a href="mailto:' . esc_attr( $footer_contact ) . '">' . esc_html( $footer_contact ) . '</a><br>' : '' )
+			. '<span>Per assistenza</span> · ' . $assistance
+			. '</div></td></tr></table>'
 			. '</td></tr></table></body></html>';
 	}
 
@@ -1059,19 +1092,25 @@ final class MI_Modello_Email {
 		$title = sanitize_text_field( (string) ( $snapshot['titolo'] ?? $snapshot['oggetto'] ?? 'Comunicazione di segreteria' ) );
 		$event = sanitize_text_field( (string) ( $snapshot['evento']['titolo'] ?? '' ) );
 		$body = self::uniforma_tipografia_corpo( self::sanitizza_html_email( $snapshot['html'] ?? '' ) );
-		if ( self::ha_azione_pagina_evento( $snapshot ) ) $body = self::firma_pagina_evento( $body, true );
+		
+		$suffix = ' — ' . $event;
+		if ( $event && substr( $title, -strlen( $suffix ) ) === $suffix ) $title = substr( $title, 0, -strlen( $suffix ) );
 		$actions = '';
 		$travel_links = array();
 		$travel_confirmation = ! empty( $snapshot['travel_confirmation_buttons'] );
 		foreach ( (array) ( $snapshot['azioni'] ?? array() ) as $action ) {
 			$url = esc_url( $action['url'] ?? '' ); $label = sanitize_text_field( $action['label'] ?? '' );
+			if ( $url && in_array( $label, array( 'Elenco iscritti', 'Pagina dell’evento' ), true ) ) {
+				$travel_links[] = '<a href="' . $url . '" style="color:#294c6a;text-decoration:underline;">' . esc_html( $label ) . '</a>';
+				continue;
+			}
 			if ( $url && $label ) {
 				if ( $travel_confirmation ) {
 					$travel_links[] = self::pulsante_email( $label, $action['url'] );
 					continue;
 				}
 				if ( $actions ) $actions .= '<td width="12" aria-hidden="true" style="width:12px;font-size:0;">&nbsp;</td>';
-				$actions .= '<td bgcolor="#151b38" align="center" valign="middle" style="border-radius:7px;"><a href="' . $url . '" style="display:inline-block;padding:12px 17px;font-family:Arial,Helvetica,sans-serif;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:700;">' . esc_html( $label ) . '</a></td>';
+				$actions .= '<td bgcolor="#151b38" align="center" valign="middle" style="border-radius:7px;"><a href="' . $url . '" style="display:inline-block;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;padding:12px 19px;font-family:Arial,Helvetica,sans-serif;color:#FFFFFF;text-decoration:none;font-size:16px;line-height:22px;font-weight:700;">' . esc_html( $label ) . '</a></td>';
 			}
 		}
 		if ( $actions ) $actions = '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:14px;"><tr>' . $actions . '</tr></table>';
@@ -1080,43 +1119,46 @@ final class MI_Modello_Email {
 		} else {
 			foreach ( $travel_links as $link ) $actions .= '<div style="margin-top:12px;">' . $link . '</div>';
 		}
-		$assets = $snapshot['publication_assets'] ?? array();
-		$logo = ! empty( $assets['logo'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding-top:12px;"><img src="' . esc_url( $assets['logo'] ) . '" alt="' . esc_attr( $assets['alt'] ?? 'Logo' ) . '" width="64" style="display:block;width:64px;max-width:100%;height:auto;margin-bottom:16px;"></td></tr></table>' : '';
-		$banner = ! empty( $assets['banner'] ) ? '<tr><td><img src="' . esc_url( $assets['banner'] ) . '" alt="' . esc_attr( $event ) . '" width="680" style="display:block;width:100%;max-width:680px;height:auto;border:0;"></td></tr>' : '';
-
+		
 		$preheader = sanitize_text_field( (string) ( $snapshot['preheader'] ?? '' ) );
 		return '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . esc_html( $title ) . '</title></head><body style="margin:0;padding:0;background:#F3F4F6;">'
 			. ( $preheader ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $preheader ) . '</div>' : '' )
-			. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#F3F4F6;"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="680" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:680px;background:#FFFFFF;border:1px solid #D1D5DB;border-radius:10px;overflow:hidden;"><tr><td bgcolor="#E5E7EB" style="padding:22px 24px;border-bottom:1px solid #D1D5DB;"><div style="font-family:Arial,Helvetica,sans-serif;color:#374151;font-size:12px;line-height:1.4;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;">Segreteria parrocchiale · Portale eventi</div>' . $logo . '<h1 style="font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:23px;line-height:1.3;margin:7px 0 0;font-weight:700;">' . esc_html( $title ) . '</h1>' . ( $event ? '<div style="font-family:Arial,Helvetica,sans-serif;color:#4B5563;font-size:14px;line-height:1.5;margin-top:7px;">Evento: ' . esc_html( $event ) . '</div>' : '' ) . '</td></tr>' . $banner . '<tr><td style="padding:24px;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:17px;line-height:1.68;">' . $body . $actions . '</td></tr></table><div style="font-family:Arial,Helvetica,sans-serif;color:#6B7280;font-size:12px;line-height:1.6;margin-top:14px;text-align:center;">Parrocchia di S. Eugenio · Viale delle Belle Arti 10, Roma</div></td></tr></table></body></html>';
+			. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#F3F4F6;"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#FFFFFF;border:1px solid #D1D5DB;border-radius:10px;overflow:hidden;"><tr><td bgcolor="#E5E7EB" style="padding:22px 24px;border-bottom:1px solid #D1D5DB;"><div style="font-family:Arial,Helvetica,sans-serif;color:#374151;font-size:12px;line-height:1.4;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;">Segreteria parrocchiale · Avviso interno</div>' . ( $event ? '<div style="font-family:Arial,Helvetica,sans-serif;color:#4B5563;font-size:14px;line-height:1.5;margin-top:7px;">Evento: ' . esc_html( $event ) . '</div>' : '' ) . '<h1 style="font-family:Arial,Helvetica,sans-serif;color:#111827;font-family:Georgia,serif;font-size:30px;line-height:1.18;margin:7px 0 0;font-weight:400;">' . esc_html( $title ) . '</h1>' . '</td></tr>' . '<tr><td style="padding:24px;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:17px;line-height:1.68;">' . $body . $actions . '</td></tr></table><div style="font-family:Arial,Helvetica,sans-serif;color:#6B7280;font-size:12px;line-height:1.6;margin-top:14px;text-align:center;">Parrocchia di S. Eugenio · Viale delle Belle Arti 10, Roma</div></td></tr></table></body></html>';
 	}
 
 	public static function componi_testo( $istantanea ) {
 		if ( 'INSTITUTIONAL' === ( $istantanea['layout'] ?? '' ) ) {
 			$parts = array( sanitize_text_field( $istantanea['oggetto'] ?? '' ), ! empty( $istantanea['evento']['titolo'] ) ? 'Evento: ' . sanitize_text_field( $istantanea['evento']['titolo'] ) : '', sanitize_textarea_field( $istantanea['testo'] ?? '' ) );
-			if ( self::ha_azione_pagina_evento( $istantanea ) ) $parts[2] = self::firma_pagina_evento( $parts[2], false );
+			
 			foreach ( (array) ( $istantanea['azioni'] ?? array() ) as $action ) if ( ! empty( $action['label'] ) && ! empty( $action['url'] ) ) $parts[] = sanitize_text_field( $action['label'] ) . ': ' . esc_url_raw( $action['url'] );
 			return html_entity_decode( implode( "\n\n", array_filter( $parts ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		}
 		$identity = isset( $istantanea['identita'] ) && is_array( $istantanea['identita'] ) ? $istantanea['identita'] : array();
 		$email_identity = isset( $istantanea['identita_email'] ) && is_array( $istantanea['identita_email'] ) ? $istantanea['identita_email'] : array();
 		$event = isset( $istantanea['evento'] ) && is_array( $istantanea['evento'] ) ? $istantanea['evento'] : array();
+		$action_lines = array();
+		foreach ( (array) ( $istantanea['azioni'] ?? array() ) as $action ) $action_lines[] = sanitize_text_field( $action['label'] ) . ': ' . esc_url_raw( $action['url'] );
 		$management_lines = array();
 		$management_items = (array) ( $istantanea['gestione_partecipanti'] ?? array() );
 		$single_management = 1 === count( $management_items );
 		foreach ( $management_items as $item ) if ( ! empty( $item['nome'] ) && ! empty( $item['url'] ) ) $management_lines[] = ( $single_management ? 'Annullamento dell’iscrizione' : 'Annullamento dell’iscrizione di ' . sanitize_text_field( $item['nome'] ) ) . ': ' . esc_url_raw( $item['url'] );
 		$body = sanitize_textarea_field( self::rimuovi_frase_riferimenti( (string) ( $istantanea['testo'] ?? '' ) ) );
 		$event_url = esc_url_raw( $event['url'] ?? '' );
+		$plain_closing = self::chiusura_email( $istantanea );
+		if ( $plain_closing && substr( trim( $body ), -strlen( $plain_closing ) ) === $plain_closing ) $plain_closing = '';
+		if ( preg_match( '~A presto!\s*$~u', trim( $body ) ) && 0 === strpos( $plain_closing, "A presto!\n" ) ) $plain_closing = substr( $plain_closing, strlen( "A presto!\n" ) );
 		$parts = array_filter( array(
 			sanitize_text_field( (string) ( $event['titolo'] ?? '' ) ),
 			sanitize_text_field( (string) ( $identity['nome_attivita'] ?? '' ) ),
-			$event_url ? self::firma_pagina_evento( $body, false ) : $body,
+			$body,
 			empty( $istantanea['cancellation_before_event'] ) && ! empty( $event['url'] ) ? 'Pagina evento: ' . esc_url_raw( $event['url'] ) : '',
+			implode( "\n", $action_lines ),
 			$management_lines ? implode( "\n", $management_lines ) : '',
 			$management_lines && ! empty( $istantanea['cancellation_demo'] ) ? 'Collegamento dimostrativo: nessuna iscrizione reale verrà modificata.' : '',
 			! empty( $istantanea['cancellation_before_event'] ) && ! empty( $event['url'] ) ? 'Pagina evento: ' . esc_url_raw( $event['url'] ) : '',
 			! empty( $istantanea['status_url'] ) ? 'Stato e saldo: ' . esc_url_raw( $istantanea['status_url'] ) : '',
-			! empty( $istantanea['action_url'] ) ? sanitize_text_field( (string) ( $istantanea['action_label'] ?? 'Collegamento' ) ) . ': ' . esc_url_raw( $istantanea['action_url'] ) : '',
-			self::chiusura_email( $istantanea, (bool) $event_url ),
+			! empty( $istantanea['action_url'] ) && empty( $istantanea['inline_action'] ) ? sanitize_text_field( (string) ( $istantanea['action_label'] ?? 'Collegamento' ) ) . ': ' . esc_url_raw( $istantanea['action_url'] ) : '',
+			$plain_closing,
 			! empty( $email_identity['indirizzo_risposte'] ) ? 'Per assistenza — Scrivere a: ' . sanitize_email( $email_identity['indirizzo_risposte'] ) : 'Per assistenza è possibile rispondere direttamente a questa email.',
 		) );
 		return html_entity_decode( implode( "\n\n", $parts ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
@@ -1129,14 +1171,6 @@ final class MI_Modello_Email {
 		return false;
 	}
 
-	private static function firma_pagina_evento( $body, $html ) {
-		$signature = self::FIRMA_PAGINA_EVENTO;
-		$visible = trim( strip_tags( preg_replace( '~<br\s*/?>|</p>~i', "\n", $body ) ) );
-		if ( preg_match( '~A presto!\s*Segreteria parrocchiale Sant[’\x27]Eugenio$~u', $visible ) ) return $body;
-		if ( preg_match( '~(?:^|\n)A presto!$~u', $visible ) ) return rtrim( $body ) . ( $html ? '<div>' . $signature . '</div>' : "\n" . $signature );
-		return rtrim( $body ) . ( $html ? '<p>A presto!<br>' . $signature . '</p>' : "\n\nA presto!\n" . $signature );
-	}
-
 	/** Un collegamento esplicito evita che il client interpreti il nome come un indirizzo geografico. */
 	private static function testo_identita_html( $testo, $identity ) {
 		$nome = (string) ( $identity['nome'] ?? '' );
@@ -1147,14 +1181,13 @@ final class MI_Modello_Email {
 	}
 
 	/** Il saluto del modello non sostituisce la firma risolta da evento/gruppo. */
-	private static function chiusura_email( $istantanea, $signed_event = false ) {
+	private static function chiusura_email( $istantanea ) {
 		$footer = sanitize_textarea_field( (string) ( $istantanea['footer'] ?? '' ) );
 		$firma = sanitize_textarea_field( (string) ( $istantanea['identita']['firma'] ?? '' ) );
-		if ( $signed_event ) {
-			$repeated_lines = array( 'A presto!', self::NOME_SEGRETERIA, self::FIRMA_PAGINA_EVENTO, str_replace( '’', "'", self::FIRMA_PAGINA_EVENTO ) );
-			$footer = trim( implode( "\n", array_diff( array_map( 'trim', explode( "\n", $footer ) ), $repeated_lines ) ) );
-			$firma = trim( implode( "\n", array_diff( array_map( 'trim', explode( "\n", $firma ) ), array_diff( $repeated_lines, array( 'A presto!' ) ) ) ) );
-		}
+		$footer = str_replace( self::NOME_SEGRETERIA, self::FIRMA_PAGINA_EVENTO, $footer );
+		if ( self::NOME_SEGRETERIA === $firma ) $firma = self::FIRMA_PAGINA_EVENTO;
+		if ( $firma && substr( $footer, -strlen( $firma ) ) === $firma ) $firma = '';
+
 		return implode( "\n", array_unique( array_filter( array( $footer, $firma ), static function ( $value ) { return '' !== $value; } ) ) );
 	}
 

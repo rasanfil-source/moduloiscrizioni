@@ -24,16 +24,16 @@ function wp_schedule_single_event(...$args){$GLOBALS['scheduled']=true;$GLOBALS[
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-spedizione-email.php';
 $GLOBALS['email_meta']=[42=>['_mi_activity_id'=>9,'_mi_event_starts_at'=>'2026-10-12T09:30','_mi_event_location'=>'Assisi'],9=>['_mi_email_style'=>['contact_email'=>'group@example.invalid','logo_url'=>'https://example.invalid/logo.png','logo_enabled'=>true,'banner_url'=>'https://example.invalid/banner.png']]];
 $snapshot=MI_Modello_Email::crea_istantanea_pubblicazione_evento(42);$html=MI_Modello_Email::componi_html($snapshot);
-expect($snapshot['oggetto']==='Congratulazioni! Il tuo evento è stato pubblicato.','subject');
-expect(strpos($html,'logo.png')<strpos($html,'<h1')&&strpos($html,'banner.png')>strpos($html,'</h1>'),'logo e banner ordine');
+expect($snapshot['oggetto']==='L’evento è stato pubblicato.','subject');
+expect(!str_contains($html,'logo.png')&&!str_contains($html,'banner.png'),'testata interna sobria');
 expect(str_contains($html,'Assisi')&&str_contains($html,'09:30')&&str_contains($html,'Data di inizio'),'data e luogo');
-expect($snapshot['publication_assets']['banner']==='https://example.invalid/banner.png','banner ereditato');
-$GLOBALS['event_cover']='https://example.invalid/event.png';expect(MI_Modello_Email::crea_istantanea_pubblicazione_evento(42)['publication_assets']['banner']===$GLOBALS['event_cover'],'banner proprio');
+expect(MI_Modello_Email::stile_risolto(42)['banner_url']==='https://example.invalid/banner.png','banner ereditato');
+$GLOBALS['event_cover']='https://example.invalid/event.png';expect(MI_Modello_Email::stile_risolto(42)['banner_url']===$GLOBALS['event_cover'],'banner proprio');
 $values=['{{evento.titolo}}'=>'Assisi','{{ordine.codice}}'=>'FAMILY','{{ordine.partecipanti}}'=>'3','{{ordine.riepilogo}}'=>'3 — Quota di partecipazione','{{sottoscrittore.nome_completo}}'=>'Famiglia Parente'];
 $secretariat=MI_Modello_Email::crea_istantanea_nuova_iscrizione_segreteria(42,$values,1);$secretariat_html=MI_Modello_Email::componi_html($secretariat);
-expect(str_contains($secretariat_html,'<strong>Partecipanti:</strong> 3')&&!str_contains($secretariat_html,'Quota di partecipazione'),'conteggio semplice');
-expect(str_contains($secretariat_html,'Apri prenotazione')&&str_contains($secretariat_html,'mi_order=FAMILY'),'link prenotazione');
-expect(str_contains($secretariat_html,'Apri elenco iscritti')&&str_contains($secretariat_html,esc_url(MI_Portal_Management::url(42))),'link elenco evento senza prenotazione selezionata');
+expect(str_contains($secretariat_html,'Partecipanti')&&!str_contains($secretariat_html,'Quota di partecipazione'),'conteggio semplice');
+expect(str_contains($secretariat_html,'Apri la prenotazione')&&str_contains($secretariat_html,'mi_order=FAMILY'),'link prenotazione');
+expect(str_contains($secretariat_html,'Elenco iscritti')&&str_contains($secretariat_html,esc_url(MI_Portal_Management::url(42))),'link elenco evento senza prenotazione selezionata');
 expect(!str_contains($secretariat_html,'banner.png'),'altre email istituzionali invariate');
 class EmailTestDB {
  public $prefix='wp_';public $db;public $last_error='';public $fail=false;

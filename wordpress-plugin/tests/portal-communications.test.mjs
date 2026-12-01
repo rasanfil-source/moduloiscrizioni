@@ -5,10 +5,10 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../modulo-iscrizioni/assets/portal-communications.js',import.meta.url),'utf8');
 function setup(){
  const node=(value='')=>({value,hidden:false,events:{},addEventListener(name,fn){this.events[name]=fn;}});
- const select=node('A');const choices={A:{dataset:{miMessage:'Testo A',miHelp:'Aiuto A'}},B:{dataset:{miMessage:'Testo B',miHelp:'Aiuto B'}},C:{dataset:{miMessage:'',miHelp:'Scrivi'}}};
+ const select=node('A');select.querySelector=()=>null;const choices={A:{dataset:{miMessage:'Testo A',miHelp:'Aiuto A'}},B:{dataset:{miMessage:'Testo B',miHelp:'Aiuto B'}},C:{dataset:{miMessage:'',miHelp:'Scrivi'}}};
  Object.defineProperty(select,'selectedOptions',{get(){return [choices[this.value]];}});
  const field=node('Bozza iniziale A'),help={textContent:'Aiuto A'},reset=node();
- class Option{constructor(text,value){this.textContent=text;this.value=value;}}
+ class Option{constructor(text,value){this.textContent=text;this.value=value;this.dataset={};}}
  const events=node('');events.options=[new Option('Scegli un evento',''),new Option('Attivo','1'),new Option('Visualizza eventi passati','__mi_toggle_events__')];
  events.replaceChildren=function(...items){this.options=items;};events.add=function(option){this.options.push(option);};
  const status={textContent:''};const form={dataset:{eventsAjax:'/ajax',eventsNonce:'nonce',eventsPast:'0'},querySelector(key){return {'[data-mi-communication-type]':select,'[data-mi-communication-message]':field,'[data-mi-communication-help]':help,'[data-mi-communication-reset]':reset,'select[name="event_id"]':events,'[data-mi-events-help]':status}[key];}};

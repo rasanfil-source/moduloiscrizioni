@@ -119,12 +119,11 @@ final class MI_Travel_Crews extends MI_Travel {
 				$before = $row; $offered = 'OFFERED' === $row['state'];
 				$data = array( 'driver_id' => (int) $to['participant_id'], 'origin' => $to['origin'], 'departure_at' => $to['departure_at'], 'price_cents' => (int) $to['price_cents'] );
 				$data['state'] = 'OFFERED';
-				if ( ! $from ) { $data['mode'] = 'NEED'; if ( $independent ) $data['required_ride'] = 0; }
+				if ( ! $from ) { $data['mode'] = 'NEED'; if ( 'OWN' === $row['mode'] ) $data['required_ride'] = 0; }
 				{
 					$data['offer_expires_at'] = gmdate( 'Y-m-d H:i:s', min( time() + self::event_offer_seconds( $event_id ), strtotime( $to['departure_at'] . ' UTC' ) ) );
 					$data['offer_revision'] = (int) $row['offer_revision'] + 1;
 					$data['decision_deadline_at'] = 'TRAVEL_PENDING' === $row['booking_status'] && ! empty( $row['required_ride'] ) ? $data['offer_expires_at'] : null;
-					if ( 'CONFIRMED' === $row['booking_status'] ) $data['required_ride'] = 0;
 				}
 				self::write( $row['participant_id'], $data ); $row = array_merge( $row, $data );
 				$name = trim( $row['first_name'] . ' ' . $row['last_name'] );

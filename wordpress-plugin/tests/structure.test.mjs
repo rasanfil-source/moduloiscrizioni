@@ -520,7 +520,7 @@ test('le email includono collegamenti personali senza inviare in modalità antep
   assert.match(model, /Annullamento dell’iscrizione di/);
   assert.doesNotMatch(model, />Gestisci le partecipazioni</);
   assert.doesNotMatch(model, /Ogni collegamento riguarda una sola persona/);
-  assert.match(model, /padding:9px 14px/);
+  assert.match(model, /padding:12px 19px/);
   assert.match(model, /evidenzia_titolo_evento\( self::sanitizza_html_email/);
   assert.match(sender, /get_option\( self::OPZIONE_MODALITA, 'ANTEPRIMA' \)/);
   assert.match(sender, /'OPERATIVO' === self::modalita\(\)/);
@@ -763,7 +763,7 @@ test('il guscio email usa il branding dello snapshot e componenti email-safe', a
   assert.match(model, /opacity:0;color:transparent/);
   assert.match(model, /Per assistenza/);
   assert.match(model, /border-radius:12px/);
-  assert.match(model, /font-style:italic/);
+  assert.match(model, /border-top:1px solid #dbe1e7/);
   assert.match(model, /#151b38/);
   assert.match(model, /#337ab7/);
   assert.doesNotMatch(model, /#1a365d|#F97316/i);
@@ -1186,7 +1186,7 @@ test('la lista d’attesa propone il posto con accettazione, rinuncia e scadenza
   assert.match(portal, /Accetta il posto/);
   assert.match(portal, /value="DECLINE"/);
   assert.match(email, /Per ora non devi pagare né fare altro/);
-  assert.match(email, /Risposta alla proposta/);
+  assert.match(email, /Rispondi alla proposta/);
 });
 
 test('la replica conserva i dati originali in MySQL', async () => {
