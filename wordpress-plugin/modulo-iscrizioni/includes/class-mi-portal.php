@@ -752,7 +752,7 @@ final class MI_Portal {
 			if ( ! $sample_recipients ) return self::redirect_portal_result( 'Nessun destinatario corrisponde ai criteri.', true, 'communications' );
 			if ( ! in_array( $template, array( 'BALANCE_REMINDER', 'PARTICIPATION_CANCELLATION_REMINDER', 'TRAVEL_DRIVER_SUMMARY' ), true ) && ! trim( $message ) ) return self::redirect_portal_result( 'Inserisci il messaggio.', true, 'communications' );
 			$token = strtolower( wp_generate_password( 32, false, false ) );
-			set_transient( 'mi_comm_' . get_current_user_id() . '_' . $token, array( 'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'subject' => $subject, 'mode' => MI_Spedizione_Email::modalita(), 'fingerprint' => $fingerprint, 'count' => count( $recipients ), 'recipient_options' => $future_only ? array_column( array_filter( $rows, static function ( $row ) use ( $recipient_codes ) { return isset( $recipient_codes[$row['order_code']] ); } ), 'buyer_email', 'order_code' ) : array(), 'excluded' => $excluded, 'emails' => array_values( array_unique( array_column( array_filter( $rows, function( $row ) use ( $recipient_codes ) { return isset( $recipient_codes[$row['order_code']] ); } ), 'buyer_email' ) ) ) ), 30 * MINUTE_IN_SECONDS );
+			set_transient( 'mi_comm_' . get_current_user_id() . '_' . $token, array( 'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'subject' => $subject, 'mode' => MI_Spedizione_Email::modalita(), 'fingerprint' => $fingerprint, 'count' => count( $recipients ), 'driver_orders' => $driver_summary ? array_column( $sample_recipients, 'order_code' ) : array(), 'recipient_options' => $future_only ? array_column( array_filter( $rows, static function ( $row ) use ( $recipient_codes ) { return isset( $recipient_codes[$row['order_code']] ); } ), 'buyer_email', 'order_code' ) : array(), 'excluded' => $excluded, 'emails' => array_values( array_unique( array_column( array_filter( $rows, function( $row ) use ( $recipient_codes ) { return isset( $recipient_codes[$row['order_code']] ); } ), 'buyer_email' ) ) ) ), 30 * MINUTE_IN_SECONDS );
 			wp_safe_redirect( add_query_arg( array( 'mi_portal_view' => 'communications', 'mi_comm_preview' => $token ), self::base_url() ) );
 			exit;
 		}
@@ -1558,6 +1558,31 @@ final class MI_Portal {
 		} ) );
 	}
 
+	private static function driver_summary_preview( array $draft ) {
+		global $wpdb;
+		$event_id = (int) $draft['event_id'];
+		$drivers = MI_Travel::driver_registrations( $event_id );
+		// Le bozze precedenti alla memorizzazione degli ordini includevano tutti i conducenti.
+		$orders = $draft['driver_orders'] ?? array_map( static function ( $people ) { return $people[0]['order_code']; }, array_values( $drivers ) );
+		if ( ! $orders || ! $drivers ) return '<p>Nessun conducente con posti offerti corrisponde alla selezione.</p>';
+		$placeholders = implode( ',', array_fill( 0, count( $orders ), '%s' ) );
+		$args = array_merge( array( $event_id ), array_values( $orders ) );
+		$registrations = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_first_name,buyer_last_name FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code IN ({$placeholders}) ORDER BY id LIMIT 1000", $args ), ARRAY_A );
+		if ( $wpdb->last_error || ! is_array( $registrations ) ) throw new RuntimeException( 'Prenotazioni non disponibili.' );
+		$html = '';
+		foreach ( $registrations as $registration ) {
+			if ( ! isset( $drivers[(int) $registration['id']] ) ) continue;
+			$values = array(
+				'{{evento.titolo}}' => get_the_title( $event_id ),
+				'{{sottoscrittore.nome_completo}}' => trim( ( $registration['buyer_first_name'] ?? '' ) . ' ' . ( $registration['buyer_last_name'] ?? '' ) ),
+			);
+			$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, 'TRAVEL_DRIVER_SUMMARY', $draft['message'], '' );
+			$snapshot = MI_Travel::booking_cards( $snapshot, array( 'id' => $event_id, 'travel' => MI_Travel::config( $event_id ) ), (int) $registration['id'], true, false, false );
+			$html .= '<article class="mi-driver-summary-preview">' . $snapshot['html'] . '</article>';
+		}
+		return $html ?: '<p>Nessun conducente con posti offerti corrisponde alla selezione.</p>';
+	}
+
 	private static function communications_view() {
 		$token = sanitize_key( $_GET['mi_comm_preview'] ?? '' );
 		$draft = $token ? get_transient( 'mi_comm_' . get_current_user_id() . '_' . $token ) : false;
@@ -1575,7 +1600,10 @@ final class MI_Portal {
 			echo '<details><summary>Destinatari delle prenotazioni</summary><p>' . esc_html( implode( ', ', $draft['emails'] ) ) . '</p></details><h3>Testo del messaggio</h3>';
 			if ( 'BALANCE_REMINDER' === $draft['template_type'] ) echo '<p>Il testo sarà personalizzato per ogni prenotazione sostituendo i segnaposto con saldo, scadenza e causale. Il collegamento al riepilogo viene aggiunto automaticamente.</p>' . MI_Modello_Email::formatta_comunicazione( $draft['message'] );
 			elseif ( 'PARTICIPATION_CANCELLATION_REMINDER' === $draft['template_type'] ) echo '<p>' . ( 'OPERATIVO' === $draft['mode'] ? 'Saranno generati link personali di annullamento per i partecipanti attivi.' : 'Anteprima senza token utilizzabili: i link personali saranno creati solo per un invio operativo.' ) . '</p>' . MI_Modello_Email::formatta_comunicazione( $draft['message'] );
-			elseif ( 'TRAVEL_DRIVER_SUMMARY' === $draft['template_type'] ) echo '<p>Il riepilogo dei conducenti selezionati sarà compilato con accompagnatori, passeggeri e proposte in attesa al momento della preparazione dell’invio.</p>' . MI_Modello_Email::formatta_comunicazione( $draft['message'] );
+			elseif ( 'TRAVEL_DRIVER_SUMMARY' === $draft['template_type'] ) {
+				try { echo self::driver_summary_preview( $draft ); }
+				catch ( Throwable $error ) { echo '<p role="alert">Il riepilogo dei passaggi non è disponibile. Aggiorna l’anteprima prima di confermare l’invio.</p>'; }
+			}
 			elseif ( 'SIMILAR_EVENTS_INVITE' === $draft['template_type'] ) echo MI_Modello_Email::formatta_comunicazione( str_replace( '{{evento.titolo}}', get_the_title( $draft['event_id'] ), $draft['message'] ) );
 			else echo MI_Modello_Email::formatta_comunicazione( $draft['message'] );
 			echo '<form class="mi-communication-test" method="post"><input type="hidden" name="mi_portal_action" value="prepare_communication"><input type="hidden" name="communication_token" value="' . esc_attr( $token ) . '"><input type="hidden" name="communication_test" value="1"><input type="hidden" name="communication_test_request" value="' . esc_attr( bin2hex( random_bytes( 16 ) ) ) . '">';

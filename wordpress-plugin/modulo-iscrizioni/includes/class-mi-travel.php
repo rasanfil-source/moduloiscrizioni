@@ -537,7 +537,7 @@ class MI_Travel {
 		return $registrations;
 	}
 
-	public static function booking_cards( array $snapshot, array $event, $registration_id, $drivers_only = false, $demo = false ) {
+	public static function booking_cards( array $snapshot, array $event, $registration_id, $drivers_only = false, $demo = false, $include_links = true ) {
 		if ( empty( $event['travel']['enabled'] ) ) return $snapshot;
 		$rows = self::rows( $event['id'] );
 		$config = self::config( $event['id'] );
@@ -556,7 +556,8 @@ class MI_Travel {
 		} );
 		foreach ( $participants as $person ) {
 			$name = trim( $person['first_name'] . ' ' . $person['last_name'] );
-			$url = $demo ? MI_Shortcode::url_iscrizione( $event['id'] ) . '#riepilogo-dimostrativo' : self::url( $person['participant_id'] );
+			$url = '';
+			if ( $include_links ) $url = $demo ? MI_Shortcode::url_iscrizione( $event['id'] ) . '#riepilogo-dimostrativo' : self::url( $person['participant_id'] );
 			if ( 'OWN' === $person['mode'] && empty( $person['companion_of'] ) ) {
 				$label = 'Gestione degli spostamenti di ' . $name;
 				$html .= '<p><a href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a></p>';
@@ -592,10 +593,10 @@ class MI_Travel {
 			$card = str_replace( array( '<h2>', '<h3>' ), array( '<h2 style="font-family:Arial,Helvetica,sans-serif;font-size:18px;line-height:1.35;margin:0 0 16px;">', '<h3 style="font-family:Arial,Helvetica,sans-serif;font-size:17px;margin:20px 0 10px;">' ), ob_get_clean() );
 			$html .= '<div style="border-top:1px solid #dbe1e7;margin-top:24px;padding-top:20px">' . $intro_html . $card
 				. ( $driver_offer && ! $drivers_only ? '<p>Per maggiori dettagli puoi consultare la scheda di viaggio.</p>' : '' )
-				. '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="background-color:#151b38;border-radius:8px;">' . MI_Modello_Email::pulsante_email( 'Apri la scheda di viaggio', $url ) . '</td></tr></table></div>';
+				. ( $url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="background-color:#151b38;border-radius:8px;">' . MI_Modello_Email::pulsante_email( 'Apri la scheda di viaggio', $url ) . '</td></tr></table>' : '' ) . '</div>';
 			$text .= $intro_text . wp_strip_all_tags( str_replace( array( '</p>', '</li>', '</h2>', '</h3>', '<br>' ), "\n", $card ) ) . "\n";
 			if ( $driver_offer && ! $drivers_only ) $text .= "Per maggiori dettagli puoi consultare la scheda di viaggio.\n";
-			$text .= 'Scheda di viaggio: ' . $url . "\n";
+			if ( $url ) $text .= 'Scheda di viaggio: ' . $url . "\n";
 		}
 		$snapshot['html'] .= $html;
 		$snapshot['testo'] .= "\n\n" . $text;
