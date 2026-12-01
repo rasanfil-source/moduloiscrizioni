@@ -532,6 +532,7 @@ class MI_Travel {
 		$config = self::config( $event['id'] );
 		$html = '';
 		$text = '';
+		$driver_offer_confirmation = false;
 		$participants = array_filter( $rows, static function ( $person ) use ( $registration_id ) {
 			return (int) $person['registration_id'] === (int) $registration_id && 'ACTIVE' === $person['person_status'];
 		} );
@@ -544,16 +545,41 @@ class MI_Travel {
 				$text .= $label . ': ' . $url . "\n";
 				continue;
 			}
+			$driver_offer = 'DRIVER' === $person['mode'] && (int) $person['seats'] > 0 && self::driver_active( $person );
+			$intro_html = '';
+			$intro_text = '';
+			if ( $driver_offer ) {
+				$driver_offer_confirmation = true;
+				$offered = (int) $person['seats'];
+				$free = self::free_seats( $person, $rows );
+				$occupied = max( 0, $offered - $free );
+				$thanks = 1 === $offered ? 'Siamo grati per il posto messo a disposizione in auto.' : 'Siamo grati per i ' . $offered . ' posti messi a disposizione in auto.';
+				if ( $free === $offered ) {
+					$availability = 1 === $offered ? 'Al momento è ancora libero l’unico posto offerto.' : 'Al momento sono ancora liberi tutti e ' . $offered . ' i posti offerti.';
+				} elseif ( 0 === $free ) {
+					$availability = 1 === $offered ? 'Il posto offerto è già assegnato o impegnato in una proposta.' : 'Tutti i ' . $offered . ' posti offerti sono già assegnati o impegnati in una proposta.';
+				} else {
+					$free_label = 1 === $free ? 'È ancora libero 1 posto su ' . $offered : 'Sono ancora liberi ' . $free . ' posti su ' . $offered;
+					$occupied_label = 1 === $occupied ? 'l’altro è già assegnato o impegnato in una proposta.' : 'gli altri ' . $occupied . ' sono già assegnati o impegnati in una proposta.';
+					$availability = $free_label . '; ' . $occupied_label;
+				}
+				$intro_html = '<p>' . esc_html( $thanks ) . '</p><p>' . esc_html( $availability ) . '</p>';
+				$intro_text = $thanks . "\n\n" . $availability . "\n\n";
+			}
 			$travel = $person;
 			$external = false;
 			ob_start();
-			self::render_summary( $travel, $rows, $config, $external, false, count( $participants ) > 1 ? 'Viaggio di ' . $name : 'Riepilogo del viaggio' );
+			$heading = count( $participants ) > 1 ? 'Viaggio di ' . $name : ( $driver_offer ? 'Ecco il riepilogo del viaggio' : 'Riepilogo del viaggio' );
+			self::render_summary( $travel, $rows, $config, $external, false, $heading, $driver_offer );
 			$card = ob_get_clean();
-			$html .= '<div style="background:#f8faff;border:1px solid #b9c6da;border-radius:14px;padding:20px">' . $card
-				. '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="background-color:#151b38;border-radius:12px;"><a href="' . esc_url( $url ) . '" style="display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;">Apri la scheda di viaggio</a></td></tr></table></div>';
-			$text .= wp_strip_all_tags( str_replace( array( '</p>', '</li>', '</h2>', '</h3>', '<br>' ), "\n", $card ) ) . "\n";
+			$html .= '<div style="background:#f8faff;border:1px solid #b9c6da;border-radius:14px;padding:20px">' . $intro_html . $card
+				. ( $driver_offer ? '<p>Per maggiori dettagli puoi consultare la scheda di viaggio.</p>' : '' )
+				. '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="background-color:#151b38;border-radius:8px;">' . MI_Modello_Email::pulsante_email( 'Apri la scheda di viaggio', $url ) . '</td></tr></table></div>';
+			$text .= $intro_text . wp_strip_all_tags( str_replace( array( '</p>', '</li>', '</h2>', '</h3>', '<br>' ), "\n", $card ) ) . "\n";
+			if ( $driver_offer ) $text .= "Per maggiori dettagli puoi consultare la scheda di viaggio.\n";
 			$text .= 'Scheda di viaggio: ' . $url . "\n";
 		}
+		if ( $driver_offer_confirmation ) $snapshot['travel_driver_confirmation'] = true;
 		$snapshot['html'] .= $html;
 		$snapshot['testo'] .= "\n\n" . $text;
 		return $snapshot;
@@ -1144,7 +1170,7 @@ class MI_Travel {
 			return true;
 		} catch ( Throwable $error ) { $wpdb->query( 'ROLLBACK' ); return new WP_Error( 'mi_travel_decision', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Aggiornamento non riuscito. Riprova.' ); }
 	}
-	private static function render_summary( $row, $rows, $config, &$has_external_passages, $show_booking = true, $heading = 'Riepilogo del viaggio' ) {
+	private static function render_summary( $row, $rows, $config, &$has_external_passages, $show_booking = true, $heading = 'Riepilogo del viaggio', $driver_offer_email = false ) {
 		$id = (int) $row['participant_id'];
 		$deadline = self::local_timestamp( $config['deadline'] );
 		$deadline_passed = ! $deadline || $deadline <= time();
@@ -1208,9 +1234,14 @@ class MI_Travel {
 			$instructions = self::additional_departure_instructions( $config['instructions'], $row['origin'], $departure );
 			if ( '' !== $instructions ) echo '<p>' . nl2br( esc_html( $instructions ) ) . '</p>';
 			if ( (int) $row['seats'] > 0 && (int) $row['price_cents'] > 0 ) {
-				echo '<p><strong>Contributo per persona, andata e ritorno:</strong> ' . esc_html( number_format( $row['price_cents'] / 100, 2, ',', '.' ) ) . ' € da versare direttamente al conducente';
+				$amount = esc_html( number_format( $row['price_cents'] / 100, 2, ',', '.' ) ) . ' €';
+				echo $driver_offer_email
+					? '<p>È previsto che ogni persona accolta in auto versi direttamente al conducente un contributo totale di ' . $amount . ' (per andata e ritorno)'
+					: '<p><strong>Contributo per persona, andata e ritorno:</strong> ' . $amount . ' da versare direttamente al conducente';
 				if ( (int) $row['booking_total_cents'] > 0 ) echo ', separatamente dalle quote dell’evento';
 				echo '.</p>';
+			} elseif ( $driver_offer_email ) {
+				echo '<p>Il passaggio non prevede contributi da parte delle persone accolte in auto.</p>';
 			}
 		}
 		echo '</section>';

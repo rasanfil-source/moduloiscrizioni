@@ -931,6 +931,7 @@ final class MI_Modello_Email {
 		foreach ( $parts as $index => $part ) {
 			if ( preg_match( '#^</?h[1-6]\b#i', $part ) ) { $in_heading = 0 !== strpos( $part, '</' ); continue; }
 			if ( $in_heading || ! preg_match( '#^<(p|div|td|th|li|span|small|a|code|blockquote|ul|ol|strong|em|b|i)\b(.*)>$#is', $part, $tag ) ) continue;
+			if ( 'a' === strtolower( $tag[1] ) && preg_match( '/\sclass=["\x27]mi-email-button["\x27]/i', $tag[2] ) ) continue;
 			$style = preg_match( '/\sstyle\s*=\s*([\'\"])(.*?)\1/is', $tag[2], $match ) ? html_entity_decode( $match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) : '';
 			if ( preg_match_all( '/(?:^|;)\s*font(?:-size)?\s*:\s*([^;]+)/i', $style, $declarations ) ) {
 				foreach ( $declarations[1] as $declaration ) {
@@ -957,6 +958,13 @@ final class MI_Modello_Email {
 		return preg_match( '/<(?:html|body)\b/i', (string) $html ) ? $body : '<div style="' . esc_attr( $text_style ) . '">' . $body . '</div>';
 	}
 
+	public static function pulsante_email( $label, $url ) {
+		$url = esc_url( $url );
+		if ( ! $url ) return '';
+
+		return '<a class="mi-email-button" href="' . $url . '" style="display:inline-block;padding:12px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;">' . esc_html( $label ) . '</a>';
+	}
+
 	public static function componi_html( $istantanea, $codice_html = '' ) {
 		if ( 'PUBLIC_BALANCE' === ( $istantanea['layout'] ?? '' ) ) return self::uniforma_tipografia_corpo( (string) ( $istantanea['html'] ?? '' ) );
 		if ( 'INSTITUTIONAL' === ( $istantanea['layout'] ?? '' ) ) return self::componi_html_istituzionale( $istantanea );
@@ -970,13 +978,17 @@ final class MI_Modello_Email {
 		$title = sanitize_text_field( (string) ( $event['titolo'] ?? '' ) );
 		$communication_title = sanitize_text_field( (string) ( $istantanea['titolo'] ?? $istantanea['oggetto'] ?? $title ) );
 		$preheader = ! empty( $istantanea['preheader'] ) ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $istantanea['preheader'] ) . '</div>' : '';
+		$driver_confirmation = ! empty( $istantanea['travel_driver_confirmation'] );
+		$event_button_style = 'display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;';
+		$management_button_style = 'display:inline-block;padding:9px 14px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.3;color:#ffffff;font-weight:700;text-decoration:none;border-radius:8px;';
 		$logo = '';
 		if ( ! empty( $identity['logo_url'] ) ) {
 			$logo = '<img src="' . esc_url( $identity['logo_url'] ) . '" alt="' . esc_attr( $identity['logo_alt'] ?: ( $identity['nome_attivita'] ?? '' ) ) . '" width="44" height="44" style="display:block;width:44px;height:44px;border:2px solid #ffffff;border-radius:50%;object-fit:cover;background:#ffffff;">';
 		}
 		$event_banner = ! empty( $event['cover_url'] ) ? '<tr><td background="' . esc_url( $event['cover_url'] ) . '" style="height:210px;background-color:#e4e8ef;background-image:url(\'' . esc_url( $event['cover_url'] ) . '\');background-position:center;background-size:cover;background-repeat:no-repeat;"></td></tr>' : '';
 		$event_url = ! empty( $event['url'] ) ? esc_url( $event['url'] ) : '';
-		$cta = $event_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;margin-bottom:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $event_url . '" style="display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;">Pagina dell’evento</a></td></tr></table>' : '';
+		$cta_link = $driver_confirmation ? self::pulsante_email( 'Pagina dell’evento', $event['url'] ?? '' ) : '<a href="' . $event_url . '" style="' . esc_attr( $event_button_style ) . '">Pagina dell’evento</a>';
+		$cta = $event_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;margin-bottom:20px;"><tr><td bgcolor="#151b38" style="border-radius:' . ( $driver_confirmation ? '8' : '12' ) . 'px;">' . $cta_link . '</td></tr></table>' : '';
 		$reply_to = ! empty( $email_identity['indirizzo_risposte'] ) && is_email( $email_identity['indirizzo_risposte'] ) ? sanitize_email( $email_identity['indirizzo_risposte'] ) : '';
 		$assistance = $reply_to ? '<span style="white-space:nowrap;">Scrivere a:</span> <a href="mailto:' . esc_attr( $reply_to ) . '" style="color:' . esc_attr( $primary ) . ';text-decoration:none;font-weight:700;">' . esc_html( $reply_to ) . '</a>.' : 'È possibile rispondere direttamente a questa email.';
 		$activity_name = sanitize_text_field( (string) ( $identity['nome_attivita'] ?? '' ) );
@@ -986,20 +998,33 @@ final class MI_Modello_Email {
 		$body = self::uniforma_tipografia_corpo( self::evidenzia_titolo_evento( self::sanitizza_html_email( $body_html ), $title ) );
 		if ( $event_url ) $body = self::firma_pagina_evento( $body, true );
 		$management_html = '';
+		$management_links = array();
+		$management_demo_html = '';
 		if ( ! empty( $istantanea['gestione_partecipanti'] ) && is_array( $istantanea['gestione_partecipanti'] ) ) {
 			$single_management = 1 === count( $istantanea['gestione_partecipanti'] );
 			$management_html = '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:18px;"><tr><td>';
 			foreach ( $istantanea['gestione_partecipanti'] as $item ) {
 				$management_label = $single_management ? 'Annullamento dell’iscrizione' : 'Annullamento dell’iscrizione di ' . sanitize_text_field( $item['nome'] ?? '' );
-				$management_html .= '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:7px 0;"><tr><td bgcolor="#151b38" style="border-radius:8px;"><a href="' . esc_url( $item['url'] ?? '' ) . '" style="display:inline-block;padding:9px 14px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.3;color:#ffffff;font-weight:700;text-decoration:none;border-radius:8px;">' . esc_html( $management_label ) . '</a></td></tr></table>';
+				$management_link = $driver_confirmation ? self::pulsante_email( $management_label, $item['url'] ?? '' ) : '<a href="' . esc_url( $item['url'] ?? '' ) . '" style="' . esc_attr( $management_button_style ) . '">' . esc_html( $management_label ) . '</a>';
+				if ( '' === $management_link ) continue;
+				$management_links[] = $management_link;
+				$management_html .= '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:7px 0;"><tr><td bgcolor="#151b38" style="border-radius:8px;">' . $management_link . '</td></tr></table>';
 			}
 			$management_html .= '</td></tr></table>';
-			if ( ! empty( $istantanea['cancellation_demo'] ) ) $management_html .= '<p style="font-size:14px;line-height:1.5;">Collegamento dimostrativo: è possibile provare la conferma di cancellazione. Nessuna iscrizione reale verrà modificata.</p>';
+			if ( ! empty( $istantanea['cancellation_demo'] ) ) $management_demo_html = '<p style="font-size:14px;line-height:1.5;">Collegamento dimostrativo: è possibile provare la conferma di cancellazione. Nessuna iscrizione reale verrà modificata.</p>';
+			$management_html .= $management_demo_html;
 		}
-		$status_html = ! empty( $istantanea['status_url'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . esc_url( $istantanea['status_url'] ) . '" style="display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;">Stato e saldo</a></td></tr></table>' : '';
+		if ( $driver_confirmation && $event_url && 1 === count( $management_links ) ) {
+			$management_html = '<div style="margin:20px 0 10px;">'
+				. '<span style="display:inline-block;margin:0 10px 10px 0;vertical-align:top;">' . $cta_link . '</span> '
+				. '<span style="display:inline-block;margin:0 0 10px;vertical-align:top;">' . $management_links[0] . '</span>'
+				. '</div>' . $management_demo_html;
+			$cta = '';
+		}
+		$status_html = ! empty( $istantanea['status_url'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . esc_url( $istantanea['status_url'] ) . '" style="' . esc_attr( $event_button_style ) . '">Stato e saldo</a></td></tr></table>' : '';
 		$action_url = ! empty( $istantanea['action_url'] ) ? esc_url( $istantanea['action_url'] ) : '';
 		$action_label = sanitize_text_field( (string) ( $istantanea['action_label'] ?? 'Collegamento' ) );
-		$action_html = $action_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $action_url . '" style="display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;">' . esc_html( $action_label ) . '</a></td></tr></table>' : '';
+		$action_html = $action_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $action_url . '" style="' . esc_attr( $event_button_style ) . '">' . esc_html( $action_label ) . '</a></td></tr></table>' : '';
 		$buttons_html = ! empty( $istantanea['cancellation_before_event'] ) ? $action_html . $status_html . $management_html . $cta : $action_html . $cta . $status_html . $management_html;
 		$footer = nl2br( self::testo_identita_html( self::chiusura_email( $istantanea, (bool) $event_url ), $identity ) );
 		$code = (string) $codice_html;

@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$releaseVersion = '3.27.177'
+$releaseVersion = '3.27.183'
 $releaseRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $releaseSource = Join-Path $releaseRoot 'wordpress-plugin/modulo-iscrizioni'
 $releaseDist = Join-Path $releaseRoot 'dist'
@@ -95,10 +95,3 @@ try {
 } finally { $publicArchive.Dispose() }
 [IO.File]::WriteAllText($codeTextTarget, $codeText.ToString(), [Text.UTF8Encoding]::new($false))
 Write-Output "Verificati $($previousArchives.Count) archivi precedenti: tutti invariati."
-
-
-
-
-
-
-
