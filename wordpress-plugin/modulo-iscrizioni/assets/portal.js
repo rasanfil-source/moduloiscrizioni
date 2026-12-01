@@ -448,8 +448,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	    if (deadline) deadline.required = enabled;
 	  }
 	  form.querySelectorAll('[data-mi-travel-waitlist-notice]').forEach(note => { note.hidden = !enabled; });
-	  if (transportNone && enabled) transportNone.checked = false;
-	  if (transportNone) transportNone.required = !enabled;
+	  const requiresTransportChoice=!enabled&&!busEnabled?.checked;
+	  if (transportNone) { transportNone.checked=requiresTransportChoice; transportNone.required=requiresTransportChoice; }
 	  if (busEnabled?.checked && !busRoutesList?.children.length) addBusRoute();
 	  updateBusRoutes();
 	};
@@ -666,6 +666,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const closing = effectiveClosingDate();
       const start = parseItalianDate(startsAt?.value || '');
       const end = parseItalianDate(endsAt?.value || '');
+      const travelDeadline=form.querySelector('[name="travel_deadline"]');
+      const deadline=parseItalianDate(travelDeadline?.value||'');
+      if(travelDeadline){
+        travelDeadline.setCustomValidity('');
+        if(deadline&&deadline<=new Date())travelDeadline.setCustomValidity('Il termine dei passaggi deve essere nel futuro.');
+        else if(deadline&&start&&deadline>=start)travelDeadline.setCustomValidity('Il termine dei passaggi deve precedere l’inizio dell’evento.');
+      }
       if (start && end && end < start) endsAt.setCustomValidity('La conclusione deve essere uguale o successiva all’inizio dell’evento.');
       if (opening && closing && closing <= opening) closesAt.setCustomValidity('La chiusura deve essere successiva all’apertura delle iscrizioni.');
       if (lateRegistrationNotice) lateRegistrationNotice.hidden = !(closing && start && start < closing);

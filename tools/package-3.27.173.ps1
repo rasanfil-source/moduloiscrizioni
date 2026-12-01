@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$releaseVersion = '3.27.159'
+$releaseVersion = '3.27.173'
 $releaseRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $releaseSource = Join-Path $releaseRoot 'wordpress-plugin/modulo-iscrizioni'
 $releaseDist = Join-Path $releaseRoot 'dist'
@@ -30,6 +30,8 @@ $targets = @(
  (Join-Path $releaseDist "modulo-iscrizioni-$releaseVersion.zip"),
  (Join-Path $releaseDist "modulo-iscrizioni-$releaseVersion-pubblico.zip")
 )
+$codeTextTarget = Join-Path $releaseDist "modulo-iscrizioni-$releaseVersion-pubblico-codice.txt"
+if (Test-Path -LiteralPath $codeTextTarget) { throw "Esportazione codice gia esistente: $codeTextTarget" }
 foreach ($target in $targets) {
  if (Test-Path -LiteralPath $target) { throw "Archivio gia esistente: $target" }
  if (Test-Path -LiteralPath ($target + '.sha256')) { throw "Checksum gia esistente: $target.sha256" }
@@ -65,6 +67,21 @@ foreach ($public in @($false, $true)) {
 foreach ($previous in $previousArchives) {
  if ((Get-FileHash -LiteralPath $previous.Path -Algorithm SHA256).Hash -ne $previous.Hash) { throw "Archivio precedente alterato: $($previous.Path)" }
 }
+$publicArchive = [IO.Compression.ZipFile]::OpenRead((Join-Path $releaseDist "modulo-iscrizioni-$releaseVersion-pubblico.zip"))
+$codeText = [System.Text.StringBuilder]::new()
+try {
+ foreach ($entry in ($publicArchive.Entries | Sort-Object FullName)) {
+  if ($entry.FullName -match '\.(php|js|css|json|md|txt|svg|xml)$') {
+   [void]$codeText.AppendLine("===== $($entry.FullName) =====")
+   $stream = $entry.Open()
+   $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8, $true)
+   try { [void]$codeText.Append($reader.ReadToEnd()) }
+   finally { $reader.Dispose(); $stream.Dispose() }
+   [void]$codeText.AppendLine()
+  }
+ }
+} finally { $publicArchive.Dispose() }
+[IO.File]::WriteAllText($codeTextTarget, $codeText.ToString(), [Text.UTF8Encoding]::new($false))
 Write-Output "Verificati $($previousArchives.Count) archivi precedenti: tutti invariati."
 
 

@@ -7,6 +7,7 @@ final class MI_Portal_Management {
 	public static function allowed() { return is_user_logged_in() && ! MI_Access::is_suspended() && ( current_user_can( 'manage_options' ) || ( current_user_can( 'mi_portal_access' ) && current_user_can( 'mi_manage_events' ) ) ); }
 	public static function url( $event_id = 0, $order = '' ) { return add_query_arg( array( 'mi_portal_view' => 'management', 'mi_portal_event' => absint( $event_id ), 'mi_order' => $order ), MI_Portal::url() ); }
 	public static function ajax() {
+		global $wpdb;
 		nocache_headers();
 		if ( ! self::allowed() || ! check_ajax_referer( 'mi_portal_management', 'nonce', false ) ) wp_send_json_error( array( 'message' => 'Accesso non consentito o sessione scaduta.' ), 403 );
 		$operation = sanitize_key( wp_unslash( $_POST['operation'] ?? '' ) );
@@ -41,20 +42,32 @@ final class MI_Portal_Management {
 		}
 		if ( 'travel_move' === $operation ) {
 			if ( ! class_exists( 'MI_Travel_Crews', false ) ) require_once __DIR__ . '/class-mi-travel-crews.php';
-			$result = MI_Travel_Crews::save_crews( $event_id, json_decode( wp_unslash( $_POST['data'] ?? 'null' ), true ), sanitize_text_field( wp_unslash( $_POST['version'] ?? '' ) ), sanitize_text_field( wp_unslash( $_POST['request_id'] ?? '' ) ) );
+			$result = MI_Travel_Crews::save_crews( $event_id, json_decode( wp_unslash( $_POST['data'] ?? 'null' ), true ), sanitize_text_field( wp_unslash( $_POST['version'] ?? '' ) ), sanitize_text_field( wp_unslash( $_POST['request_id'] ?? '' ) ), json_decode( wp_unslash( $_POST['seat_increases'] ?? '[]' ), true ) );
 			if ( is_wp_error( $result ) ) { $data = $result->get_error_data(); wp_send_json_error( array( 'message' => $result->get_error_message() ), (int) ( $data['status'] ?? 503 ) ); }
 			wp_send_json_success( $result );
 		}
 		if ( 'travel_crew_action' === $operation ) {
+			if ( ! class_exists( 'MI_Travel' ) || ! MI_Travel::config( $event_id )['enabled'] ) wp_send_json_error( array( 'message' => 'I passaggi auto non sono attivi per questo evento.' ), 409 );
 			$id = absint( $_POST['participant_id'] ?? 0 );
 			$registration_id = absint( $_POST['registration_id'] ?? 0 );
 			$person = $wpdb->get_row( $wpdb->prepare( "SELECT p.status,r.status booking_status,r.economic_mode FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d AND p.registration_id=%d AND r.event_id=%d", $id, $registration_id, $event_id ), ARRAY_A );
 			if ( $wpdb->last_error || ! $person ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
 			if ( 'cancel' === sanitize_key( $_POST['crew_action'] ?? '' ) ) {
 				$result = MI_Registration_Service::cancel_participant( $id, 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
-				if ( ! is_wp_error( $result ) ) $result = array( 'message' => 'Partecipazione annullata. L’allineamento dei fogli può richiedere qualche istante.' );
+				if ( ! is_wp_error( $result ) ) {
+					$message = 'Partecipazione annullata.';
+					if ( in_array( $person['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $message .= ' Verifica il dovuto: l’annullamento non riduce automaticamente gli importi. Eventuali rimborsi si registrano separatamente.';
+					$result = array( 'message' => $message . ' L’allineamento dei fogli può richiedere qualche istante.' );
+				}
 			} elseif ( 'own' === sanitize_key( $_POST['crew_action'] ?? '' ) ) {
-				$result = MI_Travel::management_mode( $id, $event_id, $registration_id, 'own', array() );
+				$details = array(
+					'confirm_release' => '1' === ( $_POST['confirm_release'] ?? '' ) ? '1' : '',
+					'expected_state' => strtoupper( sanitize_key( wp_unslash( $_POST['expected_state'] ?? '' ) ) ),
+					'driver_id' => absint( $_POST['driver_id'] ?? 0 ),
+					'expected_companion_id' => absint( $_POST['expected_companion_id'] ?? 0 ),
+					'offer_expires_at' => sanitize_text_field( wp_unslash( $_POST['offer_expires_at'] ?? '' ) ),
+				);
+				$result = MI_Travel::management_mode( $id, $event_id, $registration_id, 'own', $details );
 				if ( ! is_wp_error( $result ) ) $result = array( 'message' => 'Passaggio annullato. La partecipazione resta attiva.' );
 			} else wp_send_json_error( array( 'message' => 'Azione non valida.' ), 400 );
 			if ( is_wp_error( $result ) ) wp_send_json_error( array( 'message' => $result->get_error_message() ), 409 );
@@ -77,7 +90,7 @@ final class MI_Portal_Management {
 				elseif ( 'summary_panel' === $operation ) $result = MI_Management_List::panel( $result, $panel );
 				elseif ( 'summary' === $operation ) {
 					$result = MI_Management_List::overview( $result );
-					if ( empty( $result['metrics']['missing'] ) && class_exists( 'MI_Travel' ) && MI_Travel::config( $event_id )['enabled'] ) {
+					if ( class_exists( 'MI_Travel' ) && MI_Travel::config( $event_id )['enabled'] ) {
 						try { $result['travel_overview'] = MI_Travel::management_overview( $event_id ); }
 						catch ( Throwable $error ) { $result['travel_overview'] = null; }
 					}
@@ -113,12 +126,10 @@ final class MI_Portal_Management {
 				$result = MI_Management_Service::options_preview( (int) $row['id'], json_decode( wp_unslash( $_POST['data'] ?? '{}' ), true ), sanitize_text_field( wp_unslash( $_POST['version'] ?? '' ) ) );
 			} elseif ( 'detail' === $operation ) {
 				$result = MI_Management_Service::detail( (int) $row['id'] );
-				if ( ! is_wp_error( $result ) && class_exists( 'MI_Travel' ) ) {
+				if ( ! is_wp_error( $result ) && class_exists( 'MI_Travel' ) && MI_Travel::config( $event_id )['enabled'] ) {
 					$result['travel_forms'] = array();
 					try { $result['travel_details'] = MI_Travel::management_details( $event_id, (int) $row['id'], $result['travel_forms'] ); }
 					catch ( Throwable $error ) { wp_send_json_error( array( 'message' => 'Spostamenti non disponibili. Riprova.' ), 503 ); }
-				}
-				if ( ! is_wp_error( $result ) && class_exists( 'MI_Travel' ) && MI_Travel::config( $event_id )['enabled'] ) {
 					$result['travel_participant_ids'] = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE registration_id=%d", $row['id'] ) ) );
 					if ( $wpdb->last_error ) wp_send_json_error( array( 'message' => 'Viaggi non disponibili. Riprova.' ), 503 );
 				}

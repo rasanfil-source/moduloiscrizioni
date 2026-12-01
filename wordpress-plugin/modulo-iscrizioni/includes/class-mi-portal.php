@@ -304,7 +304,11 @@ final class MI_Portal {
 		if ( class_exists( 'MI_Travel' ) ) {
 			$travel_config = MI_Travel::validate_config( wp_unslash( $_POST ), $starts_at, $existing_event_id ? MI_Travel::config( $existing_event_id )['deadline'] : '' );
 			if ( is_wp_error( $travel_config ) ) return self::redirect_result( $travel_config->get_error_message(), true, $existing_event_id );
-			if ( $existing_event_id && MI_Travel::has_records( $existing_event_id ) && MI_Travel::config( $existing_event_id ) !== $travel_config ) return self::redirect_result( 'Con viaggi già registrati, conserva le condizioni dei passaggi. Gestisci disponibilità e richieste dalla sezione Spostamenti.', true, $existing_event_id );
+			if ( $existing_event_id ) {
+				$travel_start = MI_Travel::validate_event_start( $existing_event_id, $starts_at );
+				if ( is_wp_error( $travel_start ) ) return self::redirect_result( $travel_start->get_error_message(), true, $existing_event_id );
+			}
+			if ( $existing_event_id && MI_Travel::has_records( $existing_event_id ) && array_diff_assoc( array_diff_key( MI_Travel::config( $existing_event_id ), array( 'instructions' => true ) ), array_diff_key( $travel_config, array( 'instructions' => true ) ) ) ) return self::redirect_result( 'Con viaggi già registrati, conserva le condizioni dei passaggi. Gestisci disponibilità e richieste dalla sezione Spostamenti.', true, $existing_event_id );
 		}
 		$copy_id = absint( $_POST['copy_event_id'] ?? 0 );
 		if ( $copy_id && ! MI_Access::can_access_event( $copy_id ) ) wp_die( 'Evento modello non accessibile.', 403 );
@@ -718,7 +722,7 @@ final class MI_Portal {
 		if ( '' === trim( $message ) && ! in_array( $template, array( 'BALANCE_REMINDER', 'PARTICIPATION_CANCELLATION_REMINDER' ), true ) ) return self::redirect_portal_result( 'Inserisci il messaggio.', true, 'communications' );
 		if ( '' === trim( $message ) ) $message = MI_Modello_Email::default_communication_message( $template );
 		global $wpdb;
-		$communication_status = 'BALANCE_REMINDER' === $template ? "status IN ('CONFIRMED','PENDING_PAYMENT')" : ( 'PARTICIPATION_CANCELLATION_REMINDER' === $template ? "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED')" : "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING')" );
+		$communication_status = in_array( $template, array( 'BALANCE_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' ), true ) ? "status IN ('CONFIRMED','PENDING_PAYMENT')" : ( 'PARTICIPATION_CANCELLATION_REMINDER' === $template ? "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED')" : "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING')" );
 		$invite = 'SIMILAR_EVENTS_INVITE' === $template;
 		$future_only = $invite || ! empty( $input['future_only'] );
 		$subject = $invite || isset( $custom_types[ $template ] ) ? mb_substr( sanitize_text_field( $input['subject'] ?? '' ), 0, 180 ) : '';
@@ -959,6 +963,8 @@ final class MI_Portal {
 			if ( $ends_input && ! $ends_at ) return self::redirect_result( 'La data di conclusione non è valida.', true, $event_id );
 			$dates = MI_Registration_Service::validate_event_dates( array( 'opens_at' => $opens_at, 'closes_at' => $closes_at, 'event_starts_at' => $starts_at, 'event_ends_at' => $ends_at ) );
 			if ( is_wp_error( $dates ) ) return self::redirect_result( $dates->get_error_message(), true, $event_id );
+			$travel_dates = class_exists( 'MI_Travel' ) ? MI_Travel::validate_event_start( $event_id, $starts_at ) : true;
+			if ( is_wp_error( $travel_dates ) ) return self::redirect_result( $travel_dates->get_error_message(), true, $event_id );
 			wp_update_post( array( 'ID' => $event_id, 'post_title' => $title ) );
 			update_post_meta( $event_id, '_mi_event_location', mb_substr( sanitize_text_field( wp_unslash( $_POST['location'] ?? '' ) ), 0, 180 ) );
 			update_post_meta( $event_id, '_mi_capacity', min( 10000, max( 1, absint( $_POST['capacity'] ?? 1 ) ) ) );
@@ -1277,6 +1283,7 @@ final class MI_Portal {
 	}
 
 	private static function copy_configuration( $source, $target ) {
+		if ( class_exists( 'MI_Travel' ) ) { $travel = MI_Travel::config( $source ); $travel['deadline'] = ''; update_post_meta( $target, '_mi_travel', $travel ); }
 		$keys = array( '_mi_activity_id', '_mi_capacity', '_mi_availability_count_visible', '_mi_waitlist_enabled', '_mi_waitlist_capacity', '_mi_waitlist_offer_hours', '_mi_waitlist_fast', '_mi_reopened_payment_hours', '_mi_pricing_mode', '_mi_fixed_price_cents', '_mi_economic_mode', '_mi_deposit_mode', '_mi_deposit_percentage', '_mi_deposit_fixed_cents', '_mi_payment_methods', '_mi_operational_profile', '_mi_data_profile', '_mi_participant_fields', '_mi_participant_required_fields', '_mi_custom_participant_fields', '_mi_participant_extra_scope', '_mi_ticket_types', '_mi_options', '_mi_marketing_enabled', '_mi_special_requests_enabled', '_mi_completion_url', '_mi_overnight_enabled', '_mi_accommodation_management', '_mi_bus_assignment_enabled', '_mi_accommodations', '_mi_email_template', '_mi_email_style', '_mi_identifier_display', '_mi_event_qr_enabled' );
 		foreach ( $keys as $key ) {
 			$value = get_post_meta( $source, $key, true );
@@ -1911,7 +1918,6 @@ final class MI_Portal {
 	private static function event_management_card( $event_id, $active_count = null, $registration_count = null ) {
 		$event = get_post( $event_id );
 		if ( ! $event || ! MI_Access::can_access_event( $event_id ) ) return;
-		if ( class_exists( 'MI_Travel' ) ) MI_Travel::render_management( $event_id );
 		$starts_at = (string) get_post_meta( $event_id, '_mi_event_starts_at', true );
 		$opens_at = (string) get_post_meta( $event_id, '_mi_registration_opens_at', true );
 		$closes_at = (string) get_post_meta( $event_id, '_mi_registration_closes_at', true );
@@ -1936,6 +1942,7 @@ final class MI_Portal {
 		}
 		echo '</div>';
 		if ( $cancelled ) { echo '<div class="mi-portal-notice mi-portal-error"><strong>Evento annullato</strong><p>La scheda e le iscrizioni sono conservate nello storico.</p></div></section>'; return; }
+		if ( class_exists( 'MI_Travel' ) ) MI_Travel::render_management( $event_id );
 		if ( get_post_meta( $event_id, '_mi_workspace_event_pending', true ) ) {
 			echo '<p class="mi-portal-muted" role="status">Salvato in WordPress · sincronizzazione Google in attesa. I tentativi proseguono automaticamente.</p>';
 			if ( absint( get_post_meta( $event_id, '_mi_workspace_event_attempts', true ) ) >= 3 ) echo '<p class="mi-portal-error">Google non è ancora allineato: ' . esc_html( get_post_meta( $event_id, '_mi_workspace_event_error', true ) ) . '</p>';
@@ -2075,7 +2082,7 @@ final class MI_Portal {
 			<p>Come si organizzano i partecipanti per arrivare?</p>
 			
 			<label class="mi-check"><input type="checkbox" data-mi-transport-none > Ognuno si organizza per conto proprio</label>
-			<?php if ( class_exists( 'MI_Travel' ) ) MI_Travel::render_config( $configuration_id ); ?>
+			<?php if ( class_exists( 'MI_Travel' ) ) MI_Travel::render_config( $configuration_id, ! $is_editing ); ?>
 
 
 		</section>

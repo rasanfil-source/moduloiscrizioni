@@ -347,7 +347,7 @@ final class MI_Management_Service {
 				foreach ( $participants as $i => $person ) {
 					$fields = self::decode( $person['extra_json'] );
 					if ( (int) $person['id'] === $first_person_id || 'ALL' === ( $snapshot['event']['participant_extra_scope'] ?? '' ) ) foreach ( $definitions as $f ) if ( $f['required'] && '' === trim( (string) ( $fields[$f['key']] ?? '' ) ) ) { $missing++; break; }
-					if ( $needs_room( $person ) && ! $person['room_code'] ) $unassigned++;
+					if ( in_array( $order['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && $needs_room( $person ) && ! $person['room_code'] ) $unassigned++;
 				}
 				$sum = (int) ( $paid[$order['id']] ?? 0 );
 				$position = MI_Payment_Ledger::position( $order, $sum );

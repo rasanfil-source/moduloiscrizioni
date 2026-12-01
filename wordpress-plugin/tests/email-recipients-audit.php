@@ -35,7 +35,7 @@ expect(is_wp_error($result), 'Oltre 1000 destinatari troncati senza errore');
 $wpdb = new RecipientAuditDatabase();
 $wpdb->recipient = 'persona@example.invalid';
 $invite = prepare_recipient_audit('SIMILAR_EVENTS_INVITE', array('message'=>'', 'subject'=>'Domenica al cineforum'));
-expect($invite['count'] === 1 && str_contains($wpdb->last_select, MI_Spedizione_Email::future_events_condition()), 'Filtro obbligatorio mancante nel worker inviti');
+expect($invite['count'] === 1 && str_contains($wpdb->last_select, "status IN ('CONFIRMED','PENDING_PAYMENT','WAITLISTED','WAITLIST_OFFERED')") && !str_contains($wpdb->last_select, "'TRAVEL_PENDING'") && str_contains($wpdb->last_select, MI_Spedizione_Email::future_events_condition()), 'Filtro stato o futuro mancante nel worker inviti');
 $snapshot = $wpdb->payloads[1]['email_preview'];
 expect($snapshot['oggetto'] === 'Domenica al cineforum' && $snapshot['titolo'] === 'Invito eventi simili', 'Oggetto o titolo invito errato');
 foreach (array('testo','html') as $format) expect(str_contains($snapshot[$format], 'è stato espresso') && str_contains($snapshot[$format], 'Evento sintetico') && !str_contains($snapshot[$format], 'allegat'), 'Invito non impersonale o incompleto');

@@ -47,7 +47,7 @@ Una bozza resta nella pagina corrente e si perde abbandonandola. Un esito di spe
 - `wordpress-plugin/modulo-iscrizioni/includes/class-mi-travel.php`, `class-mi-travel-crews.php` e `class-mi-portal-management.php` nella stessa directory.
 - `wordpress-plugin/modulo-iscrizioni/assets/portal-management.js`, `crew-board.js`, `crew-board.css` e le relative copie di distribuzione in `assets/min/`.
 - `wordpress-plugin/modulo-iscrizioni/modulo-iscrizioni.php`, `wordpress-plugin/tests/travel.php`, `tools/test-crew-board-browser.cjs`.
-- `docs/rilascio-3.27.161.md`, `docs/distribuzioni-conservate.md`, `tools/package-3.27.161.ps1` e i pacchetti con checksum in `dist/`.
+- `docs/rilascio-3.27.171.md`, `docs/distribuzioni-conservate.md`, `tools/package-3.27.171.ps1` e i pacchetti con checksum in `dist/`.
 
 ## Domande aperte
 

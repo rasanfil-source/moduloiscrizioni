@@ -322,6 +322,12 @@ final class MI_Event_Post_Type {
 			return;
 		}
 		$current_activity_id = absint( get_post_meta( $post_id, '_mi_activity_id', true ) );
+		$travel_dates = class_exists( 'MI_Travel' ) ? MI_Travel::validate_event_start( $post_id, sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ) ) : true;
+		if ( is_wp_error( $travel_dates ) ) {
+			self::reject_save( $post_id );
+			set_transient( 'mi_publication_error_' . get_current_user_id(), $travel_dates->get_error_message(), MINUTE_IN_SECONDS );
+			return;
+		}
 		if ( $current_activity_id && $activity_id !== $current_activity_id ) {
 			global $wpdb;
 			$has_registrations = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d LIMIT 1", $post_id ) );

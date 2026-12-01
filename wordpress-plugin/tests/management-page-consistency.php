@@ -61,7 +61,7 @@ class ConsistencyDatabase {
             }
             return array_map(fn($r)=>$individual ? ['id'=>$r['id'], 'registration_id'=>$r['registration_id']] : ['registration_id'=>$r['id'], 'order_code'=>$r['order_code']], $rows);
         }
-        if (str_contains($sql, 'mi_registration_events') || str_contains($sql, 'mi_rooms')) return [];
+        if (str_contains($sql, 'mi_registration_events') || str_contains($sql, 'mi_rooms') || str_starts_with($sql, 'SELECT participant_id,driver_id,mode,state,seats,price_cents')) return [];
         preg_match('/r.id IN \(([0-9,]+)\)/', $sql, $match);
         $ids = isset($match[1]) ? array_map('intval', explode(',', $match[1])) : array_keys($this->orders);
         if (str_contains($sql, 'mi_participants')) return array_values(array_filter($this->people, fn($p)=>in_array($p['registration_id'], $ids, true)));

@@ -138,6 +138,8 @@ final class MI_Event_Deletion {
 			$counts[ $label ] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}{$table} c JOIN {$wpdb->prefix}mi_registrations r ON r.id=c.registration_id WHERE r.event_id=%d", $id ) );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Conteggi non disponibili.' );
 		}
+		$counts['Spostamenti e passaggi auto'] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_travel WHERE event_id=%d", $id ) );
+		if ( $wpdb->last_error ) throw new RuntimeException( 'Conteggi non disponibili.' );
 		$counts['Camere'] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d", $id ) );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Conteggi non disponibili.' );
 		$event_emails = self::event_emails( $id );

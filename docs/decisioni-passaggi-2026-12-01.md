@@ -1,0 +1,17 @@
+# Decisioni su passaggi e lista d’attesa — 1 dicembre 2026
+
+## Lista d’attesa e partenze
+
+La lista automatica resta valida per qualsiasi partenza. In generale le persone partono dallo stesso punto, quindi il codice non deve conservare una preferenza di partenza vincolante né alterare la precedenza della coda per tale preferenza. La persona riceve la proposta concreta e può accettarla o rifiutarla. Le eccezioni si gestiscono con le cancellazioni.
+
+Esito del rilievo C03 nell’audit 3.27.163: chiuso per decisione esplicita, senza modifica al codice.
+
+## Coesistenza di pullman e auto
+
+Non si interviene sulla coesistenza dei due trasporti sulla sola base del rilievo statico. Il caso verrà esaminato quando si presenterà un evento concreto che prevede entrambi.
+
+Esito del rilievo relativo a pullman e auto: rinviato, senza modifica al codice.
+
+## Scorrimento durante il trascinamento
+
+Durante il trascinamento di una tessera la pagina può scorrere verticalmente per portare in vista gli equipaggi fuori schermo. Questo è il comportamento desiderato, anche su telefono.

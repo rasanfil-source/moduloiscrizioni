@@ -6,7 +6,6 @@ function is_user_logged_in(){return true;}
 function current_user_can($cap){return true;}
 function check_ajax_referer(...$args){return $GLOBALS['nonce'];}
 function sanitize_key($v){return $v;}
-function wp_unslash($v){return $v;}
 function absint($v){return abs((int)$v);}
 function wp_json_encode($v){return json_encode($v);}
 function wp_send_json_error($data,$code){throw new JsonResponse($data,$code);}
@@ -20,6 +19,9 @@ class MI_Management_Service {
     static function attendance_availability($id){return ['available'=>false];}
 }
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-management-list.php';
+function wp_date(...$args){return '';}
+function sanitize_text_field($v){return (string)$v;}
+function wp_unslash($v){return $v;}
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-portal-management.php';
 foreach ([[false,true,'rooms',403,0],[true,false,'attendance',403,0],[true,true,'invalid',400,0],[true,true,'rooms',200,1],[true,true,'attendance',200,1],[true,true,'offers',200,1]] as [$nonce,$access,$panel,$status,$expectedReads]) {
     $reads=0;$_POST=['operation'=>'summary_panel','event_id'=>42,'panel'=>$panel];
@@ -35,12 +37,13 @@ class MI_Travel {
     static function config($id){return ['enabled'=>self::$enabled];}
     static function management_overview($id){self::$calls++;if(self::$fail)throw new RuntimeException('Errore sintetico');return ['waiting'=>3,'available'=>4,'assigned'=>2,'reserved'=>1];}
 }
-foreach ([[false,0,false,false],[true,1,false,false],[true,0,false,true],[true,0,true,true]] as [$enabled,$missing,$fail,$expected]) {
+foreach ([[false,0,false,false],[true,1,false,true],[true,0,false,true],[true,0,true,true]] as [$enabled,$missing,$fail,$expected]) {
     $nonce=$access=true;$reads=0;MI_Travel::$enabled=$enabled;MI_Travel::$fail=$fail;MI_Travel::$calls=0;
     $summary_fixture=['people'=>[],'rooms'=>[],'items'=>[['status'=>'CONFIRMED','active'=>true,'missing'=>$missing]]];
     $_POST=['operation'=>'summary','event_id'=>42];
     try{MI_Portal_Management::ajax();throw new RuntimeException('No response');}catch(JsonResponse $response){
-        if($response->getCode()!==200||MI_Travel::$calls!==(int)$expected||array_key_exists('travel_overview',$response->data)!==$expected)throw new RuntimeException('Condizione casella passaggi errata');
+        $overview=array_key_exists('travel_overview',$response->data);
+        if($response->getCode()!==200||MI_Travel::$calls!==(int)$expected||$overview!==$expected)throw new RuntimeException('Condizione casella passaggi errata');
         if($expected&&($fail?$response->data['travel_overview']!==null:$response->data['travel_overview']['available']!==4))throw new RuntimeException('Conteggi/fallback errati');
         if(MI_Travel::$crewCalls!==0||array_key_exists('travel_crews',$response->data))throw new RuntimeException('Equipaggi caricati senza comando');
     }

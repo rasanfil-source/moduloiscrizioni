@@ -84,7 +84,8 @@ check_travel(is_wp_error(validated_travel(['mode'=>'DRIVER','seats'=>9])),'Nine 
 $driverChoice=['mode'=>'DRIVER','seats'=>1,'origin'=>'Roma, Piazza Esempio','departure'=>wp_date('d/m/Y H:i',time()+4*86400+7200),'price'=>'99'];
 $driver=validated_travel($driverChoice);check_travel(!is_wp_error($driver)&&$driver[0]['travel']['price_cents']===1200,'Fixed contribution is not authoritative');
 check_travel(is_wp_error(validated_travel(array_replace($driverChoice,['departure'=>'31/02/2027 09:00']))),'Invalid departure silently replaced');
-$driverAtEventTime=validated_travel(array_replace($driverChoice,['departure'=>'']));check_travel(!is_wp_error($driverAtEventTime)&&$driverAtEventTime[0]['travel']['departure_at']===gmdate('Y-m-d H:i:s',MI_Travel::local_timestamp($start)),'Blank departure should use event start');
+check_travel(is_wp_error(validated_travel(array_replace($driverChoice,['origin'=>'']))),'Event destination was silently used as car origin');
+check_travel(is_wp_error(validated_travel(array_replace($driverChoice,['departure'=>'']))),'Event start was silently used as car departure');
 $event['travel']['price_mode']='DRIVER';$driver=validated_travel(array_replace($driverChoice,['price'=>'8,50']));check_travel($driver[0]['travel']['price_cents']===850,'Driver contribution not parsed exactly');
 check_travel(is_wp_error(validated_travel(array_replace($driverChoice,['price'=>'-1']))),'Negative contribution accepted');
 $event['travel']['price_mode']='FIXED';
@@ -153,7 +154,11 @@ $wpdb=new TravelDatabase();
 if(($argv[1]??'')==='worker'){
  $event=json_decode($wpdb->get_var('SELECT config_json FROM wp_mi_event_revisions WHERE event_id=42 LIMIT 1'),true);
  $GLOBALS['meta'][42]=['_mi_published_revision_id'=>1,'_mi_travel'=>$event['travel']];
- $payload=['buyer'=>['first_name'=>'Test','last_name'=>'Esempio','email'=>'test@example.invalid','phone'=>'+390000000000'],'tickets'=>['standard'=>1],'participants'=>[array_merge($person,['travel'=>['mode'=>'NEED','fallback'=>'ANYWAY','route_key'=>ride_key(42,(int)$argv[2]),'driver_id'=>(int)$argv[2],'price_cents'=>1200]])],'privacy_accepted'=>true];
+ // I worker concorrenti usano la route key della corsa già selezionata: non
+ // passano dall'endpoint pubblico, che applica un lock di rate limit condiviso.
+ $driver=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE participant_id=%d',(int)$argv[2]));
+ $routeKey=(new ReflectionMethod(MI_Travel::class,'route_key'))->invoke(null,$driver);
+ $payload=['buyer'=>['first_name'=>'Test','last_name'=>'Esempio','email'=>'test@example.invalid','phone'=>'+390000000000'],'tickets'=>['standard'=>1],'participants'=>[array_merge($person,['travel'=>['mode'=>'NEED','fallback'=>'ANYWAY','route_key'=>$routeKey,'driver_id'=>(int)$argv[2],'price_cents'=>1200]])],'privacy_accepted'=>true];
  $result=MI_Registration_Service::create(42,$payload,bin2hex(random_bytes(16)),false,'CONCURRENT_TEST',true);
  echo json_encode(['worker_success'=>!is_wp_error($result),'message'=>is_wp_error($result)?$result->message:''])."\n";exit;
 }
@@ -549,23 +554,24 @@ foreach ([false,true] as $manager) {
 $newCar=create_travel_booking(['mode'=>'OWN'],199,159);
 $newCarRow=travel_row($newCar);$newCarId=$newCarRow['participant_id'];$newCarRegistration=$newCarRow['registration_id'];
 $newCarToken=travel_link_token($newCarId);
-$carDetails=array_replace($driverChoice,['seats'=>2,'departure'=>'']);
+$carDetails=array_replace($driverChoice,['seats'=>2]);
 $driverForms=[];MI_Travel::management_details(159,$newCarRegistration,$driverForms);
 preg_match('/<input[^>]*name="departure"[^>]*>/',$driverForms[$newCarId],$departureInput);
-check_travel(isset($departureInput[0])&&!str_contains($departureInput[0],' required')&&str_contains($departureInput[0],'data-travel-departure'),'Common departure must make masked date input optional');
+check_travel(isset($departureInput[0])&&str_contains($departureInput[0],' required')&&str_contains($departureInput[0],'data-travel-departure'),'Driver conversion must require its actual departure');
 $commonStart=$GLOBALS['meta'][159]['_mi_event_starts_at'];$GLOBALS['meta'][159]['_mi_event_starts_at']='';
 $driverForms=[];MI_Travel::management_details(159,$newCarRegistration,$driverForms);
 preg_match('/<input[^>]*name="departure"[^>]*>/',$driverForms[$newCarId],$departureInput);
 check_travel(str_contains($departureInput[0],' required'),'Missing common settings must require departure');
 check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',$carDetails)),'Missing common and custom departure accepted');
+check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',array_replace($carDetails,['departure'=>$driverChoice['departure']]))),'Driver conversion accepted without an event start');
 $GLOBALS['meta'][159]['_mi_event_starts_at']=$commonStart;
-check_travel(is_wp_error(MI_Travel::decide($newCarId,$newCarToken,'driver',0,'',0,$carDetails)),'Personal link enabled administrator-only driver conversion');
-foreach([0,9,'1.5'] as $invalidSeats)check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',array_replace($carDetails,['seats'=>$invalidSeats]))),'Invalid driver conversion seats accepted');
-check_travel(true===MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',$carDetails),'Manager could not convert autonomous participant to driver');
+check_travel(is_wp_error(MI_Travel::decide($newCarId,$newCarToken,'driver',0,'',0,array_replace($carDetails,['departure'=>$driverChoice['departure']]))),'Personal link enabled administrator-only driver conversion');
+foreach([0,9,'1.5'] as $invalidSeats)check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',array_replace($carDetails,['departure'=>$driverChoice['departure'],'seats'=>$invalidSeats]))),'Invalid driver conversion seats accepted');
+check_travel(true===MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',array_replace($carDetails,['departure'=>$driverChoice['departure']])),'Manager could not convert autonomous participant to driver');
 $converted=travel_row($newCar);
 check_travel($converted['mode']==='DRIVER'&&(int)$converted['seats']===2&&$converted['origin']===$carDetails['origin']&&$converted['driver_id']===null,'Driver conversion did not persist travel details');
-check_travel($converted['departure_at']===gmdate('Y-m-d H:i:s',MI_Travel::local_timestamp($commonStart)),'Blank custom departure did not inherit common event date and time');
-check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',$carDetails)),'Repeated driver conversion accepted');
+check_travel($converted['departure_at']===gmdate('Y-m-d H:i:s',MI_Travel::local_timestamp($driverChoice['departure'])),'Driver conversion did not save its explicit departure');
+check_travel(is_wp_error(MI_Travel::management_mode($newCarId,159,$newCarRegistration,'driver',array_replace($carDetails,['departure'=>$driverChoice['departure']]))),'Repeated driver conversion accepted');
 $confirmations=$wpdb->get_results($wpdb->prepare("SELECT recipient,payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$newCarRegistration,'%Conferma posti offerti in auto%'));
 check_travel(count($confirmations)===1&&$confirmations[0]['recipient']==='ada@example.invalid','Driver conversion must queue one confirmation to booking contact');
 $confirmation=json_decode($confirmations[0]['payload_json'],true)['email_preview'];
@@ -634,7 +640,7 @@ foreach (['EXPIRED','CANCELLED'] as $inactive) {
 $event['id']=260;$event['travel']['deadline']=wp_date('Y-m-d\TH:i',time()+18*3600);$event['event_starts_at']=wp_date('Y-m-d\TH:i',time()+2*86400);
 $wpdb->insert('wp_mi_event_revisions',['event_id'=>260,'revision_number'=>1,'config_hash'=>str_repeat('f',64),'config_json'=>json_encode($event),'created_at'=>gmdate('Y-m-d H:i:s')]);
 $GLOBALS['meta'][260]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_travel'=>$event['travel'],'_mi_capacity'=>50,'_mi_waitlist_enabled'=>'1','_mi_event_starts_at'=>$event['event_starts_at']];
-$lateCar=create_travel_booking(array_replace($driverChoice,['departure'=>'']),260,260);
+$lateCar=create_travel_booking(array_replace($driverChoice,['departure'=>wp_date('d/m/Y H:i',time()+36*3600)]),260,260);
 $latePassenger=create_travel_booking($needChoice,261,260);$lateOffer=travel_row($latePassenger);
 check_travel($lateOffer['state']==='OFFERED'&&abs(strtotime($lateOffer['offer_expires_at'].' UTC')-time()-43200)<8,'Last three days must generate a full 12-hour proposal even with less than 24 hours before deadline');
 $lateNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$lateOffer['registration_id'])),true)['email_preview'];
@@ -663,11 +669,13 @@ $wpdb->update('wp_mi_travel',['offer_expires_at'=>gmdate('Y-m-d H:i:s',time()-1)
 MI_Travel::tick(260);
 check_travel(travel_row($nextLate)['state']==='EXPIRED'&&travel_row($nextLate)['driver_id']===null&&travel_row($thirdLate)['state']==='WAITING','Expiry must release seat without proposing it when fewer than 12 hours remain');
 echo "PASS scadenza 12 ore: posto liberato, proposta FIFO automatica, email unica, cron ripetibile e rispetto del termine finale.\n";
-$event['id']=270;
+$event['id']=270;$event['travel']['deadline']=$deadline;$event['event_starts_at']=$start;
 $wpdb->insert('wp_mi_event_revisions',['event_id'=>270,'revision_number'=>1,'config_hash'=>str_repeat('a',64),'config_json'=>json_encode($event),'created_at'=>gmdate('Y-m-d H:i:s')]);
 $GLOBALS['meta'][270]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_travel'=>$event['travel'],'_mi_capacity'=>50,'_mi_waitlist_enabled'=>'1','_mi_event_starts_at'=>$event['event_starts_at']];
-$smallCar=create_travel_booking(array_replace($driverChoice,['seats'=>1,'departure'=>'']),270,270);
-$bigCar=create_travel_booking(array_replace($driverChoice,['seats'=>3,'departure'=>'']),271,270);
+$smallCar=create_travel_booking(array_replace($driverChoice,['seats'=>1]),270,270);
+$bigCar=create_travel_booking(array_replace($driverChoice,['seats'=>3]),271,270);
+// Recapito distinto per verificare che la proposta raggiunga davvero il conducente.
+$wpdb->update('wp_mi_registrations',['buyer_email'=>'conducente271@example.invalid'],['id'=>travel_row($bigCar)['registration_id']]);
 $togetherPayload=$groupPayload;$togetherPayload['travel_booking']=['mode'=>'NEED','fallback'=>'ANYWAY','waitlist'=>true];
 $togetherBooking=MI_Registration_Service::create(270,$togetherPayload,bin2hex(random_bytes(16)),false,'TEST',true);
 check_travel(!is_wp_error($togetherBooking),'Together booking failed');
@@ -690,10 +698,15 @@ class MI_Access {static function can_access_event($id){return $id===270;}}
 class MI_Portal_Management {static function allowed(){return true;}}
 $board=MI_Travel_Crews::management_board(270);
 check_travel(!is_wp_error($board),'Equipaggi non leggibili');
+$crewData=MI_Travel::management_crews(270);$economicModeExposed=false;foreach($crewData as $crew){foreach(($crew['members']??[]) as $member)if(isset($member['economic_mode']))$economicModeExposed=true;foreach(($crew['independent']??[]) as $booking)foreach(($booking['people']??[]) as $person)if(isset($person['economic_mode']))$economicModeExposed=true;}
+check_travel($economicModeExposed,'La lavagna non espone il tipo economico necessario ad avvisare prima dell’annullamento');
 $smallId=(int)travel_row($smallCar)['participant_id'];$bigId=(int)travel_row($bigCar)['participant_id'];
 $p1=(int)$togetherRows[0]['participant_id'];$p2=(int)travel_row($singleAfter)['participant_id'];
 $moves=[['participant_id'=>$p1,'from_driver'=>$bigId,'to_driver'=>$smallId],['participant_id'=>$p2,'from_driver'=>$smallId,'to_driver'=>$bigId]];
 $countMail=fn()=>(int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_email_outbox');
+$travelConfigBefore=$GLOBALS['meta'][270]['_mi_travel'];$GLOBALS['meta'][270]['_mi_travel']['enabled']=false;$mailBeforeDisabled=$countMail();
+check_travel(is_wp_error(MI_Travel_Crews::save_crews(270,$moves,$board['version'],bin2hex(random_bytes(16))))&&$countMail()===$mailBeforeDisabled,'Il backend deve rifiutare gli spostamenti se i passaggi sono disattivati');
+$GLOBALS['meta'][270]['_mi_travel']=$travelConfigBefore;
 $beforeMail=$countMail();$key=bin2hex(random_bytes(16));
 check_travel(is_wp_error(MI_Travel_Crews::save_crews(270,[$moves[0]],$board['version'],$key))&&$countMail()===$beforeMail,'Auto piena: rollback mancante');
 $consultationToken=travel_link_token($p1);
@@ -709,3 +722,34 @@ check_travel($consultationToken===travel_link_token($p1),'Il collegamento person
 check_travel(is_wp_error(MI_Travel::decide($p1,$consultationToken,'accept',$smallId,$offer['offer_expires_at'])),'Modulo precedente accettato');
 check_travel(true===MI_Travel::decide($p1,$consultationToken,'accept',$smallId,$offer['offer_expires_at'],0,['offer_revision'=>$offer['offer_revision']]),'Nuova proposta non accettabile dal collegamento personale');
 echo "PASS collegamento personale stabile e revisione proposta.\n";
+$ownBooking=create_travel_booking(['mode'=>'OWN'],273,270);
+$ownPerson=travel_row($ownBooking);
+$board=MI_Travel_Crews::management_board(270);
+$ownMoves=[['participant_id'=>(int)$ownPerson['participant_id'],'from_driver'=>0,'to_driver'=>$bigId]];
+$ownKey=bin2hex(random_bytes(16));
+$saved=MI_Travel_Crews::save_crews(270,$ownMoves,$board['version'],$ownKey);
+check_travel(!is_wp_error($saved),'Proposta da viaggio autonomo fallita');
+$ownOffer=travel_row($ownBooking);
+check_travel($ownOffer['mode']==='NEED'&&$ownOffer['state']==='OFFERED'&&(int)$ownOffer['required_ride']===0,'Il viaggio autonomo deve diventare proposta facoltativa');
+$driverNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND recipient=%s AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",travel_row($bigCar)['registration_id'],'conducente271@example.invalid')),true)['email_preview']??[];
+check_travel(str_contains($driverNotice['testo']??'','Persona273')&&str_contains($driverNotice['testo']??'',$ownOffer['origin']),'Il conducente deve ricevere nome e condizioni della proposta autonoma');
+$increaseBooking=create_travel_booking(['mode'=>'OWN'],274,270);$increasePerson=travel_row($increaseBooking);$increaseMove=[['participant_id'=>(int)$increasePerson['participant_id'],'from_driver'=>0,'to_driver'=>$bigId]];
+$savedTravelDeadline=$GLOBALS['meta'][270]['_mi_travel']['deadline'];
+$GLOBALS['meta'][270]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()-60);
+$increaseKey=bin2hex(random_bytes(16));$increaseBoard=MI_Travel_Crews::management_board(270);
+$increaseResult=MI_Travel_Crews::save_crews(270,$increaseMove,$increaseBoard['version'],$increaseKey,[['driver_id'=>$bigId,'seats'=>4]]);
+$GLOBALS['meta'][270]['_mi_travel']['deadline']=$savedTravelDeadline;
+check_travel(!is_wp_error($increaseResult),'Aumento capienza e proposta nella stessa transazione falliti: '.(is_wp_error($increaseResult)?$increaseResult->message:''));
+check_travel((int)travel_row($bigCar)['seats']===4&&travel_row($increaseBooking)['state']==='OFFERED','Capienza o proposta non salvata atomicamente');
+$driverNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND recipient=%s AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",travel_row($bigCar)['registration_id'],'conducente271@example.invalid')),true)['email_preview']??[];
+$mailAfterOwn=$countMail();
+$savedIncreasePerson=travel_row($increaseBooking);
+check_travel(is_array($savedIncreasePerson),'Stato partecipante del posto aggiunto non leggibile: '.get_debug_type($savedIncreasePerson));
+check_travel(str_contains($driverNotice['testo']??'','da 3 a 4')&&str_contains($driverNotice['testo']??'','Persona274')&&str_contains($driverNotice['testo']??'',$savedIncreasePerson['origin']),'La notifica al conducente non riepiloga aumento e nuova proposta: '.($driverNotice['testo']??'email assente'));
+$retry=MI_Travel_Crews::save_crews(270,$increaseMove,$increaseBoard['version'],$increaseKey,[['driver_id'=>$bigId,'seats'=>4]]);
+check_travel(!is_wp_error($retry)&&!empty($retry['replayed'])&&$countMail()===$mailAfterOwn,'Replay proposta autonoma duplicato: '.(is_wp_error($retry)?$retry->message:''));
+$increaseAcceptance=MI_Travel::decide((int)$increasePerson['participant_id'],travel_link_token((int)$increasePerson['participant_id']),'accept',$bigId,$savedIncreasePerson['offer_expires_at'],0,['offer_revision'=>$savedIncreasePerson['offer_revision']]);
+check_travel(true===$increaseAcceptance,'Accettazione proposta autonoma fallita: '.(is_wp_error($increaseAcceptance)?$increaseAcceptance->message:''));
+$acceptedIncrease=travel_row($increaseBooking);
+check_travel(is_array($acceptedIncrease)&&$acceptedIncrease['state']==='ASSIGNED','Posto autonomo non assegnato dopo accettazione: '.get_debug_type($acceptedIncrease));
+echo "PASS tessera autonoma, proposta facoltativa, replay e accettazione.\n";
