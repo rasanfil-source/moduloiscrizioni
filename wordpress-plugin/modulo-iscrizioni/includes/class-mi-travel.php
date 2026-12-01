@@ -639,7 +639,7 @@ class MI_Travel {
 		foreach ( $management as $person ) {
 			$name = trim( (string) ( $person['name'] ?? '' ) );
 			$label = trim( (string) ( $person['label'] ?? '' ) );
-			$actions[] = array( 'label' => $label ? $label : ( $name ? $name . ' - gestione degli spostamenti' : 'Gestione degli spostamenti' ), 'url' => self::url( $person['participant_id'] ) );
+			$actions[] = array( 'label' => $label ? $label : ( $name ? $name . ' – gestione degli spostamenti' : 'Gestione degli spostamenti' ), 'url' => self::url( $person['participant_id'] ) );
 		}
 		$event_id = ! empty( $row['event_id'] ) ? (int) $row['event_id'] : (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ) ); self::check();
 		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, $subject, $html, $text, $actions, ! $secretariat );
