@@ -603,7 +603,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const closesAt = form.querySelector('[data-mi-closes]');
     const startsAt = form.querySelector('[data-mi-starts]');
     const endsAt = form.querySelector('[data-mi-ends]');
-    const dateFields = [opensAt, closesAt, startsAt, endsAt, form.querySelector('[name="travel_deadline"]')].filter(Boolean);
+    const travelDeadlineField = form.querySelector('[name="travel_deadline"]');
+    const originalTravelDeadlineValue = travelDeadlineField?.value ?? '';
+    const dateFields = [opensAt, closesAt, startsAt, endsAt, travelDeadlineField].filter(Boolean);
     const lateRegistrationNotice = form.querySelector('[data-mi-late-registration-notice]');
     if (lateRegistrationNotice) lateRegistrationNotice.hidden = true;
     const formatItalianDateInput = (field) => {
@@ -666,11 +668,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const closing = effectiveClosingDate();
       const start = parseItalianDate(startsAt?.value || '');
       const end = parseItalianDate(endsAt?.value || '');
-      const travelDeadline=form.querySelector('[name="travel_deadline"]');
+      const travelDeadline=travelDeadlineField;
       const deadline=parseItalianDate(travelDeadline?.value||'');
       if(travelDeadline){
         travelDeadline.setCustomValidity('');
-        if(deadline&&deadline<=new Date())travelDeadline.setCustomValidity('Il termine dei passaggi deve essere nel futuro.');
+        if(deadline&&deadline<=new Date()&&travelDeadline.value!==originalTravelDeadlineValue)travelDeadline.setCustomValidity('Il termine dei passaggi deve essere nel futuro.');
         else if(deadline&&start&&deadline>=start)travelDeadline.setCustomValidity('Il termine dei passaggi deve precedere l’inizio dell’evento.');
       }
       if (start && end && end < start) endsAt.setCustomValidity('La conclusione deve essere uguale o successiva all’inizio dell’evento.');
