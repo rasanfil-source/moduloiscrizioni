@@ -18065,10 +18065,14 @@ final class MI_Modello_Email {
 	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
-		$body = '<p>Si conferma che la partecipazione di <strong>' . esc_html( $participant_name ) . '</strong> a <strong>' . esc_html( $event_title ) . '</strong> è stata annullata.</p>';
-		$text = "Si conferma che la partecipazione di {$participant_name} a {$event_title} è stata annullata.";
-		if ( '' !== trim( (string) $buyer_name ) ) {
-			$greeting = 'Buongiorno ' . sanitize_text_field( $buyer_name ) . '.';
+		$buyer_name = trim( sanitize_text_field( (string) $buyer_name ) );
+		$is_own_participation = '' !== $buyer_name && 0 === strcasecmp( $buyer_name, $participant_name );
+		$participation_html = $is_own_participation ? 'la sua partecipazione' : 'la partecipazione di <strong>' . esc_html( $participant_name ) . '</strong>';
+		$participation_text = $is_own_participation ? 'la sua partecipazione' : 'la partecipazione di ' . $participant_name;
+		$body = '<p>Si conferma che ' . $participation_html . ' a <strong>' . esc_html( $event_title ) . '</strong> è stata annullata.</p>';
+		$text = "Si conferma che {$participation_text} a {$event_title} è stata annullata.";
+		if ( '' !== $buyer_name ) {
+			$greeting = 'Buongiorno ' . $buyer_name . '.';
 			$body = '<p>' . esc_html( $greeting ) . '</p>' . $body;
 			$text = $greeting . "\n\n" . $text;
 		}
@@ -18232,6 +18236,7 @@ final class MI_Modello_Email {
 		foreach ( $parts as $index => $part ) {
 			if ( preg_match( '#^</?h[1-6]\b#i', $part ) ) { $in_heading = 0 !== strpos( $part, '</' ); continue; }
 			if ( $in_heading || ! preg_match( '#^<(p|div|td|th|li|span|small|a|code|blockquote|ul|ol|strong|em|b|i)\b(.*)>$#is', $part, $tag ) ) continue;
+			if ( 'a' === strtolower( $tag[1] ) && preg_match( '/\sclass=["\x27]mi-email-button["\x27]/i', $tag[2] ) ) continue;
 			$style = preg_match( '/\sstyle\s*=\s*([\'\"])(.*?)\1/is', $tag[2], $match ) ? html_entity_decode( $match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) : '';
 			if ( preg_match_all( '/(?:^|;)\s*font(?:-size)?\s*:\s*([^;]+)/i', $style, $declarations ) ) {
 				foreach ( $declarations[1] as $declaration ) {
@@ -18258,6 +18263,20 @@ final class MI_Modello_Email {
 		return preg_match( '/<(?:html|body)\b/i', (string) $html ) ? $body : '<div style="' . esc_attr( $text_style ) . '">' . $body . '</div>';
 	}
 
+	public static function pulsante_email( $label, $url ) {
+		$url = esc_url( $url );
+		if ( ! $url ) return '';
+
+		return '<a class="mi-email-button" href="' . $url . '" style="display:inline-block;padding:12px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;">' . esc_html( $label ) . '</a>';
+	}
+
+	private static function affianca_pulsanti_email( $first, $second ) {
+		return '<div style="margin:20px 0 10px;">'
+			. '<span style="display:inline-block;margin:0 10px 10px 0;vertical-align:top;">' . $first . '</span> '
+			. '<span style="display:inline-block;margin:0 0 10px;vertical-align:top;">' . $second . '</span>'
+			. '</div>';
+	}
+
 	public static function componi_html( $istantanea, $codice_html = '' ) {
 		if ( 'PUBLIC_BALANCE' === ( $istantanea['layout'] ?? '' ) ) return self::uniforma_tipografia_corpo( (string) ( $istantanea['html'] ?? '' ) );
 		if ( 'INSTITUTIONAL' === ( $istantanea['layout'] ?? '' ) ) return self::componi_html_istituzionale( $istantanea );
@@ -18271,13 +18290,17 @@ final class MI_Modello_Email {
 		$title = sanitize_text_field( (string) ( $event['titolo'] ?? '' ) );
 		$communication_title = sanitize_text_field( (string) ( $istantanea['titolo'] ?? $istantanea['oggetto'] ?? $title ) );
 		$preheader = ! empty( $istantanea['preheader'] ) ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $istantanea['preheader'] ) . '</div>' : '';
+		$travel_confirmation = ! empty( $istantanea['travel_confirmation_buttons'] ) || ! empty( $istantanea['travel_driver_confirmation'] );
+		$event_button_style = 'display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;';
+		$management_button_style = 'display:inline-block;padding:9px 14px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.3;color:#ffffff;font-weight:700;text-decoration:none;border-radius:8px;';
 		$logo = '';
 		if ( ! empty( $identity['logo_url'] ) ) {
 			$logo = '<img src="' . esc_url( $identity['logo_url'] ) . '" alt="' . esc_attr( $identity['logo_alt'] ?: ( $identity['nome_attivita'] ?? '' ) ) . '" width="44" height="44" style="display:block;width:44px;height:44px;border:2px solid #ffffff;border-radius:50%;object-fit:cover;background:#ffffff;">';
 		}
 		$event_banner = ! empty( $event['cover_url'] ) ? '<tr><td background="' . esc_url( $event['cover_url'] ) . '" style="height:210px;background-color:#e4e8ef;background-image:url(\'' . esc_url( $event['cover_url'] ) . '\');background-position:center;background-size:cover;background-repeat:no-repeat;"></td></tr>' : '';
 		$event_url = ! empty( $event['url'] ) ? esc_url( $event['url'] ) : '';
-		$cta = $event_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;margin-bottom:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $event_url . '" style="display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;">Pagina dell’evento</a></td></tr></table>' : '';
+		$cta_link = $travel_confirmation ? self::pulsante_email( 'Pagina dell’evento', $event['url'] ?? '' ) : '<a href="' . $event_url . '" style="' . esc_attr( $event_button_style ) . '">Pagina dell’evento</a>';
+		$cta = $event_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;margin-bottom:20px;"><tr><td bgcolor="#151b38" style="border-radius:' . ( $travel_confirmation ? '8' : '12' ) . 'px;">' . $cta_link . '</td></tr></table>' : '';
 		$reply_to = ! empty( $email_identity['indirizzo_risposte'] ) && is_email( $email_identity['indirizzo_risposte'] ) ? sanitize_email( $email_identity['indirizzo_risposte'] ) : '';
 		$assistance = $reply_to ? '<span style="white-space:nowrap;">Scrivere a:</span> <a href="mailto:' . esc_attr( $reply_to ) . '" style="color:' . esc_attr( $primary ) . ';text-decoration:none;font-weight:700;">' . esc_html( $reply_to ) . '</a>.' : 'È possibile rispondere direttamente a questa email.';
 		$activity_name = sanitize_text_field( (string) ( $identity['nome_attivita'] ?? '' ) );
@@ -18287,20 +18310,30 @@ final class MI_Modello_Email {
 		$body = self::uniforma_tipografia_corpo( self::evidenzia_titolo_evento( self::sanitizza_html_email( $body_html ), $title ) );
 		if ( $event_url ) $body = self::firma_pagina_evento( $body, true );
 		$management_html = '';
+		$management_links = array();
+		$management_demo_html = '';
 		if ( ! empty( $istantanea['gestione_partecipanti'] ) && is_array( $istantanea['gestione_partecipanti'] ) ) {
 			$single_management = 1 === count( $istantanea['gestione_partecipanti'] );
 			$management_html = '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:18px;"><tr><td>';
 			foreach ( $istantanea['gestione_partecipanti'] as $item ) {
 				$management_label = $single_management ? 'Annullamento dell’iscrizione' : 'Annullamento dell’iscrizione di ' . sanitize_text_field( $item['nome'] ?? '' );
-				$management_html .= '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:7px 0;"><tr><td bgcolor="#151b38" style="border-radius:8px;"><a href="' . esc_url( $item['url'] ?? '' ) . '" style="display:inline-block;padding:9px 14px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.3;color:#ffffff;font-weight:700;text-decoration:none;border-radius:8px;">' . esc_html( $management_label ) . '</a></td></tr></table>';
+				$management_link = $travel_confirmation ? self::pulsante_email( $management_label, $item['url'] ?? '' ) : '<a href="' . esc_url( $item['url'] ?? '' ) . '" style="' . esc_attr( $management_button_style ) . '">' . esc_html( $management_label ) . '</a>';
+				if ( '' === $management_link ) continue;
+				$management_links[] = $management_link;
+				$management_html .= '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:7px 0;"><tr><td bgcolor="#151b38" style="border-radius:8px;">' . $management_link . '</td></tr></table>';
 			}
 			$management_html .= '</td></tr></table>';
-			if ( ! empty( $istantanea['cancellation_demo'] ) ) $management_html .= '<p style="font-size:14px;line-height:1.5;">Collegamento dimostrativo: è possibile provare la conferma di cancellazione. Nessuna iscrizione reale verrà modificata.</p>';
+			if ( ! empty( $istantanea['cancellation_demo'] ) ) $management_demo_html = '<p style="font-size:14px;line-height:1.5;">Collegamento dimostrativo: è possibile provare la conferma di cancellazione. Nessuna iscrizione reale verrà modificata.</p>';
+			$management_html .= $management_demo_html;
 		}
-		$status_html = ! empty( $istantanea['status_url'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . esc_url( $istantanea['status_url'] ) . '" style="display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;">Stato e saldo</a></td></tr></table>' : '';
+		if ( $travel_confirmation && $event_url && 1 === count( $management_links ) ) {
+			$management_html = self::affianca_pulsanti_email( $cta_link, $management_links[0] ) . $management_demo_html;
+			$cta = '';
+		}
+		$status_html = ! empty( $istantanea['status_url'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . esc_url( $istantanea['status_url'] ) . '" style="' . esc_attr( $event_button_style ) . '">Stato e saldo</a></td></tr></table>' : '';
 		$action_url = ! empty( $istantanea['action_url'] ) ? esc_url( $istantanea['action_url'] ) : '';
 		$action_label = sanitize_text_field( (string) ( $istantanea['action_label'] ?? 'Collegamento' ) );
-		$action_html = $action_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $action_url . '" style="display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;">' . esc_html( $action_label ) . '</a></td></tr></table>' : '';
+		$action_html = $action_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $action_url . '" style="' . esc_attr( $event_button_style ) . '">' . esc_html( $action_label ) . '</a></td></tr></table>' : '';
 		$buttons_html = ! empty( $istantanea['cancellation_before_event'] ) ? $action_html . $status_html . $management_html . $cta : $action_html . $cta . $status_html . $management_html;
 		$footer = nl2br( self::testo_identita_html( self::chiusura_email( $istantanea, (bool) $event_url ), $identity ) );
 		$code = (string) $codice_html;
@@ -18329,14 +18362,25 @@ final class MI_Modello_Email {
 		$body = self::uniforma_tipografia_corpo( self::sanitizza_html_email( $snapshot['html'] ?? '' ) );
 		if ( self::ha_azione_pagina_evento( $snapshot ) ) $body = self::firma_pagina_evento( $body, true );
 		$actions = '';
+		$travel_links = array();
+		$travel_confirmation = ! empty( $snapshot['travel_confirmation_buttons'] );
 		foreach ( (array) ( $snapshot['azioni'] ?? array() ) as $action ) {
 			$url = esc_url( $action['url'] ?? '' ); $label = sanitize_text_field( $action['label'] ?? '' );
 			if ( $url && $label ) {
+				if ( $travel_confirmation ) {
+					$travel_links[] = self::pulsante_email( $label, $action['url'] );
+					continue;
+				}
 				if ( $actions ) $actions .= '<td width="12" aria-hidden="true" style="width:12px;font-size:0;">&nbsp;</td>';
 				$actions .= '<td bgcolor="#151b38" align="center" valign="middle" style="border-radius:7px;"><a href="' . $url . '" style="display:inline-block;padding:12px 17px;font-family:Arial,Helvetica,sans-serif;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:700;">' . esc_html( $label ) . '</a></td>';
 			}
 		}
 		if ( $actions ) $actions = '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:14px;"><tr>' . $actions . '</tr></table>';
+		if ( 2 === count( $travel_links ) && self::ha_azione_pagina_evento( $snapshot ) ) {
+			$actions = self::affianca_pulsanti_email( $travel_links[0], $travel_links[1] );
+		} else {
+			foreach ( $travel_links as $link ) $actions .= '<div style="margin-top:12px;">' . $link . '</div>';
+		}
 		$assets = $snapshot['publication_assets'] ?? array();
 		$logo = ! empty( $assets['logo'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding-top:12px;"><img src="' . esc_url( $assets['logo'] ) . '" alt="' . esc_attr( $assets['alt'] ?? 'Logo' ) . '" width="64" style="display:block;width:64px;max-width:100%;height:auto;margin-bottom:16px;"></td></tr></table>' : '';
 		$banner = ! empty( $assets['banner'] ) ? '<tr><td><img src="' . esc_url( $assets['banner'] ) . '" alt="' . esc_attr( $event ) . '" width="680" style="display:block;width:100%;max-width:680px;height:auto;border:0;"></td></tr>' : '';
@@ -21290,7 +21334,25 @@ final class MI_Portal {
 		if ( is_wp_error( $participant ) ) return '<section class="mi-portal mi-portal-empty"><h1>Collegamento non disponibile</h1><p>' . esc_html( $participant->get_error_message() ) . '</p></section>';
 		if ( 'CANCELLED' === $participant['status'] ) return '<section class="mi-portal mi-portal-empty"><h1>Partecipazione già annullata</h1><p>Non è necessaria alcuna altra operazione.</p></section>';
 		$is_free = self::is_free_configuration( array( 'pricing_mode' => get_post_meta( (int) $participant['event_id'], '_mi_pricing_mode', true ) ) );
-		ob_start(); ?><section class="mi-portal mi-cancel-confirm"><span class="mi-portal-eyebrow">Conferma richiesta</span><h1>Annullare questa partecipazione?</h1><p>Buongiorno,<br>ci dispiace non possa più partecipare.</p><p><strong><?php echo esc_html( get_the_title( (int) $participant['event_id'] ) ); ?></strong><br>Prenotazione <?php echo esc_html( $participant['order_code'] ); ?></p><p>Dopo la conferma, questa partecipazione sarà annullata.<?php if ( ! $is_free ) : ?> Se hai già effettuato un pagamento, contatta la segreteria per ricevere informazioni sull’eventuale rimborso.<?php endif; ?></p><form method="post"><input type="hidden" name="mi_portal_action" value="cancel_participant_public"><input type="hidden" name="participant_id" value="<?php echo esc_attr( $participant_id ); ?>"><input type="hidden" name="cancel_token" value="<?php echo esc_attr( $token ); ?>"><?php wp_nonce_field( 'mi_cancel_participant_public_' . $participant_id, 'mi_portal_nonce' ); ?><button class="mi-danger" type="submit">Sì, annulla la partecipazione</button></form></section><?php return ob_get_clean();
+		$participant_name = trim( $participant['first_name'] . ' ' . $participant['last_name'] );
+		ob_start();
+		?>
+		<section class="mi-portal mi-cancel-confirm">
+			<span class="mi-portal-eyebrow">Conferma richiesta</span>
+			<h1>Annullare questa partecipazione?</h1>
+			<p>Buongiorno,<br>ci dispiace non possa più partecipare.</p>
+			<p><strong><?php echo esc_html( get_the_title( (int) $participant['event_id'] ) ); ?></strong><br>Partecipante: <?php echo esc_html( $participant_name ); ?></p>
+			<p>Dopo la conferma, questa partecipazione sarà annullata.<?php if ( ! $is_free ) : ?> Se hai già effettuato un pagamento, contatta la segreteria per ricevere informazioni sull’eventuale rimborso.<?php endif; ?></p>
+			<form method="post">
+				<input type="hidden" name="mi_portal_action" value="cancel_participant_public">
+				<input type="hidden" name="participant_id" value="<?php echo esc_attr( $participant_id ); ?>">
+				<input type="hidden" name="cancel_token" value="<?php echo esc_attr( $token ); ?>">
+				<?php wp_nonce_field( 'mi_cancel_participant_public_' . $participant_id, 'mi_portal_nonce' ); ?>
+				<button class="mi-danger" type="submit">Sì, annulla la partecipazione</button>
+			</form>
+		</section>
+		<?php
+		return ob_get_clean();
 	}
 
 	private static function login_view() {
@@ -26773,21 +26835,20 @@ class MI_Travel {
 		if ( $order_code ) $message .= ' Prenotazione ' . sanitize_text_field( $order_code ) . '.';
 		if ( isset( $economic['total_cents'] ) ) $message .= ' Quota prevista per la prenotazione: ' . number_format( (int) $economic['total_cents'] / 100, 2, ',', '.' ) . ' €.';
 		$html = '<p>' . esc_html( $message ) . '</p>';
-		$text = $message;
-		$actions = array();
+		$actions = array( array( 'label' => 'Pagina dell’evento', 'url' => MI_Shortcode::url_iscrizione( $event_id ) ) );
+		$single_participant = 1 === count( $participant_management );
 		foreach ( $participant_management as $person ) {
 			$participant_id = absint( $person['participant_id'] ?? 0 );
 			$cancel_url = esc_url_raw( (string) ( $person['url'] ?? '' ), array( 'https' ) );
 			if ( ! $participant_id || ! $cancel_url ) continue;
 			$name = sanitize_text_field( (string) ( $person['name'] ?? '' ) );
-			$label = $name ? ' di ' . $name : '';
-			$travel_url = self::url( $participant_id );
-			$html .= '<p><a href="' . esc_url( $travel_url ) . '">Gestione degli spostamenti' . esc_html( $label ) . '</a><br><a href="' . esc_url( $cancel_url ) . '">Annulla la partecipazione' . esc_html( $label ) . '</a></p>';
-			$text .= "\n\nGestione degli spostamenti{$label}: {$travel_url}\nAnnullamento della partecipazione{$label}: {$cancel_url}";
-			$actions[] = array( 'label' => 'Gestione degli spostamenti' . $label, 'url' => $travel_url );
-			$actions[] = array( 'label' => 'Annulla la partecipazione' . $label, 'url' => $cancel_url );
+			$label = ! $single_participant && $name ? ' di ' . $name : '';
+			$actions[] = array( 'label' => 'Annullamento dell’iscrizione' . $label, 'url' => $cancel_url );
 		}
-		return MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Partecipazione in attesa di passaggio', $message, $html, $text, $actions );
+		// La scheda personale viene aggiunta da booking_cards, come nelle altre conferme.
+		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Partecipazione in attesa di passaggio', $message, $html, $message, $actions );
+		$snapshot['travel_confirmation_buttons'] = true;
+		return $snapshot;
 	}
 	/** Riepilogo nella conferma, letto dai viaggi effettivamente registrati. */
 	public static function participant_summary( array $person, array $people ) {
@@ -26917,14 +26978,38 @@ class MI_Travel {
 				$text .= $label . ': ' . $url . "\n";
 				continue;
 			}
+			$driver_offer = 'DRIVER' === $person['mode'] && (int) $person['seats'] > 0 && self::driver_active( $person );
+			if ( $driver_offer || 'NEED' === $person['mode'] ) $snapshot['travel_confirmation_buttons'] = true;
+			$intro_html = '';
+			$intro_text = '';
+			if ( $driver_offer ) {
+				$offered = (int) $person['seats'];
+				$free = self::free_seats( $person, $rows );
+				$occupied = max( 0, $offered - $free );
+				$thanks = 1 === $offered ? 'Siamo grati per il posto messo a disposizione in auto.' : 'Siamo grati per i ' . $offered . ' posti messi a disposizione in auto.';
+				if ( $free === $offered ) {
+					$availability = 1 === $offered ? 'Al momento è ancora libero l’unico posto offerto.' : 'Al momento sono ancora liberi tutti e ' . $offered . ' i posti offerti.';
+				} elseif ( 0 === $free ) {
+					$availability = 1 === $offered ? 'Il posto offerto è già assegnato o impegnato in una proposta.' : 'Tutti i ' . $offered . ' posti offerti sono già assegnati o impegnati in una proposta.';
+				} else {
+					$free_label = 1 === $free ? 'È ancora libero 1 posto su ' . $offered : 'Sono ancora liberi ' . $free . ' posti su ' . $offered;
+					$occupied_label = 1 === $occupied ? 'l’altro è già assegnato o impegnato in una proposta.' : 'gli altri ' . $occupied . ' sono già assegnati o impegnati in una proposta.';
+					$availability = $free_label . '; ' . $occupied_label;
+				}
+				$intro_html = '<p>' . esc_html( $thanks ) . '</p><p>' . esc_html( $availability ) . '</p>';
+				$intro_text = $thanks . "\n\n" . $availability . "\n\n";
+			}
 			$travel = $person;
 			$external = false;
 			ob_start();
-			self::render_summary( $travel, $rows, $config, $external, false, count( $participants ) > 1 ? 'Viaggio di ' . $name : 'Riepilogo del viaggio' );
+			$heading = count( $participants ) > 1 ? 'Viaggio di ' . $name : ( $driver_offer ? 'Ecco il riepilogo del viaggio' : 'Riepilogo del viaggio' );
+			self::render_summary( $travel, $rows, $config, $external, false, $heading, $driver_offer );
 			$card = ob_get_clean();
-			$html .= '<div style="background:#f8faff;border:1px solid #b9c6da;border-radius:14px;padding:20px">' . $card
-				. '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="background-color:#151b38;border-radius:12px;"><a href="' . esc_url( $url ) . '" style="display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;">Apri la scheda di viaggio</a></td></tr></table></div>';
-			$text .= wp_strip_all_tags( str_replace( array( '</p>', '</li>', '</h2>', '</h3>', '<br>' ), "\n", $card ) ) . "\n";
+			$html .= '<div style="background:#f8faff;border:1px solid #b9c6da;border-radius:14px;padding:20px">' . $intro_html . $card
+				. ( $driver_offer ? '<p>Per maggiori dettagli puoi consultare la scheda di viaggio.</p>' : '' )
+				. '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="background-color:#151b38;border-radius:8px;">' . MI_Modello_Email::pulsante_email( 'Apri la scheda di viaggio', $url ) . '</td></tr></table></div>';
+			$text .= $intro_text . wp_strip_all_tags( str_replace( array( '</p>', '</li>', '</h2>', '</h3>', '<br>' ), "\n", $card ) ) . "\n";
+			if ( $driver_offer ) $text .= "Per maggiori dettagli puoi consultare la scheda di viaggio.\n";
 			$text .= 'Scheda di viaggio: ' . $url . "\n";
 		}
 		$snapshot['html'] .= $html;
@@ -27018,7 +27103,19 @@ class MI_Travel {
 		$queue[$key]['management'][(int) $row['participant_id']] = array( 'participant_id' => (int) $row['participant_id'], 'name' => $name );
 	}
 	private static function flush_updates( array $queue ) {
-		foreach ( $queue as $notice ) self::notify_locked( $notice['row'], $notice['subject'], implode( "\n", array_values( array_unique( $notice['messages'] ) ) ), array_values( $notice['management'] ) );
+		foreach ( $queue as $notice ) {
+			$management = array_values( $notice['management'] );
+			$messages = array_unique( $notice['messages'] );
+			$name = 1 === count( $management ) ? $management[0]['name'] : '';
+			if ( 'Posto auto liberato' === $notice['subject'] && '' !== $name ) {
+				$prefix = $name . ': ';
+				$messages = array_map( static function ( $message ) use ( $prefix ) {
+					return 0 === strpos( $message, $prefix ) ? substr( $message, strlen( $prefix ) ) : $message;
+				}, $messages );
+				array_unshift( $messages, 'Buongiorno ' . $name . '.' );
+			}
+			self::notify_locked( $notice['row'], $notice['subject'], implode( "\n", $messages ), $management );
+		}
 	}
 	public static function needs_ride_locked( $registration_id ) {
 		global $wpdb;
@@ -27091,7 +27188,10 @@ class MI_Travel {
 			$audit_extra = array();
 			if ( 'ACTIVE' === $row['person_status'] && in_array( $row['booking_status'], array( 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) ) continue;
 			if ( ! self::admitted( $row ) ) {
-				if ( in_array( $row['state'], array( 'ASSIGNED', 'OFFERED' ), true ) && ! empty( $row['driver_id'] ) && isset( $by_id[$row['driver_id']] ) && self::driver_active( $by_id[$row['driver_id']] ) ) self::queue_update( $notifications, $by_id[$row['driver_id']], 'Posto auto liberato', $row['first_name'] . ' ' . $row['last_name'] . ' non partecipa più all’evento; il posto sull’auto indicata è libero.' );
+				if ( in_array( $row['state'], array( 'ASSIGNED', 'OFFERED' ), true ) && $driver && self::driver_active( $driver ) ) {
+					$passenger_name = trim( $row['first_name'] . ' ' . $row['last_name'] );
+					self::queue_update( $notifications, $driver, 'Posto auto liberato', $passenger_name . ' non partecipa più all’evento. Il posto in auto è di nuovo disponibile.' );
+				}
 				$previous_state = $row['state']; $previous_driver_id = $row['driver_id'];
 				$row = array_merge( $row, array( 'state' => 'CLOSED', 'driver_id' => null, 'offer_expires_at' => null, 'decision_deadline_at' => null, 'origin' => '', 'departure_at' => null, 'price_cents' => 0 ) );
 				$audit_extra = array( 'previous_state' => $previous_state, 'previous_driver_id' => $previous_driver_id, 'reason' => 'PARTICIPATION_INACTIVE' );
@@ -27517,7 +27617,7 @@ class MI_Travel {
 			return true;
 		} catch ( Throwable $error ) { $wpdb->query( 'ROLLBACK' ); return new WP_Error( 'mi_travel_decision', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Aggiornamento non riuscito. Riprova.' ); }
 	}
-	private static function render_summary( $row, $rows, $config, &$has_external_passages, $show_booking = true, $heading = 'Riepilogo del viaggio' ) {
+	private static function render_summary( $row, $rows, $config, &$has_external_passages, $show_booking = true, $heading = 'Riepilogo del viaggio', $driver_offer_email = false ) {
 		$id = (int) $row['participant_id'];
 		$deadline = self::local_timestamp( $config['deadline'] );
 		$deadline_passed = ! $deadline || $deadline <= time();
@@ -27581,9 +27681,14 @@ class MI_Travel {
 			$instructions = self::additional_departure_instructions( $config['instructions'], $row['origin'], $departure );
 			if ( '' !== $instructions ) echo '<p>' . nl2br( esc_html( $instructions ) ) . '</p>';
 			if ( (int) $row['seats'] > 0 && (int) $row['price_cents'] > 0 ) {
-				echo '<p><strong>Contributo per persona, andata e ritorno:</strong> ' . esc_html( number_format( $row['price_cents'] / 100, 2, ',', '.' ) ) . ' € da versare direttamente al conducente';
+				$amount = esc_html( number_format( $row['price_cents'] / 100, 2, ',', '.' ) ) . ' €';
+				echo $driver_offer_email
+					? '<p>È previsto che ogni persona accolta in auto versi direttamente al conducente un contributo totale di ' . $amount . ' (per andata e ritorno)'
+					: '<p><strong>Contributo per persona, andata e ritorno:</strong> ' . $amount . ' da versare direttamente al conducente';
 				if ( (int) $row['booking_total_cents'] > 0 ) echo ', separatamente dalle quote dell’evento';
 				echo '.</p>';
+			} elseif ( $driver_offer_email ) {
+				echo '<p>Il passaggio non prevede contributi da parte delle persone accolte in auto.</p>';
 			}
 		}
 		echo '</section>';
@@ -28492,7 +28597,7 @@ final class MI_Workspace_Settings {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.27.181
+ * Version: 3.27.186
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -28501,7 +28606,7 @@ final class MI_Workspace_Settings {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.27.181' );
+define( 'MI_VERSION', '3.27.186' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

@@ -668,7 +668,19 @@ class MI_Travel {
 		$queue[$key]['management'][(int) $row['participant_id']] = array( 'participant_id' => (int) $row['participant_id'], 'name' => $name );
 	}
 	private static function flush_updates( array $queue ) {
-		foreach ( $queue as $notice ) self::notify_locked( $notice['row'], $notice['subject'], implode( "\n", array_values( array_unique( $notice['messages'] ) ) ), array_values( $notice['management'] ) );
+		foreach ( $queue as $notice ) {
+			$management = array_values( $notice['management'] );
+			$messages = array_unique( $notice['messages'] );
+			$name = 1 === count( $management ) ? $management[0]['name'] : '';
+			if ( 'Posto auto liberato' === $notice['subject'] && '' !== $name ) {
+				$prefix = $name . ': ';
+				$messages = array_map( static function ( $message ) use ( $prefix ) {
+					return 0 === strpos( $message, $prefix ) ? substr( $message, strlen( $prefix ) ) : $message;
+				}, $messages );
+				array_unshift( $messages, 'Buongiorno ' . $name . '.' );
+			}
+			self::notify_locked( $notice['row'], $notice['subject'], implode( "\n", $messages ), $management );
+		}
 	}
 	public static function needs_ride_locked( $registration_id ) {
 		global $wpdb;
@@ -741,7 +753,10 @@ class MI_Travel {
 			$audit_extra = array();
 			if ( 'ACTIVE' === $row['person_status'] && in_array( $row['booking_status'], array( 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) ) continue;
 			if ( ! self::admitted( $row ) ) {
-				if ( in_array( $row['state'], array( 'ASSIGNED', 'OFFERED' ), true ) && ! empty( $row['driver_id'] ) && isset( $by_id[$row['driver_id']] ) && self::driver_active( $by_id[$row['driver_id']] ) ) self::queue_update( $notifications, $by_id[$row['driver_id']], 'Posto auto liberato', $row['first_name'] . ' ' . $row['last_name'] . ' non partecipa più all’evento; il posto sull’auto indicata è libero.' );
+				if ( in_array( $row['state'], array( 'ASSIGNED', 'OFFERED' ), true ) && $driver && self::driver_active( $driver ) ) {
+					$passenger_name = trim( $row['first_name'] . ' ' . $row['last_name'] );
+					self::queue_update( $notifications, $driver, 'Posto auto liberato', $passenger_name . ' non partecipa più all’evento. Il posto in auto è di nuovo disponibile.' );
+				}
 				$previous_state = $row['state']; $previous_driver_id = $row['driver_id'];
 				$row = array_merge( $row, array( 'state' => 'CLOSED', 'driver_id' => null, 'offer_expires_at' => null, 'decision_deadline_at' => null, 'origin' => '', 'departure_at' => null, 'price_cents' => 0 ) );
 				$audit_extra = array( 'previous_state' => $previous_state, 'previous_driver_id' => $previous_driver_id, 'reason' => 'PARTICIPATION_INACTIVE' );
