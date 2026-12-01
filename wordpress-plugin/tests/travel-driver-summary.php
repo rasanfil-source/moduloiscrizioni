@@ -61,7 +61,7 @@ foreach(['html','testo'] as $format) {
     expect(!str_contains($other[$format],'Conducente Uno') && !str_contains($other[$format],'Passeggero Assegnato'), 'Dati della prima auto nel riepilogo della seconda');
 }
 $complete = MI_Modello_Email::componi_html($snapshot);
-expect(str_contains($complete,'Per assistenza</span>: '), 'Separatore assistenza non corretto');
+expect(str_contains(strip_tags($complete),'Per assistenza scrivere a: info@parrocchiasanteugenio.it.'), 'Dicitura assistenza non corretta');
 expect(str_contains(MI_Modello_Email::default_communication_message('TRAVEL_DRIVER_SUMMARY'),'ogni conducente'), 'Testo ogni conducente non aggiornato');
 $wpdb->payloads = [];
 $result = MI_Spedizione_Email::accoda_comunicazione_operativa($payload + ['test_only'=>true,'test_recipient'=>'prova@example.invalid']);

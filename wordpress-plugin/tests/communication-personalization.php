@@ -37,7 +37,7 @@ expect( ! str_contains( $single['html'], 'ti scriviamo per sapere' ), 'Introduzi
 foreach ( array( $single, $many ) as $snapshot ) {
 	$html = MI_Modello_Email::componi_html( $snapshot ); $plain = MI_Modello_Email::componi_testo( $snapshot );
 	expect( strpos( $html, 'Segreteria parrocchiale Sant’Eugenio' ) < strpos( $html, '>Per assistenza<' ), 'Firma HTML dopo Assistenza' );
-	expect( strpos( $plain, 'Segreteria parrocchiale Sant’Eugenio' ) < strpos( $plain, 'Per assistenza — Scrivere a:' ), 'Firma testo dopo Assistenza' );
+	expect( strpos( $plain, 'Segreteria parrocchiale Sant’Eugenio' ) < strpos( $plain, 'Per assistenza scrivere a:' ), 'Firma testo dopo Assistenza' );
 }
 $demo_values = $values; $demo_values['{{sottoscrittore.nome_completo}}'] = 'Persona di prova';
 $demo = MI_Modello_Email::crea_istantanea_operativa( 42, $demo_values, 'PARTICIPATION_CANCELLATION_REMINDER', '', '', array(), false, true );

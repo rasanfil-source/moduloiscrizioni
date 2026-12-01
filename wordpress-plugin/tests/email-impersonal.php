@@ -49,8 +49,8 @@ foreach ( array( MI_Modello_Email::componi_html( $signed ), MI_Modello_Email::co
     expect( substr_count( $signed_body, 'A presto!' ) === 1 && substr_count( $signed_body, 'Segreteria parrocchiale Sant’Eugenio' ) === 1, 'Firma duplicata o assente nel messaggio con link evento' );
     expect( ! str_contains( $signed_body, MI_Modello_Email::NOME_SEGRETERIA ), 'Firma abbreviata ripetuta sotto il pulsante' );
 }
-expect( str_contains( $html, '>Per assistenza<' ) && str_contains( $html, '>Scrivere a:<' ), 'Assistenza HTML non aggiornata' );
-expect( str_contains( $text, 'Per assistenza — Scrivere a:' ), 'Assistenza testo non aggiornata' );
+expect( str_contains( html_entity_decode( strip_tags( $html ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ), 'Per assistenza scrivere a: info@parrocchiasanteugenio.it.' ), 'Assistenza HTML non aggiornata' );
+expect( str_contains( $text, 'Per assistenza scrivere a: info@parrocchiasanteugenio.it.' ), 'Assistenza testo non aggiornata' );
 $single = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', '', 0, 'Ada Esempio', false );
 $multiple = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', '', 1, 'Referente Esempio', false );
 foreach ( array( 'html', 'testo' ) as $format ) {
