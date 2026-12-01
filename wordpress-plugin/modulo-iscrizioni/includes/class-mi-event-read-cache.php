@@ -12,6 +12,8 @@ final class MI_Event_Read_Cache {
 		if ( $wpdb->last_error || ! is_array( $rows ) ) throw new RuntimeException( 'Versione delle iscrizioni non disponibile.' );
 		$revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $event_id ) );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Versione della gestione non disponibile.' );
+		$travel = $wpdb->get_results( $wpdb->prepare( "SELECT participant_id,driver_id,mode,state,seats,price_cents,origin,departure_at,offer_expires_at,decision_deadline_at,required_ride,companion_of,offer_revision FROM {$wpdb->prefix}mi_travel WHERE event_id=%d ORDER BY participant_id", $event_id ), ARRAY_A );
+		if ( $wpdb->last_error || ! is_array( $travel ) ) throw new RuntimeException( 'Versione dei passaggi non disponibile.' );
 		wp_cache_delete( $event_id, 'post_meta' );
 		wp_cache_delete( $event_id, 'posts' );
 		$event = get_post( $event_id );
@@ -21,7 +23,7 @@ final class MI_Event_Read_Cache {
 			if ( 0 !== strpos( $key, '_mi_' ) || preg_match( '/^_mi_(projection_|sheet_|operational_sheet_)/', $key ) ) unset( $meta[$key] );
 		}
 		$pending = (int) $rows['pending']; unset( $rows['pending'] );
-		$token = hash( 'sha256', MI_Workspace_Client::stable_json( array( $rows, (string) $revision, $event->post_title, $event->post_status, $meta, MI_Field_Schema::workspace_event_schema( $event_id ), MI_Field_Schema::resolved_operational_profile( $event_id ), get_locale() ) ) );
+		$token = hash( 'sha256', MI_Workspace_Client::stable_json( array( $rows, (string) $revision, $travel, $event->post_title, $event->post_status, $meta, MI_Field_Schema::workspace_event_schema( $event_id ), MI_Field_Schema::resolved_operational_profile( $event_id ), get_locale() ) ) );
 		return array( 'token' => $token, 'pending' => $pending );
 	}
 	public static function get( $event_id, $token ) {

@@ -80,10 +80,13 @@
 	waitlistChoice.addEventListener('change', () => { if (waitlistChoice.dataset.miErrorShown === '1') updateFieldError(waitlistChoice); });
 	function updateContactEmailRequirement() {
 	  if (!buyerEmail) return;
-	  buyerEmail.required = isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
+	  const required=isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
 	    const travel = travelForRow(row);return travel?.mode === 'NEED' || (travel?.mode === 'DRIVER' && Number(travel.seats) > 0);
 	  });
+	  buyerEmail.required=required;
+	  buyerEmail.setCustomValidity(required&&!buyerEmail.value.trim()?'Serve un indirizzo email per ricevere le comunicazioni relative alla lista d’attesa o ai passaggi auto.':'');
 	}
+	buyerEmail?.addEventListener('input',updateContactEmailRequirement);
 	if (config.event.special_requests_enabled) {
 	  const specialRequestsLabel = document.createElement('label');
 	  specialRequestsLabel.className = 'mi-registration__special-requests';
@@ -410,7 +413,7 @@
           const assignedRides = Array.isArray(travel.assignments) ? travel.assignments.reduce((sum, ride) => sum + (Number(ride.seats) || 0), 0) : (travel.driver_id ? 1 : 0);
           const assignedPeople = Math.min(totalQuantity(), assignedRides);
           const allHaveRide = assignedPeople >= totalQuantity();
-          const needSummary = allHaveRide ? 'Passaggio selezionato per ' + assignedPeople + (assignedPeople === 1 ? ' persona' : ' persone') : (assignedPeople > 0 ? 'Passaggio selezionato per ' + assignedPeople + ' su ' + totalQuantity() + ' persone; gli altri posti sono in attesa' : 'Richiesta di passaggio in attesa');
+          const needSummary = isWaitlistSelection() ? 'Richiesta di passaggio da valutare dopo l’ammissione all’evento; nessun posto auto riservato' : allHaveRide ? 'Passaggio selezionato per ' + assignedPeople + (assignedPeople === 1 ? ' persona' : ' persone') : (assignedPeople > 0 ? 'Passaggio selezionato per ' + assignedPeople + ' su ' + totalQuantity() + ' persone; gli altri posti sono in attesa' : 'Richiesta di passaggio in attesa');
           const offeredSeatsText = offeredSeats > 0 ? ` · ${pluralBooking ? 'Offrite' : 'Offri'} ${offeredSeats} ${offeredSeats === 1 ? 'posto' : 'posti'} auto` : '';
           const contributionCents = amountCents(travel.price);
           const contributionText = offeredSeats > 0 && contributionCents > 0 ? ` (${pluralBooking ? 'riceverete' : 'riceverai'} ${formatCurrency(contributionCents)} da ciascun passeggero che accetterà il passaggio)` : '';
@@ -727,12 +730,13 @@
       });
       if (config.event.travel?.enabled) {
         const party = [...participantsRoot.querySelectorAll('.mi-registration__participant')].map((row,index) => ({key:row.dataset.miTicketType+':'+row.dataset.miTicketIndex,label:([row.querySelector('[data-mi-first-name]').value,row.querySelector('[data-mi-last-name]').value].filter(Boolean).join(' ') || 'Partecipante '+(index+1))}));
-        participantsRoot.append(globalThis.MITravel.render(config, bookingTravel, 'booking', party));
+        participantsRoot.append(globalThis.MITravel.render({...config,travelEventWaitlist:isWaitlistSelection()}, bookingTravel, 'booking', party));
       }
 	  prefillFirstBookingFromContact();
       prepareFieldNavigation();
       renderEconomicSummary();
       updateStickySummary();
+	  updateContactEmailRequirement();
     }
 
     function participantField(labelText, autocomplete, key, value, index) {
@@ -1097,6 +1101,10 @@
         });
         const result = await response.json();
         if (!response.ok) {
+          if (result.code === 'mi_registration_conflict' && config.event.travel?.enabled) {
+            showStep(2, false);
+            participantsRoot.querySelector('[data-mi-travel]')?.dispatchEvent(new Event('mi-refresh-rides'));
+          }
           if (['mi_waitlist_confirmation_required','mi_waitlist_full','mi_sold_out'].includes(result.code) && result.data?.availability) {
             config.event.availability = result.data.availability;
             config.event.waitlist_enabled = Boolean(result.data.waitlist_enabled);

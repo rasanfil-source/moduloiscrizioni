@@ -614,7 +614,7 @@ final class MI_Registration_Service {
 			if ( in_array( $status, array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $economic_summary['mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && (int) $economic_summary['total_cents'] > 0 ) {
 				$email_snapshot['status_url'] = MI_Portal::status_url( $registration_id, $order_code, $buyer['email'] );
 			}
-			if ( 'TRAVEL_PENDING' === $status ) $email_snapshot = MI_Travel::pending_email( $event_id, $participant_management );
+			if ( 'TRAVEL_PENDING' === $status ) $email_snapshot = MI_Travel::pending_email( $event_id, $participant_management, $order_code, $economic_summary );
 			if ( 'WAITLISTED' !== $status && class_exists( 'MI_Travel' ) ) $email_snapshot = MI_Travel::booking_cards( $email_snapshot, $event, $registration_id );
 			// L'email può essere facoltativa: nessun invio partecipante da pianificare.
 			$email_status = '';
@@ -640,12 +640,15 @@ final class MI_Registration_Service {
 			if ( MI_Spedizione_Email::email_da_spedire( $email_status ) || MI_Spedizione_Email::email_da_spedire( $secretariat_status ) ) {
 				self::schedule_email_safely();
 			}
-			if ( ! empty( $event['travel']['enabled'] ) ) MI_Travel::maintain( $event_id );
+			// Il cron riprende l'abbinamento: un errore successivo al commit non annulla l'iscrizione.
+			if ( ! empty( $event['travel']['enabled'] ) ) {
+				try { MI_Travel::maintain( $event_id ); } catch ( Throwable $error ) { error_log( 'MI_TRAVEL_POST_COMMIT_RETRY' ); }
+			}
 			$workspace_status = self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
 			return array( 'order_code' => $order_code, 'status' => $status, 'workspace_status' => $workspace_status, 'economic_summary' => $economic_summary, 'replayed' => false );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
-			return new WP_Error( 'mi_storage_error', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Non è stato possibile completare l’iscrizione.', array( 'status' => 500 ) );
+			return new WP_Error( $error instanceof InvalidArgumentException ? 'mi_registration_conflict' : 'mi_storage_error', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Non è stato possibile completare l’iscrizione.', array( 'status' => $error instanceof InvalidArgumentException ? 409 : 500 ) );
 		}
 	}
 
@@ -1148,6 +1151,14 @@ final class MI_Registration_Service {
 			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id=%d FOR UPDATE", $participant['registration_id'] ), ARRAY_A );
 			if ( ! $registration || ! in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) || $registration['capacity_released_at'] ) throw new RuntimeException( 'Partecipazione non annullabile.' );
 			$event_id = (int) $registration['event_id'];
+			if ( in_array( $actor_label, array( 'TRAVEL_DEADLINE', 'TRAVEL_LINK' ), true ) ) {
+				$start = MI_Travel::local_timestamp( (string) get_post_meta( $event_id, '_mi_event_starts_at', true ) );
+				if ( $start && $start <= time() ) {
+					if ( 'TRAVEL_LINK' === $actor_label ) throw new RuntimeException( 'L’evento è iniziato: la partecipazione non è più annullabile da questo collegamento.' );
+					$wpdb->query( 'ROLLBACK' );
+					return 'SKIPPED';
+				}
+			}
 			if ( 'TRAVEL_DEADLINE' === $actor_label ) {
 				$travel = $wpdb->get_row( $wpdb->prepare( "SELECT required_ride,state,decision_deadline_at,offer_expires_at FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d FOR UPDATE", $participant_id ), ARRAY_A );
 				if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passaggio non disponibile.' );
@@ -1325,7 +1336,9 @@ final class MI_Registration_Service {
 			$promoted = $promote_waitlist && in_array( $status_before_cancellation, array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLIST_OFFERED' ), true ) ? self::promote_waitlisted_locked( $event_id, $now ) : array();
 			if ( $notify && 'CANCELLED' === $target_status ) self::queue_cancellation_email_locked( $registration );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-			if ( class_exists( 'MI_Travel' ) ) MI_Travel::maintain( $event_id );
+			if ( class_exists( 'MI_Travel' ) ) {
+				try { MI_Travel::maintain( $event_id ); } catch ( Throwable $error ) { error_log( 'MI_TRAVEL_POST_COMMIT_RETRY' ); }
+			}
 			self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
 			foreach ( $promoted as $promoted_id ) self::accoda_sincronizzazione_workspace( $promoted_id, 'PENDING' );
 			if ( $promoted || $notify ) self::schedule_email_safely();
@@ -1517,6 +1530,10 @@ final class MI_Registration_Service {
 			} elseif ( 'ACCEPT' === $decision ) {
 				$event = self::public_event( $event_id, 'publish' !== get_post_status( $event_id ) );
 				if ( is_wp_error( $event ) ) throw new RuntimeException( 'Evento non disponibile.' );
+				if ( class_exists( 'MI_Travel' ) && MI_Travel::needs_ride_locked( $registration_id ) && ! MI_Travel::accepting_requests( $event_id ) ) {
+					$wpdb->query( 'ROLLBACK' );
+					return new WP_Error( 'mi_waitlist_travel_closed', 'Il termine per cercare un passaggio è trascorso. Prima di accettare il posto, contatta la segreteria per concordare il trasferimento. La proposta evento non è stata modificata.' );
+				}
 				// L'accettazione conserva le condizioni economiche dell'iscrizione originale.
 				$snapshot = json_decode( (string) $row['snapshot_json'], true );
 				$original = (array) ( $snapshot['event'] ?? array() );
@@ -1524,8 +1541,6 @@ final class MI_Registration_Service {
 					if ( array_key_exists( $key, $original ) ) $event[$key] = $original[$key];
 				}
 				$event['economic_mode'] = $row['economic_mode'];
-				$target = in_array( $event['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && (int) $row['total_cents'] > 0 ? 'PENDING_PAYMENT' : 'CONFIRMED';
-				if ( class_exists( 'MI_Travel' ) && MI_Travel::needs_ride_locked( $registration_id ) ) $target = 'TRAVEL_PENDING';
 				$position = MI_Payment_People::read( $row, array() );
 				if ( empty( $position['quotes_known'] ) ) throw new RuntimeException( 'Quote individuali non disponibili.' );
 				$active_people = array_values( array_filter( $position['people'], static function ( $person ) { return ! empty( $person['active'] ); } ) );
@@ -1545,6 +1560,8 @@ final class MI_Registration_Service {
 				if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::auto_assign_rooms_locked( $registration_id );
 				self::mark_workspace_changed_locked( $registration_id );
 				$event['payment_deadline_at'] = $payment_deadline ? wp_date( 'Y-m-d\TH:i', strtotime( $payment_deadline . ' UTC' ), wp_timezone() ) : '';
+				// La conferma include le proposte appena emesse, senza un secondo avviso di attesa.
+				if ( class_exists( 'MI_Travel' ) ) MI_Travel::maintain_locked( $event_id, 0, 0, false, $registration_id );
 				self::queue_waitlist_acceptance_email_locked( $row, $event, $economic, $target, $items, $outbox, $participants, $now );
 				$promoted = array();
 			} else {
@@ -1661,10 +1678,10 @@ final class MI_Registration_Service {
 		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", $row['id'] ), ARRAY_A ) as $participant ) {
 			$cancel_token = bin2hex( random_bytes( 32 ) );
 			if ( false === $wpdb->update( $participants, array( 'cancellation_token_hash' => hash( 'sha256', $cancel_token ) ), array( 'id' => (int) $participant['id'] ), array( '%s' ), array( '%d' ) ) ) throw new RuntimeException( 'Gestione partecipante non preparata.' );
-			$management[] = array( 'name' => trim( $participant['first_name'] . ' ' . $participant['last_name'] ), 'url' => MI_Portal::participant_cancel_url( (int) $participant['id'], $cancel_token ) );
+			$management[] = array( 'participant_id' => (int) $participant['id'], 'name' => trim( $participant['first_name'] . ' ' . $participant['last_name'] ), 'url' => MI_Portal::participant_cancel_url( (int) $participant['id'], $cancel_token ) );
 		}
 		$values['_participant_management'] = $management;
-		$snapshot = 'TRAVEL_PENDING' === $target ? MI_Travel::pending_email( (int) $row['event_id'], $management ) : MI_Modello_Email::crea_istantanea( (int) $row['event_id'], $values );
+		$snapshot = 'TRAVEL_PENDING' === $target ? MI_Travel::pending_email( (int) $row['event_id'], $management, $row['order_code'], $economic ) : MI_Modello_Email::crea_istantanea( (int) $row['event_id'], $values );
 		if ( class_exists( 'MI_Travel' ) ) $snapshot = MI_Travel::booking_cards( $snapshot, $event, (int) $row['id'] );
 		if ( 'TRAVEL_PENDING' !== $target && in_array( $economic['mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && (int) ( $economic['total_cents'] ?? 0 ) > 0 ) {
 			$snapshot['status_url'] = MI_Portal::status_url( (int) $row['id'], $row['order_code'], $row['buyer_email'] );

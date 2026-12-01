@@ -19,7 +19,7 @@ ob_start();
 $summary->invokeArgs(null, [$companion, [$driver, $companion], ['deadline'=>'','instructions'=>''], &$external]);
 $html = ob_get_clean();
 if (!str_contains($html, 'In auto con Caterina Comberiati') || str_contains($html, 'Viaggio autonomo')) throw new RuntimeException('Companion travel card');
-foreach($rows as &$row)$row+=['registration_id'=>42,'driver_id'=>null,'origin'=>'Roma','departure_at'=>'2027-01-01 10:00:00','price_cents'=>500,'state'=>'NONE','person_status'=>'ACTIVE'];unset($row);
+foreach($rows as &$row)$row+=['registration_id'=>42,'driver_id'=>null,'origin'=>'Roma','departure_at'=>'2027-01-01 10:00:00','price_cents'=>500,'state'=>'NONE','person_status'=>'ACTIVE','booking_status'=>'CONFIRMED'];unset($row);
 $rows[]=['participant_id'=>3,'registration_id'=>99,'mode'=>'NEED','driver_id'=>1,'first_name'=>'Anna','last_name'=>'Esempio','state'=>'ASSIGNED','person_status'=>'ACTIVE'];
 $wpdb=new class($rows){public $prefix='wp_',$last_error='';function __construct(public $rows){}function prepare($sql,...$args){return $sql;}function get_results(...$args){return $this->rows;}};
 $details=MI_Travel::management_details(7,42);

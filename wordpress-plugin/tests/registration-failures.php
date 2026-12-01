@@ -24,6 +24,18 @@ function get_transient($key){return 0;}
 function set_transient(...$args){return true;}
 function wp_schedule_single_event(...$args){if($GLOBALS['fail_schedule'])throw new RuntimeException('cron unavailable');}
 class MI_Event_Post_Type {const EVENT_TYPE='event';}
+class MI_Travel {
+ static function config($id){return ['enabled'=>false,'instructions'=>'','price_mode'=>'FIXED','price_cents'=>0,'deadline'=>''];}
+ static function validate_people($event,$people,$raw,$email,$booking=null){return $people;}
+ static function pending_people($people){return false;}
+ static function needs_ride_locked($registration){return false;}
+ static function accepting_requests($event){return false;}
+ static function save_locked($event,$registration,$people){return true;}
+ static function booking_cards($snapshot,$event,$registration){return $snapshot;}
+ static function confirmation_email($snapshot,$event,$registration){return $snapshot;}
+ static function maintain_locked($id){return true;}
+ static function maintain($id){if(!empty($GLOBALS['fail_post_commit_travel']))throw new RuntimeException('post-commit travel failure');}
+}
 class MI_Field_Schema {
  static function relay_only_keys($fields){return [];}
  static function validate_answers(...$args){return [];}
@@ -124,12 +136,14 @@ $transition=new ReflectionMethod(MI_Registration_Service::class,'transition_regi
 $wpdb=new FaultDatabase();$wpdb->failure='concurrent';$GLOBALS['fail_schedule']=false;
 $result=MI_Registration_Service::create(42,$payload,'synthetic-request-0001',false,'TEST',true);
 check_case(!is_wp_error($result)&&!empty($result['replayed'])&&$result['order_code']==='TEST7'&&$wpdb->writes===0,'concurrent replay after last seat was committed');
-foreach(['START TRANSACTION','COMMIT','people_read','event_lock','ticket_lock','scheduler','none'] as $failure){
+foreach(['START TRANSACTION','COMMIT','people_read','event_lock','ticket_lock','scheduler','none','post_commit_travel'] as $failure){
  $wpdb=new FaultDatabase();$wpdb->registration=$stored;$wpdb->failure=$failure;$GLOBALS['fail_schedule']=$failure==='scheduler';
+ $GLOBALS['fail_post_commit_travel']=$failure==='post_commit_travel';
  $result=$transition->invoke(null,1,'CANCELLED','TEST',false);
- $success=in_array($failure,['scheduler','none'],true);
+ $success=in_array($failure,['scheduler','none','post_commit_travel'],true);
  check_case($success?$result==='CANCELLED'&&$wpdb->commits===1:is_wp_error($result)&&$wpdb->writes===0,'cancel booking '.$failure);
 }
+$GLOBALS['fail_post_commit_travel']=false;
 foreach(['START TRANSACTION','COMMIT','people_count','event_lock','ticket_lock','scheduler','none'] as $failure){
  $wpdb=new FaultDatabase();$wpdb->registration=$stored;$wpdb->failure=$failure;$GLOBALS['fail_schedule']=$failure==='scheduler';
  $result=MI_Registration_Service::cancel_participant(1,'TEST');

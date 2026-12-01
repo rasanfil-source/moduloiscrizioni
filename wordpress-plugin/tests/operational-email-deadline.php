@@ -60,5 +60,7 @@ foreach (['BALANCE_REMINDER','DEPOSIT_REMINDER'] as $template) {
 $wpdb = new AuditReminderDatabase();
 $recipients=array_map(static fn($id)=>['order_code'=>'AUDIT'.$id], range(1,5));
 $result = MI_Spedizione_Email::accoda_comunicazione_operativa(['event_id'=>42,'communication_id'=>'audit-predeparture','template_type'=>'PRE_DEPARTURE_REMINDER','message'=>'Informazioni per la partenza','recipients'=>$recipients]);
-expect(!is_wp_error($result) && str_contains($wpdb->last_select, "'TRAVEL_PENDING'"), 'avviso prima della partenza deve includere chi attende un passaggio');
+expect(!is_wp_error($result) && !str_contains($wpdb->last_select, "'TRAVEL_PENDING'"), 'avviso prima della partenza non deve raggiungere chi attende ancora un passaggio');
+$portalSource=file_get_contents($tests . '/../modulo-iscrizioni/includes/class-mi-portal.php');
+expect(str_contains($portalSource,"array( 'BALANCE_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' )") && str_contains($portalSource,"status IN ('CONFIRMED','PENDING_PAYMENT')"), 'anteprima portale non deve includere chi attende ancora un passaggio');
 echo "PASS: operational email uses each booking deadline, UTC conversion in summer/winter and explicit missing/invalid fallback.\n";
