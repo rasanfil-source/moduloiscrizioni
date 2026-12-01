@@ -764,10 +764,14 @@ final class MI_Modello_Email {
 	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
-		$body = '<p>Si conferma che la partecipazione di <strong>' . esc_html( $participant_name ) . '</strong> a <strong>' . esc_html( $event_title ) . '</strong> è stata annullata.</p>';
-		$text = "Si conferma che la partecipazione di {$participant_name} a {$event_title} è stata annullata.";
-		if ( '' !== trim( (string) $buyer_name ) ) {
-			$greeting = 'Buongiorno ' . sanitize_text_field( $buyer_name ) . '.';
+		$buyer_name = trim( sanitize_text_field( (string) $buyer_name ) );
+		$is_own_participation = '' !== $buyer_name && 0 === strcasecmp( $buyer_name, $participant_name );
+		$participation_html = $is_own_participation ? 'la sua partecipazione' : 'la partecipazione di <strong>' . esc_html( $participant_name ) . '</strong>';
+		$participation_text = $is_own_participation ? 'la sua partecipazione' : 'la partecipazione di ' . $participant_name;
+		$body = '<p>Si conferma che ' . $participation_html . ' a <strong>' . esc_html( $event_title ) . '</strong> è stata annullata.</p>';
+		$text = "Si conferma che {$participation_text} a {$event_title} è stata annullata.";
+		if ( '' !== $buyer_name ) {
+			$greeting = 'Buongiorno ' . $buyer_name . '.';
 			$body = '<p>' . esc_html( $greeting ) . '</p>' . $body;
 			$text = $greeting . "\n\n" . $text;
 		}
