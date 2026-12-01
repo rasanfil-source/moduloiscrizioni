@@ -400,21 +400,20 @@ class MI_Travel {
 		if ( $order_code ) $message .= ' Prenotazione ' . sanitize_text_field( $order_code ) . '.';
 		if ( isset( $economic['total_cents'] ) ) $message .= ' Quota prevista per la prenotazione: ' . number_format( (int) $economic['total_cents'] / 100, 2, ',', '.' ) . ' €.';
 		$html = '<p>' . esc_html( $message ) . '</p>';
-		$text = $message;
-		$actions = array();
+		$actions = array( array( 'label' => 'Pagina dell’evento', 'url' => MI_Shortcode::url_iscrizione( $event_id ) ) );
+		$single_participant = 1 === count( $participant_management );
 		foreach ( $participant_management as $person ) {
 			$participant_id = absint( $person['participant_id'] ?? 0 );
 			$cancel_url = esc_url_raw( (string) ( $person['url'] ?? '' ), array( 'https' ) );
 			if ( ! $participant_id || ! $cancel_url ) continue;
 			$name = sanitize_text_field( (string) ( $person['name'] ?? '' ) );
-			$label = $name ? ' di ' . $name : '';
-			$travel_url = self::url( $participant_id );
-			$html .= '<p><a href="' . esc_url( $travel_url ) . '">Gestione degli spostamenti' . esc_html( $label ) . '</a><br><a href="' . esc_url( $cancel_url ) . '">Annulla la partecipazione' . esc_html( $label ) . '</a></p>';
-			$text .= "\n\nGestione degli spostamenti{$label}: {$travel_url}\nAnnullamento della partecipazione{$label}: {$cancel_url}";
-			$actions[] = array( 'label' => 'Gestione degli spostamenti' . $label, 'url' => $travel_url );
-			$actions[] = array( 'label' => 'Annulla la partecipazione' . $label, 'url' => $cancel_url );
+			$label = ! $single_participant && $name ? ' di ' . $name : '';
+			$actions[] = array( 'label' => 'Annullamento dell’iscrizione' . $label, 'url' => $cancel_url );
 		}
-		return MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Partecipazione in attesa di passaggio', $message, $html, $text, $actions );
+		// La scheda personale viene aggiunta da booking_cards, come nelle altre conferme.
+		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Partecipazione in attesa di passaggio', $message, $html, $message, $actions );
+		$snapshot['travel_confirmation_buttons'] = true;
+		return $snapshot;
 	}
 	/** Riepilogo nella conferma, letto dai viaggi effettivamente registrati. */
 	public static function participant_summary( array $person, array $people ) {
@@ -532,7 +531,6 @@ class MI_Travel {
 		$config = self::config( $event['id'] );
 		$html = '';
 		$text = '';
-		$driver_offer_confirmation = false;
 		$participants = array_filter( $rows, static function ( $person ) use ( $registration_id ) {
 			return (int) $person['registration_id'] === (int) $registration_id && 'ACTIVE' === $person['person_status'];
 		} );
@@ -546,10 +544,10 @@ class MI_Travel {
 				continue;
 			}
 			$driver_offer = 'DRIVER' === $person['mode'] && (int) $person['seats'] > 0 && self::driver_active( $person );
+			if ( $driver_offer || 'NEED' === $person['mode'] ) $snapshot['travel_confirmation_buttons'] = true;
 			$intro_html = '';
 			$intro_text = '';
 			if ( $driver_offer ) {
-				$driver_offer_confirmation = true;
 				$offered = (int) $person['seats'];
 				$free = self::free_seats( $person, $rows );
 				$occupied = max( 0, $offered - $free );
@@ -579,7 +577,6 @@ class MI_Travel {
 			if ( $driver_offer ) $text .= "Per maggiori dettagli puoi consultare la scheda di viaggio.\n";
 			$text .= 'Scheda di viaggio: ' . $url . "\n";
 		}
-		if ( $driver_offer_confirmation ) $snapshot['travel_driver_confirmation'] = true;
 		$snapshot['html'] .= $html;
 		$snapshot['testo'] .= "\n\n" . $text;
 		return $snapshot;

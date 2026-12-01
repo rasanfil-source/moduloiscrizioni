@@ -965,6 +965,13 @@ final class MI_Modello_Email {
 		return '<a class="mi-email-button" href="' . $url . '" style="display:inline-block;padding:12px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;">' . esc_html( $label ) . '</a>';
 	}
 
+	private static function affianca_pulsanti_email( $first, $second ) {
+		return '<div style="margin:20px 0 10px;">'
+			. '<span style="display:inline-block;margin:0 10px 10px 0;vertical-align:top;">' . $first . '</span> '
+			. '<span style="display:inline-block;margin:0 0 10px;vertical-align:top;">' . $second . '</span>'
+			. '</div>';
+	}
+
 	public static function componi_html( $istantanea, $codice_html = '' ) {
 		if ( 'PUBLIC_BALANCE' === ( $istantanea['layout'] ?? '' ) ) return self::uniforma_tipografia_corpo( (string) ( $istantanea['html'] ?? '' ) );
 		if ( 'INSTITUTIONAL' === ( $istantanea['layout'] ?? '' ) ) return self::componi_html_istituzionale( $istantanea );
@@ -978,7 +985,7 @@ final class MI_Modello_Email {
 		$title = sanitize_text_field( (string) ( $event['titolo'] ?? '' ) );
 		$communication_title = sanitize_text_field( (string) ( $istantanea['titolo'] ?? $istantanea['oggetto'] ?? $title ) );
 		$preheader = ! empty( $istantanea['preheader'] ) ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $istantanea['preheader'] ) . '</div>' : '';
-		$driver_confirmation = ! empty( $istantanea['travel_driver_confirmation'] );
+		$travel_confirmation = ! empty( $istantanea['travel_confirmation_buttons'] ) || ! empty( $istantanea['travel_driver_confirmation'] );
 		$event_button_style = 'display:inline-block;padding:14px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#ffffff;text-decoration:none;font-weight:700;border-radius:12px;';
 		$management_button_style = 'display:inline-block;padding:9px 14px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.3;color:#ffffff;font-weight:700;text-decoration:none;border-radius:8px;';
 		$logo = '';
@@ -987,8 +994,8 @@ final class MI_Modello_Email {
 		}
 		$event_banner = ! empty( $event['cover_url'] ) ? '<tr><td background="' . esc_url( $event['cover_url'] ) . '" style="height:210px;background-color:#e4e8ef;background-image:url(\'' . esc_url( $event['cover_url'] ) . '\');background-position:center;background-size:cover;background-repeat:no-repeat;"></td></tr>' : '';
 		$event_url = ! empty( $event['url'] ) ? esc_url( $event['url'] ) : '';
-		$cta_link = $driver_confirmation ? self::pulsante_email( 'Pagina dell’evento', $event['url'] ?? '' ) : '<a href="' . $event_url . '" style="' . esc_attr( $event_button_style ) . '">Pagina dell’evento</a>';
-		$cta = $event_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;margin-bottom:20px;"><tr><td bgcolor="#151b38" style="border-radius:' . ( $driver_confirmation ? '8' : '12' ) . 'px;">' . $cta_link . '</td></tr></table>' : '';
+		$cta_link = $travel_confirmation ? self::pulsante_email( 'Pagina dell’evento', $event['url'] ?? '' ) : '<a href="' . $event_url . '" style="' . esc_attr( $event_button_style ) . '">Pagina dell’evento</a>';
+		$cta = $event_url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;margin-bottom:20px;"><tr><td bgcolor="#151b38" style="border-radius:' . ( $travel_confirmation ? '8' : '12' ) . 'px;">' . $cta_link . '</td></tr></table>' : '';
 		$reply_to = ! empty( $email_identity['indirizzo_risposte'] ) && is_email( $email_identity['indirizzo_risposte'] ) ? sanitize_email( $email_identity['indirizzo_risposte'] ) : '';
 		$assistance = $reply_to ? '<span style="white-space:nowrap;">Scrivere a:</span> <a href="mailto:' . esc_attr( $reply_to ) . '" style="color:' . esc_attr( $primary ) . ';text-decoration:none;font-weight:700;">' . esc_html( $reply_to ) . '</a>.' : 'È possibile rispondere direttamente a questa email.';
 		$activity_name = sanitize_text_field( (string) ( $identity['nome_attivita'] ?? '' ) );
@@ -1005,7 +1012,7 @@ final class MI_Modello_Email {
 			$management_html = '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:18px;"><tr><td>';
 			foreach ( $istantanea['gestione_partecipanti'] as $item ) {
 				$management_label = $single_management ? 'Annullamento dell’iscrizione' : 'Annullamento dell’iscrizione di ' . sanitize_text_field( $item['nome'] ?? '' );
-				$management_link = $driver_confirmation ? self::pulsante_email( $management_label, $item['url'] ?? '' ) : '<a href="' . esc_url( $item['url'] ?? '' ) . '" style="' . esc_attr( $management_button_style ) . '">' . esc_html( $management_label ) . '</a>';
+				$management_link = $travel_confirmation ? self::pulsante_email( $management_label, $item['url'] ?? '' ) : '<a href="' . esc_url( $item['url'] ?? '' ) . '" style="' . esc_attr( $management_button_style ) . '">' . esc_html( $management_label ) . '</a>';
 				if ( '' === $management_link ) continue;
 				$management_links[] = $management_link;
 				$management_html .= '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:7px 0;"><tr><td bgcolor="#151b38" style="border-radius:8px;">' . $management_link . '</td></tr></table>';
@@ -1014,11 +1021,8 @@ final class MI_Modello_Email {
 			if ( ! empty( $istantanea['cancellation_demo'] ) ) $management_demo_html = '<p style="font-size:14px;line-height:1.5;">Collegamento dimostrativo: è possibile provare la conferma di cancellazione. Nessuna iscrizione reale verrà modificata.</p>';
 			$management_html .= $management_demo_html;
 		}
-		if ( $driver_confirmation && $event_url && 1 === count( $management_links ) ) {
-			$management_html = '<div style="margin:20px 0 10px;">'
-				. '<span style="display:inline-block;margin:0 10px 10px 0;vertical-align:top;">' . $cta_link . '</span> '
-				. '<span style="display:inline-block;margin:0 0 10px;vertical-align:top;">' . $management_links[0] . '</span>'
-				. '</div>' . $management_demo_html;
+		if ( $travel_confirmation && $event_url && 1 === count( $management_links ) ) {
+			$management_html = self::affianca_pulsanti_email( $cta_link, $management_links[0] ) . $management_demo_html;
 			$cta = '';
 		}
 		$status_html = ! empty( $istantanea['status_url'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . esc_url( $istantanea['status_url'] ) . '" style="' . esc_attr( $event_button_style ) . '">Stato e saldo</a></td></tr></table>' : '';
@@ -1053,14 +1057,25 @@ final class MI_Modello_Email {
 		$body = self::uniforma_tipografia_corpo( self::sanitizza_html_email( $snapshot['html'] ?? '' ) );
 		if ( self::ha_azione_pagina_evento( $snapshot ) ) $body = self::firma_pagina_evento( $body, true );
 		$actions = '';
+		$travel_links = array();
+		$travel_confirmation = ! empty( $snapshot['travel_confirmation_buttons'] );
 		foreach ( (array) ( $snapshot['azioni'] ?? array() ) as $action ) {
 			$url = esc_url( $action['url'] ?? '' ); $label = sanitize_text_field( $action['label'] ?? '' );
 			if ( $url && $label ) {
+				if ( $travel_confirmation ) {
+					$travel_links[] = self::pulsante_email( $label, $action['url'] );
+					continue;
+				}
 				if ( $actions ) $actions .= '<td width="12" aria-hidden="true" style="width:12px;font-size:0;">&nbsp;</td>';
 				$actions .= '<td bgcolor="#151b38" align="center" valign="middle" style="border-radius:7px;"><a href="' . $url . '" style="display:inline-block;padding:12px 17px;font-family:Arial,Helvetica,sans-serif;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:700;">' . esc_html( $label ) . '</a></td>';
 			}
 		}
 		if ( $actions ) $actions = '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:14px;"><tr>' . $actions . '</tr></table>';
+		if ( 2 === count( $travel_links ) && self::ha_azione_pagina_evento( $snapshot ) ) {
+			$actions = self::affianca_pulsanti_email( $travel_links[0], $travel_links[1] );
+		} else {
+			foreach ( $travel_links as $link ) $actions .= '<div style="margin-top:12px;">' . $link . '</div>';
+		}
 		$assets = $snapshot['publication_assets'] ?? array();
 		$logo = ! empty( $assets['logo'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding-top:12px;"><img src="' . esc_url( $assets['logo'] ) . '" alt="' . esc_attr( $assets['alt'] ?? 'Logo' ) . '" width="64" style="display:block;width:64px;max-width:100%;height:auto;margin-bottom:16px;"></td></tr></table>' : '';
 		$banner = ! empty( $assets['banner'] ) ? '<tr><td><img src="' . esc_url( $assets['banner'] ) . '" alt="' . esc_attr( $event ) . '" width="680" style="display:block;width:100%;max-width:680px;height:auto;border:0;"></td></tr>' : '';
