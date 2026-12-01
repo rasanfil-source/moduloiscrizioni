@@ -31,8 +31,8 @@
   },
   "crew-board.js": {
     "file": "min/crew-board.js",
-    "source": "74afdb762960fc2ac2fce85c7eec2f4042239a4a02a1d07c920930d3254e3b71",
-    "hash": "123de76c9dba503552a2f0f1c597d31845ab623d5bab176f22727d1c108cadd5"
+    "source": "72d922f13801e7bab6cf84fc8ba8dd0b99cd623bbee055415bd5e8feaac1b735",
+    "hash": "0ddc850d3f11b228b9327e7618e954d9ad232ddb28304fb62ebc9077fd1cd4bd"
   },
   "event-qr.js": {
     "file": "min/event-qr.js",
@@ -46,8 +46,8 @@
   },
   "portal-communications.js": {
     "file": "min/portal-communications.js",
-    "source": "ad733dfaba2eadd509f34ec95336e09c20f1db8d6d8c8a2992619338a96fdf27",
-    "hash": "8f78da17ddad1fbf8848a1325eb70e7832e13829cb0c6fc9c1a078d7849cdd3c"
+    "source": "ec3e2ff8ee434250be8c7067aaf110b3290aea446dc294a4235e228354f2ce0d",
+    "hash": "ac61c536c29e09815e1437adfd59c0a250889d526b1e324187e5fbe5a52448b4"
   },
   "portal-management.css": {
     "file": "min/portal-management.css",

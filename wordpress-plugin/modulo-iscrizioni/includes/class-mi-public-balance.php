@@ -174,16 +174,28 @@ final class MI_Public_Balance {
 		global $wpdb;
 		$payment = self::payment_config( $event );
 		$money = static function ( $c ) { return number_format( $c / 100, 2, ',', '.' ) . ' €'; };
-		$text = 'Riepilogo — ' . get_the_title( $event ) . "\n\n";
-		foreach ( $receipt['people'] as $p ) { $text .= $p['name'] . "\n"; foreach ( $p['lines'] as $line ) $text .= '• ' . $line['name'] . ': ' . $money( $line['price'] ) . "\n"; }
+
+		$deadlines = array();
+		foreach ( $receipt['people'] as $person ) if ( ! empty( $person['deadline'] ) ) $deadlines[] = $person['deadline'];
+		$text = 'Riepilogo — ' . get_the_title( $event ) . "\n\nTotale da versare: " . $money( $receipt['balance'] );
+		if ( $receipt['balance'] > 0 ) {
+			if ( $deadlines ) $text .= "\nScadenza: " . implode( ' · ', array_unique( $deadlines ) );
+			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $text .= "\n\nPaga con carta: " . $payment['cardUrl'];
+			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $text .= "\n\nIntestatario: " . $payment['holder'] . "\nIBAN: " . $payment['iban'];
+			$text .= "\nCausale: " . $receipt['causale'];
+		}
+		$text .= "\n\nDettaglio della prenotazione\n";
+		foreach ( $receipt['people'] as $person ) {
+			$text .= "\n" . $person['name'];
+			foreach ( $person['lines'] as $line ) $text .= "\n• " . $line['name'] . ': ' . $money( $line['price'] );
+		}
+		$text .= "\n\nQuota complessiva: " . $money( $receipt['total'] );
 		if ( $receipt['deposit'] ) $text .= "\nCaparra versata: " . $money( $receipt['depositPaid'] ) . "\nCaparra da versare: " . $money( $receipt['depositDue'] ) . "\nSaldo da versare: " . $money( $receipt['saldoDue'] );
-		$text .= "\nTotale: " . $money( $receipt['total'] ) . "\nVersato (esclusi rimborsi effettuati): " . $money( $receipt['paid'] ) . "\nSaldo da versare: " . $money( $receipt['balance'] ) . "\nCausale: " . $receipt['causale'];
-		if ( $receipt['balance'] > 0 && in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $text .= "\nIBAN: " . $payment['iban'] . "\nIntestatario: " . $payment['holder'];
-		if ( $receipt['balance'] > 0 && in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $text .= "\nPagamento con carta: " . $payment['cardUrl'];
-		foreach ( $receipt['people'] as $person ) if ( ! empty( $person['missing'] ) ) $text .= "\n\nPrima dell’evento — " . $person['name'] . ': ' . implode( ', ', $person['missing'] ) . '. Le informazioni richieste possono essere comunicate rispondendo a questa email.';
+		$text .= "\nVersato (esclusi rimborsi effettuati): " . $money( $receipt['paid'] ) . "\nRiepilogo del " . current_time( 'd/m/Y H:i' );
+		foreach ( $receipt['people'] as $person ) if ( ! empty( $person['missing'] ) ) $text .= "\n\nInformazioni da completare — " . $person['name'] . ': ' . implode( ', ', $person['missing'] ) . '. È sufficiente rispondere a questa email con le informazioni richieste.';
 		$snapshot = MI_Modello_Email::crea_istantanea( $event, array() );
 		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo del saldo e istruzioni di pagamento — ' . get_the_title( $event ); $snapshot['testo'] = $text;
-		$snapshot['titolo'] = 'Riepilogo della prenotazione'; $snapshot['preheader'] = 'Importi, scadenze e indicazioni aggiornate.'; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
+		$snapshot['titolo'] = 'Riepilogo del saldo'; $snapshot['chiusura_sobria'] = true; if ( 'A presto!' === ( $snapshot['footer'] ?? '' ) ) $snapshot['footer'] = ''; $snapshot['preheader'] = 'Importi, scadenze e indicazioni aggiornate.'; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
 		$snapshot['identita_email']['indirizzo_risposte'] = $payment['contact'];
 		$snapshot['identificativo'] = array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' );
 		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
@@ -192,32 +204,34 @@ final class MI_Public_Balance {
 		return MI_Spedizione_Email::email_da_spedire( $status );
 	}
 	private static function email_body( $event, $receipt, $payment ) {
-		$money = static function ( $c ) { return number_format( $c / 100, 2, ',', '.' ) . ' €'; };
+		$money = static function ( $cents ) { return number_format( $cents / 100, 2, ',', '.' ) . ' €'; };
 		$rows = ''; $missing = ''; $deadlines = array();
 		foreach ( $receipt['people'] as $person ) {
-			$rows .= '<tr><td style="padding:12px;border-bottom:1px solid #eee"><strong>' . esc_html( $person['name'] ) . '</strong>';
-			foreach ( $person['lines'] as $line ) $rows .= '<br><small style="color:#718096">' . esc_html( $line['name'] . ' — ' . $money( $line['price'] ) ) . '</small>';
-			$rows .= '</td></tr>';
+			$rows .= '<p><strong>' . esc_html( $person['name'] ) . '</strong>';
+			foreach ( $person['lines'] as $line ) $rows .= '<br>' . esc_html( $line['name'] . ' — ' . $money( $line['price'] ) );
+			$rows .= '</p>';
 			if ( ! empty( $person['missing'] ) ) $missing .= '<p><strong>' . esc_html( $person['name'] ) . '</strong></p><ul><li>' . implode( '</li><li>', array_map( 'esc_html', $person['missing'] ) ) . '</li></ul>';
 			if ( ! empty( $person['deadline'] ) ) $deadlines[] = $person['deadline'];
 		}
-		$costs = array( 'Totale complessivo' => $receipt['total'] );
-		if ( $receipt['deposit'] ) $costs += array( 'Caparra versata' => $receipt['depositPaid'], 'Caparra da versare' => $receipt['depositDue'], 'Saldo da versare' => $receipt['saldoDue'] );
-		$costs += array( 'Versato (esclusi rimborsi effettuati)' => $receipt['paid'], 'Totale da versare' => $receipt['balance'] );
-		$cost_html = ''; foreach ( $costs as $label => $value ) $cost_html .= '<tr><td style="padding:8px 0;color:#4a5568">' . esc_html( $label ) . '</td><td style="padding:8px 0;text-align:right;font-weight:600">' . esc_html( $money( $value ) ) . '</td></tr>';
-		$html = '<p style="color:#64748B;font-size:13px">Emesso il ' . esc_html( current_time( 'd/m/Y H:i' ) ) . '</p><h2 style="font-size:18px">Partecipanti</h2><table style="width:100%;border-collapse:collapse;margin-bottom:25px">' . $rows . '</table><div style="background:#f7fafc;border-radius:8px;padding:20px;margin-bottom:25px"><table style="width:100%">' . $cost_html . '</table></div>';
-		if ( $deadlines && $receipt['balance'] > 0 ) $html .= '<div style="background:#fef3c7;border-left:4px solid #f59e0b;padding:15px;border-radius:0 8px 8px 0;margin-bottom:25px"><strong>Scadenza indicata:</strong> ' . esc_html( implode( ' · ', array_unique( $deadlines ) ) ) . '</div>';
+		$html = '<h2 style="font-family:Arial,Helvetica,sans-serif;font-size:35px;line-height:1.15;margin:0 0 6px;">' . esc_html( $money( $receipt['balance'] ) ) . '</h2><p style="margin:0 0 20px;">Totale da versare' . ( $deadlines && $receipt['balance'] > 0 ? ' entro il <strong>' . esc_html( implode( ' · ', array_unique( $deadlines ) ) ) . '</strong>' : '' ) . '</p>';
 		if ( $receipt['balance'] > 0 ) {
-			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $html .= '<h2 style="color:#1a365d;font-size:18px">Coordinate per il bonifico</h2><div style="background:#ebf8ff;border-radius:8px;padding:20px"><p><strong>Intestatario:</strong> ' . esc_html( $payment['holder'] ) . '</p><p><strong>IBAN:</strong> <code style="background:#fff;padding:4px 11px;border-radius:4px;font-size:16px;user-select:all">' . esc_html( $payment['iban'] ) . '</code></p></div>';
-			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $html .= '<p><a href="' . esc_url( $payment['cardUrl'], array( 'https' ) ) . '">Paga con carta</a></p>';
-			$html .= '<p><strong>Causale:</strong> ' . esc_html( $receipt['causale'] ) . '</p>';
+			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $html .= '<p><a class="mi-email-button" href="' . esc_url( $payment['cardUrl'], array( 'https' ) ) . '" style="display:inline-block;padding:12px 19px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:22px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;">Paga con carta</a></p>';
+			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $html .= '<h2 style="font-size:18px;margin:24px 0 12px;">Coordinate per il bonifico</h2><p><strong>Intestatario</strong><br>' . esc_html( $payment['holder'] ) . '</p><p><strong>IBAN</strong><br><span style="overflow-wrap:anywhere;word-break:break-all;">' . esc_html( $payment['iban'] ) . '</span></p>';
+			$html .= '<p><strong>Causale</strong><br>' . esc_html( $receipt['causale'] ) . '</p>';
 		}
-		if ( $missing ) $html .= '<div style="background:#f9fafb;border-left:6px solid #f59e0b;border-radius:10px;padding:20px 22px;margin-top:32px"><h3>📍 Prima dell’evento…</h3><p>Per completare al meglio l’organizzazione, ci manca ancora qualche informazione:</p>' . $missing . '<p>È sufficiente rispondere a questa email con le informazioni richieste.<br>Grazie per la collaborazione 💛</p></div>';
+		$costs = array( 'Quota complessiva' => $receipt['total'] );
+		if ( $receipt['deposit'] ) $costs += array( 'Caparra versata' => $receipt['depositPaid'], 'Caparra da versare' => $receipt['depositDue'], 'Saldo da versare' => $receipt['saldoDue'] );
+		$costs['Versato, esclusi i rimborsi'] = $receipt['paid'];
+		$html .= '<h2 style="font-size:18px;margin:26px 0 12px;">Dettaglio della prenotazione</h2>' . $rows . '<table style="width:100%;border-collapse:collapse;">';
+		foreach ( $costs as $label => $value ) $html .= '<tr><td style="padding:9px 0;border-bottom:1px solid #e0e5e9;">' . esc_html( $label ) . '</td><td style="padding:9px 0 9px 10px;border-bottom:1px solid #e0e5e9;text-align:right;white-space:nowrap;font-weight:700;">' . esc_html( $money( $value ) ) . '</td></tr>';
+		$html .= '</table><p style="color:#535d70;margin-top:16px;">Riepilogo del ' . esc_html( current_time( 'd/m/Y H:i' ) ) . '.</p>';
+		if ( $missing ) $html .= '<h2 style="font-size:18px;margin-top:26px;">Informazioni da completare</h2>' . $missing . '<p>È sufficiente rispondere a questa email con le informazioni richieste.</p>';
 		return '<div style="font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:17px;line-height:1.68;">' . $html . '</div>';
 	}
+
 	public static function email_html( $event, $receipt, $payment ) {
 		$snapshot = MI_Modello_Email::crea_istantanea( $event, array() );
-		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo — ' . get_the_title( $event ); $snapshot['titolo'] = 'Riepilogo della prenotazione'; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
+		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo — ' . get_the_title( $event ); $snapshot['titolo'] = 'Riepilogo del saldo'; $snapshot['chiusura_sobria'] = true; if ( 'A presto!' === ( $snapshot['footer'] ?? '' ) ) $snapshot['footer'] = ''; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
 		return MI_Modello_Email::componi_html( $snapshot );
 	}
 	public static function save( $event, $data, $preview = false ) {

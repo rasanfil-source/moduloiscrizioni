@@ -411,7 +411,7 @@ class MI_Travel {
 			$actions[] = array( 'label' => 'Annullamento dell’iscrizione' . $label, 'url' => $cancel_url );
 		}
 		// La scheda personale viene aggiunta da booking_cards, come nelle altre conferme.
-		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Partecipazione in attesa di passaggio', $message, $html, $message, $actions );
+		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Partecipazione in attesa di passaggio', $message, $html, $message, $actions, true );
 		$snapshot['travel_confirmation_buttons'] = true;
 		return $snapshot;
 	}
@@ -441,7 +441,8 @@ class MI_Travel {
 				$waiting[ (int) $driver['required_ride'] ][] = trim( $driver['first_name'] . ' ' . $driver['last_name'] );
 				continue;
 			}
-			if ( 'NEED' === $driver['mode'] && in_array( $driver['state'], array( 'DECLINED', 'EXPIRED' ), true ) ) {
+			$offer_elapsed = 'OFFERED' === $driver['state'] && ! empty( $driver['offer_expires_at'] ) && strtotime( $driver['offer_expires_at'] . ' UTC' ) <= time();
+			if ( 'NEED' === $driver['mode'] && ( in_array( $driver['state'], array( 'DECLINED', 'EXPIRED' ), true ) || $offer_elapsed ) ) {
 				$needs_attention[] = array( 'participant_id' => (int) $driver['participant_id'], 'registration_id' => (int) $driver['registration_id'], 'driver_id' => 0, 'mode' => $driver['mode'], 'state' => $driver['state'], 'economic_mode' => $driver['economic_mode'] ?? '', 'name' => trim( $driver['first_name'] . ' ' . $driver['last_name'] ), 'status' => 'DECLINED' === $driver['state'] ? 'Proposta rifiutata' : 'Proposta scaduta' );
 				continue;
 			}
@@ -525,18 +526,37 @@ class MI_Travel {
 		$snapshot['testo'] .= "\n\nSpostamenti:\n" . implode( "\n", $lines );
 		return $snapshot;
 	}
-	public static function booking_cards( array $snapshot, array $event, $registration_id ) {
+
+	/** Prenotazioni con almeno un conducente attivo che offre posti. */
+	public static function driver_registrations( $event_id ) {
+		if ( empty( self::config( $event_id )['enabled'] ) ) return array();
+		$registrations = array();
+		foreach ( self::rows( $event_id ) as $person ) {
+			if ( self::driver_active( $person ) ) $registrations[(int) $person['registration_id']][] = $person;
+		}
+		return $registrations;
+	}
+
+	public static function booking_cards( array $snapshot, array $event, $registration_id, $drivers_only = false, $demo = false ) {
 		if ( empty( $event['travel']['enabled'] ) ) return $snapshot;
 		$rows = self::rows( $event['id'] );
 		$config = self::config( $event['id'] );
+		if ( $demo ) {
+			$registration_id = 1;
+			$driver = array( 'participant_id' => 1, 'registration_id' => 1, 'event_id' => $event['id'], 'first_name' => 'Conducente', 'last_name' => 'di prova', 'mode' => 'DRIVER', 'state' => 'NONE', 'seats' => 2, 'price_cents' => 0, 'origin' => 'Punto di ritrovo dimostrativo', 'departure_at' => null, 'required_ride' => 0, 'driver_id' => 0, 'companion_of' => 0, 'decision_deadline_at' => null, 'person_status' => 'ACTIVE', 'booking_status' => 'CONFIRMED', 'booking_expires_at' => null, 'capacity_released_at' => null, 'booking_total_cents' => 0, 'buyer_email' => 'conducente@example.invalid', 'buyer_phone' => '060000000' );
+			$passenger = array_replace( $driver, array( 'participant_id' => 2, 'registration_id' => 2, 'first_name' => 'Passeggero', 'mode' => 'NEED', 'state' => 'ASSIGNED', 'driver_id' => 1, 'buyer_email' => 'passeggero@example.invalid' ) );
+			$rows = array( $driver, $passenger );
+			$config['instructions'] = '';
+			$config['deadline'] = '';
+		}
 		$html = '';
 		$text = '';
-		$participants = array_filter( $rows, static function ( $person ) use ( $registration_id ) {
-			return (int) $person['registration_id'] === (int) $registration_id && 'ACTIVE' === $person['person_status'];
+		$participants = array_filter( $rows, static function ( $person ) use ( $registration_id, $drivers_only ) {
+			return (int) $person['registration_id'] === (int) $registration_id && 'ACTIVE' === $person['person_status'] && ( ! $drivers_only || self::driver_active( $person ) );
 		} );
 		foreach ( $participants as $person ) {
 			$name = trim( $person['first_name'] . ' ' . $person['last_name'] );
-			$url = self::url( $person['participant_id'] );
+			$url = $demo ? MI_Shortcode::url_iscrizione( $event['id'] ) . '#riepilogo-dimostrativo' : self::url( $person['participant_id'] );
 			if ( 'OWN' === $person['mode'] && empty( $person['companion_of'] ) ) {
 				$label = 'Gestione degli spostamenti di ' . $name;
 				$html .= '<p><a href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a></p>';
@@ -547,7 +567,7 @@ class MI_Travel {
 			if ( $driver_offer || 'NEED' === $person['mode'] ) $snapshot['travel_confirmation_buttons'] = true;
 			$intro_html = '';
 			$intro_text = '';
-			if ( $driver_offer ) {
+			if ( $driver_offer && ! $drivers_only ) {
 				$offered = (int) $person['seats'];
 				$free = self::free_seats( $person, $rows );
 				$occupied = max( 0, $offered - $free );
@@ -567,14 +587,14 @@ class MI_Travel {
 			$travel = $person;
 			$external = false;
 			ob_start();
-			$heading = count( $participants ) > 1 ? 'Viaggio di ' . $name : ( $driver_offer ? 'Ecco il riepilogo del viaggio' : 'Riepilogo del viaggio' );
+			$heading = $drivers_only || count( $participants ) > 1 ? 'Viaggio di ' . $name : ( $driver_offer ? 'Ecco il riepilogo del viaggio' : 'Riepilogo del viaggio' );
 			self::render_summary( $travel, $rows, $config, $external, false, $heading, $driver_offer );
-			$card = ob_get_clean();
-			$html .= '<div style="background:#f8faff;border:1px solid #b9c6da;border-radius:14px;padding:20px">' . $intro_html . $card
-				. ( $driver_offer ? '<p>Per maggiori dettagli puoi consultare la scheda di viaggio.</p>' : '' )
+			$card = str_replace( array( '<h2>', '<h3>' ), array( '<h2 style="font-family:Arial,Helvetica,sans-serif;font-size:18px;line-height:1.35;margin:0 0 16px;">', '<h3 style="font-family:Arial,Helvetica,sans-serif;font-size:17px;margin:20px 0 10px;">' ), ob_get_clean() );
+			$html .= '<div style="border-top:1px solid #dbe1e7;margin-top:24px;padding-top:20px">' . $intro_html . $card
+				. ( $driver_offer && ! $drivers_only ? '<p>Per maggiori dettagli puoi consultare la scheda di viaggio.</p>' : '' )
 				. '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="background-color:#151b38;border-radius:8px;">' . MI_Modello_Email::pulsante_email( 'Apri la scheda di viaggio', $url ) . '</td></tr></table></div>';
 			$text .= $intro_text . wp_strip_all_tags( str_replace( array( '</p>', '</li>', '</h2>', '</h3>', '<br>' ), "\n", $card ) ) . "\n";
-			if ( $driver_offer ) $text .= "Per maggiori dettagli puoi consultare la scheda di viaggio.\n";
+			if ( $driver_offer && ! $drivers_only ) $text .= "Per maggiori dettagli puoi consultare la scheda di viaggio.\n";
 			$text .= 'Scheda di viaggio: ' . $url . "\n";
 		}
 		$snapshot['html'] .= $html;
@@ -596,7 +616,7 @@ class MI_Travel {
 			$actions[] = array( 'label' => $name ? $name . ' — gestione degli spostamenti' : 'Gestione degli spostamenti', 'url' => self::url( $person['participant_id'] ) );
 		}
 		$event_id = ! empty( $row['event_id'] ) ? (int) $row['event_id'] : (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ) ); self::check();
-		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, $subject, $html, $text, $actions );
+		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, $subject, $html, $text, $actions, ! $secretariat );
 		self::enqueue_notice_locked( $row, $event_id, $snapshot, $secretariat );
 	}
 	private static function enqueue_notice_locked( $row, $event_id, $snapshot, $secretariat ) {
@@ -755,7 +775,7 @@ class MI_Travel {
 			if ( ! self::admitted( $row ) ) {
 				if ( in_array( $row['state'], array( 'ASSIGNED', 'OFFERED' ), true ) && $driver && self::driver_active( $driver ) ) {
 					$passenger_name = trim( $row['first_name'] . ' ' . $row['last_name'] );
-					self::queue_update( $notifications, $driver, 'Posto auto liberato', $passenger_name . ' non partecipa più all’evento. Il posto in auto è di nuovo disponibile.' );
+					self::queue_update( $notifications, $driver, 'Posto auto liberato', $passenger_name . ' non partecipa più all’evento. Il suo posto in auto è di nuovo disponibile.' );
 				}
 				$previous_state = $row['state']; $previous_driver_id = $row['driver_id'];
 				$row = array_merge( $row, array( 'state' => 'CLOSED', 'driver_id' => null, 'offer_expires_at' => null, 'decision_deadline_at' => null, 'origin' => '', 'departure_at' => null, 'price_cents' => 0 ) );
@@ -967,7 +987,7 @@ class MI_Travel {
 	}
 	public static function tick() {
 		global $wpdb;
-		$events = $wpdb->get_col( "SELECT DISTINCT t.event_id FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_registrations r ON r.id=t.registration_id WHERE t.state IN ('WAITING','OFFERED') OR r.status='TRAVEL_PENDING' ORDER BY t.event_id" );
+		$events = $wpdb->get_col( "SELECT DISTINCT t.event_id FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_registrations r ON r.id=t.registration_id WHERE t.state IN ('WAITING','OFFERED') OR (t.mode='NEED' AND t.state IN ('DECLINED','EXPIRED') AND r.capacity_released_at IS NULL AND r.status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING')) OR r.status='TRAVEL_PENDING' ORDER BY t.event_id" );
 		foreach ( (array) $events as $event ) {
 			try {
 				self::maintain( $event );

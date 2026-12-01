@@ -37,6 +37,11 @@ jobs:
           php wordpress-plugin/tests/event-duplication-cancellation.php
           php wordpress-plugin/tests/travel.php
           php wordpress-plugin/tests/email-travel.php
+          php wordpress-plugin/tests/travel-driver-summary.php
+          php wordpress-plugin/tests/travel-driver-communication.php
+          php wordpress-plugin/tests/travel-driver-dispatch.php
+          php wordpress-plugin/tests/email-approved-style.php
+          php wordpress-plugin/tests/email-settings-transition.php
           php wordpress-plugin/tests/waitlist-fast.php
           php wordpress-plugin/tests/email-error-length.php
           php wordpress-plugin/tests/email-job-cleanup.php

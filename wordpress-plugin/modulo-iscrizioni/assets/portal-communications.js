@@ -50,6 +50,7 @@
   const reset = form.querySelector('[data-mi-communication-reset]');
   if (!select || !field || !help || !reset) return;
   const audience = form.querySelector('[name="future_only"]');
+  const defaultAudienceLabel = audience?.options[0]?.textContent;
   const subject = form.querySelector('[data-mi-communication-subject]');
   const subjectField = subject?.querySelector('input');
   const subjects = new Map([[select.value, subjectField?.value || '']]);
@@ -57,10 +58,12 @@
   let optionalAudience = audience && !audience.disabled ? audience.value : '0';
   const syncAudience = () => {
     const invite = select.value === 'SIMILAR_EVENTS_INVITE';
+    const drivers = select.value === 'TRAVEL_DRIVER_SUMMARY';
     if (audience) {
       if (!audience.disabled) optionalAudience = audience.value;
-      audience.value = invite ? '1' : optionalAudience;
-      audience.disabled = invite;
+      audience.value = drivers ? '0' : (invite ? '1' : optionalAudience);
+      audience.disabled = invite || drivers;
+      audience.options[0].textContent = drivers ? 'Solo chi offre posti in auto' : defaultAudienceLabel;
     }
     if (subjectField) {
       subjects.set(subjectType, subjectField.value);
@@ -90,14 +93,32 @@
   const events = form.querySelector('select[name="event_id"]');
   const status = form.querySelector('[data-mi-events-help]');
   if (!events || !status) return;
+  const syncTravelType = () => {
+    const option = select.querySelector('option[value="TRAVEL_DRIVER_SUMMARY"]');
+    if (!option) return;
+    const enabled = events.selectedOptions[0]?.dataset.miTravelShared === '1';
+    option.hidden = !enabled;
+    option.disabled = !enabled;
+    if (!enabled && select.value === option.value) {
+      select.value = 'PRE_DEPARTURE_REMINDER';
+      select.dispatchEvent(new Event('change'));
+    }
+  };
+  syncTravelType();
   let showingPast = form.dataset.eventsPast === '1';
-  const cache = new Map([[showingPast, [...events.options].filter((option) => option.value && option.value !== '__mi_toggle_events__').map((option) => ({id: option.value, title: option.textContent}))]]);
+  const cache = new Map([[showingPast, [...events.options].filter((option) => option.value && option.value !== '__mi_toggle_events__').map((option) => ({id: option.value, title: option.textContent, travel_shared: option.dataset.miTravelShared === '1'}))]]);
   const renderEvents = (items) => {
     events.replaceChildren(new Option('Scegli un evento', ''));
-    items.forEach((item) => events.add(new Option(item.title, String(item.id))));
+    items.forEach((item) => {
+      const option = new Option(item.title, String(item.id));
+      option.dataset.miTravelShared = item.travel_shared ? '1' : '0';
+      events.add(option);
+    });
     events.add(new Option(showingPast ? 'Torna agli eventi attivi' : 'Visualizza eventi passati', '__mi_toggle_events__'));
+    syncTravelType();
   };
   events.addEventListener('change', async () => {
+    syncTravelType();
     if (events.value !== '__mi_toggle_events__') return;
     events.value = '';
     const target = !showingPast;

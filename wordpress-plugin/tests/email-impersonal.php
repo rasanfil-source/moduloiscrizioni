@@ -29,7 +29,7 @@ expect( str_contains( $samples['conferma-pagamento']['testo'], 'utilizzare il co
 foreach ( $samples as $name => $sample ) {
     foreach ( array( 'html', 'testo' ) as $format ) {
         expect( str_contains( $sample[$format], 'Buongiorno Ada Esempio.' ), 'Saluto incompleto: ' . $name . '/' . $format );
-        expect( ! preg_match( '/\b(tua|tuo|tuoi|tue|puoi|devi|riceverai|rispondi|ti)\b/iu', strip_tags( $sample[$format] ) ), 'Tono confidenziale: ' . $name . '/' . $format );
+        expect( ! preg_match( '/\b(tua|tuo|tuoi|tue|puoi|devi|riceverai|rispondi|ti)\b/iu', str_replace( 'Rispondi alla proposta', '', strip_tags( $sample[$format] ) ) ), 'Tono confidenziale: ' . $name . '/' . $format );
     }
 }
 foreach ( array( 'html', 'testo' ) as $format ) {
@@ -45,6 +45,7 @@ $signed['testo'] = "Messaggio.\n\nA presto!";
 $signed['identita']['firma'] = MI_Modello_Email::NOME_SEGRETERIA;
 $signed['footer'] = "A presto!\n" . MI_Modello_Email::NOME_SEGRETERIA;
 foreach ( array( MI_Modello_Email::componi_html( $signed ), MI_Modello_Email::componi_testo( $signed ) ) as $signed_body ) {
+    $signed_body = html_entity_decode( strip_tags( $signed_body ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
     expect( substr_count( $signed_body, 'A presto!' ) === 1 && substr_count( $signed_body, 'Segreteria parrocchiale Sant’Eugenio' ) === 1, 'Firma duplicata o assente nel messaggio con link evento' );
     expect( ! str_contains( $signed_body, MI_Modello_Email::NOME_SEGRETERIA ), 'Firma abbreviata ripetuta sotto il pulsante' );
 }

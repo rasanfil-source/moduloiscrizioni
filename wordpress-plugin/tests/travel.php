@@ -45,8 +45,10 @@ class MI_Management_Service {
  static function auto_assign_rooms_locked($id){} static function room_types(){return [];}
 }
 class MI_Portal {static function participant_cancel_url($id,$token){return 'https://example.invalid/cancel/'.$id;}static function status_url(...$args){return 'https://example.invalid/status';}static function waitlist_offer_url($id,$token){return 'https://example.invalid/offer/'.$id;}}
+class MI_Shortcode {static function url_iscrizione($id){return 'https://example.invalid/event/'.$id;}}
 class MI_Modello_Email {
- static function crea_istantanea_istituzionale($event,$subject,$preheader,$html,$text,$actions=[]){return ['attivo'=>true,'oggetto'=>$subject,'html'=>$html,'testo'=>$text,'azioni'=>$actions];}
+ static function pulsante_email($label,$url){return '<a href="'.esc_url($url).'">'.esc_html($label).'</a>';}
+ static function crea_istantanea_istituzionale($event,$subject,$preheader,$html,$text,$actions=[]){foreach($actions as $action)$html.=self::pulsante_email($action['label'],$action['url']);return ['attivo'=>true,'oggetto'=>$subject,'html'=>$html,'testo'=>$text,'azioni'=>$actions];}
  static function valori_ordine(...$args){return [];}
  static function crea_istantanea(...$args){return ['attivo'=>true,'html'=>'','testo'=>''];}
  static function crea_istantanea_lista_attesa(...$args){return ['attivo'=>true];}
@@ -176,7 +178,7 @@ function create_travel_booking($choice,$index=1,$event_id=42){global $person;$pa
 function ride_key($eventId,$id){$availability=MI_Travel::availability(['id'=>$eventId]);return array_column($availability->data['rides'],'route_key','id')[$id]??'';}
 function travel_link_token($id){parse_str(parse_url(MI_Travel::url($id),PHP_URL_QUERY),$args);return $args['travel_token'];}
 function get_current_user_id(){return 71;}
-function release_choice($row){return ['driver_id'=>$row['driver_id'],'offer_expires_at'=>(string)$row['offer_expires_at'],'expected_state'=>$row['state'],'confirm_release'=>'1'];}
+function release_choice($row){return ['offer_revision'=>$row['offer_revision'],'driver_id'=>$row['driver_id'],'offer_expires_at'=>(string)$row['offer_expires_at'],'expected_state'=>$row['state'],'confirm_release'=>'1'];}
 function travel_row($order){global $wpdb;return $wpdb->get_row($wpdb->prepare('SELECT t.* FROM wp_mi_travel t JOIN wp_mi_registrations r ON r.id=t.registration_id WHERE r.order_code=%s',$order['order_code']));}
 
 // Quote storiche dei cancellati conservate, con importi di ammissione calcolati sui soli attivi.
@@ -230,7 +232,7 @@ check_travel(str_contains($earlyNotice['testo'],"\n\nPer il passaggio è previst
 $counter=$wpdb->get_row('SELECT * FROM wp_mi_event_counters WHERE event_id=42');check_travel((int)$counter['confirmed_count']===3,'Travel pending must reserve event capacity');
 $token=travel_link_token($firstRow['participant_id']);
 check_travel(is_wp_error(MI_Travel::decide($firstRow['participant_id'],'bad','accept',$driverRow['participant_id'],$firstRow['offer_expires_at'])),'Invalid token accepted');
-$accept=MI_Travel::decide($firstRow['participant_id'],$token,'accept',$driverRow['participant_id'],$firstRow['offer_expires_at']);check_travel(true===$accept,'Ride accept failed: '.(is_wp_error($accept)?$accept->message:''));
+$accept=MI_Travel::decide($firstRow['participant_id'],$token,'accept',$driverRow['participant_id'],$firstRow['offer_expires_at'],0,['offer_revision'=>$firstRow['offer_revision']]);check_travel(true===$accept,'Ride accept failed: '.(is_wp_error($accept)?$accept->message:''));
 $firstRow=travel_row($first);check_travel($firstRow['state']==='ASSIGNED','Accepted ride was not assigned');
 $status=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$firstRow['registration_id']));check_travel($status['status']==='PENDING_PAYMENT'&&(int)$status['initial_due_cents']===2000,'Payment did not start after ride acceptance');
 $driverToken=travel_link_token($driverRow['participant_id']);
@@ -256,7 +258,7 @@ check_travel($successes===1,'Concurrent requests did not produce exactly one sea
 check_travel((int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_travel WHERE driver_id=$raceId AND state='ASSIGNED'")===1,'Concurrent oversubscription');
 // A declined proposal frees its seat, and returning to the queue goes to the end.
 $secondRow=travel_row($second);$secondToken=travel_link_token($secondRow['participant_id']);
-check_travel(true===MI_Travel::decide($secondRow['participant_id'],$secondToken,'decline',$secondRow['driver_id'],$secondRow['offer_expires_at']),'Decline failed');
+check_travel(true===MI_Travel::decide($secondRow['participant_id'],$secondToken,'decline',$secondRow['driver_id'],$secondRow['offer_expires_at'],0,['offer_revision'=>$secondRow['offer_revision']]),'Decline failed');
 check_travel(travel_row($second)['state']==='DECLINED','Declined passenger automatically reoffered same seat');
 check_travel(true===MI_Travel::decide($secondRow['participant_id'],$secondToken,'rejoin'),'Explicit rejoin failed');
 // Deadline cancels only the participants who required a ride, releasing event capacity.
@@ -612,7 +614,7 @@ foreach (['segreteria@example.invalid','ada@example.invalid'] as $recipient) {
   check_travel(count($snapshot['azioni']??[])===1&&str_contains($snapshot['azioni'][0]['url'],'mi_travel='),'Participant travel management link missing');
  }
 }
-check_travel(true===MI_Travel::decide($reducingRow['participant_id'],$reducingToken,'update_seats',0,'',1),'Could not reopen a seat');
+check_travel(true===MI_Travel::decide($reducingRow['participant_id'],$reducingToken,'update_seats',0,'',1,$driverChoice),'Could not reopen a seat');
 $otherCar=create_travel_booking(array_replace($driverChoice,['origin'=>'Stazione Nord','seats'=>2]),161,159);
 $otherDriver=travel_row($otherCar)['participant_id'];
 $forms=[];
@@ -630,7 +632,7 @@ check_travel($offer['state']==='OFFERED'&&$offer['driver_id']===$otherDriver&&$o
 $forms=[];
 MI_Travel::management_details(159,$registration,$forms);
 check_travel(str_contains($forms[$id],'name="confirm_release"')&&str_contains($forms[$id],'proposto'),'Missing confirmation in participant detail');
-check_travel(true===MI_Travel::decide($id,$token,'accept',$offer['driver_id'],$offer['offer_expires_at']),'Could not accept the proposal');
+check_travel(true===MI_Travel::decide($id,$token,'accept',$offer['driver_id'],$offer['offer_expires_at'],0,['offer_revision'=>$offer['offer_revision']]),'Could not accept the proposal');
 check_travel(is_wp_error(MI_Travel::management_mode($id,159,$registration,'own',release_choice($offer))),'Obsolete proposal confirmation released assigned ride');
 check_travel(true===MI_Travel::management_mode($id,159,$registration,'own',release_choice(travel_row($pending))),'Manager could not release assigned ride');
 foreach (['EXPIRED','CANCELLED'] as $inactive) {
@@ -753,3 +755,18 @@ check_travel(true===$increaseAcceptance,'Accettazione proposta autonoma fallita:
 $acceptedIncrease=travel_row($increaseBooking);
 check_travel(is_array($acceptedIncrease)&&$acceptedIncrease['state']==='ASSIGNED','Posto autonomo non assegnato dopo accettazione: '.get_debug_type($acceptedIncrease));
 echo "PASS tessera autonoma, proposta facoltativa, replay e accettazione.\n";
+
+// Una proposta scaduta deve restare visibile anche prima del cron.
+$wpdb->update('wp_mi_travel',['offer_expires_at'=>gmdate('Y-m-d H:i:s',time()-60)],['participant_id'=>$ownPerson['participant_id']]);
+$board=MI_Travel_Crews::management_board(270);
+$attention=[];
+foreach($board['crews'] as $crew) foreach($crew['needs_attention']??[] as $entry) $attention[]=$entry['participant_id'];
+check_travel(in_array((int)$ownPerson['participant_id'],$attention,true),'Proposta appena scaduta scomparsa dalla bacheca');
+
+$wpdb->update('wp_mi_travel',['state'=>'EXPIRED','driver_id'=>null,'offer_expires_at'=>null,'required_ride'=>1],['participant_id'=>$ownPerson['participant_id']]);
+$wpdb->update('wp_mi_registrations',['status'=>'TRAVEL_PENDING'],['id'=>$ownPerson['registration_id']]);
+$extra=travel_row(create_travel_booking(['mode'=>'OWN'],275,270));
+$board=MI_Travel_Crews::management_board(270);
+$mixed=[['participant_id'=>(int)$ownPerson['participant_id'],'from_driver'=>0,'to_driver'=>$bigId],['participant_id'=>(int)$extra['participant_id'],'from_driver'=>0,'to_driver'=>$bigId]];
+$result=MI_Travel_Crews::save_crews(270,$mixed,$board['version'],bin2hex(random_bytes(16)),[['driver_id'=>$bigId,'seats'=>6]]);
+check_travel(!is_wp_error($result)&&1===(int)travel_row($ownBooking)['required_ride'],'Salvataggio misto ha perso il requisito del passaggio');

@@ -52,11 +52,12 @@ class MI_Modello_Email {
 }
 class MI_Workspace_Client {
     static $recipients = [];
+    static $messages = [];
     static $calls=0;
     static function request($action, $payload) {
         if($action!=='INVIA_EMAIL_LOTTO')throw new Exception('Expected batch transport');
         self::$calls++;$results=[];
-        foreach($payload['messages'] as $p){self::$recipients[]=$p['destinatario'];$results[$p['delivery_key']]=['ok'=>true,'channel'=>'GOOGLE_WORKSPACE'];}
+        foreach($payload['messages'] as $p){self::$recipients[]=$p['destinatario'];self::$messages[]=$p;$results[$p['delivery_key']]=['ok'=>true,'channel'=>'GOOGLE_WORKSPACE'];}
         return ['ok'=>true,'channel'=>'GOOGLE_WORKSPACE','results'=>$results];
     }
 }
