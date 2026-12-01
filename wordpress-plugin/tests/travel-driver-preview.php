@@ -29,7 +29,7 @@ $GLOBALS['driver_summary_enabled']=true;
 $GLOBALS['email_meta'][42]['_mi_travel']=['enabled'=>true];
 $draft=['event_id'=>42,'driver_orders'=>['AUDIT1'],'message'=>MI_Modello_Email::default_communication_message('TRAVEL_DRIVER_SUMMARY')];
 $preview=(new ReflectionMethod('DriverPreviewPortal','driver_summary_preview'))->invoke(null,$draft);
-foreach(['Conducente Uno','Conducente Due','Passeggero Assegnato','Accompagnatore Confermato','Passeggero In attesa'] as $name){
+foreach(['Conducente Uno','Passeggero Assegnato','Accompagnatore Confermato','Passeggero In attesa'] as $name){
     expect(str_contains($preview,$name),'Persona assente nell’anteprima '.$name);
 }
 expect(!str_contains($preview,'{{evento.titolo}}'),'Segnaposto evento irrisolto nell’anteprima');

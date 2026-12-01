@@ -219,7 +219,7 @@ class MI_Travel {
 		global $wpdb;
 		$columns = $availability_only
 			? 't.participant_id,t.driver_id,t.mode,t.seats,t.state,t.offer_expires_at,t.origin,t.departure_at,t.price_cents,p.status person_status,r.status booking_status,r.expires_at booking_expires_at,r.capacity_released_at'
-			: 't.*,p.first_name,p.last_name,p.ticket_type_code,p.ticket_index,p.status person_status,p.cancellation_actor,r.status booking_status,r.expires_at booking_expires_at,r.buyer_email,r.buyer_phone,r.order_code,r.economic_mode,r.capacity_released_at,r.snapshot_json' . ( $lock ? '' : ',r.total_cents booking_total_cents,r.total_qty booking_quantity' );
+			: 't.*,p.first_name,p.last_name,p.extra_json,p.ticket_type_code,p.ticket_index,p.status person_status,p.cancellation_actor,r.status booking_status,r.expires_at booking_expires_at,r.buyer_email,r.buyer_phone,r.order_code,r.economic_mode,r.capacity_released_at,r.snapshot_json' . ( $lock ? '' : ',r.total_cents booking_total_cents,r.total_qty booking_quantity' );
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT {$columns} FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id JOIN {$wpdb->prefix}mi_registrations r ON r.id=t.registration_id WHERE t.event_id=%d ORDER BY t.created_at,t.participant_id" . ( $lock ? ' FOR UPDATE' : '' ), $event_id ), ARRAY_A );
 		self::check();
 		return ! $availability_only ? self::restore_companions( $rows ) : $rows;
@@ -525,6 +525,30 @@ class MI_Travel {
 		$snapshot['html'] .= '<p><strong>Spostamenti:</strong><br>' . implode( '<br>', array_map( 'esc_html', $lines ) ) . '</p>';
 		$snapshot['testo'] .= "\n\nSpostamenti:\n" . implode( "\n", $lines );
 		return $snapshot;
+	}
+
+
+	/** Recapiti personali correnti, con ripiego sui recapiti della prenotazione. */
+	private static function person_contacts( array $person ) {
+		$extra = json_decode( (string) ( $person['extra_json'] ?? '' ), true );
+		$extra = is_array( $extra ) ? $extra : array();
+		$email = ''; $phone = '';
+		foreach ( array( 'participant_email', 'email' ) as $key ) {
+			$value = $extra[$key] ?? '';
+			if ( is_string( $value ) && is_email( $value ) ) { $email = sanitize_email( $value ); break; }
+		}
+		foreach ( array( 'participant_phone', 'phone' ) as $key ) {
+			$value = $extra[$key] ?? '';
+			if ( is_string( $value ) && strlen( preg_replace( '/\D/', '', $value ) ) >= 6 ) { $phone = MI_Field_Schema::normalize_phone( $value ); break; }
+		}
+		$personal_email = '' !== $email;
+		$personal_phone = '' !== $phone;
+		if ( ! $email ) {
+			$fallback = sanitize_email( $person['buyer_email'] ?? '' );
+			$email = is_email( $fallback ) ? $fallback : '';
+		}
+		if ( ! $phone ) $phone = MI_Field_Schema::normalize_phone( (string) ( $person['buyer_phone'] ?? '' ) );
+		return array( 'email' => $email, 'phone' => $phone, 'personal_email' => $personal_email, 'personal_phone' => $personal_phone );
 	}
 
 	/** Prenotazioni con almeno un conducente attivo che offre posti. */
@@ -1237,12 +1261,14 @@ class MI_Travel {
 		if ( 'DRIVER' === $row['mode'] ) {
 			$reserved = array(); $companions = array();
 			foreach ( $rows as $passenger ) {
-				if ( ! self::admitted( $passenger ) ) continue;
+				if ( ! self::admitted( $passenger ) || self::booking_expired( $passenger ) ) continue;
 				$name = trim( $passenger['first_name'] . ' ' . $passenger['last_name'] );
-				if ( (int) ( $passenger['companion_of'] ?? 0 ) === $id ) $companions[] = $name;
+				$contacts = self::person_contacts( $passenger );
+				$contact_line = implode( ' · ', array_filter( array( $name, $contacts['phone'] ? ( $contacts['personal_phone'] ? '' : 'telefono del referente ' ) . $contacts['phone'] : '', $contacts['email'] ? ( $contacts['personal_email'] ? '' : 'email del referente ' ) . $contacts['email'] : '' ) ) );
+				if ( (int) ( $passenger['companion_of'] ?? 0 ) === $id ) $companions[] = $contact_line;
 				elseif ( (int) $passenger['driver_id'] === $id ) {
 					if ( 'ASSIGNED' === $passenger['state'] ) {
-						$assigned[] = implode( ' · ', array_filter( array( $name, $passenger['buyer_phone'], $passenger['buyer_email'] ) ) );
+						$assigned[] = $contact_line;
 					} elseif ( 'OFFERED' === $passenger['state'] && strtotime( $passenger['offer_expires_at'] . ' UTC' ) > time() ) {
 						$reserved[] = $name;
 					} else {

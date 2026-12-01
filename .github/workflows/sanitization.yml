@@ -41,6 +41,7 @@ jobs:
           php wordpress-plugin/tests/travel-driver-preview.php
           php wordpress-plugin/tests/travel-driver-communication.php
           php wordpress-plugin/tests/travel-driver-dispatch.php
+          php wordpress-plugin/tests/travel-driver-current-dispatch.php
           php wordpress-plugin/tests/email-approved-style.php
           php wordpress-plugin/tests/email-settings-transition.php
           php wordpress-plugin/tests/waitlist-fast.php
