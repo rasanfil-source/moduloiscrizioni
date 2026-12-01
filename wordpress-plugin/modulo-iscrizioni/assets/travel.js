@@ -56,6 +56,10 @@
     const need = document.createElement('div'); host.append(need);
     note('I passaggi comprendono andata e ritorno. L’eventuale contributo si versa direttamente al conducente ed è separato dalle eventuali quote.', need);
     const ridesLabel = document.createElement('strong'); ridesLabel.textContent = 'Passaggi disponibili'; need.append(ridesLabel);
+    const ridePrompt = note(party.length > 1
+      ? 'Se vuoi, puoi scegliere uno o più equipaggi per il gruppo; altrimenti il sistema proporrà i passaggi in base ai posti disponibili.'
+      : 'Se vuoi, scegli l\'equipaggio da cui ricevere il passaggio; altrimenti il sistema te ne proporrà uno.', need);
+    ridePrompt.hidden = true;
     const rides = document.createElement('div'); rides.dataset.travelOffers = ''; need.append(rides);
     const status = note('', host); status.setAttribute('role', 'status');
     const reload = document.createElement('button'); reload.type = 'button'; reload.textContent = 'Riprova'; reload.hidden = true; host.append(reload);
@@ -130,6 +134,7 @@
       const selectedSeats = Array.from(host.querySelectorAll('[data-travel="ride_offer"]:checked')).reduce((sum, input) => sum + Number(input.dataset.seats || 0), 0);
       const unassigned = Math.max(0, (party.length || 1) - selectedSeats);
       status.hidden=mode.value!=='NEED';
+      ridePrompt.hidden = mode.value !== 'NEED' || host.dataset.travelAvailability !== 'ready' || !acceptingNewRequests || config.travelEventWaitlist || !rides.querySelector('[data-travel="ride_offer"]');
       if(mode.value!=='NEED'){
         status.textContent='';
       }else if(availabilityError){

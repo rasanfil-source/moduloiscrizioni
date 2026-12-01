@@ -638,7 +638,8 @@ class MI_Travel {
 		$actions = array();
 		foreach ( $management as $person ) {
 			$name = trim( (string) ( $person['name'] ?? '' ) );
-			$actions[] = array( 'label' => $name ? $name . ' — gestione degli spostamenti' : 'Gestione degli spostamenti', 'url' => self::url( $person['participant_id'] ) );
+			$label = trim( (string) ( $person['label'] ?? '' ) );
+			$actions[] = array( 'label' => $label ? $label : ( $name ? $name . ' - gestione degli spostamenti' : 'Gestione degli spostamenti' ), 'url' => self::url( $person['participant_id'] ) );
 		}
 		$event_id = ! empty( $row['event_id'] ) ? (int) $row['event_id'] : (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ) ); self::check();
 		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, $subject, $html, $text, $actions, ! $secretariat );
@@ -962,10 +963,20 @@ class MI_Travel {
 			}
 			self::check( $wpdb->update( $wpdb->prefix . 'mi_registrations', array( 'status' => $target, 'initial_due_cents' => $economic['initial_due_cents'], 'balance_cents' => $economic['balance_cents'], 'expires_at' => $deadline, 'payment_deadline_at' => $deadline ), array( 'id' => $id ) ) );
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::auto_assign_rooms_locked( $id );
-			$travel_participant_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT t.participant_id FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id AND p.registration_id=t.registration_id WHERE t.registration_id=%d AND p.status='ACTIVE' ORDER BY t.participant_id LIMIT 1", $id ) ); self::check();
+			$assigned_participant_id = 'CONFIRMED' === $target ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT t.participant_id FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id AND p.registration_id=t.registration_id WHERE t.registration_id=%d AND p.status='ACTIVE' AND t.mode='NEED' AND t.required_ride=1 AND t.state='ASSIGNED' AND t.driver_id IS NOT NULL ORDER BY t.participant_id LIMIT 1", $id ) ) : 0;
+			if ( 'CONFIRMED' === $target ) self::check();
+			$travel_participant_id = $assigned_participant_id ?: (int) $wpdb->get_var( $wpdb->prepare( "SELECT t.participant_id FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id AND p.registration_id=t.registration_id WHERE t.registration_id=%d AND p.status='ACTIVE' ORDER BY t.participant_id LIMIT 1", $id ) ); self::check();
 			$travel_row = array( 'participant_id' => $travel_participant_id, 'registration_id' => $id, 'buyer_email' => $row['buyer_email'] );
 			$message = 'La gestione dei passaggi per la prenotazione è stata aggiornata. ' . ( 'PENDING_PAYMENT' === $target ? 'La partecipazione è ora da pagare. Il riepilogo dell’evento è disponibile al collegamento: ' . MI_Portal::status_url( $id, $row['order_code'], $row['buyer_email'] ) : 'La partecipazione è confermata.' );
-			if ( $notify && $travel_participant_id ) self::notify_locked( $travel_row, 'Partecipazione aggiornata', $message );
+			if ( $notify && $travel_participant_id ) {
+				if ( $assigned_participant_id ) {
+					$message = 'Come richiesto, è stato assegnato un posto in auto. La partecipazione è confermata. I dettagli del passaggio sono disponibili al link sottostante.';
+					$actions = array( array( 'participant_id' => $assigned_participant_id, 'label' => 'Dettagli del passaggio' ) );
+					self::notify_locked( $travel_row, 'Posto in auto assegnato', $message, $actions );
+				} else {
+					self::notify_locked( $travel_row, 'Partecipazione aggiornata', $message );
+				}
+			}
 		} else return;
 		MI_Registration_Service::mark_workspace_changed_locked( $id );
 		if ( ! MI_Registration_Service::append_registration_event( $id, 'TRAVEL_PARTICIPATION_CHANGED', $row['status'], $pending ? 'TRAVEL_PENDING' : $target, 'TRAVEL' ) ) throw new RuntimeException( 'Stato partecipazione non registrato.' );
