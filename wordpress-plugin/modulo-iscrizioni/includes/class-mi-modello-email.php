@@ -1025,7 +1025,7 @@ final class MI_Modello_Email {
 		$cta_link = '<a href="' . $event_url . '" style="display:inline-block;padding:8px 0;color:#294c6a;text-decoration:underline;font-family:Arial,Helvetica,sans-serif;font-size:15px;">Pagina dell’evento</a>';
 		$cta = $event_url ? '<p style="margin-top:20px;">' . $cta_link . '</p>' : '';
 		$reply_to = ! empty( $email_identity['indirizzo_risposte'] ) && is_email( $email_identity['indirizzo_risposte'] ) ? sanitize_email( $email_identity['indirizzo_risposte'] ) : '';
-		$assistance = $reply_to ? '<span style="white-space:nowrap;">Scrivere a:</span> <a href="mailto:' . esc_attr( $reply_to ) . '" style="color:' . esc_attr( $primary ) . ';text-decoration:none;font-weight:700;">' . esc_html( $reply_to ) . '</a>.' : 'È possibile rispondere direttamente a questa email.';
+		$assistance = $reply_to ? '<span style="white-space:nowrap;">scrivere a:</span> <a href="mailto:' . esc_attr( $reply_to ) . '" style="color:' . esc_attr( $primary ) . ';text-decoration:none;font-weight:700;">' . esc_html( $reply_to ) . '</a>.' : 'è possibile rispondere direttamente a questa email.';
 		$activity_name = sanitize_text_field( (string) ( $identity['nome_attivita'] ?? '' ) );
 		$footer_contact = trim( (string) ( $identity['contatto'] ?? '' ) );
 		if ( 0 === strcasecmp( $reply_to, $footer_contact ) ) $footer_contact = '';
@@ -1083,7 +1083,7 @@ final class MI_Modello_Email {
 			. ( $footer ? '<strong>' . $footer . '</strong><br>' : '' )
 			. ( ! empty( $identity['dettaglio'] ) ? esc_html( $identity['dettaglio'] ) . '<br>' : '' )
 			. ( $footer_contact ? '<a href="mailto:' . esc_attr( $footer_contact ) . '">' . esc_html( $footer_contact ) . '</a><br>' : '' )
-			. '<span>Per assistenza</span>: ' . $assistance
+			. '<span>Per assistenza</span> ' . $assistance
 			. '</div></td></tr></table>'
 			. '</td></tr></table></body></html>';
 	}
@@ -1159,7 +1159,7 @@ final class MI_Modello_Email {
 			! empty( $istantanea['status_url'] ) ? 'Stato e saldo: ' . esc_url_raw( $istantanea['status_url'] ) : '',
 			! empty( $istantanea['action_url'] ) && empty( $istantanea['inline_action'] ) ? sanitize_text_field( (string) ( $istantanea['action_label'] ?? 'Collegamento' ) ) . ': ' . esc_url_raw( $istantanea['action_url'] ) : '',
 			$plain_closing,
-			! empty( $email_identity['indirizzo_risposte'] ) ? 'Per assistenza: Scrivere a: ' . sanitize_email( $email_identity['indirizzo_risposte'] ) : 'Per assistenza: rispondere direttamente a questa email.',
+			! empty( $email_identity['indirizzo_risposte'] ) ? 'Per assistenza scrivere a: ' . sanitize_email( $email_identity['indirizzo_risposte'] ) . '.' : 'Per assistenza è possibile rispondere direttamente a questa email.',
 		) );
 		return html_entity_decode( implode( "\n\n", $parts ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 	}
