@@ -9,7 +9,7 @@ class MI_Travel {
 	public static function offer_seconds( $event_start, $now = null ) {
 		$now = null === $now ? time() : (int) $now;
 		$start = self::local_timestamp( (string) $event_start );
-		return $start && $start - $now <= 3 * 86400 ? 43200 : self::OFFER_SECONDS;
+		return $start && $start > $now && $start - $now <= 3 * DAY_IN_SECONDS ? 12 * HOUR_IN_SECONDS : self::OFFER_SECONDS;
 	}
 	protected static function event_offer_seconds( $event_id ) {
 		return self::offer_seconds( get_post_meta( $event_id, '_mi_event_starts_at', true ) );
@@ -286,12 +286,9 @@ class MI_Travel {
 		}
 		return true;
 	}
-	/** Durata minima di risposta determinata dalle date configurate, non dall'ora di lettura. */
+	/** Durata di risposta condivisa: 12 ore negli ultimi tre giorni prima dell'evento, 24 ore prima. */
 	protected static function event_offer_window_seconds( array $event ) {
-		$start = self::local_timestamp( (string) ( $event['event_starts_at'] ?? '' ) );
-		$deadline = self::local_timestamp( (string) ( $event['travel']['deadline'] ?? '' ) );
-		if ( $start && $deadline && $start - $deadline < 2 * DAY_IN_SECONDS ) return 12 * HOUR_IN_SECONDS;
-		return self::OFFER_SECONDS;
+		return self::offer_seconds( (string) ( $event['event_starts_at'] ?? '' ) );
 	}
 	protected static function event_offer_window_for( $event_id ) {
 		return self::event_offer_window_seconds( array( 'event_starts_at' => get_post_meta( $event_id, '_mi_event_starts_at', true ), 'travel' => self::config( $event_id ) ) );
@@ -488,10 +485,11 @@ class MI_Travel {
 			if ( is_array( $forms ) ) $forms[$row['participant_id']] = self::mode_form( $row, $config, false, $rides, $rows );
 			$lines = array( self::participant_summary( $row, $rows ) );
 			if ( 'DRIVER' === $row['mode'] ) foreach ( $rows as $passenger ) {
-				if ( 'ACTIVE' !== $passenger['person_status'] ) continue;
+				if ( ! self::admitted( $passenger ) || self::booking_expired( $passenger ) ) continue;
 				$name = trim( $passenger['first_name'] . ' ' . $passenger['last_name'] );
 				if ( (int) ( $passenger['companion_of'] ?? 0 ) === (int) $row['participant_id'] ) $lines[] = 'Accompagnatore: ' . $name;
-				elseif ( (int) $passenger['driver_id'] === (int) $row['participant_id'] && in_array( $passenger['state'], array( 'ASSIGNED', 'OFFERED' ), true ) ) $lines[] = $name . ': ' . self::state_label( $passenger['state'] );
+				elseif ( (int) $passenger['driver_id'] === (int) $row['participant_id'] && 'ASSIGNED' === $passenger['state'] ) $lines[] = $name . ': ' . self::state_label( $passenger['state'] );
+				elseif ( (int) $passenger['driver_id'] === (int) $row['participant_id'] && 'OFFERED' === $passenger['state'] && ! empty( $passenger['offer_expires_at'] ) && strtotime( $passenger['offer_expires_at'] . ' UTC' ) > time() ) $lines[] = $name . ': ' . self::state_label( $passenger['state'] );
 			}
 			$driver = array_column( $rows, null, 'participant_id' )[$row['driver_id'] ?? $row['companion_of'] ?? 0] ?? $row;
 			if ( isset( $driver['person_status'] ) && ! self::admitted( $driver ) ) $driver = array();
@@ -756,15 +754,19 @@ class MI_Travel {
 		foreach ( $rows as $row ) if ( self::admitted( $row ) && ( 'TRAVEL_PENDING' === $row['booking_status'] || ( ! empty( $row['required_ride'] ) && 'ASSIGNED' !== $row['state'] ) ) ) $changed[$row['registration_id']] = true;
 		foreach ( array_keys( $changed ) as $id ) self::refresh_booking_locked( $id, ! $request_notice || (int) $id !== (int) $by_id[$requester]['registration_id'] );
 		$rows = self::rows( $event_id, true );
+		// La rilettura dopo gli aggiornamenti perde l'ordine applicato all'inizio.
+		// Ripristinarlo qui riserva prima il posto scelto dalla persona che ha chiesto il passaggio.
+		if ( $requester && $selected_driver ) usort( $rows, static function ( $a, $b ) use ( $requester ) { return ( ( (int) $a['participant_id'] === (int) $requester ) ? 0 : 1 ) <=> ( ( (int) $b['participant_id'] === (int) $requester ) ? 0 : 1 ); } );
 		foreach ( $rows as $row ) {
 			if ( ! self::admitted( $row ) || 'NEED' !== $row['mode'] || ! in_array( $row['state'], array( 'WAITING', 'DECLINED', 'EXPIRED' ), true ) || ! empty( $row['required_ride'] ) ) continue;
 			$decision_deadline = ! empty( $row['decision_deadline_at'] ) ? strtotime( $row['decision_deadline_at'] . ' UTC' ) : false;
 			$decision_expired = false !== $decision_deadline && $decision_deadline <= time();
 			$travel_deadline_reached = $deadline && time() >= $deadline && false === $decision_deadline;
 			if ( ! $decision_expired && ! $travel_deadline_reached ) continue;
+			$previous_state = $row['state'];
 			self::write( $row['participant_id'], array( 'mode' => 'OWN', 'state' => 'NONE', 'required_ride' => 0, 'driver_id' => null, 'offer_expires_at' => null, 'decision_deadline_at' => null, 'origin' => '', 'departure_at' => null, 'price_cents' => 0 ) );
 			$closed_row = array_merge( $row, array( 'mode' => 'OWN', 'state' => 'NONE', 'required_ride' => 0, 'driver_id' => null, 'offer_expires_at' => null, 'decision_deadline_at' => null, 'origin' => '', 'departure_at' => null, 'price_cents' => 0 ) );
-			self::audit_locked( $closed_row, 'TRAVEL_AUTONOMOUS', array( 'previous_state' => 'WAITING', 'reason' => $decision_expired ? 'DECISION_WINDOW_EXPIRED' : 'TRAVEL_DEADLINE' ), 'SYSTEM' );
+			self::audit_locked( $closed_row, 'TRAVEL_AUTONOMOUS', array( 'previous_state' => $previous_state, 'reason' => $decision_expired ? 'DECISION_WINDOW_EXPIRED' : 'TRAVEL_DEADLINE' ), 'SYSTEM' );
 			self::queue_update( $notifications, $closed_row, 'Nessun passaggio assegnato', 'Non è stato assegnato un passaggio. L’iscrizione resta attiva. Il luogo dell’evento dovrà essere raggiunto con mezzi autonomi.' );
 		}
 		// Una proposta concede 24 ore, o 12 negli ultimi 3 giorni, senza superare il termine finale.
@@ -875,9 +877,10 @@ class MI_Travel {
 			}
 			self::check( $wpdb->update( $wpdb->prefix . 'mi_registrations', array( 'status' => $target, 'initial_due_cents' => $economic['initial_due_cents'], 'balance_cents' => $economic['balance_cents'], 'expires_at' => $deadline, 'payment_deadline_at' => $deadline ), array( 'id' => $id ) ) );
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::auto_assign_rooms_locked( $id );
-			$travel_row = array( 'participant_id' => (int) $wpdb->get_var( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE registration_id=%d ORDER BY participant_id LIMIT 1", $id ) ), 'registration_id' => $id, 'buyer_email' => $row['buyer_email'] );
+			$travel_participant_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT t.participant_id FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id AND p.registration_id=t.registration_id WHERE t.registration_id=%d AND p.status='ACTIVE' ORDER BY t.participant_id LIMIT 1", $id ) ); self::check();
+			$travel_row = array( 'participant_id' => $travel_participant_id, 'registration_id' => $id, 'buyer_email' => $row['buyer_email'] );
 			$message = 'La gestione dei passaggi per la prenotazione è stata aggiornata. ' . ( 'PENDING_PAYMENT' === $target ? 'La partecipazione è ora da pagare. Il riepilogo dell’evento è disponibile al collegamento: ' . MI_Portal::status_url( $id, $row['order_code'], $row['buyer_email'] ) : 'La partecipazione è confermata.' );
-			if ( $notify ) self::notify_locked( $travel_row, 'Partecipazione aggiornata', $message );
+			if ( $notify && $travel_participant_id ) self::notify_locked( $travel_row, 'Partecipazione aggiornata', $message );
 		} else return;
 		MI_Registration_Service::mark_workspace_changed_locked( $id );
 		if ( ! MI_Registration_Service::append_registration_event( $id, 'TRAVEL_PARTICIPATION_CHANGED', $row['status'], $pending ? 'TRAVEL_PENDING' : $target, 'TRAVEL' ) ) throw new RuntimeException( 'Stato partecipazione non registrato.' );

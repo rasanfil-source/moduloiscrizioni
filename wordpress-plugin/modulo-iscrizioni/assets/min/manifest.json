@@ -91,8 +91,8 @@
   },
   "portal.js": {
     "file": "min/portal.js",
-    "source": "fbe1bdaff8b04eee255032fd10e4a2f80f8ecc75d99731982d6834eaed16bf4e",
-    "hash": "f27a69a47bd6ac48e90ab5fc6df107f6aaa25d8bb1e1a772a1fe181e382e6fc7"
+    "source": "64df2abcb922a866e3411c4b507867f7835c9d73682f09ca3d79d6872147c5c8",
+    "hash": "8064ed31930b5d8a90c2f1aa9ba617c0cce6bd9dcbce88bd2e113afa1bc68956"
   },
   "public-balance.css": {
     "file": "min/public-balance.css",
@@ -126,7 +126,7 @@
   },
   "travel.js": {
     "file": "min/travel.js",
-    "source": "58551f984ea1b94592378aa17c5565bab1d13ad10af023999cdfc12c940811af",
-    "hash": "85c9870c17bce74dafb693edafe3ce828f0f10bd771ce326bc2b11cd6e9b6862"
+    "source": "e41635976dedbeaa802056347c485e44822356ed7360f31f98a213f9f606b59b",
+    "hash": "56bf842613712ca0341b23cbe4f530347f160091b02b44091353b73b12a22c96"
   }
 }
