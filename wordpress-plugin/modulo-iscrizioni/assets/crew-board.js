@@ -95,7 +95,7 @@
               const people=booking.people?booking.people.map(p=>'<li tabindex="'+(p.movable?'0':'-1')+'" class="mi-crew-chip '+(p.draft_staging?'mi-crew-chip--staged':'mi-crew-chip--own')+'" data-mode="'+esc(p.mode||'OWN')+'" data-state="'+esc(p.state||'NONE')+'" data-driver-id="'+Number(p.driver_id||0)+'" data-economic-mode="'+esc(p.economic_mode||'')+'" data-person="'+Number(p.participant_id)+'" data-registration="'+Number(p.registration_id)+'" data-name="'+esc(p.name)+'" draggable="'+!!p.movable+'" '+(p.movable?'aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'>'+esc(p.name)+(p.draft_staging?'<small>Solo bozza</small>':'')+'</li>').join(''):(booking.names||[]).map(name=>'<li>'+esc(name)+'</li>').join('');
               return '<div class="mi-crew-people"><div class="mi-crew-group">'+heading+'<ul>'+people+'</ul></div></div>';
             });
-            return '<article class="mi-travel-crew'+(c.can_hold?' mi-crew-holding':'')+'"'+(c.can_hold?' data-holding="1" tabindex="0" role="group" aria-label="In attesa di sistemazione, solo bozza"':'')+'>'+ (c.can_hold?'<p class="mi-crew-holding-note">In attesa di sistemazione · solo bozza</p>':'')+bookings.join('')+'</article>';
+            return '<article class="mi-travel-crew'+(c.can_hold?' mi-crew-holding':'')+'"'+(c.can_hold?' data-holding="1" tabindex="0" role="group" aria-label="Area di rilascio temporaneo"':'')+'>'+bookings.join('')+'</article>';
           }
           const members=Array.isArray(c.members)?c.members:[];
           const withStatus=state=>members.filter(person=>person.status===state);
