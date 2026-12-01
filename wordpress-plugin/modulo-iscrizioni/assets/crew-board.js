@@ -87,7 +87,7 @@
             return '<article class="mi-travel-crew"><ul>'+c.waiting.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul></article>';
           }
           if(Array.isArray(c.needs_attention)){
-            return '<article class="mi-travel-crew"><ul>'+c.needs_attention.map(person=>'<li tabindex="'+(person.movable?'0':'-1')+'" data-person="'+Number(person.participant_id)+'" data-registration="'+Number(person.registration_id)+'" data-driver-id="0" data-economic-mode="'+esc(person.economic_mode||'')+'" data-mode="'+esc(person.mode)+'" data-state="'+esc(person.state)+'" data-own-reconcile="'+(person.companion_of?'1':'')+'" data-expected-companion="'+Number(person.companion_of||0)+'" data-name="'+esc(person.name)+'" draggable="'+!!person.movable+'" '+(person.movable?'aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'class="mi-crew-chip mi-crew-chip--needs"><strong>'+esc(person.status)+'</strong><br>'+esc(person.name)+'</li>').join('')+'</ul></article>';
+            return '<article class="mi-travel-crew"><ul>'+c.needs_attention.map(person=>'<li tabindex="'+(person.movable?'0':'-1')+'" data-person="'+Number(person.participant_id)+'" data-registration="'+Number(person.registration_id)+'" data-driver-id="0" data-expected-driver-id="'+Number(person.source_driver_id||0)+'" data-offer-expires="'+esc(person.offer_expires_at||'')+'" data-economic-mode="'+esc(person.economic_mode||'')+'" data-mode="'+esc(person.mode)+'" data-state="'+esc(person.state)+'" data-own-reconcile="'+(person.companion_of?'1':'')+'" data-expected-companion="'+Number(person.companion_of||0)+'" data-name="'+esc(person.name)+'" draggable="'+!!person.movable+'" '+(person.movable?'aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'class="mi-crew-chip mi-crew-chip--needs"><strong>'+esc(person.status)+'</strong><br>'+esc(person.name)+'</li>').join('')+'</ul></article>';
           }
           if(Array.isArray(c.independent)){
             const bookings=c.independent.filter(g=>!g.people||g.people.length).map(booking=>{
@@ -205,7 +205,7 @@
           if(action==='own'&&!window.confirm(tile.dataset.ownReconcile==='1'?'Rimuovere il collegamento alla precedente auto per '+name+' e avvisare le persone interessate?':'Liberare il posto in auto di '+name+' e avvisare le persone interessate?'))return;
           if(pending)return;
           pending=true;menu.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Aggiornamento in corso…';
-          try{const result=await act({participant_id:id,registration_id:Number(tile.dataset.registration),action,driver_id:Number(tile.dataset.driverId||0),expected_state:tile.dataset.state||'NONE',offer_expires_at:tile.dataset.offerExpires||'',confirm_release:action==='own'?'1':'',expected_companion_id:Number(tile.dataset.expectedCompanion||0)});closeMenu();await update();status.textContent=result.message;}
+          try{const result=await act({participant_id:id,registration_id:Number(tile.dataset.registration),action,driver_id:Number(tile.dataset.expectedDriverId||tile.dataset.driverId||0),expected_state:tile.dataset.state||'NONE',offer_expires_at:tile.dataset.offerExpires||'',confirm_release:action==='own'?'1':'',expected_companion_id:Number(tile.dataset.expectedCompanion||0)});closeMenu();await update();status.textContent=result.message;}
           catch(error){status.textContent=error.message;menu.querySelectorAll('button').forEach(b=>b.disabled=false);}
           finally{pending=false;}
         };menu.append(option);

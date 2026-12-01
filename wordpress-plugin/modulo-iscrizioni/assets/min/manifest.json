@@ -31,8 +31,8 @@
   },
   "crew-board.js": {
     "file": "min/crew-board.js",
-    "source": "72d922f13801e7bab6cf84fc8ba8dd0b99cd623bbee055415bd5e8feaac1b735",
-    "hash": "0ddc850d3f11b228b9327e7618e954d9ad232ddb28304fb62ebc9077fd1cd4bd"
+    "source": "99761973bda506a2233e61cb7f2c47461164b82c0e42b819ebe1416b1898c621",
+    "hash": "5470f1de126d22e4cedba5e075dfcca4a1d0e2bf23db705f3739e3511691ca19"
   },
   "event-qr.js": {
     "file": "min/event-qr.js",

@@ -31,7 +31,9 @@ final class MI_Travel_Crews extends MI_Travel {
 			foreach ( $crews as &$crew ) {
 				if ( isset( $crew['needs_attention'] ) ) foreach ( $crew['needs_attention'] as &$person ) {
 					$row = $by_id[$person['participant_id']] ?? null;
-					$person['movable'] = self::crews_event_open( $event_id ) && $row && 'NEED' === $row['mode'] && empty( $row['companion_of'] ) && empty( $row['driver_id'] ) && ! self::booking_expired( $row ) && is_email( $row['buyer_email'] ) && in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true );
+					$expired_offer = $row && 'OFFERED' === $row['state'] && ! empty( $row['driver_id'] ) && ! empty( $row['offer_expires_at'] ) && strtotime( $row['offer_expires_at'] . ' UTC' ) <= time();
+					$reofferable = $row && ( ( in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true ) && empty( $row['driver_id'] ) ) || $expired_offer );
+					$person['movable'] = self::crews_event_open( $event_id ) && $row && 'NEED' === $row['mode'] && empty( $row['companion_of'] ) && ! self::booking_expired( $row ) && is_email( $row['buyer_email'] ) && $reofferable;
 				}
 				unset( $person );
 				if ( empty( $crew['driver_id'] ) ) continue;
@@ -85,6 +87,9 @@ final class MI_Travel_Crews extends MI_Travel {
 			if ( ! hash_equals( self::crews_version( $event_id, $rows ), $version ) ) throw new InvalidArgumentException( 'Gli equipaggi sono cambiati. Aggiorna i dati e ricontrolla la bozza prima di salvare.' );
 			if ( ! self::crews_event_open( $event_id ) ) throw new InvalidArgumentException( 'Le modifiche agli equipaggi non sono disponibili per questo evento.' );
 			$by_id = array_column( $rows, null, 'participant_id' ); $occupied = self::seat_counts( $rows ); $plan = array();
+			$automatic_matching_open = self::accepting_requests( $event_id );
+			$event_start = self::local_timestamp( (string) get_post_meta( $event_id, '_mi_event_starts_at', true ) );
+			if ( $event_start && $event_start <= time() ) $automatic_matching_open = false;
 			$previous_seats = array();
 			foreach ( $increases as $driver_id => $new_seats ) {
 				$driver = $by_id[$driver_id] ?? null;
@@ -94,13 +99,16 @@ final class MI_Travel_Crews extends MI_Travel {
 			foreach ( $normalized as $id => $move ) {
 				$row = $by_id[$id] ?? null; $from = $by_id[$move['from_driver']] ?? null; $to = $by_id[$move['to_driver']] ?? null;
 				$independent = 0 === $move['from_driver'] && $row && 'OWN' === $row['mode'] && 'NONE' === $row['state'] && empty( $row['driver_id'] ) && is_email( $row['buyer_email'] );
-				$needs_reoffer = 0 === $move['from_driver'] && $row && 'NEED' === $row['mode'] && in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true ) && empty( $row['driver_id'] ) && is_email( $row['buyer_email'] );
-				if ( ! $row || ( ! $from && ! $independent && ! $needs_reoffer ) || ! $to || ! self::admitted( $row ) || self::booking_expired( $row ) || ( ! $independent && 'NEED' !== $row['mode'] ) || ! empty( $row['companion_of'] ) || (int) $row['driver_id'] !== $move['from_driver'] || ( ! $independent && ! $needs_reoffer && ! in_array( $row['state'], array( 'ASSIGNED','OFFERED' ), true ) ) ) throw new InvalidArgumentException( 'Un partecipante non può essere spostato dalla posizione indicata.' );
+				$expired_offer = $row && 'NEED' === $row['mode'] && 'OFFERED' === $row['state'] && ! empty( $row['driver_id'] ) && ! empty( $row['offer_expires_at'] ) && strtotime( $row['offer_expires_at'] . ' UTC' ) <= time();
+				$needs_reoffer = 0 === $move['from_driver'] && $row && 'NEED' === $row['mode'] && ( ( in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true ) && empty( $row['driver_id'] ) ) || $expired_offer ) && is_email( $row['buyer_email'] );
+				$driver_matches = $row && ( (int) $row['driver_id'] === $move['from_driver'] || ( $expired_offer && 0 === $move['from_driver'] ) );
+				if ( ! $row || ( ! $from && ! $independent && ! $needs_reoffer ) || ! $to || ! self::admitted( $row ) || self::booking_expired( $row ) || ( ! $independent && 'NEED' !== $row['mode'] ) || ! empty( $row['companion_of'] ) || ! $driver_matches || ( ! $independent && ! $needs_reoffer && ! in_array( $row['state'], array( 'ASSIGNED','OFFERED' ), true ) ) ) throw new InvalidArgumentException( 'Un partecipante non può essere spostato dalla posizione indicata.' );
 				if ( ( $from && ! self::crews_departure_open( $from ) ) || ! self::crews_departure_open( $to ) || self::booking_expired( $to ) ) throw new InvalidArgumentException( 'Una delle auto non è disponibile o è già partita.' );
-				if ( 'OFFERED' === $row['state'] && strtotime( $row['offer_expires_at'] . ' UTC' ) <= time() ) throw new InvalidArgumentException( 'Una proposta è scaduta. Aggiorna gli equipaggi.' );
+				if ( 'OFFERED' === $row['state'] && strtotime( $row['offer_expires_at'] . ' UTC' ) <= time() && ! $expired_offer ) throw new InvalidArgumentException( 'Una proposta è scaduta. Aggiorna gli equipaggi.' );
 				if ( $move['from_driver'] === $move['to_driver'] ) continue;
 				if ( $from ) --$occupied[$move['from_driver']]; $occupied[$move['to_driver']] = ( $occupied[$move['to_driver']] ?? 0 ) + 1;
-				$plan[] = array( $row, $from, $to );
+				$previous_driver = $expired_offer && ! $from ? ( $by_id[(int) $row['driver_id']] ?? null ) : null;
+				$plan[] = array( $row, $from, $to, $previous_driver, $expired_offer && ! $from );
 			}
 			foreach ( $increases as $id => $new_seats ) $by_id[$id]['seats'] = $new_seats;
 			foreach ( $occupied as $id => $count ) if ( $count > (int) $by_id[$id]['seats'] ) throw new InvalidArgumentException( 'L’assetto finale supera i posti offerti da un’auto. Completa lo scambio o scegli un’altra auto.' );
@@ -110,12 +118,15 @@ final class MI_Travel_Crews extends MI_Travel {
 				$old_seats = $previous_seats[$id];
 				self::write( $id, array( 'seats' => $new_seats ) );
 				$driver['seats'] = $new_seats;
-				self::crew_notice( $notices, $driver, 'La segreteria ha aumentato di ' . ( $new_seats - $old_seats ) . ' il numero di posti offerti: da ' . $old_seats . ' a ' . $new_seats . '. I posti ora disponibili possono essere assegnati a persone in attesa secondo l’ordine e le regole del servizio.' );
+				$assignment_message = $automatic_matching_open
+					? 'Eventuali assegnazioni automatiche seguono la priorità della lista d’attesa e le regole del servizio.'
+					: 'La finestra per le assegnazioni automatiche è chiusa: i posti liberi non verranno assegnati automaticamente alle persone in attesa.';
+				self::crew_notice( $notices, $driver, 'La segreteria ha aumentato di ' . ( $new_seats - $old_seats ) . ' il numero di posti offerti: da ' . $old_seats . ' a ' . $new_seats . '. ' . $assignment_message );
 				$affected[(int) $driver['registration_id']] = true;
 				self::audit_locked( $driver, 'TRAVEL_SEATS_INCREASED', array( 'previous_seats' => $old_seats, 'seats' => $new_seats, 'request_id' => $request_id ), 'WP#' . get_current_user_id() );
 			}
 			foreach ( $plan as $entry ) {
-				list( $row, $from, $to ) = $entry;
+				list( $row, $from, $to, $previous_driver, $reissued_expired_offer ) = $entry;
 				$before = $row; $offered = 'OFFERED' === $row['state'];
 				$data = array( 'driver_id' => (int) $to['participant_id'], 'origin' => $to['origin'], 'departure_at' => $to['departure_at'], 'price_cents' => (int) $to['price_cents'] );
 				$data['state'] = 'OFFERED';
@@ -127,9 +138,10 @@ final class MI_Travel_Crews extends MI_Travel {
 				}
 				self::write( $row['participant_id'], $data ); $row = array_merge( $row, $data );
 				$name = trim( $row['first_name'] . ' ' . $row['last_name'] );
-				$old_name = $from ? trim( $from['first_name'] . ' ' . $from['last_name'] ) : ''; $new_name = trim( $to['first_name'] . ' ' . $to['last_name'] );
+				$old_name = $from ? trim( $from['first_name'] . ' ' . $from['last_name'] ) : ( $previous_driver ? trim( $previous_driver['first_name'] . ' ' . $previous_driver['last_name'] ) : '' ); $new_name = trim( $to['first_name'] . ' ' . $to['last_name'] );
 				$message = $offered ? 'La precedente proposta di passaggio con ' . $old_name . ' è stata annullata. È stata riemessa la seguente proposta con ' . $new_name . ': ' : 'Il precedente passaggio confermato è stato annullato. La segreteria propone di cambiare dall’auto di ' . $old_name . ' all’auto di ' . $new_name . ': ';
 				if ( ! $from ) $message = 'La segreteria ti propone un passaggio con ' . $new_name . ': ';
+				if ( $reissued_expired_offer ) $message = 'La proposta precedente è scaduta. La segreteria rinnova la proposta di passaggio con ' . $new_name . ': ';
 				$message .= self::describe( $row ) . '.';
 				$old_price = (int) $before['price_cents'];
 				$new_price = (int) $row['price_cents'];
@@ -138,10 +150,11 @@ final class MI_Travel_Crews extends MI_Travel {
 				} elseif ( $from ) $message .= ' Il contributo resta invariato.';
 				$message .= ' Accetta o rifiuta dalla pagina del tuo trasferimento entro ' . wp_date( 'd/m/Y H:i', strtotime( $row['offer_expires_at'] . ' UTC' ), wp_timezone() ) . '. Tempo disponibile al salvataggio: ' . max( 1, (int) ceil( ( strtotime( $row['offer_expires_at'] . ' UTC' ) - time() ) / 60 ) ) . ' minuti. La pagina del tuo trasferimento mostra la proposta aggiornata.';
 				self::crew_notice( $notices, $row, $name . ': ' . $message );
+				if ( $reissued_expired_offer && $previous_driver ) self::crew_notice( $notices, $previous_driver, $name . ': la proposta precedente è scaduta e la segreteria ne ha emessa una nuova con ' . $new_name . '. Il posto non è più riservato sulla tua auto.' );
 				if ( $from ) self::crew_notice( $notices, $from, $name . ': ' . ( $offered ? 'la precedente proposta è stata annullata' : 'il passaggio è stato trasferito a un’altra auto' ) . '. Il posto sulla tua auto è stato liberato nell’assetto aggiornato.' );
 				self::crew_notice( $notices, $to, $name . ': è stata emessa una nuova proposta sulla tua auto, in attesa di accettazione. ' . self::describe( $row ) . '. Consulta l’equipaggio aggiornato.' );
-				self::audit_locked( $row, 'TRAVEL_CREW_MOVE', array( 'request_id' => $request_id, 'previous_driver_id' => (int) ( $from['participant_id'] ?? 0 ), 'previous_state' => $before['state'], 'previous_origin' => $before['origin'], 'previous_departure_at' => $before['departure_at'], 'previous_price_cents' => (int) $before['price_cents'], 'previous_offer_expires_at' => $before['offer_expires_at'] ), 'WP#' . get_current_user_id() );
-				foreach ( array_filter( array( $row, $from, $to ) ) as $person ) $affected[(int) $person['registration_id']] = true;
+				self::audit_locked( $row, 'TRAVEL_CREW_MOVE', array( 'request_id' => $request_id, 'previous_driver_id' => (int) ( $from['participant_id'] ?? $previous_driver['participant_id'] ?? 0 ), 'previous_state' => $before['state'], 'previous_origin' => $before['origin'], 'previous_departure_at' => $before['departure_at'], 'previous_price_cents' => (int) $before['price_cents'], 'previous_offer_expires_at' => $before['offer_expires_at'] ), 'WP#' . get_current_user_id() );
+				foreach ( array_filter( array( $row, $from, $previous_driver, $to ) ) as $person ) $affected[(int) $person['registration_id']] = true;
 			}
 			foreach ( $plan as $entry ) self::refresh_booking_locked( $entry[0]['registration_id'] );
 			if ( $increases || $plan ) self::maintain_locked( $event_id );
@@ -157,7 +170,7 @@ final class MI_Travel_Crews extends MI_Travel {
 		return array( 'saved' => true, 'message' => 'Spostamenti salvati. Notifiche registrate secondo la modalità email attiva.' );
 	}
 	private static function crew_notice( array &$notices, array $row, $message ) {
-		$key = strtolower( trim( (string) $row['buyer_email'] ) );
+		$key = (int) $row['registration_id'] . ':' . strtolower( trim( (string) $row['buyer_email'] ) );
 		if ( ! $key ) return;
 		if ( ! isset( $notices[$key] ) ) $notices[$key] = array( 'row' => $row, 'messages' => array(), 'management' => array() );
 		$notices[$key]['messages'][] = $message;

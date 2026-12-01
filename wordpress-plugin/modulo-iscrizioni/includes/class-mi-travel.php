@@ -443,7 +443,7 @@ class MI_Travel {
 			}
 			$offer_elapsed = 'OFFERED' === $driver['state'] && ! empty( $driver['offer_expires_at'] ) && strtotime( $driver['offer_expires_at'] . ' UTC' ) <= time();
 			if ( 'NEED' === $driver['mode'] && ( in_array( $driver['state'], array( 'DECLINED', 'EXPIRED' ), true ) || $offer_elapsed ) ) {
-				$needs_attention[] = array( 'participant_id' => (int) $driver['participant_id'], 'registration_id' => (int) $driver['registration_id'], 'driver_id' => 0, 'mode' => $driver['mode'], 'state' => $driver['state'], 'economic_mode' => $driver['economic_mode'] ?? '', 'name' => trim( $driver['first_name'] . ' ' . $driver['last_name'] ), 'status' => 'DECLINED' === $driver['state'] ? 'Proposta rifiutata' : 'Proposta scaduta' );
+				$needs_attention[] = array( 'participant_id' => (int) $driver['participant_id'], 'registration_id' => (int) $driver['registration_id'], 'driver_id' => 0, 'source_driver_id' => (int) ( $driver['driver_id'] ?? 0 ), 'offer_expires_at' => $driver['offer_expires_at'] ?? '', 'mode' => $driver['mode'], 'state' => $driver['state'], 'economic_mode' => $driver['economic_mode'] ?? '', 'name' => trim( $driver['first_name'] . ' ' . $driver['last_name'] ), 'status' => 'DECLINED' === $driver['state'] ? 'Proposta rifiutata' : 'Proposta scaduta' );
 				continue;
 			}
 			if ( 'OWN' === $driver['mode'] && empty( $driver['companion_of'] ) ) {
@@ -466,7 +466,7 @@ class MI_Travel {
 				elseif ( (int) $person['driver_id'] === (int) $driver['participant_id'] && 'OFFERED' === $person['state'] && strtotime( $person['offer_expires_at'] . ' UTC' ) > time() ) { $kind = 'In attesa di risposta'; ++$reserved; }
 				if ( $kind ) $members[] = array( 'participant_id' => (int) $person['participant_id'], 'registration_id' => (int) $person['registration_id'], 'driver_id' => (int) ( $person['driver_id'] ?? 0 ), 'mode' => $person['mode'], 'state' => $person['state'], 'economic_mode' => $person['economic_mode'] ?? '', 'offer_expires_at' => $person['offer_expires_at'] ?? '', 'name' => trim( $person['first_name'] . ' ' . $person['last_name'] ), 'status' => $kind );
 			}
-			$crews[] = array( 'driver' => trim( $driver['first_name'] . ' ' . $driver['last_name'] ), 'booking_quantity' => (int) $driver['booking_quantity'], 'origin' => $driver['origin'], 'departure' => $driver['departure_at'] ? wp_date( 'd/m/Y H:i', strtotime( $driver['departure_at'] . ' UTC' ), wp_timezone() ) : 'Da definire', 'phone' => (string) $driver['buyer_phone'], 'email' => (string) $driver['buyer_email'], 'price_cents' => (int) $driver['price_cents'], 'seats' => (int) $driver['seats'], 'available' => self::driver_active( $driver ) ? self::free_seats( $driver, $rows ) : 0, 'assigned' => $assigned, 'reserved' => $reserved, 'members' => $members );
+			$crews[] = array( 'driver' => trim( $driver['first_name'] . ' ' . $driver['last_name'] ), 'booking_quantity' => (int) $driver['booking_quantity'], 'origin' => $driver['origin'], 'departure' => $driver['departure_at'] ? wp_date( 'd/m/Y H:i', strtotime( $driver['departure_at'] . ' UTC' ), wp_timezone() ) : 'Da definire', 'phone' => (string) $driver['buyer_phone'], 'email' => (string) $driver['buyer_email'], 'price_cents' => (int) $driver['price_cents'], 'seats' => (int) $driver['seats'], 'available' => self::driver_bookable( $driver ) ? self::free_seats( $driver, $rows ) : 0, 'assigned' => $assigned, 'reserved' => $reserved, 'members' => $members );
 			$crews[count( $crews ) - 1]['driver_id'] = (int) $driver['participant_id'];
 			if ( (int) $driver['seats'] <= 0 ) $without_seats[] = array_pop( $crews );
 		}
@@ -900,12 +900,14 @@ class MI_Travel {
 		// Preferire un'auto che accolga tutto il gruppo ancora in attesa; a parità,
 		// ricongiungerlo ai compagni già proposti o confermati nella stessa auto.
 		$pool = $fits ? $fits : $available;
-		$best = null; $best_companions = -1; $best_free = -1;
+		$best = null; $best_companions = -1; $best_free = -1; $best_used = PHP_INT_MAX;
 		foreach ( $pool as $driver ) {
 			$count = $together[$driver['participant_id']] ?? 0;
 			$free = (int) $driver['seats'] - (int) ( $occupied[$driver['participant_id']] ?? 0 );
-			if ( null === $best || $count > $best_companions || ( ! $fits && $count === $best_companions && $free > $best_free ) ) {
-				$best = $driver; $best_companions = $count; $best_free = $free;
+			$used = (int) ( $occupied[$driver['participant_id']] ?? 0 );
+			$better_distribution = $fits ? $used < $best_used : ( $free > $best_free || ( $free === $best_free && $used < $best_used ) );
+			if ( null === $best || $count > $best_companions || ( $count === $best_companions && $better_distribution ) ) {
+				$best = $driver; $best_companions = $count; $best_free = $free; $best_used = $used;
 			}
 		}
 		return $best;
