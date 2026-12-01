@@ -33,7 +33,6 @@ $driver = [
 $wpdb = new DriverSummaryDatabase();
 $wpdb->people = [
     $driver,
-    array_replace($driver,['participant_id'=>12,'first_name'=>'Conducente','last_name'=>'Due']),
     array_replace($driver,['participant_id'=>21,'registration_id'=>2,'mode'=>'NEED','state'=>'ASSIGNED','driver_id'=>11,'first_name'=>'Passeggero','last_name'=>'Assegnato']),
     array_replace($driver,['participant_id'=>22,'registration_id'=>2,'mode'=>'NEED','state'=>'OFFERED','driver_id'=>11,'offer_expires_at'=>'2099-12-04 17:00:00','first_name'=>'Passeggero','last_name'=>'In attesa']),
     array_replace($driver,['participant_id'=>23,'registration_id'=>1,'mode'=>'OWN','companion_of'=>11,'first_name'=>'Accompagnatore','last_name'=>'Confermato']),
@@ -50,12 +49,20 @@ expect(!is_wp_error($result) && $result['count']===2, 'Accodamento per soli cond
 expect(array_keys($wpdb->payloads)===[1,3], 'Sono stati inclusi passeggeri o conducenti non attivi');
 $snapshot = $wpdb->payloads[1]['email_preview'];
 foreach(['html','testo'] as $format) {
-    expect(str_contains($snapshot[$format],'Conducente Uno') && str_contains($snapshot[$format],'Conducente Due'), 'Secondo conducente della prenotazione perso');
+    expect(str_contains($snapshot[$format],'Conducente Uno'), 'Conducente della prenotazione assente');
     expect(str_contains($snapshot[$format],'Passeggero Assegnato') && str_contains($snapshot[$format],'Passeggeri confermati'), 'Passeggero assegnato assente');
     expect(str_contains($snapshot[$format],'Passeggero In attesa') && str_contains($snapshot[$format],'Proposte in attesa di risposta'), 'Proposta ancora in attesa persa');
     expect(str_contains($snapshot[$format],'Accompagnatore Confermato'), 'Accompagnatore della prenotazione assente');
     expect(!str_contains($snapshot[$format],'Altro Conducente'), 'Riepilogo di un’altra prenotazione incluso');
 }
+$other = $wpdb->payloads[3]['email_preview'];
+foreach(['html','testo'] as $format) {
+    expect(str_contains($other[$format],'Altro Conducente'), 'Conducente della seconda prenotazione assente');
+    expect(!str_contains($other[$format],'Conducente Uno') && !str_contains($other[$format],'Passeggero Assegnato'), 'Dati della prima auto nel riepilogo della seconda');
+}
+$complete = MI_Modello_Email::componi_html($snapshot);
+expect(str_contains($complete,'Per assistenza</span>: '), 'Separatore assistenza non corretto');
+expect(str_contains(MI_Modello_Email::default_communication_message('TRAVEL_DRIVER_SUMMARY'),'ogni conducente'), 'Testo ogni conducente non aggiornato');
 $wpdb->payloads = [];
 $result = MI_Spedizione_Email::accoda_comunicazione_operativa($payload + ['test_only'=>true,'test_recipient'=>'prova@example.invalid']);
 expect(!is_wp_error($result) && $result['count']===1, 'Prova puntuale non preparata ' . json_encode($result));
