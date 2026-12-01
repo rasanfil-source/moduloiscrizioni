@@ -36,4 +36,10 @@ expect(!str_contains($preview,'{{evento.titolo}}'),'Segnaposto evento irrisolto 
 expect(!str_contains($preview,'Altro Conducente'),'Mostrata una prenotazione non selezionata');
 expect(str_contains($preview,'<li>'),'Elenco dei passeggeri assente');
 expect($wpdb->tokenReads===0&&!str_contains($preview,'travel_token'),'La consultazione dell’anteprima genera collegamenti personali');
+foreach($wpdb->people as &$person)$person['order_code']='AUDIT'.$person['registration_id'];
+unset($person);
+$legacy=$draft;
+unset($legacy['driver_orders']);
+$legacyPreview=(new ReflectionMethod('DriverPreviewPortal','driver_summary_preview'))->invoke(null,$legacy);
+expect(str_contains($legacyPreview,'Conducente Uno')&&str_contains($legacyPreview,'Altro Conducente'),'Bozza precedente senza ordini memorizzati non visualizzabile');
 echo "PASS: anteprima con elenchi effettivi, segnaposto risolti, prenotazioni selezionate e lettura senza token.\n";
