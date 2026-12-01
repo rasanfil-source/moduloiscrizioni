@@ -2,14 +2,34 @@
     
     panel.innerHTML='<summary><span aria-hidden="true">🚗</span> Equipaggi e passaggi auto</summary><div data-crews-body hidden><p role="status" data-crews-status></p><div data-crews-results></div><button type="button" data-crews-refresh>Aggiorna equipaggi</button></div>';
     const body=panel.querySelector('[data-crews-body]'),status=panel.querySelector('[data-crews-status]'),results=panel.querySelector('[data-crews-results]'),refresh=panel.querySelector('[data-crews-refresh]');
-    let sequence=0,baseData,draft=new Map(),seatIncreases=new Map(),key='',pending=false,last=[];
-    const stage=(id,to)=>{const card=results.querySelector('[data-car="'+to+'"]');
-      if(pending||!card)return;
-      const current=baseData.crews.find(c=>c.driver_id===to),moving=baseData.crews.find(c=>c.members?.some(person=>person.participant_id===id)),available=Number(card.dataset.free),sourceCount=moving?Number(moving.assigned||0)+Number(moving.reserved||0):0,targetCount=Number(current?.assigned||0)+Number(current?.reserved||0),increase=seatIncreases.get(to),seats=Number(current?.seats||0),temporarySwap=!!(moving&&targetCount>=seats&&sourceCount>=Number(moving.seats||0)&&!increase);
-      if(available<=0&&!temporarySwap){status.textContent='Nessun posto disponibile in questa auto. Aggiungi un posto o scegli un’altra auto.';return;}
-      const original=baseData.crews.find(c=>c.members?.some(person=>person.participant_id===id));
-      if(original?.driver_id===to)draft.delete(id);else draft.set(id,to);
-      key='';draw();};
+    let sequence=0,baseData,draft=new Map(),seatIncreases=new Map(),key='',pending=false,last=[],projection=null;
+    const originalCrew=id=>baseData?.crews.find(c=>c.members?.some(person=>Number(person.participant_id)===Number(id)));
+    const originalIndependent=id=>baseData?.crews.find(c=>Array.isArray(c.independent))?.independent?.some(g=>g.people?.some(p=>Number(p.participant_id)===Number(id)));
+    const originalAttention=id=>baseData?.crews.find(c=>Array.isArray(c.needs_attention))?.needs_attention?.find(p=>Number(p.participant_id)===Number(id));
+    const originalDestination=id=>Number(originalCrew(id)?.driver_id||0);
+    const movable=id=>!!(originalCrew(id)?.members?.some(p=>Number(p.participant_id)===Number(id)&&p.movable)||baseData?.crews.find(c=>Array.isArray(c.independent))?.independent?.some(g=>g.people?.some(p=>Number(p.participant_id)===Number(id)&&p.movable))||originalAttention(id)?.movable);
+    const saveDestination=(id,to)=>{if(Number(to)===originalDestination(id))draft.delete(Number(id));else draft.set(Number(id),Number(to));};
+    const stage=(id,to)=>{
+      id=Number(id);to=Number(to);
+      if(pending||!movable(id)||!projection)return;
+      const location=Number(projection.locations.get(id)||0);
+      if(to===0){
+        if(location<=0)return;
+        if(!originalCrew(id))draft.delete(id);else draft.set(id,0);
+        key='';draw();return;
+      }
+      const card=results.querySelector('[data-car="'+to+'"]'),target=projection.cars.find(c=>Number(c.driver_id)===to);
+      if(!card||!target||!target.editable)return;
+      if(Number(target.available)<=0){status.textContent='Nessun posto disponibile in questa auto. Aggiungi un posto, scambia due passeggeri o libera prima un posto nella bozza.';return;}
+      if(location===to)return;
+      saveDestination(id,to);key='';draw();
+    };
+    const swap=(id,targetTile)=>{
+      id=Number(id);const other=Number(targetTile?.dataset.person||0),sourceId=Number(projection?.locations.get(id)||0),targetId=Number(targetTile?.closest('[data-car]')?.dataset.car||0);
+      const source=projection?.cars.find(c=>Number(c.driver_id)===sourceId),target=projection?.cars.find(c=>Number(c.driver_id)===targetId);
+      if(pending||!other||!movable(id)||!movable(other)||!source||!target||sourceId===targetId||Number(source.available)>0||Number(target.available)>0||Number(projection.locations.get(other)||0)!==targetId||!source.editable||!target.editable){status.textContent='Scambio non disponibile. Trascina su un passeggero trasferibile di un’auto piena.';return;}
+      saveDestination(id,targetId);saveDestination(other,sourceId);key='';draw();status.textContent='Scambio registrato nella bozza. Conferma o annulla.';
+    };
     let draw=()=>{};
 
     const update=async()=>{
@@ -20,38 +40,62 @@
         if(ticket!==sequence||!panel.open||!panel.isConnected||!isCurrent())return;
         if(!Array.isArray(data.crews))throw new Error('Risposta non valida. Riprova.');
         baseData=data; draw=()=>{
-        const cars=JSON.parse(JSON.stringify(baseData.crews)),moves=[];
-        for(const [id,seats] of seatIncreases){const car=cars.find(c=>c.driver_id===id);if(car){const before=Number(baseData.crews.find(x=>x.driver_id===id)?.seats)||0;car.seats=seats;car.available+=seats-before;car.capacity=seats;}}
+        const cars=JSON.parse(JSON.stringify(baseData.crews)),moves=[],staged=[],locations=new Map();
+        for(const car of cars){
+          if(Array.isArray(car.members))for(const member of car.members)locations.set(Number(member.participant_id),Number(car.driver_id));
+          if(Array.isArray(car.independent))for(const group of car.independent)for(const person of group.people||[])locations.set(Number(person.participant_id),0);
+          if(Array.isArray(car.needs_attention))for(const person of car.needs_attention)locations.set(Number(person.participant_id),0);
+        }
+        for(const [id,seats] of seatIncreases){const car=cars.find(c=>c.driver_id===id);if(car){const before=Number(baseData.crews.find(x=>x.driver_id===id)?.seats)||0;car.seats=seats;car.available=Number(car.available||0)+seats-before;car.capacity=seats;}}
+        const removeFromGroup=(collection,id)=>{
+          for(const row of cars){if(!Array.isArray(row[collection]))continue;for(const group of row[collection]){
+            if(collection==='independent'&&Array.isArray(group.people)){const index=group.people.findIndex(p=>Number(p.participant_id)===Number(id));if(index>=0)return group.people.splice(index,1)[0];}
+            if(collection==='needs_attention'){const index=row[collection].findIndex(p=>Number(p.participant_id)===Number(id));if(index>=0)return row[collection].splice(index,1)[0];}
+          }}return null;
+        };
         for(const [id,to] of draft){
-          const original=baseData.crews.find(c=>c.members?.some(m=>m.participant_id===id)),target=cars.find(c=>c.driver_id===to);
-          if(!target)continue;
-          if(!original){
-            const group=cars.find(c=>c.independent)?.independent.find(g=>g.people?.some(p=>p.participant_id===id));
-            if(!group)continue;
-            const member=group.people.splice(group.people.findIndex(p=>p.participant_id===id),1)[0];
-            target.members.push({...member,status:'In attesa di risposta',state:'OFFERED'});
-            target.reserved++;target.available--;
-            moves.push({participant_id:id,from_driver:0,to_driver:to});
+          const original=originalCrew(id),target=to?cars.find(c=>Number(c.driver_id)===Number(to)):null;
+          let member=null;
+          if(original){
+            const source=cars.find(c=>Number(c.driver_id)===Number(original.driver_id)),index=source?.members?.findIndex(m=>Number(m.participant_id)===Number(id))??-1;
+            if(index>=0){member=source.members.splice(index,1)[0];const bucket=member.state==='OFFERED'?'reserved':'assigned';source[bucket]=Math.max(0,Number(source[bucket]||0)-1);source.available=Number(source.available||0)+1;}
+          }else member=removeFromGroup(originalIndependent(id)?'independent':'needs_attention',id);
+          if(!member)continue;
+          locations.set(Number(id),0);
+          if(Number(to)===0){
+            if(!original)continue;
+            staged.push(member);
+            let holding=cars.find(c=>Array.isArray(c.independent));
+            if(!holding){holding={independent:[]};cars.push(holding);}
+            holding.independent.push({draftStaging:true,multiple:false,names:[],people:[{...member,draft_staging:true}]});
             continue;
           }
-          if(original.driver_id===to)continue;
-          const source=cars.find(c=>c.driver_id===original.driver_id),idx=source.members.findIndex(m=>m.participant_id===id),member=source.members.splice(idx,1)[0];
-          target.members.push(member);const count=member.state==='OFFERED'?'reserved':'assigned';source[count]--;target[count]++;source.available++;target.available--;
-          moves.push({participant_id:id,from_driver:source.driver_id,to_driver:to});
+          if(!target)continue;
+          const moved={...member,mode:'NEED',driver_id:Number(to),state:'OFFERED',status:'In attesa di risposta',movable:true,draft_move:true};
+          if(!Array.isArray(target.members))target.members=[];
+          target.members.push(moved);target.reserved=Number(target.reserved||0)+1;target.available=Number(target.available||0)-1;
+          locations.set(Number(id),Number(to));
+          moves.push({participant_id:Number(id),from_driver:original?Number(original.driver_id):0,to_driver:Number(to)});
         }
+        let holding=cars.find(c=>Array.isArray(c.independent));
+        const hasMovable=cars.some(c=>(Array.isArray(c.members)&&c.members.some(m=>m.movable))||(Array.isArray(c.needs_attention)&&c.needs_attention.some(p=>p.movable)));
+        if(!holding&&hasMovable){holding={independent:[]};cars.push(holding);}
+        if(holding)holding.can_hold=true;
+        projection={cars,locations,moves,staged};
         const renderCrew=c=>{
           if(Array.isArray(c.waiting)){
             return '<article class="mi-travel-crew"><ul>'+c.waiting.map(name=>'<li>'+esc(name)+'</li>').join('')+'</ul></article>';
           }
           if(Array.isArray(c.needs_attention)){
-            return '<article class="mi-travel-crew"><ul>'+c.needs_attention.map(person=>'<li tabindex="0" data-person="'+Number(person.participant_id)+'" data-registration="'+Number(person.registration_id)+'" data-economic-mode="'+esc(person.economic_mode||'')+'" data-mode="'+esc(person.mode)+'" data-state="'+esc(person.state)+'" data-own-reconcile="'+(person.companion_of?'1':'')+'" data-expected-companion="'+Number(person.companion_of||0)+'" data-name="'+esc(person.name)+'"><strong>'+esc(person.status)+'</strong><br>'+esc(person.name)+'</li>').join('')+'</ul></article>';
+            return '<article class="mi-travel-crew"><ul>'+c.needs_attention.map(person=>'<li tabindex="'+(person.movable?'0':'-1')+'" data-person="'+Number(person.participant_id)+'" data-registration="'+Number(person.registration_id)+'" data-driver-id="0" data-economic-mode="'+esc(person.economic_mode||'')+'" data-mode="'+esc(person.mode)+'" data-state="'+esc(person.state)+'" data-own-reconcile="'+(person.companion_of?'1':'')+'" data-expected-companion="'+Number(person.companion_of||0)+'" data-name="'+esc(person.name)+'" draggable="'+!!person.movable+'" '+(person.movable?'aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'class="mi-crew-chip mi-crew-chip--needs"><strong>'+esc(person.status)+'</strong><br>'+esc(person.name)+'</li>').join('')+'</ul></article>';
           }
           if(Array.isArray(c.independent)){
             const bookings=c.independent.filter(g=>!g.people||g.people.length).map(booking=>{
-              const heading=booking.multiple||booking.names.length>1?'<strong>Prenotazione</strong>':'';
-              return '<div class="mi-crew-people"><div class="mi-crew-group">'+heading+'<ul>'+(booking.people?booking.people.map(p=>'<li tabindex="0" class="mi-crew-chip mi-crew-chip--own" data-mode="OWN" data-economic-mode="'+esc(p.economic_mode||'')+'" data-person="'+Number(p.participant_id)+'" data-registration="'+Number(p.registration_id)+'" data-name="'+esc(p.name)+'" draggable="'+!!p.movable+'">'+esc(p.name)+'</li>'):booking.names.map(name=>'<li>'+esc(name)+'</li>')).join('')+'</ul></div></div>';
+              const heading=booking.draftStaging?'<strong>In trasferimento · non salvato</strong>':booking.multiple||(booking.names||[]).length>1?'<strong>Prenotazione</strong>':'';
+              const people=booking.people?booking.people.map(p=>'<li tabindex="'+(p.movable?'0':'-1')+'" class="mi-crew-chip '+(p.draft_staging?'mi-crew-chip--staged':'mi-crew-chip--own')+'" data-mode="'+esc(p.mode||'OWN')+'" data-state="'+esc(p.state||'NONE')+'" data-driver-id="'+Number(p.driver_id||0)+'" data-economic-mode="'+esc(p.economic_mode||'')+'" data-person="'+Number(p.participant_id)+'" data-registration="'+Number(p.registration_id)+'" data-name="'+esc(p.name)+'" draggable="'+!!p.movable+'" '+(p.movable?'aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'>'+esc(p.name)+(p.draft_staging?'<small>Solo bozza</small>':'')+'</li>').join(''):(booking.names||[]).map(name=>'<li>'+esc(name)+'</li>').join('');
+              return '<div class="mi-crew-people"><div class="mi-crew-group">'+heading+'<ul>'+people+'</ul></div></div>';
             });
-            return '<article class="mi-travel-crew">'+bookings.join('')+'</article>';
+            return '<article class="mi-travel-crew'+(c.can_hold?' mi-crew-holding':'')+'"'+(c.can_hold?' data-holding="1" tabindex="0" role="group" aria-label="Parcheggio temporaneo, solo bozza"':'')+'>'+ (c.can_hold?'<p class="mi-crew-holding-note">Parcheggio temporaneo · solo bozza</p>':'')+bookings.join('')+'</article>';
           }
           const members=Array.isArray(c.members)?c.members:[];
           const withStatus=state=>members.filter(person=>person.status===state);
@@ -65,7 +109,8 @@
             :available>0?'<span class="mi-crew-seats has-space">'+count(available,'posto libero','posti liberi')+'</span>'
             :'<span class="mi-crew-seats is-full">Nessun posto libero</span>';
           const together=companions.length?'<p class="mi-crew-together">Insieme con <strong>'+companions.map(person=>esc(person.name)).join(', ')+'</strong></p>':'';
-          const occupancy=offersSeats?'<div class="mi-crew-occupancy"><small>'+count(assigned,'confermato','confermati')+' · '+reserved+' in attesa di risposta</small></div>':'';
+          const bookingQuantity=Math.max(1,Number(c.booking_quantity)||1),totalPlaces=bookingQuantity+seats;
+          const occupancy=offersSeats?'<div class="mi-crew-occupancy"><small>'+count(totalPlaces,'posto','posti')+' · '+bookingQuantity+' prenot.'+(assigned?' + '+assigned+' assegn.':'')+(reserved?' · '+count(reserved,'in attesa di risposta','in attesa di risposta'):'')+'</small></div>':'';
           const price=offersSeats&&Number(c.price_cents)>0?'<div class="mi-crew-detail"><dt>Contributo A/R a persona</dt><dd class="mi-crew-price">'+esc(new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(c.price_cents)/100))+'</dd></div>':'';
           const departure=[c.origin,c.departure].map(value=>String(value??'').trim())
             .filter(value=>value&&value.toLowerCase()!=='da definire');
@@ -73,7 +118,7 @@
           const details=offersSeats&&(departureText||price)?'<dl class="mi-crew-details">'+(departureText?'<div class="mi-crew-detail"><dt>Partenza</dt><dd>'+departureText+'</dd></div>':'')+price+'</dl>':'';
           const person=(item,kind)=>{
             const id=Number(item.participant_id);
-            return '<li data-person="'+id+'" data-registration="'+Number(item.registration_id)+'" data-driver-id="'+Number(item.driver_id||0)+'" data-economic-mode="'+esc(item.economic_mode||'')+'" data-mode="'+esc(item.mode)+'" data-state="'+esc(item.state)+'" data-offer-expires="'+esc(item.offer_expires_at||'')+'" data-name="'+esc(item.name)+'" draggable="'+!!item.movable+'" '+(item.movable?'tabindex="0" aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'class="mi-crew-chip mi-crew-chip--'+kind+'"><i aria-hidden="true">'+esc(initials(item.name))+'</i><span class="mi-person-name">'+esc(item.name)+'</span>'+(kind==='ok'?'<span class="mi-crew-sr-only">Passaggio confermato</span>':'<small>in attesa</small>')+'</li>';
+            return '<li data-person="'+id+'" data-registration="'+Number(item.registration_id)+'" data-driver-id="'+Number(item.driver_id||0)+'" data-economic-mode="'+esc(item.economic_mode||'')+'" data-mode="'+esc(item.mode)+'" data-state="'+esc(item.state)+'" data-offer-expires="'+esc(item.offer_expires_at||'')+'" data-name="'+esc(item.name)+'" draggable="'+!!item.movable+'" '+(item.movable?'tabindex="0" aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'class="mi-crew-chip mi-crew-chip--'+kind+'"><i aria-hidden="true">'+esc(initials(item.name))+'</i><span class="mi-person-name">'+esc(item.name)+'</span>'+(kind==='ok'?'<span class="mi-crew-sr-only">Passaggio confermato</span>':'<small>'+(item.draft_move?'nuova proposta':'in attesa')+'</small>')+'</li>';
           };
           const passengerItems=confirmed.map(item=>person(item,'ok')).concat(waiting.map(item=>person(item,'wait'))).join('');
           const passengers=offersSeats?'<div class="mi-crew-passengers"><h5>Passeggeri</h5>'+(passengerItems?'<ul>'+passengerItems+'</ul>':'<p>Nessun passeggero assegnato.</p>')+'</div>':'';
@@ -93,7 +138,7 @@
         };
         const vehicles=cars.filter(crew=>!Array.isArray(crew.independent)&&!Array.isArray(crew.waiting)&&!Array.isArray(crew.needs_attention));
         const waiting=cars.filter(crew=>Array.isArray(crew.waiting));
-        const needsAttention=cars.filter(crew=>Array.isArray(crew.needs_attention));
+        const needsAttention=cars.filter(crew=>Array.isArray(crew.needs_attention)&&crew.needs_attention.length);
         const groups=[
           ['Auto che offrono posti',vehicles.filter(crew=>Number(crew.seats)>0)],
           ['In attesa di un passaggio necessario per partecipare',waiting.filter(group=>group.required)],
@@ -108,18 +153,18 @@
         for(const [driverId,newSeats] of seatIncreases){const car=cars.find(c=>c.driver_id===driverId);if(car){const badge=results.querySelector('[data-car="'+driverId+'"] .mi-crew-seats');if(badge){const free=Number(car.available)||0;badge.textContent=free>0?free+' '+(free===1?'posto libero':'posti liberi'):'Nessun posto libero';badge.classList.toggle('has-space',free>0);badge.classList.toggle('is-full',free<=0);}}}
         const controls=document.createElement('div');results.append(controls);
         const bar=document.createElement('div');
-        bar.className='mi-crew-toolbar';bar.hidden=!(moves.length||seatIncreases.size);controls.append(bar);
+        bar.className='mi-crew-toolbar';bar.hidden=!(moves.length||seatIncreases.size||draft.size);controls.append(bar);
         function button(label,fn,disabled=false,parent=controls){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;b.onclick=fn;parent.append(b);}
-        if(moves.length||seatIncreases.size){
-          const lines=moves.map(m=>{const a=cars.find(c=>c.driver_id===m.from_driver),b=cars.find(c=>c.driver_id===m.to_driver),person=b.members.find(p=>p.participant_id===m.participant_id);return person.name+' · '+(a?.driver||'Viaggio autonomo')+' → '+b.driver+' · '+b.origin+' '+b.departure+' · '+new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(b.price_cents)/100)+' A/R';}).concat(Array.from(seatIncreases,([id,seats])=>{const c=cars.find(x=>x.driver_id===id);return c.driver+': posti offerti '+(Number(baseData.crews.find(x=>x.driver_id===id).seats)||0)+' → '+seats;}));
-          const summary=document.createElement('p');summary.textContent=lines.join(' | ')+' · Avviso ai referenti del passeggero e dei conducenti interessati.';controls.prepend(summary);
+        if(moves.length||seatIncreases.size||draft.size){
+          const lines=moves.map(m=>{const a=baseData.crews.find(c=>Number(c.driver_id)===m.from_driver),b=cars.find(c=>Number(c.driver_id)===m.to_driver),person=b?.members?.find(p=>Number(p.participant_id)===m.participant_id);return (person?.name||'Partecipante')+' · '+(a?.driver||'Lista passaggi')+' → '+(b?.driver||'Auto')+' · '+(b?.origin||'')+' '+(b?.departure||'')+' · '+new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(b?.price_cents||0)/100)+' A/R';}).concat(Array.from(seatIncreases,([id,seats])=>{const c=cars.find(x=>x.driver_id===id);return c.driver+': posti offerti '+(Number(baseData.crews.find(x=>x.driver_id===id).seats)||0)+' → '+seats;}));
+          const summary=document.createElement('p');summary.textContent=lines.join(' | ')+(staged.length?(lines.length?' · ':'')+staged.length+' tessere in parcheggio temporaneo; completa gli spostamenti prima di salvare.':'')+((moves.length||seatIncreases.size)?' · Le proposte e gli avvisi partono solo dopo la conferma.':'');controls.prepend(summary);
           const full=cars.some(c=>c.available<0);
-          status.textContent=full?'Bozza in sovraccapienza: completa lo scambio prima di salvare.':'Modifiche non salvate';
-          button('Conferma modifica equipaggi',async()=>{if(pending||!window.confirm('Inviare le nuove proposte? Ogni passeggero dovrà accettare il cambio di auto.\n\n'+lines.join('\n')))return;pending=true;key=key||crypto.randomUUID();draw();status.textContent='Salvataggio in corso…';try{const r=await save({data:JSON.stringify(moves),seat_increases:JSON.stringify(Array.from(seatIncreases,([driver_id,seats])=>({driver_id,seats}))),version:data.version,request_id:key});last=moves.every(m=>m.from_driver)&&!seatIncreases.size?moves:[];draft.clear();seatIncreases.clear();key='';pending=false;await update();status.textContent=r.message;}catch(e){pending=false;draw();status.textContent=e.message+' Verifica o riprova.';}},pending||full,bar);
+          status.textContent=staged.length?'Sposta tutte le tessere dal parcheggio prima di confermare.':full?'La disposizione supera la capienza disponibile. Completa o annulla lo scambio.':'Modifiche non salvate';
+          button('Conferma modifica equipaggi',async()=>{if(pending||staged.length||!moves.length&&!seatIncreases.size||!window.confirm('Inviare le nuove proposte? Ogni passeggero dovrà accettare il cambio di auto.\n\n'+lines.join('\n')))return;pending=true;key=key||crypto.randomUUID();draw();status.textContent='Salvataggio in corso…';try{const r=await save({data:JSON.stringify(moves),seat_increases:JSON.stringify(Array.from(seatIncreases,([driver_id,seats])=>({driver_id,seats}))),version:data.version,request_id:key});last=moves.length&&moves.every(m=>m.from_driver)&&!seatIncreases.size?moves:[];draft.clear();seatIncreases.clear();key='';pending=false;await update();status.textContent=r.message;}catch(e){pending=false;draw();status.textContent=e.message+' Verifica o riprova.';}},pending||full||staged.length>0||(!moves.length&&!seatIncreases.size),bar);
         }else button('Conferma modifica equipaggi',()=>{},true,bar);
         button('Annulla',()=>{stopTouch();draft.clear();seatIncreases.clear();key='';draw();},pending,bar);
-        if(!moves.length&&last.length)button('Ripristina spostamento',()=>{for(const m of last){if(!baseData.crews.find(c=>c.driver_id===m.to_driver)?.members.some(p=>p.participant_id===m.participant_id&&p.movable)){status.textContent='Equipaggio cambiato. Ripristino non disponibile.';return;}}draft=new Map(last.map(m=>[m.participant_id,m.from_driver]));last=[];draw();});
-        if(!moves.length&&!seatIncreases.size)status.textContent=data.crews.length?'':'Nessun trasferimento disponibile al momento.';
+        if(!moves.length&&!draft.size&&!seatIncreases.size&&last.length)button('Ripristina spostamento',()=>{for(const m of last){if(!baseData.crews.find(c=>c.driver_id===m.to_driver)?.members.some(p=>p.participant_id===m.participant_id&&p.movable)){status.textContent='Equipaggio cambiato. Ripristino non disponibile.';return;}}draft=new Map(last.map(m=>[m.participant_id,m.from_driver]));last=[];draw();});
+        if(!moves.length&&!draft.size&&!seatIncreases.size)status.textContent=data.crews.length?'':'Nessun trasferimento disponibile al momento.';
       };draw();
       }catch(error){if(ticket===sequence&&panel.open&&isCurrent())status.textContent='Equipaggi non disponibili. '+error.message;}
       finally{if(ticket===sequence){refresh.disabled=false;body.removeAttribute('aria-busy');}}
@@ -195,17 +240,39 @@
       edgeScrollFrame=requestAnimationFrame(edgeScrollTick);
     }
     function stopEdgeScroll(){edgeScrollY=null;if(edgeScrollFrame){cancelAnimationFrame(edgeScrollFrame);edgeScrollFrame=0;}}
-    function mark(card){
-      clearMark();if(!card||!dragged)return false;
-      const source=results.querySelector('[data-person="'+dragged+'"]')?.closest('[data-car]');
-      const carId=Number(card.dataset.car),free=Number(card.dataset.free);
-      const current=baseData.crews.find(c=>c.driver_id===carId),sourceCrew=baseData.crews.find(c=>c.members?.some(person=>person.participant_id===dragged)),sourceCount=sourceCrew?Number(sourceCrew.assigned||0)+Number(sourceCrew.reserved||0):0,targetCount=Number(current?.assigned||0)+Number(current?.reserved||0),temporarySwap=!!(sourceCrew&&targetCount>=Number(current?.seats||0)&&sourceCount>=Number(sourceCrew.seats||0)&&!seatIncreases.has(carId));
-      const valid=(free>0||temporarySwap)&&source!==card&&baseData.crews.some(c=>c.driver_id===carId&&c.editable);
-      marked=card;card.classList.add(valid?'mi-drop':'mi-drop-invalid');return valid;
+    function mark(target,keyboard=false){
+      clearMark();if(!target||!dragged||!projection)return false;
+      if(target.matches('[data-holding]')){
+        const valid=Number(projection.locations.get(dragged)||0)>0&&movable(dragged);
+        marked=target;target.classList.add(valid?'mi-drop':'mi-drop-invalid');return valid;
+      }
+      const tile=target.matches('[data-person]')?target:null,card=tile?.closest('[data-car]')||target.closest('[data-car]');
+      if(!card)return false;
+      const carId=Number(card.dataset.car),vehicle=projection.cars.find(c=>Number(c.driver_id)===carId),sourceId=Number(projection.locations.get(dragged)||0);
+      const ordinary=!!(vehicle?.editable&&Number(vehicle.available)>0&&sourceId!==carId);
+      if(ordinary){marked=card;card.classList.add('mi-drop');return true;}
+      let candidate=tile;
+      if(!candidate&&keyboard)candidate=Array.from(card.querySelectorAll('[data-person][draggable="true"]')).find(person=>Number(person.dataset.person)!==dragged);
+      const other=Number(candidate?.dataset.person||0),source=projection.cars.find(c=>Number(c.driver_id)===sourceId);
+      const validSwap=!!(candidate&&candidate.closest('[data-car]')===card&&other!==dragged&&movable(dragged)&&movable(other)&&source&&vehicle&&sourceId!==carId&&Number(source.available)<=0&&Number(vehicle.available)<=0&&Number(projection.locations.get(other)||0)===carId&&source.editable&&vehicle.editable);
+      marked=candidate||card;(candidate||card).classList.add(validSwap?'mi-drop':'mi-drop-invalid');return validSwap;
     }
+    const targetAt=element=>{
+      const holding=element?.closest('[data-holding]');if(holding)return holding;
+      const person=element?.closest('[data-person]');if(person?.closest('[data-car]'))return person;
+      return element?.closest('[data-car]')||null;
+    };
+    const targetAtPoint=(x,y)=>targetAt(document.elementFromPoint(x,y));
+    const release=(id,target)=>{
+      if(!target)return;
+      if(target.matches('[data-holding]'))stage(id,0);
+      else if(target.matches('[data-person]')&&target.closest('[data-car]')&&Number(projection?.cars.find(c=>Number(c.driver_id)===Number(target.closest('[data-car]').dataset.car))?.available)<=0)swap(id,target);
+      else if(target.matches('[data-person]')&&!target.closest('[data-car]'))return;
+      else stage(id,Number((target.closest('[data-car]')||target).dataset.car));
+    };
     function stopTouch(){
       stopEdgeScroll();results.querySelector('.mi-drag-source')?.classList.remove('mi-drag-source');clearMark();if(touch)touch.preview.remove();touch=null;touchCandidate=null;dragged=0;
-      const bar=results.querySelector('.mi-crew-toolbar');if(bar&&bar.querySelector('button').disabled&&!pending)bar.hidden=true;
+      const bar=results.querySelector('.mi-crew-toolbar');if(bar&&bar.querySelector('button').disabled&&!pending&&!draft.size&&!seatIncreases.size)bar.hidden=true;
     }
     results.addEventListener('pointerdown',e=>{
       const person=e.target.closest('[draggable=true]');
@@ -220,12 +287,12 @@
       if(touch?.id!==e.pointerId)return;
       touch.preview.style.left=e.clientX+'px';touch.preview.style.top=e.clientY+'px';
       scrollAtEdge(e.clientY);
-      mark(document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-car]'));
+      mark(targetAtPoint(e.clientX,e.clientY));
     });
     results.addEventListener('pointerup',e=>{
       if(touch?.id!==e.pointerId)return;
-      const card=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-car]'),id=dragged,valid=mark(card);
-      stopTouch();if(valid)stage(id,Number(card.dataset.car));
+      const destination=targetAtPoint(e.clientX,e.clientY),id=dragged,valid=mark(destination);
+      stopTouch();if(valid)release(id,destination);
     });
     results.addEventListener('lostpointercapture',e=>{if(touch?.id===e.pointerId)stopTouch();});
     results.addEventListener('keydown',e=>{
@@ -234,23 +301,24 @@
       if(!tile||pending||touch)return;
       const id=Number(tile.dataset.person);
       if(e.key==='Enter'&&dragged===id&&marked?.classList.contains('mi-drop')){
-        e.preventDefault();const to=Number(marked.dataset.car);stopTouch();stage(id,to);
+        e.preventDefault();const destination=marked;stopTouch();release(id,destination);
         results.querySelector('[data-person="'+id+'"]')?.focus();return;
       }
+      if(e.key==='ArrowDown'&&dragged===id){e.preventDefault();const holding=results.querySelector('[data-holding]');const valid=mark(holding);status.textContent=valid?'Parcheggio temporaneo · Invio per rilasciare, Esc per annullare.':'La tessera non può essere parcheggiata qui.';return;}
       if(!['ArrowRight','ArrowLeft'].includes(e.key))return;
       e.preventDefault();
       const cars=Array.from(results.querySelectorAll('[data-car]')).filter(card=>card!==tile.closest('[data-car]')&&baseData.crews.some(c=>c.editable&&c.driver_id===Number(card.dataset.car)));
       if(!cars.length)return;
-      const current=cars.indexOf(marked),step=e.key==='ArrowRight'?1:-1;
+      const current=cars.indexOf(marked?.closest('[data-car]')||marked),step=e.key==='ArrowRight'?1:-1;
       const card=cars[current<0?(step>0?0:cars.length-1):(current+step+cars.length)%cars.length];
-      dragged=id;showToolbar();const valid=mark(card);status.textContent=card.querySelector('h4').textContent+(valid?' · Invio per rilasciare, Esc per annullare.':' · Nessun posto disponibile.');
+      dragged=id;showToolbar();const valid=mark(card,true),destination=marked?.matches('[data-person]')?marked.dataset.name:card.querySelector('h4')?.textContent;status.textContent=(valid&&marked?.matches('[data-person]')?'Scambia con '+destination:destination)+(valid?' · Invio per rilasciare, Esc per annullare.':' · Nessun posto disponibile.');
     });
     results.addEventListener('focusout',()=>{if(!touch&&marked){stopTouch();draw();}});
-    const target=e=>{const card=e.target.closest('[data-car]');return card&&baseData.crews.some(c=>c.driver_id===Number(card.dataset.car)&&c.editable)?card:null;};
-    results.ondragover=e=>{if(dragged)scrollAtEdge(e.clientY);if(mark(e.target.closest('[data-car]')))e.preventDefault();};
+    const target=e=>targetAt(e.target);
+    results.ondragover=e=>{if(dragged)scrollAtEdge(e.clientY);if(mark(target(e)))e.preventDefault();};
     results.ondrag=e=>{if(dragged)scrollAtEdge(e.clientY);};
     results.ondragleave=e=>{if(marked&&!marked.contains(e.relatedTarget))clearMark();};
-    results.ondrop=e=>{const card=target(e);if(card&&mark(card)){e.preventDefault();stage(dragged,Number(card.dataset.car));}dragged=0;};
+    results.ondrop=e=>{const destination=target(e),id=dragged;if(destination&&mark(destination)){e.preventDefault();release(id,destination);}dragged=0;};
     results.ondragend=()=>{stopEdgeScroll();stopTouch();dragged=0;results.querySelectorAll('.mi-drop').forEach(c=>c.classList.remove('mi-drop'));};
     refresh.addEventListener('click',()=>{if(pending)return;if((draft.size||seatIncreases.size)&&!window.confirm('Scartare le modifiche non salvate e rileggere gli equipaggi?'))return;draft.clear();seatIncreases.clear();key='';update();});body.hidden=false;update();
     return panel;

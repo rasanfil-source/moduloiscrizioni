@@ -6,6 +6,12 @@ La lista automatica resta valida per qualsiasi partenza. In generale le persone 
 
 Esito del rilievo C03 nell’audit 3.27.163: chiuso per decisione esplicita, senza modifica al codice.
 
+## Modifiche della segreteria — 1 dicembre 2026
+
+Gli spostamenti di equipaggio restano bozze finché la segreteria non conferma. Due auto piene si possono scambiare con un'unica operazione; per una sequenza più complessa, una tessera può passare temporaneamente nell'area «Si organizzano diversamente». Il passaggio temporaneo non cambia il database e non invia email, e la conferma è disabilitata finché tutte le tessere non hanno una destinazione.
+
+Le proposte rifiutate o scadute ancora attive possono essere riemesse dalla segreteria con un nuovo trascinamento. Il salvataggio genera una nuova proposta che il passeggero deve accettare; le comunicazioni al passeggero e ai conducenti partono insieme al salvataggio.
+
 ## Coesistenza di pullman e auto
 
 Non si interviene sulla coesistenza dei due trasporti sulla sola base del rilievo statico. Il caso verrà esaminato quando si presenterà un evento concreto che prevede entrambi.

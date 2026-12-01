@@ -443,7 +443,7 @@ class MI_Travel {
 				continue;
 			}
 			if ( 'NEED' === $driver['mode'] && in_array( $driver['state'], array( 'DECLINED', 'EXPIRED' ), true ) ) {
-				$needs_attention[] = array( 'participant_id' => (int) $driver['participant_id'], 'registration_id' => (int) $driver['registration_id'], 'mode' => $driver['mode'], 'state' => $driver['state'], 'economic_mode' => $driver['economic_mode'] ?? '', 'name' => trim( $driver['first_name'] . ' ' . $driver['last_name'] ), 'status' => 'DECLINED' === $driver['state'] ? 'Proposta rifiutata' : 'Proposta scaduta' );
+				$needs_attention[] = array( 'participant_id' => (int) $driver['participant_id'], 'registration_id' => (int) $driver['registration_id'], 'driver_id' => 0, 'mode' => $driver['mode'], 'state' => $driver['state'], 'economic_mode' => $driver['economic_mode'] ?? '', 'name' => trim( $driver['first_name'] . ' ' . $driver['last_name'] ), 'status' => 'DECLINED' === $driver['state'] ? 'Proposta rifiutata' : 'Proposta scaduta' );
 				continue;
 			}
 			if ( 'OWN' === $driver['mode'] && empty( $driver['companion_of'] ) ) {

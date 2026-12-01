@@ -29,6 +29,11 @@ final class MI_Travel_Crews extends MI_Travel {
 			$crews = self::management_crews( $event_id );
 			$by_id = array_column( $raw, null, 'participant_id' );
 			foreach ( $crews as &$crew ) {
+				if ( isset( $crew['needs_attention'] ) ) foreach ( $crew['needs_attention'] as &$person ) {
+					$row = $by_id[$person['participant_id']] ?? null;
+					$person['movable'] = self::crews_event_open( $event_id ) && $row && 'NEED' === $row['mode'] && empty( $row['companion_of'] ) && empty( $row['driver_id'] ) && ! self::booking_expired( $row ) && is_email( $row['buyer_email'] ) && in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true );
+				}
+				unset( $person );
 				if ( empty( $crew['driver_id'] ) ) continue;
 				$driver = $by_id[$crew['driver_id']];
 				$crew['editable'] = self::crews_event_open( $event_id ) && self::crews_departure_open( $driver );
@@ -89,7 +94,8 @@ final class MI_Travel_Crews extends MI_Travel {
 			foreach ( $normalized as $id => $move ) {
 				$row = $by_id[$id] ?? null; $from = $by_id[$move['from_driver']] ?? null; $to = $by_id[$move['to_driver']] ?? null;
 				$independent = 0 === $move['from_driver'] && $row && 'OWN' === $row['mode'] && 'NONE' === $row['state'] && empty( $row['driver_id'] ) && is_email( $row['buyer_email'] );
-				if ( ! $row || ( ! $from && ! $independent ) || ! $to || ! self::admitted( $row ) || self::booking_expired( $row ) || ( ! $independent && 'NEED' !== $row['mode'] ) || ! empty( $row['companion_of'] ) || (int) $row['driver_id'] !== $move['from_driver'] || ( ! $independent && ! in_array( $row['state'], array( 'ASSIGNED','OFFERED' ), true ) ) ) throw new InvalidArgumentException( 'Un partecipante non può essere spostato dalla posizione indicata.' );
+				$needs_reoffer = 0 === $move['from_driver'] && $row && 'NEED' === $row['mode'] && in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true ) && empty( $row['driver_id'] ) && is_email( $row['buyer_email'] );
+				if ( ! $row || ( ! $from && ! $independent && ! $needs_reoffer ) || ! $to || ! self::admitted( $row ) || self::booking_expired( $row ) || ( ! $independent && 'NEED' !== $row['mode'] ) || ! empty( $row['companion_of'] ) || (int) $row['driver_id'] !== $move['from_driver'] || ( ! $independent && ! $needs_reoffer && ! in_array( $row['state'], array( 'ASSIGNED','OFFERED' ), true ) ) ) throw new InvalidArgumentException( 'Un partecipante non può essere spostato dalla posizione indicata.' );
 				if ( ( $from && ! self::crews_departure_open( $from ) ) || ! self::crews_departure_open( $to ) || self::booking_expired( $to ) ) throw new InvalidArgumentException( 'Una delle auto non è disponibile o è già partita.' );
 				if ( 'OFFERED' === $row['state'] && strtotime( $row['offer_expires_at'] . ' UTC' ) <= time() ) throw new InvalidArgumentException( 'Una proposta è scaduta. Aggiorna gli equipaggi.' );
 				if ( $move['from_driver'] === $move['to_driver'] ) continue;
@@ -113,7 +119,7 @@ final class MI_Travel_Crews extends MI_Travel {
 				$before = $row; $offered = 'OFFERED' === $row['state'];
 				$data = array( 'driver_id' => (int) $to['participant_id'], 'origin' => $to['origin'], 'departure_at' => $to['departure_at'], 'price_cents' => (int) $to['price_cents'] );
 				$data['state'] = 'OFFERED';
-				if ( ! $from ) { $data['mode'] = 'NEED'; $data['required_ride'] = 0; }
+				if ( ! $from ) { $data['mode'] = 'NEED'; if ( $independent ) $data['required_ride'] = 0; }
 				{
 					$data['offer_expires_at'] = gmdate( 'Y-m-d H:i:s', min( time() + self::event_offer_seconds( $event_id ), strtotime( $to['departure_at'] . ' UTC' ) ) );
 					$data['offer_revision'] = (int) $row['offer_revision'] + 1;
