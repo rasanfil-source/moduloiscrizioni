@@ -1,8 +1,9 @@
 $ErrorActionPreference = 'Stop'
-$releaseVersion = '3.27.175'
+$releaseVersion = '3.27.180'
 $releaseRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $releaseSource = Join-Path $releaseRoot 'wordpress-plugin/modulo-iscrizioni'
 $releaseDist = Join-Path $releaseRoot 'dist'
+$assetBuildDirectory = Join-Path $releaseRoot 'tools/asset-build'
 foreach ($releaseNote in (Get-ChildItem -LiteralPath (Join-Path $releaseRoot 'docs') -Filter 'rilascio-*.md')) {
  if ($releaseNote.Name -match '^rilascio-(\d+\.\d+\.\d+)\.md$' -and [version]$Matches[1] -gt [version]$releaseVersion) { throw 'Una versione successiva e gia assegnata nelle note di rilascio.' }
 }
@@ -18,11 +19,22 @@ if (!$notes.Contains($releaseVersion)) { throw 'Note di rilascio incoerenti.' }
 $bootstrap = Get-Content -LiteralPath (Join-Path $releaseSource 'modulo-iscrizioni.php') -Raw
 if ($bootstrap -notmatch ('Version:\s*' + [regex]::Escape($releaseVersion) + '\b') -or $bootstrap -notmatch "define\( 'MI_VERSION', '$([regex]::Escape($releaseVersion))' \)") { throw 'Versione plugin incoerente.' }
 $workspaceSource = Join-Path $releaseDist "Codice-Workspace-Progetto-$releaseVersion.gs"
-if (Test-Path -LiteralPath $workspaceSource) { throw 'Sorgente MODULI AUTONOMO gia generato: usare una nuova versione per contenuti diversi.' }
-node (Join-Path $PSScriptRoot 'prepara-codice-workspace.mjs')
-if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $workspaceSource)) { throw 'Sorgente MODULI AUTONOMO non generato.' }
+if (!(Test-Path -LiteralPath $workspaceSource)) {
+ node (Join-Path $PSScriptRoot 'prepara-codice-workspace.mjs')
+ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $workspaceSource)) { throw 'Sorgente MODULI AUTONOMO non generato.' }
+}
 $workspaceHash = (Get-FileHash -LiteralPath $workspaceSource -Algorithm SHA256).Hash.ToLowerInvariant()
-"$workspaceHash  $([IO.Path]::GetFileName($workspaceSource))" | Set-Content -LiteralPath ($workspaceSource + '.sha256') -Encoding utf8
+$workspaceChecksum = $workspaceSource + '.sha256'
+if (Test-Path -LiteralPath $workspaceChecksum) {
+ if ((Get-Content -LiteralPath $workspaceChecksum -Raw).Trim().Split(' ')[0] -ne $workspaceHash) { throw 'Checksum del sorgente MODULI AUTONOMO non valido.' }
+} else {
+ "$workspaceHash  $([IO.Path]::GetFileName($workspaceSource))" | Set-Content -LiteralPath $workspaceChecksum -Encoding utf8
+}
+Push-Location -LiteralPath $assetBuildDirectory
+try {
+ npm.cmd run build
+ if ($LASTEXITCODE -ne 0) { throw 'Rigenerazione asset fallita.' }
+} finally { Pop-Location }
 node (Join-Path $PSScriptRoot 'asset-build/build.cjs') --check
 if ($LASTEXITCODE -ne 0) { throw 'Asset non aggiornati.' }
 $releaseFiles = @(Get-ChildItem -LiteralPath $releaseSource -Recurse -File -Force)
@@ -83,10 +95,4 @@ try {
 } finally { $publicArchive.Dispose() }
 [IO.File]::WriteAllText($codeTextTarget, $codeText.ToString(), [Text.UTF8Encoding]::new($false))
 Write-Output "Verificati $($previousArchives.Count) archivi precedenti: tutti invariati."
-
-
-
-
-
-
 

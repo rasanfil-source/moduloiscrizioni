@@ -95,7 +95,7 @@
               const people=booking.people?booking.people.map(p=>'<li tabindex="'+(p.movable?'0':'-1')+'" class="mi-crew-chip '+(p.draft_staging?'mi-crew-chip--staged':'mi-crew-chip--own')+'" data-mode="'+esc(p.mode||'OWN')+'" data-state="'+esc(p.state||'NONE')+'" data-driver-id="'+Number(p.driver_id||0)+'" data-economic-mode="'+esc(p.economic_mode||'')+'" data-person="'+Number(p.participant_id)+'" data-registration="'+Number(p.registration_id)+'" data-name="'+esc(p.name)+'" draggable="'+!!p.movable+'" '+(p.movable?'aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'>'+esc(p.name)+(p.draft_staging?'<small>Solo bozza</small>':'')+'</li>').join(''):(booking.names||[]).map(name=>'<li>'+esc(name)+'</li>').join('');
               return '<div class="mi-crew-people"><div class="mi-crew-group">'+heading+'<ul>'+people+'</ul></div></div>';
             });
-            return '<article class="mi-travel-crew'+(c.can_hold?' mi-crew-holding':'')+'"'+(c.can_hold?' data-holding="1" tabindex="0" role="group" aria-label="Parcheggio temporaneo, solo bozza"':'')+'>'+ (c.can_hold?'<p class="mi-crew-holding-note">Parcheggio temporaneo · solo bozza</p>':'')+bookings.join('')+'</article>';
+            return '<article class="mi-travel-crew'+(c.can_hold?' mi-crew-holding':'')+'"'+(c.can_hold?' data-holding="1" tabindex="0" role="group" aria-label="In attesa di sistemazione, solo bozza"':'')+'>'+ (c.can_hold?'<p class="mi-crew-holding-note">In attesa di sistemazione · solo bozza</p>':'')+bookings.join('')+'</article>';
           }
           const members=Array.isArray(c.members)?c.members:[];
           const withStatus=state=>members.filter(person=>person.status===state);
@@ -145,7 +145,7 @@
           ['In attesa di un passaggio facoltativo',waiting.filter(group=>!group.required)],
           ['Da ricollocare o da gestire',needsAttention],
           ['Auto senza posti offerti',vehicles.filter(crew=>!(Number(crew.seats)>0))],
-          ['Si organizzano diversamente',cars.filter(crew=>Array.isArray(crew.independent))]
+          ['Organizzazione autonoma o in attesa di sistemazione',cars.filter(crew=>Array.isArray(crew.independent))]
         ];
         results.innerHTML=groups.filter(([,crews])=>crews.length).map(([title,crews])=>
           '<section class="mi-crew-section"><h3>'+title+'</h3><div class="mi-crew-grid">'+crews.map(renderCrew).join('')+'</div></section>'
@@ -157,9 +157,9 @@
         function button(label,fn,disabled=false,parent=controls){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;b.onclick=fn;parent.append(b);}
         if(moves.length||seatIncreases.size||draft.size){
           const lines=moves.map(m=>{const a=baseData.crews.find(c=>Number(c.driver_id)===m.from_driver),b=cars.find(c=>Number(c.driver_id)===m.to_driver),person=b?.members?.find(p=>Number(p.participant_id)===m.participant_id);return (person?.name||'Partecipante')+' · '+(a?.driver||'Lista passaggi')+' → '+(b?.driver||'Auto')+' · '+(b?.origin||'')+' '+(b?.departure||'')+' · '+new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(b?.price_cents||0)/100)+' A/R';}).concat(Array.from(seatIncreases,([id,seats])=>{const c=cars.find(x=>x.driver_id===id);return c.driver+': posti offerti '+(Number(baseData.crews.find(x=>x.driver_id===id).seats)||0)+' → '+seats;}));
-          const summary=document.createElement('p');summary.textContent=lines.join(' | ')+(staged.length?(lines.length?' · ':'')+staged.length+' tessere in parcheggio temporaneo; completa gli spostamenti prima di salvare.':'')+((moves.length||seatIncreases.size)?' · Le proposte e gli avvisi partono solo dopo la conferma.':'');controls.prepend(summary);
+          const summary=document.createElement('p');summary.textContent=lines.join(' | ')+(staged.length?(lines.length?' · ':'')+staged.length+' tessere in attesa di sistemazione; completa gli spostamenti prima di salvare.':'')+((moves.length||seatIncreases.size)?' · Le proposte e gli avvisi partono solo dopo la conferma.':'');controls.prepend(summary);
           const full=cars.some(c=>c.available<0);
-          status.textContent=staged.length?'Sposta tutte le tessere dal parcheggio prima di confermare.':full?'La disposizione supera la capienza disponibile. Completa o annulla lo scambio.':'Modifiche non salvate';
+          status.textContent=staged.length?'Completa la sistemazione delle tessere prima di confermare.':full?'La disposizione supera la capienza disponibile. Completa o annulla lo scambio.':'Modifiche non salvate';
           button('Conferma modifica equipaggi',async()=>{if(pending||staged.length||!moves.length&&!seatIncreases.size||!window.confirm('Inviare le nuove proposte? Ogni passeggero dovrà accettare il cambio di auto.\n\n'+lines.join('\n')))return;pending=true;key=key||crypto.randomUUID();draw();status.textContent='Salvataggio in corso…';try{const r=await save({data:JSON.stringify(moves),seat_increases:JSON.stringify(Array.from(seatIncreases,([driver_id,seats])=>({driver_id,seats}))),version:data.version,request_id:key});last=moves.length&&moves.every(m=>m.from_driver)&&!seatIncreases.size?moves:[];draft.clear();seatIncreases.clear();key='';pending=false;await update();status.textContent=r.message;}catch(e){pending=false;draw();status.textContent=e.message+' Verifica o riprova.';}},pending||full||staged.length>0||(!moves.length&&!seatIncreases.size),bar);
         }else button('Conferma modifica equipaggi',()=>{},true,bar);
         button('Annulla',()=>{stopTouch();draft.clear();seatIncreases.clear();key='';draw();},pending,bar);
@@ -304,7 +304,7 @@
         e.preventDefault();const destination=marked;stopTouch();release(id,destination);
         results.querySelector('[data-person="'+id+'"]')?.focus();return;
       }
-      if(e.key==='ArrowDown'&&dragged===id){e.preventDefault();const holding=results.querySelector('[data-holding]');const valid=mark(holding);status.textContent=valid?'Parcheggio temporaneo · Invio per rilasciare, Esc per annullare.':'La tessera non può essere parcheggiata qui.';return;}
+      if(e.key==='ArrowDown'&&dragged===id){e.preventDefault();const holding=results.querySelector('[data-holding]');const valid=mark(holding);status.textContent=valid?'In attesa di sistemazione · Invio per rilasciare, Esc per annullare.':'La tessera non può essere lasciata in attesa di sistemazione.';return;}
       if(!['ArrowRight','ArrowLeft'].includes(e.key))return;
       e.preventDefault();
       const cars=Array.from(results.querySelectorAll('[data-car]')).filter(card=>card!==tile.closest('[data-car]')&&baseData.crews.some(c=>c.editable&&c.driver_id===Number(card.dataset.car)));
