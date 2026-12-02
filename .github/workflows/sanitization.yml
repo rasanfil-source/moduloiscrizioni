@@ -134,6 +134,13 @@ jobs:
           php wordpress-plugin/tests/audit-schema-index-innodb.php
           php wordpress-plugin/tests/event-deletion-innodb.php
           php wordpress-plugin/tests/travel-token-innodb.php
+      - name: Verify carpool decisions and driver preview
+        env:
+          MI_TRAVEL_TEST_PORT: 33317
+          MI_TRAVEL_TEST_PASSWORD: local-ledger-test-only
+        run: |
+          php wordpress-plugin/tests/travel.php
+          php wordpress-plugin/tests/travel-page-preview.php > /dev/null
 
   sanitization:
     runs-on: ubuntu-latest

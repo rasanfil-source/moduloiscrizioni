@@ -273,8 +273,11 @@ class MI_Travel {
 		return self::admitted( $row ) && ! self::booking_expired( $row ) && 'TRAVEL_PENDING' !== $row['booking_status'] && 'DRIVER' === $row['mode'] && (int) $row['seats'] > 0;
 	}
 	/** La partenza chiude le nuove assegnazioni, senza invalidare i viaggi già svolti. */
+	protected static function departed( array $row ) {
+		return ! empty( $row['departure_at'] ) && strtotime( $row['departure_at'] . ' UTC' ) <= time();
+	}
 	protected static function driver_bookable( array $row ) {
-		return self::driver_active( $row ) && ! empty( $row['departure_at'] ) && strtotime( $row['departure_at'] . ' UTC' ) > time();
+		return self::driver_active( $row ) && ! empty( $row['departure_at'] ) && ! self::departed( $row );
 	}
 	public static function validate_event_start( $event_id, $starts_at ) {
 		$config = self::config( $event_id );
@@ -866,7 +869,7 @@ class MI_Travel {
 		$drivers = array_filter( $rows, array( self::class, 'driver_bookable' ) );
 		$selected = $selected_driver ? ( array_column( $drivers, null, 'participant_id' )[$selected_driver] ?? null ) : null;
 		foreach ( $rows as &$row ) {
-			if ( 'NEED' !== $row['mode'] || 'WAITING' !== $row['state'] || ! self::admitted( $row ) ) continue;
+			if ( 'NEED' !== $row['mode'] || 'WAITING' !== $row['state'] || ! self::admitted( $row ) || self::booking_expired( $row ) ) continue;
 			$candidates = $selected_driver && (int) $row['participant_id'] === (int) $requester ? ( $selected ? array( $selected ) : array() ) : $drivers;
 			$driver = self::next_booking_driver( $row, $rows, $candidates, $occupied );
 			if ( ! $driver ) continue;
@@ -1023,6 +1026,10 @@ class MI_Travel {
 			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 		}
 	}
+	public static function close_elapsed_decision_locked( $participant_id, $registration_id ) {
+		self::write( $participant_id, array( 'state' => 'CLOSED', 'driver_id' => null, 'offer_expires_at' => null, 'decision_deadline_at' => null, 'origin' => '', 'departure_at' => null, 'price_cents' => 0 ) );
+		self::refresh_booking_locked( $registration_id );
+	}
 	public static function tick() {
 		global $wpdb;
 		$events = $wpdb->get_col( "SELECT DISTINCT t.event_id FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_registrations r ON r.id=t.registration_id WHERE t.state IN ('WAITING','OFFERED') OR (t.mode='NEED' AND t.state IN ('DECLINED','EXPIRED') AND r.capacity_released_at IS NULL AND r.status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING')) OR r.status='TRAVEL_PENDING' ORDER BY t.event_id" );
@@ -1032,8 +1039,8 @@ class MI_Travel {
 				$config = self::config( $event );
 				if ( ! $config['enabled'] || ! self::local_timestamp( $config['deadline'] ) || self::local_timestamp( $config['deadline'] ) > time() ) continue;
 				$event_start = self::local_timestamp( (string) get_post_meta( $event, '_mi_event_starts_at', true ) );
-				if ( $event_start && $event_start <= time() ) continue;
-				$pending = $wpdb->get_col( $wpdb->prepare( "SELECT t.participant_id FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_registrations r ON r.id=t.registration_id JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id WHERE t.event_id=%d AND t.required_ride=1 AND t.state<>'ASSIGNED' AND (t.state<>'OFFERED' OR t.offer_expires_at<=UTC_TIMESTAMP()) AND r.status='TRAVEL_PENDING' AND p.status='ACTIVE' AND (t.decision_deadline_at IS NULL OR t.decision_deadline_at<=%s)", $event, current_time( 'mysql', true ) ) );
+				$after_start = $event_start && $event_start <= time();
+				$pending = $wpdb->get_col( $wpdb->prepare( "SELECT t.participant_id FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_registrations r ON r.id=t.registration_id JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id WHERE t.event_id=%d AND t.required_ride=1 AND t.state<>'ASSIGNED' AND (t.state<>'OFFERED' OR t.offer_expires_at<=UTC_TIMESTAMP()) AND r.status='TRAVEL_PENDING' AND p.status='ACTIVE' AND (t.decision_deadline_at IS NULL OR t.decision_deadline_at<=%s) AND (%d=0 OR t.decision_deadline_at IS NOT NULL)", $event, current_time( 'mysql', true ), (int) $after_start ) );
 				foreach ( (array) $pending as $id ) MI_Registration_Service::cancel_participant( $id, 'TRAVEL_DEADLINE' );
 			} finally {
 				if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event );
@@ -1083,7 +1090,8 @@ class MI_Travel {
 			foreach ( $rows as $entry ) if ( (int) $entry['participant_id'] === (int) $id ) $row = $entry;
 			if ( ! $row || ! self::admitted( $row ) ) throw new InvalidArgumentException( 'La partecipazione non è attiva o è ancora nella lista d’attesa dell’evento.' );
 			if ( $managed_event && (int) $row['registration_id'] !== (int) $managed_registration ) throw new InvalidArgumentException( 'Partecipante non accessibile.' );
-			if ( in_array( $action, array( 'need', 'own', 'driver' ), true ) && self::booking_expired( $row ) ) throw new InvalidArgumentException( 'La prenotazione è scaduta.' );
+			if ( in_array( $action, array( 'need', 'own', 'driver', 'accept', 'rejoin' ), true ) && self::booking_expired( $row ) ) throw new InvalidArgumentException( 'La prenotazione è scaduta.' );
+			if ( 'DRIVER' === $row['mode'] && in_array( $action, array( 'withdraw', 'reduce_seats', 'update_seats' ), true ) && self::departed( $row ) ) throw new InvalidArgumentException( 'L’auto è già partita. I posti offerti non sono più modificabili.' );
 			if ( in_array( $action, array( 'accept', 'decline' ), true ) ) {
 				if ( 'OFFERED' !== $row['state'] || strtotime( $row['offer_expires_at'] . ' UTC' ) <= time() || (int) $row['driver_id'] !== (int) $expected_driver || $row['offer_expires_at'] !== $expected_expiry || ( ! $managed_event && (int) $row['offer_revision'] !== (int) ( $requested_details['offer_revision'] ?? 0 ) ) ) throw new InvalidArgumentException( 'La proposta è cambiata o è scaduta. Ricarica la pagina.' );
 				$driver = array_column( $rows, null, 'participant_id' )[$row['driver_id']] ?? null;
@@ -1122,6 +1130,7 @@ class MI_Travel {
 				$row['seats'] = $requested_seats;
 				$row['origin'] = $origin; $row['departure_at'] = $departure_utc; $row['price_cents'] = (int) $price;
 			} elseif ( 'reduce_seats' === $action && 'DRIVER' === $row['mode'] ) {
+				if ( (int) ( $requested_details['expected_seats'] ?? -1 ) !== (int) $row['seats'] ) throw new InvalidArgumentException( 'Il numero dei posti offerti è cambiato. Aggiorna il riepilogo prima di ritirarli.' );
 				$used_seats = (int) ( self::seat_counts( $rows )[$id] ?? 0 );
 				if ( $requested_seats < $used_seats || $requested_seats < 0 || $requested_seats >= (int) $row['seats'] ) throw new InvalidArgumentException( 'La disponibilità è cambiata oppure il numero non è valido. Puoi ritirare solo posti ancora liberi: aggiorna il riepilogo.' );
 				$audit_context = array( 'previous_seats' => (int) $row['seats'] );
@@ -1401,7 +1410,7 @@ class MI_Travel {
 			} else {
 				$details = array();
 				foreach ( array( 'origin', 'departure', 'price' ) as $field ) if ( isset( $_POST[$field] ) ) $details[$field] = sanitize_text_field( wp_unslash( $_POST[$field] ) );
-				$details += array_intersect_key( wp_unslash( $_POST ), array_flip( array( 'ride', 'fallback', 'expected_state', 'confirm_release', 'offer_revision' ) ) );
+				$details += array_intersect_key( wp_unslash( $_POST ), array_flip( array( 'ride', 'fallback', 'expected_state', 'confirm_release', 'offer_revision', 'expected_seats' ) ) );
 				$result = self::decide( $id, $token, $action, absint( $_POST['driver_id'] ?? 0 ), sanitize_text_field( wp_unslash( $_POST['offer_expires_at'] ?? '' ) ), absint( $_POST['seats'] ?? 0 ), $details );
 				$message = is_wp_error( $result ) ? $result->get_error_message() : ( 'reduce_seats' === $action ? 'Posti liberi ritirati. I passaggi già confermati o proposti restano invariati.' : ( 'update_seats' === $action ? 'Modifiche salvate. Il riepilogo qui sotto è aggiornato.' : 'Spostamento aggiornato.' ) );
 			}
@@ -1436,14 +1445,14 @@ class MI_Travel {
 		if ( ! $started ) echo self::mode_form( $row, $config, true, self::available_rides( $rows ) );
 
 		if ( ! $started && ! $event_cancelled && self::admitted( $row ) ) {
-			$is_driver = 'DRIVER' === $row['mode'];
+			$is_driver = 'DRIVER' === $row['mode'] && ! self::departed( $row );
 			$offered = $is_driver ? (int) $row['seats'] : 0;
 			$free = $is_driver ? self::free_seats( $row, $rows ) : 0;
 			$committed = $offered > $free;
 			if ( $is_driver ) echo '<div id="travel-seats"></div>';
 			if ( $free > 0 ) {
 				echo '<details class="travel-edit"><summary>Ritira posti liberi</summary><form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
-				echo '<label>Quanti posti liberi vuoi ritirare?<select name="seats">';
+				echo '<input type="hidden" name="expected_seats" value="' . $offered . '"><label>Quanti posti liberi vuoi ritirare?<select name="seats">';
 				for ( $count = 1; $count <= $free; ++$count ) {
 					$remaining = $offered - $count;
 					$label = $remaining ? $count . ( 1 === $count ? ' posto' : ' posti' ) : 'Tutti i posti offerti (' . $count . ')';
@@ -1453,7 +1462,7 @@ class MI_Travel {
 			}
 			echo '<form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
 			echo '<input type="hidden" name="driver_id" value="' . esc_attr( $row['driver_id'] ) . '"><input type="hidden" name="offer_revision" value="' . (int) ( $row['offer_revision'] ?? 0 ) . '"><input type="hidden" name="offer_expires_at" value="' . esc_attr( $row['offer_expires_at'] ) . '">';
-			if ( 'OFFERED' === $row['state'] && strtotime( $row['offer_expires_at'] . ' UTC' ) > time() ) echo '<button name="travel_action" value="accept">Accetta il passaggio</button><button name="travel_action" value="decline">Rifiuta</button>';
+			if ( 'OFFERED' === $row['state'] && ! self::booking_expired( $row ) && strtotime( $row['offer_expires_at'] . ' UTC' ) > time() ) echo '<button name="travel_action" value="accept">Accetta il passaggio</button><button name="travel_action" value="decline">Rifiuta</button>';
 			if ( ! $closed && time() < $deadline - self::event_offer_window_for( $event_id ) && 'NEED' === $row['mode'] && in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true ) ) echo '<button name="travel_action" value="rejoin">Rientra in lista d’attesa auto</button>';
 			if ( $is_driver ) {
 				$can_add = ! $deadline_passed && $deadline - time() >= self::event_offer_window_for( $row['event_id'] ) && $offered < 8;

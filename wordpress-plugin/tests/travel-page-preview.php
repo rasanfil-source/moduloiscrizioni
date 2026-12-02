@@ -1,6 +1,9 @@
 <?php
 define('ABSPATH',__DIR__);define('ARRAY_A','ARRAY_A');
 function absint($v){return abs((int)$v);}function sanitize_text_field($v){return $v;}function wp_unslash($v){return $v;}
+function is_email($value){return filter_var($value,FILTER_VALIDATE_EMAIL);}
+function sanitize_email($value){return filter_var($value,FILTER_SANITIZE_EMAIL);}
+require __DIR__.'/../modulo-iscrizioni/includes/class-mi-field-schema.php';
 function is_wp_error($v){return false;}function get_transient($v){return true;}
 function esc_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}function esc_attr($v){return esc_html($v);}function esc_url($v){return esc_html($v);}
 function get_the_title($id){return 'Gita al Greccio';}function wp_timezone(){return new DateTimeZone('Europe/Rome');}function wp_date($format,$time,$zone){return (new DateTimeImmutable('@'.$time))->setTimezone($zone)->format($format);}
@@ -41,4 +44,8 @@ if (getenv('MI_TRAVEL_PREVIEW_EXTERNAL')) {
     unset($fixture);
 }
 $_GET=['mi_travel'=>1,'travel_token'=>str_repeat('a',64)];$_SERVER['REQUEST_METHOD']='GET';
+ob_start(static function ($html) {
+    if (!str_contains($html,'</main></body></html>') || !str_contains($html,'referente@example.invalid')) throw new RuntimeException('Anteprima conducente incompleta');
+    return $html;
+});
 MI_Travel::route();
