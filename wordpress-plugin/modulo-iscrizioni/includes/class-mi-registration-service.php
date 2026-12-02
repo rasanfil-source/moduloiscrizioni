@@ -1170,6 +1170,8 @@ final class MI_Registration_Service {
 					return 'SKIPPED';
 				}
 			}
+			// Riconcilia i passaggi prima che l'annullamento azzeri la scadenza del conducente.
+			if ( 'PENDING_PAYMENT' === $registration['status'] && ! empty( $registration['expires_at'] ) && $registration['expires_at'] <= current_time( 'mysql', true ) && class_exists( 'MI_Travel' ) ) MI_Travel::maintain_locked( $event_id );
 			$status_before_cancellation = $registration['status'];
 			if ( ! empty( $registration['waitlist_partial_type'] ) ) self::release_partial_before_cancellation( $registration );
 			$counter_field = in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLIST_OFFERED' ), true ) ? 'confirmed_count' : 'waitlisted_count';
@@ -1313,6 +1315,8 @@ final class MI_Registration_Service {
 				return self::expire_unpaid_participants_locked( $registration, $coverage, $actor_label, $promote_waitlist );
 			}
 			$event_id = (int) $registration['event_id'];
+			// Riconcilia i passaggi prima che l'annullamento azzeri la scadenza del conducente.
+			if ( 'PENDING_PAYMENT' === $registration['status'] && ! empty( $registration['expires_at'] ) && $registration['expires_at'] <= current_time( 'mysql', true ) && class_exists( 'MI_Travel' ) ) MI_Travel::maintain_locked( $event_id );
 			$status_before_cancellation = $registration['status'];
 			if ( ! empty( $registration['waitlist_partial_type'] ) ) self::release_partial_before_cancellation( $registration );
 			$counter_field = in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLIST_OFFERED' ), true ) ? 'confirmed_count' : 'waitlisted_count';

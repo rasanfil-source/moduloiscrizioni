@@ -908,3 +908,38 @@ $cancel=MI_Registration_Service::cancel_participant($p['participant_id'],'ADMIN'
 check_travel($cancel==='CANCELLED' && $wpdb->get_var('SELECT state FROM wp_mi_travel WHERE participant_id='.(int)$p['participant_id'])==='CLOSED','Regression: cancel-after-start');
 
 echo "PASS terzo audit passaggi: sei regressioni su MariaDB.\n";
+
+function state4($p){global $wpdb;return $wpdb->get_var($wpdb->prepare("SELECT state FROM wp_mi_travel WHERE participant_id=%d",$p));}
+[$car,$p]=make_assigned_ride(951,951,952);
+mark_car_departed(951,$car['participant_id']);
+$expired=gmdate('Y-m-d H:i:s',time()-7200);
+$wpdb->update('wp_mi_registrations',['status'=>'PENDING_PAYMENT','expires_at'=>$expired,'payment_deadline_at'=>$expired],['id'=>$car['registration_id']]);
+$cancel=MI_Registration_Service::cancel_participant($car['participant_id'],'TRAVEL_LINK');
+check_travel($cancel==='CANCELLED' && state4($p['participant_id'])==='WAITING' && MI_Travel::management_overview(951)['assigned']===0,'Fourth audit: overdue_then_cancel');
+[$car,$p]=make_assigned_ride(952,953,954);mark_car_departed(952,$car['participant_id']);
+$rr=(new ReflectionMethod(MI_Travel::class,'rows'))->invoke(null,952);
+$dr=array_column($rr,null,'participant_id')[$car['participant_id']];
+$external=false;$args=[$dr,$rr,MI_Travel::config(952),&$external];ob_start();(new ReflectionMethod(MI_Travel::class,'render_summary'))->invokeArgs(null,$args);$html=ob_get_clean();
+check_travel(!str_contains(strip_tags($html),'Posti ancora liberi: 1') && MI_Travel::management_overview(952)['available']===0,'Fourth audit: spare');
+audit_event(953);$g=MI_Registration_Service::create(953,$group,bin2hex(random_bytes(16)),false,'TEST',true);$d=travel_row($g);$cid=$wpdb->get_var($wpdb->prepare("SELECT participant_id FROM wp_mi_travel WHERE companion_of=%d",$d['participant_id']));
+$wpdb->update('wp_mi_travel',['companion_of'=>null],['participant_id'=>$cid]);
+$rr=(new ReflectionMethod(MI_Travel::class,'rows'))->invoke(null,953);
+check_travel(MI_Travel::projection_fields($cid,953)['travel_driver']!=='','Fourth audit: legacy');
+$ok=MI_Travel::decide($d['participant_id'],travel_link_token($d['participant_id']),'reduce_seats',0,'',0,['expected_seats'=>2]);
+check_travel($ok===true && travel_row($g)['departure_at']===$d['departure_at'],'Fourth audit: zero');
+audit_event(954);$opt=create_travel_booking(array_replace($needChoice,['fallback'=>'ANYWAY']),955,954);$dr=create_travel_booking($driverChoice,956,954);$pr=travel_row($opt);
+$wpdb->update('wp_mi_travel',['offer_expires_at'=>gmdate('Y-m-d H:i:s',time()-120)],['participant_id'=>$pr['participant_id']]);
+$GLOBALS['meta'][954]['_mi_event_starts_at']=wp_date('Y-m-d\TH:i',time()-60);
+$GLOBALS['meta'][954]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()-86400);
+$last=$wpdb->get_var('SELECT MAX(id) FROM wp_mi_email_outbox');MI_Travel::maintain(954);
+$mail=implode(' ',$wpdb->get_col($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND id>%d",$pr['registration_id'],$last)));
+check_travel(state4($pr['participant_id'])==='NONE' && !str_contains($mail,'rientrare in lista') && str_contains($mail,'mezzi autonomi'),'Fourth audit: late_notice');
+
+audit_event(955);$g=MI_Registration_Service::create(955,$group,bin2hex(random_bytes(16)),false,'TEST',true);$d=travel_row($g);$cid=$wpdb->get_var($wpdb->prepare("SELECT participant_id FROM wp_mi_travel WHERE companion_of=%d",$d['participant_id']));
+$originalDeparture=time()+3; $GLOBALS['meta'][955]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()-600); $wpdb->update('wp_mi_travel',['departure_at'=>gmdate('Y-m-d H:i:s',$originalDeparture)],['participant_id'=>$d['participant_id']]); $tok=travel_link_token($d['participant_id']);
+$ok=MI_Travel::decide($d['participant_id'],$tok,'reduce_seats',0,'',0,['expected_seats'=>2]);
+sleep(max(0,$originalDeparture+1-time())); $past=time()-120;
+$GLOBALS['meta'][955]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',$past-600);
+$cancel=MI_Registration_Service::cancel_participant($d['participant_id'],'TRAVEL_LINK');
+check_travel($ok===true && $cancel==='CANCELLED' && (int)$wpdb->get_var($wpdb->prepare('SELECT companion_of FROM wp_mi_travel WHERE participant_id=%d',$cid))===(int)$d['participant_id'],'Fourth audit: zero_companion');
+echo "PASS quarto audit passaggi.\n";
