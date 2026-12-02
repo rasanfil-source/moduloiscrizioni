@@ -943,3 +943,27 @@ $GLOBALS['meta'][955]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',$past-600);
 $cancel=MI_Registration_Service::cancel_participant($d['participant_id'],'TRAVEL_LINK');
 check_travel($ok===true && $cancel==='CANCELLED' && (int)$wpdb->get_var($wpdb->prepare('SELECT companion_of FROM wp_mi_travel WHERE participant_id=%d',$cid))===(int)$d['participant_id'],'Fourth audit: zero_companion');
 echo "PASS quarto audit passaggi.\n";
+
+audit_event(970);$g=MI_Registration_Service::create(970,$group,bin2hex(random_bytes(16)),false,'TEST',true);$d=travel_row($g);$id=$d['participant_id'];$tok=travel_link_token($id);$cid=$wpdb->get_var("SELECT participant_id FROM wp_mi_travel WHERE companion_of=".(int)$id);
+$ok=MI_Travel::decide($id,$tok,'reduce_seats',0,'',0,['expected_seats'=>2]);
+$earlier=wp_date('Y-m-d\TH:i',strtotime($d['departure_at'].' UTC')-60);
+check_travel(is_wp_error(MI_Travel::validate_event_start(970,$earlier)),'Event starts before companion departure');
+mark_car_departed(970,$id);$ok=MI_Travel::decide($id,$tok,'own');
+check_travel(is_wp_error($ok) && travel_row($g)['mode']==='DRIVER' && (int)$wpdb->get_var('SELECT companion_of FROM wp_mi_travel WHERE participant_id='.(int)$cid)===(int)$id,'Departed crew dissolved');
+[$d,$p]=make_assigned_ride(971,972,973);
+$wpdb->update('wp_mi_registrations',['status'=>'PENDING_PAYMENT','expires_at'=>gmdate('Y-m-d H:i:s',time()-60)],['id'=>$p['registration_id']]);
+$rides=MI_Travel::availability(['id'=>971])->data['rides'];
+$rows=(new ReflectionMethod(MI_Travel::class,'rows'))->invoke(null,971);
+$driver=array_column($rows,null,'participant_id')[$d['participant_id']];
+$external=false;$args=[$driver,$rows,MI_Travel::config(971),&$external];
+ob_start();(new ReflectionMethod(MI_Travel::class,'render_summary'))->invokeArgs(null,$args);$html=ob_get_clean();
+check_travel($rides[0]['seats']===1 && str_contains($html,'Persona973'),'Occupied seat missing its passenger');
+audit_event(974);$opt=create_travel_booking(array_replace($needChoice,['fallback'=>'ANYWAY']),955,974);$dr=create_travel_booking($driverChoice,956,974);$pr=travel_row($opt);
+$wpdb->update('wp_mi_travel',['offer_expires_at'=>gmdate('Y-m-d H:i:s',time()-120)],['participant_id'=>$pr['participant_id']]);
+$GLOBALS['meta'][974]['_mi_event_starts_at']=wp_date('Y-m-d\TH:i',time()+3600);
+$GLOBALS['meta'][974]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()-86400);
+$last=$wpdb->get_var('SELECT MAX(id) FROM wp_mi_email_outbox');MI_Travel::maintain(974);
+$mail=implode(' ',$wpdb->get_col($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND id>%d",$pr['registration_id'],$last)));
+check_travel(state4($pr['participant_id'])==='NONE' && !str_contains($mail,'rientrare in lista') && str_contains($mail,'mezzi autonomi'),'Optional offer after deadline before event');
+
+echo "PASS quinto audit passaggi.\n";

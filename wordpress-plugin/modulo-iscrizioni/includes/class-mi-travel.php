@@ -302,7 +302,7 @@ class MI_Travel {
 		$start = self::local_timestamp( $starts_at );
 		if ( ! $start || self::local_timestamp( $config['deadline'] ) >= $start ) return new WP_Error( 'mi_travel_dates', 'L’inizio dell’evento deve essere successivo al termine dei passaggi.' );
 		foreach ( self::rows( $event_id ) as $row ) {
-			if ( self::admitted( $row ) && 'DRIVER' === $row['mode'] && (int) $row['seats'] > 0 && ! empty( $row['departure_at'] ) && strtotime( $row['departure_at'] . ' UTC' ) > $start ) return new WP_Error( 'mi_travel_departure', 'L’inizio proposto precede una partenza auto già registrata. Correggi prima le partenze interessate.' );
+			if ( self::admitted( $row ) && 'DRIVER' === $row['mode'] && ! empty( $row['departure_at'] ) && strtotime( $row['departure_at'] . ' UTC' ) > $start ) return new WP_Error( 'mi_travel_departure', 'L’inizio proposto precede una partenza auto già registrata. Correggi prima le partenze interessate.' );
 		}
 		return true;
 	}
@@ -506,7 +506,7 @@ class MI_Travel {
 			if ( is_array( $forms ) ) $forms[$row['participant_id']] = self::mode_form( $row, $config, false, $rides, $rows );
 			$lines = array( self::participant_summary( $row, $rows ) );
 			if ( 'DRIVER' === $row['mode'] ) foreach ( $rows as $passenger ) {
-				if ( ! self::admitted( $passenger ) || self::booking_expired( $passenger ) ) continue;
+				if ( ! self::admitted( $passenger ) ) continue;
 				$name = trim( $passenger['first_name'] . ' ' . $passenger['last_name'] );
 				if ( (int) ( $passenger['companion_of'] ?? 0 ) === (int) $row['participant_id'] ) $lines[] = 'Accompagnatore: ' . $name;
 				elseif ( (int) $passenger['driver_id'] === (int) $row['participant_id'] && 'ASSIGNED' === $passenger['state'] ) $lines[] = $name . ': ' . self::state_label( $passenger['state'] );
@@ -863,7 +863,7 @@ class MI_Travel {
 			} elseif ( 'OFFERED' === $row['state'] && strtotime( $row['offer_expires_at'] . ' UTC' ) <= time() ) {
 				$previous_state = $row['state']; $previous_driver_id = $row['driver_id'];
 				$row = array_merge( $row, array( 'state' => 'EXPIRED', 'driver_id' => null, 'offer_expires_at' => null, 'origin' => '', 'departure_at' => null, 'price_cents' => 0 ) );
-				if ( ! $start || $start > time() ) self::queue_update( $notifications, $row, 'Proposta di passaggio scaduta', 'Il termine per rispondere è trascorso e il posto è nuovamente disponibile. È possibile rientrare in lista o scegliere uno spostamento autonomo dal collegamento personale, entro il termine dei passaggi.' );
+				if ( ( ! $start || $start > time() ) && $deadline && time() < $deadline ) self::queue_update( $notifications, $row, 'Proposta di passaggio scaduta', 'Il termine per rispondere è trascorso e il posto è nuovamente disponibile. È possibile rientrare in lista o scegliere uno spostamento autonomo dal collegamento personale, entro il termine dei passaggi.' );
 				$audit_extra = array( 'previous_state' => $previous_state, 'previous_driver_id' => $previous_driver_id, 'reason' => 'OFFER_EXPIRED' );
 			} else continue;
 			self::write( $row['participant_id'], array_intersect_key( $row, array_flip( array( 'state', 'driver_id', 'offer_expires_at', 'decision_deadline_at', 'origin', 'departure_at', 'price_cents' ) ) ) );
@@ -1229,6 +1229,7 @@ class MI_Travel {
 				$row['state'] = 'NONE'; $row['driver_id'] = null; $row['mode'] = 'OWN'; $row['required_ride'] = 0; $row['decision_deadline_at'] = null;
 				$row['origin'] = ''; $row['departure_at'] = null; $row['price_cents'] = 0;
 			} elseif ( 'own' === $action && 'DRIVER' === $row['mode'] && 0 === (int) $row['seats'] ) {
+				if ( self::departed( $row ) ) throw new InvalidArgumentException( 'L’auto è già partita. Gli accompagnatori restano nello stesso equipaggio.' );
 				if ( ! empty( self::seat_counts( $rows )[$id] ) ) throw new InvalidArgumentException( 'Ritira prima i passaggi ancora associati all’auto.' );
 				$audit_context = array( 'previous_mode' => 'DRIVER' );
 				$row['mode'] = 'OWN'; $row['origin'] = ''; $row['departure_at'] = null; $row['price_cents'] = 0;
@@ -1311,7 +1312,7 @@ class MI_Travel {
 		if ( 'DRIVER' === $row['mode'] ) {
 			$reserved = array(); $companions = array();
 			foreach ( $rows as $passenger ) {
-				if ( ! self::admitted( $passenger ) || self::booking_expired( $passenger ) ) continue;
+				if ( ! self::admitted( $passenger ) ) continue;
 				$name = trim( $passenger['first_name'] . ' ' . $passenger['last_name'] );
 				$contacts = self::person_contacts( $passenger );
 				$contact_line = implode( ' · ', array_filter( array( $name, $contacts['phone'] ? ( $contacts['personal_phone'] ? '' : 'telefono del referente ' ) . $contacts['phone'] : '', $contacts['email'] ? ( $contacts['personal_email'] ? '' : 'email del referente ' ) . $contacts['email'] : '' ) ) );
@@ -1367,7 +1368,7 @@ class MI_Travel {
 		if ( self::booking_expired( $row ) ) return '';
 		if ( 'ASSIGNED' === $row['state'] && self::departed( array_column( $rows, null, 'participant_id' )[$row['driver_id']] ?? $row ) ) return '';
 		if ( ! empty( $row['companion_of'] ) ) return '<p>Sei già previsto come accompagnatore nella stessa prenotazione. Per modificare questa organizzazione, contatta la segreteria.</p>';
-		if ( $config['enabled'] && self::admitted( $row ) && 'DRIVER' === $row['mode'] && 0 === (int) $row['seats'] && ! get_post_meta( $row['event_id'], '_mi_event_cancelled_at', true ) ) {
+		if ( $config['enabled'] && self::admitted( $row ) && 'DRIVER' === $row['mode'] && 0 === (int) $row['seats'] && ! self::departed( $row ) && ! get_post_meta( $row['event_id'], '_mi_event_cancelled_at', true ) ) {
 			return '<details class="travel-edit"><summary>Mi organizzo diversamente</summary><form method="post" data-travel-mode>' . ( $personal ? wp_nonce_field( 'mi_travel_' . $row['participant_id'], '_wpnonce', true, false ) : '' ) . '<input type="hidden" name="travel_action" value="own"><p>Anche gli accompagnatori della prenotazione risulteranno autonomi. Potrai poi richiedere un passaggio, se il termine è ancora aperto.</p><button type="submit">Conferma trasferimento autonomo</button></form></details>';
 		}
 		if ( empty( $config['enabled'] ) || ! self::admitted( $row ) || ! in_array( $row['mode'], array( 'OWN', 'NEED' ), true ) || get_post_meta( $row['event_id'], '_mi_event_cancelled_at', true ) || get_post_meta( $row['event_id'], '_mi_event_cancellation_job', true ) ) return '';
