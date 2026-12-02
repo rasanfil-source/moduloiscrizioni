@@ -11,6 +11,11 @@ $GLOBALS['email_meta'][9] = array( '_mi_email_style' => array(
 $values = array( '{{evento.titolo}}' => 'Gita dimostrativa', '{{sottoscrittore.nome_completo}}' => 'Elena Rossi' );
 $participant = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Elena Rossi' );
 $internal = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria( 42, 'Elena Rossi', 'DEMO' );
+$with_ride = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria( 42, 'Elena Rossi', 'DEMO', '', 'Antonio Colitti' );
+foreach ( ['html', 'testo'] as $format ) {
+	expect( str_contains( strip_tags( $with_ride[$format] ), 'Si è liberato un posto nell’auto di Antonio Colitti.' ), 'Conducente assente nella conferma alla segreteria' );
+	expect( ! str_contains( $internal[$format], 'Si è liberato un posto' ), 'Posto segnalato senza passaggio assegnato' );
+}
 expect( str_contains( MI_Modello_Email::componi_html( $participant ), 'gruppo.jpg' ), 'Banner ereditato assente nella comunicazione personale' );
 expect( ! str_contains( MI_Modello_Email::componi_html( $internal ), 'gruppo.jpg' ), 'Banner presente nella comunicazione interna' );
 expect( $participant['identita_email']['indirizzo_mittente'] === 'mittente@example.invalid', 'Mittente del gruppo perso' );

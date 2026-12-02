@@ -53,10 +53,12 @@ expect( str_contains( html_entity_decode( strip_tags( $html ), ENT_QUOTES | ENT_
 expect( str_contains( $text, 'Per assistenza scrivere a: info@parrocchiasanteugenio.it.' ), 'Assistenza testo non aggiornata' );
 $single = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', '', 0, 'Ada Esempio', false );
 $multiple = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', '', 1, 'Referente Esempio', false );
+$own = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', '', 1, 'Ada Esempio', false );
 foreach ( array( 'html', 'testo' ) as $format ) {
     expect( ! str_contains( $single[$format], 'altre partecipazioni' ) && ! str_contains( $single[$format], 'soltanto la persona' ), 'Singola con riferimenti ad altre persone' );
-    expect( str_contains( $multiple[$format], 'Le altre partecipazioni della prenotazione restano invariate.' ), 'Multipla senza precisazione' );
-    expect( str_contains( $single[$format], 'Si conferma che' ), 'Conferma non impersonale' );
+    expect( str_contains( $multiple[$format], 'L’annullamento riguarda soltanto Ada Esempio. La situazione delle altre persone incluse nella stessa prenotazione resta invariata.' ), 'Multipla senza precisazione nominativa' );
+    expect( str_contains( $own[$format], 'L’annullamento riguarda soltanto lei.' ), 'Annullamento personale senza precisazione' );
+    expect( str_contains( $single[$format], 'Buongiorno Ada Esempio,' ) && str_contains( $single[$format], 'le confermiamo che la sua partecipazione' ), 'Saluto o conferma personale errati' );
 }
 $automatic = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', 'TRAVEL_DEADLINE', 0, 'Ada Esempio', false );
 expect( str_contains( $automatic['testo'], 'passaggio richiesto' ) && ! str_contains( $automatic['testo'], 'rimbors' ), 'Motivo automatico perso o rimborsi nel gratuito' );

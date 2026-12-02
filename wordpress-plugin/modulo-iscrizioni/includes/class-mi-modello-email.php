@@ -778,22 +778,28 @@ final class MI_Modello_Email {
 	}
 
 	/** Conferma al sottoscrittore la cancellazione della singola persona. */
-	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true ) {
+	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true, $assigned_ride = false ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$buyer_name = trim( sanitize_text_field( (string) $buyer_name ) );
 		$is_own_participation = '' !== $buyer_name && 0 === strcasecmp( $buyer_name, $participant_name );
 		$participation_html = $is_own_participation ? 'la sua partecipazione' : 'la partecipazione di <strong>' . esc_html( $participant_name ) . '</strong>';
 		$participation_text = $is_own_participation ? 'la sua partecipazione' : 'la partecipazione di ' . $participant_name;
-		$body = '<p>Si conferma che ' . $participation_html . ' a <strong>' . esc_html( $event_title ) . '</strong> è stata annullata.</p>';
-		$text = "Si conferma che {$participation_text} a {$event_title} è stata annullata.";
+		$intro = '' !== $buyer_name ? 'le confermiamo che ' : 'Le confermiamo che ';
+		$body = '<p>' . $intro . $participation_html . ' a <strong>' . esc_html( $event_title ) . '</strong> è stata annullata.</p>';
+		$text = $intro . "{$participation_text} a {$event_title} è stata annullata.";
+		if ( $assigned_ride ) {
+			$ride_note = $is_own_participation ? 'È stato annullato anche il passaggio in auto che le era stato assegnato.' : 'È stato annullato anche il passaggio in auto assegnato a ' . $participant_name . '.';
+			$body .= '<p>' . esc_html( $ride_note ) . '</p>';
+			$text .= "\n\n" . $ride_note;
+		}
 		if ( '' !== $buyer_name ) {
-			$greeting = 'Buongiorno ' . $buyer_name . '.';
+			$greeting = 'Buongiorno ' . $buyer_name . ',';
 			$body = '<p>' . esc_html( $greeting ) . '</p>' . $body;
 			$text = $greeting . "\n\n" . $text;
 		}
 		if ( (int) $other_participants > 0 ) {
-			$note = 'Questa conferma riguarda soltanto la persona indicata. Le altre partecipazioni della prenotazione restano invariate.';
+			$note = 'L’annullamento riguarda soltanto ' . ( $is_own_participation ? 'lei' : $participant_name ) . '. La situazione delle altre persone incluse nella stessa prenotazione resta invariata.';
 			$body .= '<p>' . esc_html( $note ) . '</p>';
 			$text .= "\n\n" . $note;
 		}
@@ -811,7 +817,7 @@ final class MI_Modello_Email {
 	}
 
 	/** Avvisa la segreteria quando una persona annulla autonomamente la propria partecipazione. */
-	public static function crea_istantanea_annullamento_partecipazione_segreteria( $event_id, $participant_name, $order_code, $actor = '' ) {
+	public static function crea_istantanea_annullamento_partecipazione_segreteria( $event_id, $participant_name, $order_code, $actor = '', $driver_name = '', array $lost_passengers = array() ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$order_code = sanitize_text_field( (string) $order_code );
@@ -822,6 +828,20 @@ final class MI_Modello_Email {
 		$join = $is_trip ? ' alla ' : ' all’evento ';
 		$body = '<p>È stata annullata l’iscrizione di <strong>' . esc_html( $participant_name ) . '</strong>' . $join . '<strong>' . esc_html( $event_phrase ) . '</strong>.</p>';
 		$text = "È stata annullata l’iscrizione di {$participant_name}{$join}{$event_phrase}.";
+		foreach ( $lost_passengers as $person ) {
+			$line = trim( $person['first_name'] . ' ' . $person['last_name'] ) . ' ha perso il passaggio con ' . $participant_name . '. ';
+			if ( 'OFFERED' === $person['state'] ) $line .= 'È già disponibile una nuova proposta, in attesa di risposta.';
+			elseif ( 'WAITING' === $person['state'] && empty( $person['decision_deadline_at'] ) ) $line .= 'È ancora in attesa di un altro passaggio.';
+			elseif ( 'WAITING' === $person['state'] ) $line .= 'Il tempo per una nuova proposta è terminato. Si attende la scelta sul viaggio autonomo.';
+			else $line .= 'Non risultano nuove proposte di passaggio.';
+			$body .= '<p>' . esc_html( $line ) . '</p>';
+			$text .= "\n\n" . $line;
+		}
+		$driver_name = trim( sanitize_text_field( $driver_name ) );
+		if ( '' !== $driver_name ) {
+			$body .= '<p>Si è liberato un posto nell’auto di <strong>' . esc_html( $driver_name ) . '</strong>.</p>';
+			$text .= "\n\nSi è liberato un posto nell’auto di {$driver_name}.";
+		}
 		if ( 'TRAVEL_DEADLINE' === $actor ) {
 			$body .= '<p>La cancellazione è automatica: entro il termine non è stato assegnato il passaggio richiesto. Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.</p>';
 			$text .= "\n\nCancellazione automatica: entro il termine non è stato assegnato il passaggio richiesto. Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.";
@@ -1038,14 +1058,20 @@ final class MI_Modello_Email {
 		if ( ! empty( $istantanea['gestione_partecipanti'] ) && is_array( $istantanea['gestione_partecipanti'] ) ) {
 			$single_management = 1 === count( $istantanea['gestione_partecipanti'] );
 			$management_html = '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:18px;"><tr><td>';
+			$shared_car = ! empty( $istantanea['shared_car_confirmation'] );
+			if ( $shared_car ) $management_html = '<p>Per annullare una singola partecipazione:</p><ul>';
 			foreach ( $istantanea['gestione_partecipanti'] as $item ) {
-				$management_label = $single_management ? 'Annullamento dell’iscrizione' : 'Annullamento dell’iscrizione di ' . sanitize_text_field( $item['nome'] ?? '' );
+				$management_label = $single_management ? 'Annullamento dell’iscrizione' : ( $shared_car ? 'Annulla l’iscrizione di ' : 'Annullamento dell’iscrizione di ' ) . sanitize_text_field( $item['nome'] ?? '' );
+				if ( $shared_car ) {
+					$management_html .= '<li><a href="' . esc_url( $item['url'] ) . '">' . esc_html( $management_label ) . '</a></li>';
+					continue;
+				}
 				$management_link = $travel_confirmation ? self::pulsante_email( $management_label, $item['url'] ?? '' ) : '<a href="' . esc_url( $item['url'] ?? '' ) . '" style="' . esc_attr( $management_button_style ) . '">' . esc_html( $management_label ) . '</a>';
 				if ( '' === $management_link ) continue;
 				$management_links[] = $management_link;
 				$management_html .= '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:7px 0;"><tr><td bgcolor="#151b38" style="border-radius:8px;">' . $management_link . '</td></tr></table>';
 			}
-			$management_html .= '</td></tr></table>';
+			$management_html .= $shared_car ? '</ul>' : '</td></tr></table>';
 			if ( ! empty( $istantanea['cancellation_demo'] ) ) $management_demo_html = '<p style="font-size:14px;line-height:1.5;">Collegamento dimostrativo: è possibile provare la conferma di cancellazione. Nessuna iscrizione reale verrà modificata.</p>';
 			$management_html .= $management_demo_html;
 		}
@@ -1141,7 +1167,9 @@ final class MI_Modello_Email {
 		$management_lines = array();
 		$management_items = (array) ( $istantanea['gestione_partecipanti'] ?? array() );
 		$single_management = 1 === count( $management_items );
-		foreach ( $management_items as $item ) if ( ! empty( $item['nome'] ) && ! empty( $item['url'] ) ) $management_lines[] = ( $single_management ? 'Annullamento dell’iscrizione' : 'Annullamento dell’iscrizione di ' . sanitize_text_field( $item['nome'] ) ) . ': ' . esc_url_raw( $item['url'] );
+		$shared_car = ! empty( $istantanea['shared_car_confirmation'] );
+		foreach ( $management_items as $item ) if ( ! empty( $item['nome'] ) && ! empty( $item['url'] ) ) $management_lines[] = ( $single_management ? 'Annullamento dell’iscrizione' : ( $shared_car ? 'Annulla l’iscrizione di ' : 'Annullamento dell’iscrizione di ' ) . sanitize_text_field( $item['nome'] ) ) . ': ' . esc_url_raw( $item['url'] );
+		if ( $shared_car && $management_lines ) array_unshift( $management_lines, 'Per annullare una singola partecipazione:' );
 		$body = sanitize_textarea_field( self::rimuovi_frase_riferimenti( (string) ( $istantanea['testo'] ?? '' ) ) );
 		$event_url = esc_url_raw( $event['url'] ?? '' );
 		$plain_closing = self::chiusura_email( $istantanea );

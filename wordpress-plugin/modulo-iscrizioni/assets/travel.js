@@ -46,11 +46,12 @@
     seats.value = String(previous.seats || 0);
     const details = document.createElement('div'); driver.append(details);
     const origin = field('Località e punto di partenza', 'origin', 'text', details); origin.maxLength = 180; origin.value = previous.mode === 'DRIVER' ? previous.origin || '' : '';
-    note(plural ? 'Segnaleremo che offrite posti in auto e comunicheremo i vostri recapiti a chi riceverà un’offerta, così potrete accordarvi sui dettagli del viaggio.' : 'Segnaleremo che offri posti in auto e comunicheremo i tuoi recapiti a chi riceverà un’offerta, così potrete accordarvi sui dettagli del viaggio.', details);
+    const driverNote = note(plural ? 'Segnaleremo che offrite posti in auto e comunicheremo i vostri recapiti a chi riceverà un’offerta, così potrete accordarvi sui dettagli del viaggio.' : 'Segnaleremo che offri posti in auto e comunicheremo i tuoi recapiti a chi riceverà un’offerta, così potrete accordarvi sui dettagli del viaggio.', details);
     const departure = field('Data e ora di partenza (gg/mm/aaaa hh:mm)', 'departure', 'text', details); departure.placeholder = 'gg/mm/aaaa hh:mm'; departure.value = previous.departure || '';
     departure.maxLength = 16; departure.pattern = '[0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}';
     note('Indica la partenza effettiva verso l’evento; non viene usata la località né l’ora di inizio dell’evento come partenza.', details);
     const price = field('Contributo per persona, andata e ritorno (€)', 'price', 'text', details); price.inputMode = 'decimal'; price.value = config.event.travel.price_mode === 'FIXED' ? String(config.event.travel.price_cents / 100).replace('.', ',') : previous.price || '0'; price.readOnly = config.event.travel.price_mode === 'FIXED';
+    const priceField = price.closest('label');
     price.pattern = '[0-9]+([.,][0-9]{1,2})?';
     if (price.readOnly) price.value = (Number(config.event.travel.price_cents) / 100).toFixed(2).replace('.', ',');
     const need = document.createElement('div'); host.append(need);
@@ -126,10 +127,17 @@
       parent.querySelectorAll('input,select,button').forEach(input => { input.disabled = !visible; });
     }
     function update() {
-      toggle(driver, mode.value === 'DRIVER'); toggle(details, mode.value === 'DRIVER' && Number(seats.value) > 0); toggle(need, mode.value === 'NEED');
-      origin.required = mode.value === 'DRIVER' && Number(seats.value) > 0;
-      price.required = mode.value === 'DRIVER' && Number(seats.value) > 0;
-      departure.required = mode.value === 'DRIVER' && Number(seats.value) > 0;
+      const driving = mode.value === 'DRIVER';
+      const offeringSeats = Number(seats.value) > 0;
+      const recordsDeparture = driving && (offeringSeats || party.length > 1);
+      toggle(driver, driving); toggle(details, recordsDeparture); toggle(need, mode.value === 'NEED');
+      driverNote.textContent = offeringSeats
+        ? (plural ? 'Segnaleremo che offrite posti in auto e comunicheremo i vostri recapiti a chi riceverà un’offerta, così potrete accordarvi sui dettagli del viaggio.' : 'Segnaleremo che offri posti in auto e comunicheremo i tuoi recapiti a chi riceverà un’offerta, così potrete accordarvi sui dettagli del viaggio.')
+        : 'Indica la partenza effettiva dell’auto. Il conducente e gli accompagnatori viaggeranno insieme, senza offrire posti ad altri iscritti.';
+      origin.required = recordsDeparture;
+      price.required = driving && offeringSeats;
+      priceField.hidden = !offeringSeats;
+      departure.required = recordsDeparture;
       seats.setCustomValidity(mode.value === 'DRIVER' && Number(seats.value) > 0 && host.dataset.travelAvailability !== 'ready' ? 'Riprova a verificare la disponibilità del servizio passaggi.' : '');
       const selectedSeats = Array.from(host.querySelectorAll('[data-travel="ride_offer"]:checked')).reduce((sum, input) => sum + Number(input.dataset.seats || 0), 0);
       const unassigned = Math.max(0, (party.length || 1) - selectedSeats);

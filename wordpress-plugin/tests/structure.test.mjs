@@ -1980,6 +1980,13 @@ test('la scelta senza passaggio descrive l esito delle persone rimaste senza aut
   assert.match(script, /party\.length > 1 \? 'Parteciperanno comunque e si organizzeranno diversamente'/);
 });
 
+test('il conducente registra la partenza anche viaggiando con soli accompagnatori', async () => {
+  const script = await read('assets/travel.js');
+  assert.match(script, /driving && \(offeringSeats \|\| party\.length > 1\)/);
+  assert.match(script, /priceField\.hidden = !offeringSeats/);
+  assert.match(script, /Il conducente e gli accompagnatori viaggeranno insieme/);
+});
+
 test('la scheda iscritto omette i controlli economici della prenotazione', async () => {
   const service = await read('includes/class-mi-management-service.php');
   const script = await read('assets/portal-management.js');

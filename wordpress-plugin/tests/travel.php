@@ -72,8 +72,10 @@ check_travel(MI_Travel::offer_seconds($boundaryStart,$clock)===43200&&MI_Travel:
 $event=['id'=>42,'title'=>'Evento sintetico','event_starts_at'=>$start,'travel'=>['enabled'=>true,'price_mode'=>'FIXED','price_cents'=>1200,'deadline'=>$deadline]];
 $person=['ticket_type_code'=>'standard','ticket_index'=>1,'first_name'=>'Ada','last_name'=>'Esempio'];
 $party=[$person,array_replace($person,['ticket_index'=>2,'first_name'=>'Luca'])];
-$together=MI_Travel::validate_people($event,$party,[],'',['mode'=>'DRIVER','seats'=>0]);
-check_travel(!is_wp_error($together)&&$together[1]['travel']['companion_key']==='standard:1'&&$together[1]['travel']['seats']===0&&$together[1]['travel']['driver_id']===null,'Companion must not reserve offered seats');
+$togetherChoice=['mode'=>'DRIVER','seats'=>0,'origin'=>'Roma','departure'=>wp_date('d/m/Y H:i',time()+4*86400+7200)];
+$together=MI_Travel::validate_people($event,$party,[],'',$togetherChoice);
+check_travel(!is_wp_error($together)&&$together[1]['travel']['companion_key']==='standard:1'&&$together[1]['travel']['seats']===0&&$together[1]['travel']['driver_id']===null&&!empty($together[0]['travel']['departure_at']),'Companion must keep a recorded departure without reserving seats');
+check_travel(is_wp_error(MI_Travel::validate_people($event,$party,[],'',['mode'=>'DRIVER','seats'=>0,'origin'=>'Roma'])),'Accompanied driver without departure accepted');
 $separate=MI_Travel::validate_people($event,$party,[],'',['mode'=>'OWN','companion_key'=>'forged']);
 check_travel(!is_wp_error($separate)&&!isset($separate[1]['travel']['companion_key']),'Forged companion accepted');
 function validated_travel($choice,$email='ada@example.invalid'){global $event,$person;return MI_Travel::validate_people($event,[$person],[array_merge($person,['travel'=>$choice])],$email);}
@@ -136,6 +138,17 @@ foreach ([11,12,10,11,10,10] as $expected) {
  $occupied[$expected] = ($occupied[$expected] ?? 0) + 1;
 }
 check_travel($nextDriver->invoke(null, $cars, $occupied) === null, 'A full car received a new proposal');
+$expiredMessage = new ReflectionMethod('MI_Travel','offer_followup_message');
+$testDeadline = MI_Travel::local_timestamp('2026-12-05T07:30');
+foreach ([[120,48,24],[24,18,12],[24,8,0],[84,36,24]] as [$hoursToEventAfterDeadline,$hoursLeft,$cutoffHours]) {
+ $message = $expiredMessage->invoke(null,['first_name'=>'Ada','last_name'=>'Esempio','event_id'=>42,'required_ride'=>1],$testDeadline,$testDeadline+$hoursToEventAfterDeadline*3600,$testDeadline-$hoursLeft*3600);
+ check_travel(str_contains($message,'Il termine delle assegnazioni è il '.wp_date('j F Y',$testDeadline).' alle ore 07:30') && str_contains($message,'sarà annullata automaticamente'),'Final assignment deadline or cancellation missing');
+ check_travel(str_contains($message,'«Rientra in lista d’attesa auto»') === ($cutoffHours>0),'Wrong rejoin action after expiry');
+ if ($cutoffHours) {
+  $cutoff=$testDeadline-$cutoffHours*3600;
+  check_travel(str_contains($message,'chiusura del '.wp_date('j F Y',$cutoff).' alle ore '.wp_date('H:i',$cutoff)),'Wrong rejoin deadline after expiry');
+ }
+}
 if(!getenv('MI_TRAVEL_TEST_PORT'))exit;
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 class TravelDatabase {
@@ -236,12 +249,33 @@ check_travel(str_contains($earlyNotice['testo'],'Per l’evento Evento sintetico
 check_travel(str_contains($earlyNotice['testo'],"\n\nPer il passaggio è previsto un rimborso spese di €12,00 per persona, andata e ritorno, da versare direttamente al conducente.")&&str_contains($earlyNotice['testo'],"\n\nPer accordare i dettagli del viaggio, contatta il referente della prenotazione:"),'Proposal must separate reimbursement and contact paragraphs');
 $counter=$wpdb->get_row('SELECT * FROM wp_mi_event_counters WHERE event_id=42');check_travel((int)$counter['confirmed_count']===3,'Travel pending must reserve event capacity');
 $token=travel_link_token($firstRow['participant_id']);
+$passengerNotices=$wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC",$firstRow['registration_id']);
+$beforeAcceptance=count($wpdb->get_results($passengerNotices));
 check_travel(is_wp_error(MI_Travel::decide($firstRow['participant_id'],'bad','accept',$driverRow['participant_id'],$firstRow['offer_expires_at'])),'Invalid token accepted');
 $accept=MI_Travel::decide($firstRow['participant_id'],$token,'accept',$driverRow['participant_id'],$firstRow['offer_expires_at'],0,['offer_revision'=>$firstRow['offer_revision']]);check_travel(true===$accept,'Ride accept failed: '.(is_wp_error($accept)?$accept->message:''));
 $firstRow=travel_row($first);check_travel($firstRow['state']==='ASSIGNED','Accepted ride was not assigned');
+$acceptedNotices=$wpdb->get_results($passengerNotices);
+$driverNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$driverRow['registration_id'])),true)['email_preview'];
+$driverPerson=$wpdb->get_row($wpdb->prepare('SELECT first_name,last_name FROM wp_mi_participants WHERE id=%d',$driverRow['participant_id']));
+foreach (['html','testo'] as $format) {
+ $body=strip_tags($driverNotice[$format]);
+ check_travel(str_contains($body,'Buongiorno '.$driverPerson['first_name'].' '.$driverPerson['last_name'].',') && str_contains($body,$greetedPerson['first_name'].' '.$greetedPerson['last_name'].' ha accettato il passaggio da lei offerto per Evento sintetico. Il posto in auto è quindi confermato.') && str_contains($body,'i contatti di '.$greetedPerson['first_name'].' nella pagina Gestione degli spostamenti.'),'Driver acceptance notice must identify both people and the event');
+}
+check_travel(count($driverNotice['azioni'])===1 && $driverNotice['azioni'][0]['url']===MI_Travel::url($driverRow['participant_id']),'Acceptance notice must open the driver’s own travel page');
+check_travel(count($acceptedNotices)===$beforeAcceptance+1,'Acceptance must send one passenger travel email');
+$acceptedBody=json_decode($acceptedNotices[0]['payload_json'],true)['email_preview']['testo'];
+check_travel(str_contains($acceptedBody,'Il suo posto in auto è confermato.')&&str_contains($acceptedBody,'pagamento dell’evento')&&str_contains($acceptedBody,'€12,00'),'Acceptance must combine the ride details and resumed event payment');
 $status=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$firstRow['registration_id']));check_travel($status['status']==='PENDING_PAYMENT'&&(int)$status['initial_due_cents']===2000,'Payment did not start after ride acceptance');
 $driverToken=travel_link_token($driverRow['participant_id']);
+$beforeWithdrawal=(int)$wpdb->get_var('SELECT MAX(id) FROM wp_mi_email_outbox');
 check_travel(true===MI_Travel::decide($driverRow['participant_id'],$driverToken,'withdraw'),'Withdraw failed');
+$withdrawalRows=$wpdb->get_results($wpdb->prepare("SELECT recipient,payload_json FROM wp_mi_email_outbox WHERE id>%d AND template_type='TRAVEL_UPDATE' ORDER BY id",$beforeWithdrawal));
+check_travel(count($withdrawalRows)===2 && count(array_unique(array_column($withdrawalRows,'recipient')))===2,'Withdrawal must send one update per distinct address');
+foreach ($withdrawalRows as $notice) {
+ $message=json_decode($notice['payload_json'],true)['email_preview']['testo'];
+ if ($notice['recipient']==='segreteria@example.invalid') check_travel(str_contains($message,'ha perso il passaggio assegnato') && str_contains($message,'in attesa di un altro passaggio'),'Missing passenger outcome in withdrawal report');
+ else check_travel(str_contains($message,'le confermiamo il ritiro') && str_contains($message,'non è più disponibile'),'Shared address must receive both passenger and driver information');
+}
 $firstRow=travel_row($first);$status=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$firstRow['registration_id']));check_travel($firstRow['state']==='WAITING'&&$status['status']==='TRAVEL_PENDING'&&(int)$status['initial_due_cents']===0,'Driver withdrawal did not suspend conditional booking');
 $newDriver=create_travel_booking($driverChoice,4);$firstRow=travel_row($first);check_travel($firstRow['state']==='OFFERED','Waiter was not matched after driver withdrawal');
 $wpdb->update('wp_mi_travel',['offer_expires_at'=>gmdate('Y-m-d H:i:s',time()-1)],['participant_id'=>$firstRow['participant_id']]);MI_Travel::maintain(42);
@@ -268,6 +302,10 @@ check_travel((int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_travel WHERE driver
 $secondRow=travel_row($second);$secondToken=travel_link_token($secondRow['participant_id']);
 check_travel(true===MI_Travel::decide($secondRow['participant_id'],$secondToken,'decline',$secondRow['driver_id'],$secondRow['offer_expires_at'],0,['offer_revision'=>$secondRow['offer_revision']]),'Decline failed');
 check_travel(travel_row($second)['state']==='DECLINED','Declined passenger automatically reoffered same seat');
+$releaseNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=(SELECT registration_id FROM wp_mi_travel WHERE participant_id=%d) AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$secondRow['driver_id'])),true)['email_preview'];
+check_travel($releaseNotice['oggetto']==='Posto auto liberato' && str_starts_with($releaseNotice['testo'],'Buongiorno ') && str_contains($releaseNotice['testo'],'ha rifiutato il passaggio da lei offerto per Evento sintetico.') && str_contains($releaseNotice['testo'],'Il posto nella sua auto è di nuovo disponibile.'),'Missing driver notice after refusal');
+$declinedNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$secondRow['registration_id'])),true)['email_preview'];
+check_travel($declinedNotice['oggetto']==='Proposta di passaggio rifiutata' && str_contains($declinedNotice['testo'],'il suo rifiuto') && str_contains($declinedNotice['testo'],'sarà annullata automaticamente'),'Missing decline confirmation for required passenger');
 check_travel(true===MI_Travel::decide($secondRow['participant_id'],$secondToken,'rejoin'),'Explicit rejoin failed');
 // Deadline cancels only the participants who required a ride, releasing event capacity.
 $GLOBALS['meta'][42]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()-60);
@@ -319,7 +357,14 @@ check_travel(is_wp_error(MI_Travel::decide($driverId,$resizableToken,'reduce_sea
 $wpdb->update('wp_mi_travel',['seats'=>2,'departure_at'=>gmdate('Y-m-d H:i:s',time()-60)],['participant_id'=>$driverId]);
 check_travel(is_wp_error(MI_Travel::decide($driverId,$resizableToken,'withdraw')) && travel_row($rideOne)['state']==='ASSIGNED','Withdrawal after departure revoked a confirmed ride');
 $wpdb->update('wp_mi_travel',['departure_at'=>$resizableRow['departure_at']],['participant_id'=>$driverId]);
+$beforeReduction=(int)$wpdb->get_var('SELECT MAX(id) FROM wp_mi_email_outbox');
 check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'reduce_seats',0,'',1,['expected_seats'=>2]),'Partial withdrawal of free seat failed');
+$reductionNotices=$wpdb->get_results($wpdb->prepare("SELECT registration_id,recipient,payload_json FROM wp_mi_email_outbox WHERE id>%d",$beforeReduction));
+check_travel(count($reductionNotices)===2 && count(array_unique(array_column($reductionNotices,'recipient')))===2,'Expected one notice per driver and secretariat address');
+foreach ($reductionNotices as $notice) {
+ $message=json_decode($notice['payload_json'],true)['email_preview']['testo'];
+ check_travel((int)$notice['registration_id']===(int)$resizableRow['registration_id'] && str_contains($message,'1 posto libero') && str_contains($message,'Non restano posti liberi.'),'Wrong recipient or free-seat totals for reduction');
+}
 check_travel(travel_row($rideOne)['state']==='ASSIGNED'&&(int)travel_row($resizable)['seats']===1,'Partial withdrawal changed assigned passenger');
 check_travel(is_wp_error(MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'reduce_seats',0,'',0,['expected_seats'=>1])),'Partial withdrawal removed occupied seat');
 check_travel(is_wp_error(MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'reduce_seats',0,'',2,['expected_seats'=>1])),'Partial withdrawal increased offer');
@@ -333,6 +378,15 @@ check_travel(is_wp_error($blockedShrink),'Driver reduced below assigned seats');
 $rideTwoToken=travel_link_token($rideTwoRow['participant_id']);
 check_travel(is_wp_error(MI_Travel::decide($rideTwoRow['participant_id'],$rideTwoToken,'own')),'Released assigned ride without confirmation');
 check_travel(true===MI_Travel::decide($rideTwoRow['participant_id'],$rideTwoToken,'own',$rideTwoRow['driver_id'],'',0,release_choice($rideTwoRow)),'Passenger could not release assigned ride');
+foreach ([$rideTwoRow['registration_id']=>'La sua iscrizione all’evento resta attiva.', $resizableRow['registration_id']=>'Il posto nella sua auto è di nuovo disponibile.'] as $registration=>$closing) {
+ $messages=$wpdb->get_col($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC",$registration));
+ $found=false;
+ foreach ($messages as $payload) {
+  $body=json_decode($payload,true)['email_preview']['testo'];
+  if (str_starts_with($body,'Buongiorno ') && str_contains($body,'Evento sintetico') && str_contains($body,'con mezzi propri') && str_contains($body,$closing)) $found=true;
+ }
+ check_travel($found,'Missing personal confirmation after releasing assigned ride: '.$closing);
+}
 $driverNotice=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$resizableRow['registration_id'],'%ha rinunciato al passaggio%'));
 check_travel($driverNotice>0,'Driver was not notified when assigned passenger chose independent travel');
 check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',1,['expected_route'=>offer_route_version($resizableRow['participant_id']),'expected_seats'=>2]),'Driver could not reduce offer after seat was released');
@@ -342,7 +396,7 @@ check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizable
 $rideThree=create_travel_booking($rideChoice,12,44);$rideThreeRow=travel_row($rideThree);
 $cancelledRide=MI_Registration_Service::cancel_participant($rideThreeRow['participant_id'],'TEST');
 check_travel($cancelledRide==='CANCELLED','Assigned passenger cancellation failed');
-$cancelNotice=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$resizableRow['registration_id'],'%non partecipa più all%'));
+$cancelNotice=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$resizableRow['registration_id'],'%ha annullato la partecipazione a Evento sintetico.%'));
 check_travel($cancelNotice>0,'Driver was not notified when assigned passenger cancelled participation');
 // When the driver withdraws within 24 hours of the travel deadline, each required passenger gets a final 24-hour choice window.
 $event['id']=45;$event['capacity']=50;$event['travel']['deadline']=$deadline;
@@ -415,7 +469,7 @@ check_travel(MI_Travel::decide($groupDriverRow['participant_id'],$groupToken,'wi
 $groupBookingId=$groupBookingRow['registration_id'];
 $notice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$groupBookingId)),true);
 $afterWithdrawal=$wpdb->get_var($wpdb->prepare('SELECT status FROM wp_mi_registrations WHERE id=%d',$groupBookingId));
-check_travel($afterWithdrawal==='PENDING_PAYMENT' && !str_contains($notice['email_preview']['testo'],'resta confermata') && str_contains($notice['email_preview']['testo'],'iscrizione resta attiva'),'Unpaid optional passenger lost pending payment status or received an incorrect confirmation');
+check_travel($afterWithdrawal==='PENDING_PAYMENT' && !str_contains($notice['email_preview']['testo'],'resta confermata') && str_contains($notice['email_preview']['testo'],'La sua iscrizione all’evento resta attiva e le scadenze di pagamento restano invariate.'),'Unpaid optional passenger lost pending payment status or received an incorrect confirmation');
 $groupPassengerToken=travel_link_token($groupBookingRow['participant_id']);
 check_travel(MI_Travel::decide($groupBookingRow['participant_id'],$groupPassengerToken,'own')===true,'Autonomous decision failed');
 $projection=MI_Travel::projection_fields($groupBookingRow['participant_id'],47);
@@ -967,3 +1021,47 @@ $mail=implode(' ',$wpdb->get_col($wpdb->prepare("SELECT payload_json FROM wp_mi_
 check_travel(state4($pr['participant_id'])==='NONE' && !str_contains($mail,'rientrare in lista') && str_contains($mail,'mezzi autonomi'),'Optional offer after deadline before event');
 
 echo "PASS quinto audit passaggi.\n";
+
+audit_event(985);
+$cancelledCompanionGroup=$groupPayload;
+$cancelledCompanionGroup['travel_booking']=array_replace($driverChoice,['seats'=>2]);
+$cancelledCompanionBooking=MI_Registration_Service::create(985,$cancelledCompanionGroup,bin2hex(random_bytes(16)),false,'TEST',true);
+check_travel(!is_wp_error($cancelledCompanionBooking),'Cancelled-companion fixture unavailable');
+$cancelledCompanionDriver=travel_row($cancelledCompanionBooking);
+$cancelledCompanion=$wpdb->get_var($wpdb->prepare('SELECT participant_id FROM wp_mi_travel WHERE companion_of=%d',$cancelledCompanionDriver['participant_id']));
+$originalCrewDeparture=$cancelledCompanionDriver['departure_at'];
+$cancelledCompanionResult=MI_Registration_Service::cancel_participant($cancelledCompanion,'TRAVEL_LINK');
+$withdrawLastSeats=MI_Travel::decide($cancelledCompanionDriver['participant_id'],travel_link_token($cancelledCompanionDriver['participant_id']),'reduce_seats',0,'',0,['expected_seats'=>2]);
+$eventStartBeforeUnusedDeparture=wp_date('Y-m-d\\TH:i',strtotime($originalCrewDeparture.' UTC')-60);
+check_travel($cancelledCompanionResult==='CANCELLED' && $withdrawLastSeats===true && travel_row($cancelledCompanionBooking)['departure_at']===null && MI_Travel::validate_event_start(985,$eventStartBeforeUnusedDeparture)===true,'Cancelled companion blocked an earlier event start');
+
+audit_event(986);
+$cutoffOptional=create_travel_booking(array_replace($needChoice,['fallback'=>'ANYWAY']),986,986);
+$cutoffDriver=create_travel_booking($driverChoice,987,986);
+$cutoffPassenger=travel_row($cutoffOptional);
+$GLOBALS['meta'][986]['_mi_travel']['deadline']=wp_date('Y-m-d\\TH:i',time()+3600);
+$wpdb->update('wp_mi_travel',['offer_expires_at'=>gmdate('Y-m-d H:i:s',time()-60)],['participant_id'=>$cutoffPassenger['participant_id']]);
+$cutoffOutboxStart=$wpdb->get_var('SELECT MAX(id) FROM wp_mi_email_outbox');
+MI_Travel::maintain(986);
+$cutoffNotice=implode(' ',$wpdb->get_col($wpdb->prepare('SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND id>%d',$cutoffPassenger['registration_id'],$cutoffOutboxStart)));
+$cutoffRejoin=MI_Travel::decide($cutoffPassenger['participant_id'],travel_link_token($cutoffPassenger['participant_id']),'rejoin');
+check_travel(str_contains($cutoffNotice,'viaggio autonomo') && !str_contains($cutoffNotice,'rientrare in lista') && is_wp_error($cutoffRejoin),'Expired offer invited rejoining inside the response cutoff');
+
+audit_event(987);
+$zeroSeatGroup=$groupPayload;
+$zeroSeatGroup['travel_booking']=['mode'=>'DRIVER','seats'=>0,'origin'=>'Parcheggio Stazione','departure'=>wp_date('d/m/Y H:i',time()+4*DAY_IN_SECONDS+2*3600)];
+$zeroSeatPeople=$zeroSeatGroup['participants'];
+$zeroSeatEvent=['travel'=>MI_Travel::config(987),'event_starts_at'=>get_post_meta(987,'_mi_event_starts_at',true)];
+$missingCrewDeparture=MI_Travel::validate_people($zeroSeatEvent,$zeroSeatPeople,[],'ada@example.invalid',array_replace($zeroSeatGroup['travel_booking'],['departure'=>'']));
+$zeroSeatBooking=MI_Registration_Service::create(987,$zeroSeatGroup,bin2hex(random_bytes(16)),false,'TEST',true);
+check_travel(is_wp_error($missingCrewDeparture) && !is_wp_error($zeroSeatBooking),'Zero-seat group did not require a recorded departure');
+$zeroSeatDriver=travel_row($zeroSeatBooking);
+$zeroSeatCompanion=$wpdb->get_var($wpdb->prepare('SELECT participant_id FROM wp_mi_travel WHERE companion_of=%d',$zeroSeatDriver['participant_id']));
+$zeroSeatStartCheck=MI_Travel::validate_event_start(987,wp_date('Y-m-d\\TH:i',strtotime($zeroSeatDriver['departure_at'].' UTC')-60));
+check_travel(!empty($zeroSeatDriver['departure_at']) && (int)$zeroSeatDriver['price_cents']===0 && $zeroSeatCompanion && is_wp_error($zeroSeatStartCheck),'Zero-seat crew departure was not saved or enforced');
+
+[$departedCardDriver,$departedCardPassenger]=make_assigned_ride(988,989,990);
+mark_car_departed(988,$departedCardDriver['participant_id']);
+$departedCard=MI_Travel::booking_cards(['html'=>'','testo'=>''],['id'=>988,'travel'=>MI_Travel::config(988)],$departedCardDriver['registration_id'],false,false,false);
+check_travel(str_contains($departedCard['testo'],'La partenza dell’auto è già avvenuta') && !str_contains($departedCard['testo'],'ancora libero 1 posto'),'Departure confirmation showed stale free seats');
+echo "PASS sesto audit passaggi.\n";

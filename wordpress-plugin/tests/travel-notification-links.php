@@ -25,3 +25,71 @@ foreach([[],[['participant_id'=>1,'name'=>'Ada Esempio'],['participant_id'=>2,'n
  expect(!str_contains($snapshot['html'],'<a '),'Inline duplicate remains');
 }
 echo "PASS: single and multiple travel notifications keep one link per person in HTML and text.\n";
+$passenger = ['participant_id'=>1, 'registration_id'=>9, 'event_id'=>42, 'buyer_email'=>'demo@example.invalid',
+ 'first_name'=>'Ada', 'last_name'=>'Esempio', 'origin'=>'Piazza A & B', 'departure_at'=>'2026-12-05 06:30:00',
+ 'offer_expires_at'=>gmdate('Y-m-d H:i:s',time()+12*3600), 'required_ride'=>1, 'price_cents'=>1000];
+$replacement = new ReflectionMethod('MI_Travel','queue_replacement_offer');
+$reserved = 'La sua partecipazione all’evento resta riservata in attesa della sua decisione sul nuovo passaggio.';
+$suspended = 'La sua partecipazione all’evento resta riservata e il pagamento rimane sospeso in attesa della sua decisione sul nuovo passaggio.';
+$active = 'La sua iscrizione all’evento resta attiva.';
+$active_paid = 'La sua iscrizione all’evento resta attiva e le scadenze di pagamento restano invariate.';
+foreach ([
+ [1, 'REGISTRATION_ONLY', 'ZERO', $reserved],
+ [1, 'FULL_PAYMENT', 'ZERO', $reserved],
+ [1, 'FULL_PAYMENT', 'FIXED', $suspended],
+ [1, 'DEPOSIT_BALANCE', 'CALCULATED', $suspended],
+ [0, 'REGISTRATION_ONLY', 'ZERO', $active],
+ [0, 'FULL_PAYMENT', 'ZERO', $active],
+ [0, 'FULL_PAYMENT', 'FIXED', $active_paid],
+ [0, 'DEPOSIT_BALANCE', 'CALCULATED', $active_paid],
+] as [$required, $mode, $pricing, $closing]) {
+$GLOBALS['email_meta'][42]['_mi_pricing_mode'] = $pricing;
+$passenger['economic_mode'] = $mode;
+$passenger['required_ride'] = $required;
+$queue = [];
+$replacement->invokeArgs(null,[&$queue,$passenger,['buyer_email'=>'auto@example.invalid'],true]);
+(new ReflectionMethod('MI_Travel','flush_updates'))->invoke(null,$queue);
+$snapshot=json_decode($wpdb->saved['payload_json'],true)['email_preview'];
+foreach (['html','testo'] as $format) {
+ $body=html_entity_decode(strip_tags($snapshot[$format]),ENT_QUOTES,'UTF-8');
+ foreach (['Buongiorno Ada Esempio,','le era stato assegnato','un altro passaggio per lei','Piazza A & B','alle ore 07:30','€10,00','auto@example.invalid','Ha 12 ore per accettare o rifiutare questo nuovo passaggio, entro il ','Il posto nella nuova auto è riservato per lei fino a quella scadenza.',$closing] as $expected)
+  expect(str_contains($body,$expected),'Proposta sostitutiva incompleta: '.$expected);
+ expect(!str_contains($body,'cerchiamo'),'Ricerca annunciata dopo la proposta sostitutiva');
+ expect(str_contains($body,'pagamento') === in_array($closing, [$suspended, $active_paid], true),'Indicazione sul pagamento incoerente con evento o passaggio');
+}
+expect($snapshot['azioni'][0]['label']==='Ada Esempio – gestione degli spostamenti','Azione personale persa');
+foreach ([null, '2026-12-03 04:30:00'] as $deadline) {
+ $passenger['decision_deadline_at'] = $deadline;
+ (new ReflectionMethod('MI_Travel','flush_updates'))->invoke(null,[],[['row'=>$passenger,'assigned'=>true]]);
+ $loss=json_decode($wpdb->saved['payload_json'],true)['email_preview'];
+ foreach (['html','testo'] as $format) {
+  $body=html_entity_decode(strip_tags($loss[$format]),ENT_QUOTES,'UTF-8');
+  expect(str_contains($body,'pagamento')===in_array($closing,[$active_paid,$suspended],true),'Pagamento errato dopo la perdita del passaggio');
+  expect(str_contains($body,'Continueremo a cercare')===($deadline===null),'Ricerca annunciata nel momento sbagliato');
+  if ($deadline) {
+   expect(str_contains($body,'alle ore 05:30') && str_contains($body,'Se non sceglie entro la scadenza'), 'Termine o conseguenza assente');
+   expect(str_contains($body,$required?'sarà annullata automaticamente':'dovrà raggiungere l’evento con mezzi propri'),'Conseguenza errata per il passeggero');
+  }
+ }
+}
+}
+
+$members = [
+ ['participant_id'=>11,'first_name'=>'Ada','last_name'=>'Esempio','origin'=>'Parrocchia Sant’Eugenio','departure_at'=>'2026-12-05 06:30:00','seats'=>0],
+ ['participant_id'=>12,'first_name'=>'Bruno','last_name'=>'Rossi'],
+ ['participant_id'=>13,'first_name'=>'Carla','last_name'=>'Verdi'],
+];
+$management = [];
+foreach ($members as $member) $management[] = ['name'=>$member['first_name'].' '.$member['last_name'],'url'=>'https://example.invalid/cancel/'.$member['participant_id']];
+$snapshot = MI_Modello_Email::crea_istantanea(512, [
+ '{{sottoscrittore.nome_completo}}'=>'Ada Esempio', '{{evento.titolo}}'=>'Gita dimostrativa', '{{evento.luogo}}'=>'Santuario',
+ '{{evento.data}}'=>'05/12/2026, 07:30', '{{ordine.stato}}'=>'Confermata', '{{ordine.riepilogo}}'=>'3 partecipanti — Iscrizione',
+ '_payment_expected'=>false, '_participant_management'=>$management,
+]);
+$group = (new ReflectionMethod('MI_Travel','shared_car_confirmation'))->invoke(null,$snapshot,['id'=>512,'title'=>'Gita dimostrativa'],$members[0],$members,['instructions'=>"Appuntamento a Sant'Eugenio alle ore 7.30 in punto"],true);
+foreach ([MI_Modello_Email::componi_html($group),MI_Modello_Email::componi_testo($group)] as $body) {
+ $visible = html_entity_decode(strip_tags($body),ENT_QUOTES,'UTF-8');
+ foreach (['Buongiorno Ada Esempio,','abbiamo registrato l’iscrizione a Gita dimostrativa per 3 persone','Destinazione: Santuario','Trasferimento: in auto con Ada Esempio','07:30 in punto','Per annullare una singola partecipazione:'] as $phrase) expect(str_contains($visible,$phrase),'Conferma comune incompleta: '.$phrase);
+ expect(substr_count($body,'mi_travel=11')===1 && substr_count($visible,'07:30')===1 && !str_contains($visible,'3 partecipanti — Iscrizione'),'Riepilogo comune duplicato');
+ foreach ($management as $item) expect(substr_count($body,$item['url'])===1 && str_contains($visible,'Annulla l’iscrizione di '.$item['name']),'Annullamento individuale errato');
+}
