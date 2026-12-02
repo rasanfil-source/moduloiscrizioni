@@ -175,6 +175,11 @@ $event+=['capacity'=>50,'waitlist_enabled'=>true,'options'=>[],'participant_fiel
 $wpdb->insert('wp_mi_event_revisions',['event_id'=>42,'revision_number'=>1,'config_hash'=>str_repeat('a',64),'config_json'=>json_encode($event),'created_at'=>gmdate('Y-m-d H:i:s')]);
 $GLOBALS['meta'][42]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_travel'=>$event['travel'],'_mi_capacity'=>50,'_mi_waitlist_enabled'=>'1','_mi_event_starts_at'=>$start];
 function create_travel_booking($choice,$index=1,$event_id=42){global $person;$payload=['buyer'=>['first_name'=>'Ada','last_name'=>'Esempio','email'=>'ada@example.invalid','phone'=>'+390000000000'],'tickets'=>['standard'=>1],'participants'=>[array_merge($person,['first_name'=>'Persona'.$index,'travel'=>$choice])],'privacy_accepted'=>true];$result=MI_Registration_Service::create($event_id,$payload,bin2hex(random_bytes(16)),false,'TEST',true);check_travel(!is_wp_error($result),'Create failed: '.(is_wp_error($result)?$result->message:''));return $result;}
+function offer_route_version($participantId) {
+ global $wpdb;
+ $row=$wpdb->get_row($wpdb->prepare("SELECT * FROM wp_mi_travel WHERE participant_id=%d",$participantId));
+ return (new ReflectionMethod(MI_Travel::class,'route_key'))->invoke(null,$row);
+}
 function ride_key($eventId,$id){$availability=MI_Travel::availability(['id'=>$eventId]);return array_column($availability->data['rides'],'route_key','id')[$id]??'';}
 function travel_link_token($id){parse_str(parse_url(MI_Travel::url($id),PHP_URL_QUERY),$args);return $args['travel_token'];}
 function get_current_user_id(){return 71;}
@@ -292,15 +297,15 @@ $GLOBALS['meta'][44]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_travel'
 $resizable=create_travel_booking(array_replace($driverChoice,['seats'=>2]),9,44);$resizableRow=travel_row($resizable);
 $zeroDriver=create_travel_booking(['mode'=>'DRIVER','seats'=>0],20,44);$zeroDriverRow=travel_row($zeroDriver);
 $zeroToken=travel_link_token($zeroDriverRow['participant_id']);
-$missingDetails=MI_Travel::decide($zeroDriverRow['participant_id'],$zeroToken,'update_seats',0,'',1,['expected_seats'=>0]+['origin'=>'','departure'=>'','price'=>'']);
+$missingDetails=MI_Travel::decide($zeroDriverRow['participant_id'],$zeroToken,'update_seats',0,'',1,['expected_route'=>offer_route_version($zeroDriverRow['participant_id']),'expected_seats'=>0]+['origin'=>'','departure'=>'','price'=>'']);
 check_travel(is_wp_error($missingDetails),'Zero-seat offer reactivated without a valid departure location');
 $validDetails=['origin'=>'Roma, Piazza Esempio','departure'=>wp_date('d/m/Y H:i',time()+4*86400+7200),'price'=>'12,00'];
-check_travel(true===MI_Travel::decide($zeroDriverRow['participant_id'],$zeroToken,'update_seats',0,'',1,['expected_seats'=>0]+$validDetails),'Zero-seat offer could not be activated with valid details');
+check_travel(true===MI_Travel::decide($zeroDriverRow['participant_id'],$zeroToken,'update_seats',0,'',1,['expected_route'=>offer_route_version($zeroDriverRow['participant_id']),'expected_seats'=>0]+$validDetails),'Zero-seat offer could not be activated with valid details');
 $zeroDriverRow=travel_row($zeroDriver);check_travel((int)$zeroDriverRow['seats']===1&&$zeroDriverRow['origin']==='Roma, Piazza Esempio'&&!empty($zeroDriverRow['departure_at']),'Valid route details were not stored on offer activation');
 $resizableToken=travel_link_token($resizableRow['participant_id']);
 $rideChoice=array_replace($needChoice,['fallback'=>'ANYWAY','route_key'=>ride_key(44,$resizableRow['participant_id']),'driver_id'=>(int)$resizableRow['participant_id'],'price_cents'=>1200]);
 $changedRoute=['origin'=>'Piazza Nuova'];
-check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',2,['expected_seats'=>2]+$changedRoute),'Empty car could not change departure point');
+check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',2,['expected_route'=>offer_route_version($resizableRow['participant_id']),'expected_seats'=>2]+$changedRoute),'Empty car could not change departure point');
 $stalePayload=['buyer'=>['first_name'=>'Ada','last_name'=>'Esempio','email'=>'ada@example.invalid','phone'=>'+390000000000'],'tickets'=>['standard'=>1],'participants'=>[array_merge($person,['travel'=>$rideChoice])],'privacy_accepted'=>true];
 $beforeCount=$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_registrations');
 $staleResult=MI_Registration_Service::create(44,$stalePayload,bin2hex(random_bytes(16)),false,'TEST',true);
@@ -318,22 +323,22 @@ check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizable
 check_travel(travel_row($rideOne)['state']==='ASSIGNED'&&(int)travel_row($resizable)['seats']===1,'Partial withdrawal changed assigned passenger');
 check_travel(is_wp_error(MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'reduce_seats',0,'',0,['expected_seats'=>1])),'Partial withdrawal removed occupied seat');
 check_travel(is_wp_error(MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'reduce_seats',0,'',2,['expected_seats'=>1])),'Partial withdrawal increased offer');
-check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',2,['expected_seats'=>1]),'Could not restore fixture offer');
-check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',1,['expected_seats'=>2]),'Driver could not reduce unoccupied offer');
+check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',2,['expected_route'=>offer_route_version($resizableRow['participant_id']),'expected_seats'=>1]),'Could not restore fixture offer');
+check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',1,['expected_route'=>offer_route_version($resizableRow['participant_id']),'expected_seats'=>2]),'Driver could not reduce unoccupied offer');
 check_travel((int)travel_row($resizable)['seats']===1,'Reduced seat count was not stored');
-check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',2,['expected_seats'=>1]),'Driver could not increase offer');
+check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',2,['expected_route'=>offer_route_version($resizableRow['participant_id']),'expected_seats'=>1]),'Driver could not increase offer');
 $rideTwo=create_travel_booking($rideChoice,11,44);$rideTwoRow=travel_row($rideTwo);
-$blockedShrink=MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',1,['expected_seats'=>2]);
+$blockedShrink=MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',1,['expected_route'=>offer_route_version($resizableRow['participant_id']),'expected_seats'=>2]);
 check_travel(is_wp_error($blockedShrink),'Driver reduced below assigned seats');
 $rideTwoToken=travel_link_token($rideTwoRow['participant_id']);
 check_travel(is_wp_error(MI_Travel::decide($rideTwoRow['participant_id'],$rideTwoToken,'own')),'Released assigned ride without confirmation');
 check_travel(true===MI_Travel::decide($rideTwoRow['participant_id'],$rideTwoToken,'own',$rideTwoRow['driver_id'],'',0,release_choice($rideTwoRow)),'Passenger could not release assigned ride');
 $driverNotice=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$resizableRow['registration_id'],'%ha rinunciato al passaggio%'));
 check_travel($driverNotice>0,'Driver was not notified when assigned passenger chose independent travel');
-check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',1,['expected_seats'=>2]),'Driver could not reduce offer after seat was released');
+check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',1,['expected_route'=>offer_route_version($resizableRow['participant_id']),'expected_seats'=>2]),'Driver could not reduce offer after seat was released');
 $seatAudit=json_decode($wpdb->get_var($wpdb->prepare("SELECT detail_json FROM wp_mi_registration_events WHERE registration_id=%d AND event_type='TRAVEL_UPDATE_SEATS' ORDER BY id DESC LIMIT 1",$resizableRow['registration_id'])),true);
 check_travel(($seatAudit['previous_seats']??null)===2&&($seatAudit['seats']??null)===1,'Seat change audit did not retain old and new counts');
-check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',2,['expected_seats'=>1]),'Driver could not reopen a seat for cancellation test');
+check_travel(true===MI_Travel::decide($resizableRow['participant_id'],$resizableToken,'update_seats',0,'',2,['expected_route'=>offer_route_version($resizableRow['participant_id']),'expected_seats'=>1]),'Driver could not reopen a seat for cancellation test');
 $rideThree=create_travel_booking($rideChoice,12,44);$rideThreeRow=travel_row($rideThree);
 $cancelledRide=MI_Registration_Service::cancel_participant($rideThreeRow['participant_id'],'TEST');
 check_travel($cancelledRide==='CANCELLED','Assigned passenger cancellation failed');
@@ -351,7 +356,7 @@ check_travel($lateOwnRow['state']==='ASSIGNED'&&$lateCancelRow['state']==='ASSIG
 $nearDeadline=wp_date('Y-m-d\\TH:i',time()+12*3600);
 $GLOBALS['meta'][45]['_mi_travel']['deadline']=$nearDeadline;
 $lateDriverToken=travel_link_token($lateDriverRow['participant_id']);
-$lateIncrease=MI_Travel::decide($lateDriverRow['participant_id'],$lateDriverToken,'update_seats',0,'',3,['expected_seats'=>2]+['origin'=>'','departure'=>'','price'=>'']);
+$lateIncrease=MI_Travel::decide($lateDriverRow['participant_id'],$lateDriverToken,'update_seats',0,'',3,['expected_route'=>offer_route_version($lateDriverRow['participant_id']),'expected_seats'=>2]+['origin'=>'','departure'=>'','price'=>'']);
 check_travel(is_wp_error($lateIncrease)&&(int)travel_row($lateDriver)['seats']===2,'Driver increased offer during the final 24-hour response window');
 $lateDriverCancelled=MI_Registration_Service::cancel_participant($lateDriverRow['participant_id'],'TEST');
 check_travel($lateDriverCancelled==='CANCELLED','Late-loss driver cancellation failed');
@@ -625,7 +630,7 @@ foreach (['segreteria@example.invalid','ada@example.invalid'] as $recipient) {
   check_travel(count($snapshot['azioni']??[])===1&&str_contains($snapshot['azioni'][0]['url'],'mi_travel='),'Participant travel management link missing');
  }
 }
-check_travel(true===MI_Travel::decide($reducingRow['participant_id'],$reducingToken,'update_seats',0,'',1,['expected_seats'=>0]+$driverChoice),'Could not reopen a seat');
+check_travel(true===MI_Travel::decide($reducingRow['participant_id'],$reducingToken,'update_seats',0,'',1,['expected_route'=>offer_route_version($reducingRow['participant_id']),'expected_seats'=>0]+$driverChoice),'Could not reopen a seat');
 $otherCar=create_travel_booking(array_replace($driverChoice,['origin'=>'Stazione Nord','seats'=>2]),161,159);
 $otherDriver=travel_row($otherCar)['participant_id'];
 $forms=[];
@@ -818,7 +823,7 @@ $c=travel_row($car);$id=(int)$c['participant_id'];$tok=travel_link_token($id);
 $required=create_travel_booking(array_replace($needChoice,['fallback'=>'REQUIRED','route_key'=>ride_key(801,$id),'driver_id'=>$id,'price_cents'=>(int)$c['price_cents']]),802,801);
 create_travel_booking(array_replace($driverChoice,['seats'=>1]),803,801);
 $wpdb->update('wp_mi_travel',['seats'=>6],['participant_id'=>$id]);
-$ok=MI_Travel::decide($id,$tok,'update_seats',0,'',5,['expected_seats'=>4]);
+$ok=MI_Travel::decide($id,$tok,'update_seats',0,'',5,['expected_route'=>offer_route_version($id),'expected_seats'=>4]);
 check_travel(is_wp_error($ok) && (int)travel_row($car)['seats']===6,'Stale increase reduced available seats');
 $wpdb->update('wp_mi_registrations',['status'=>'PENDING_PAYMENT','expires_at'=>gmdate('Y-m-d H:i:s',time()-60)],['id'=>travel_row($required)['registration_id']]);
 $before=audit_state($required);
@@ -853,3 +858,53 @@ $args=[$testRow,$all,$config,&$external];
 ob_start();(new ReflectionMethod(MI_Travel::class,'render_summary'))->invokeArgs(null,$args);$html=ob_get_clean();
 check_travel($testRow['state']==='OFFERED' && !str_contains($html,'non è più disponibile') && str_contains($html,'Passaggio proposto'),'Renewed offer rendered as a lost ride');
 echo "PASS secondo audit passaggi: sei regressioni su MariaDB.\n";
+
+function make_assigned_ride($eid,$idx,$passidx){
+ global $driverChoice,$needChoice;
+ audit_event($eid);
+ $car=create_travel_booking(array_replace($driverChoice,['seats'=>2]),$idx,$eid);
+ $c=travel_row($car);$id=(int)$c['participant_id'];
+ $b=create_travel_booking(array_replace($needChoice,['fallback'=>'REQUIRED','route_key'=>ride_key($eid,$id),'driver_id'=>$id,'price_cents'=>(int)$c['price_cents']]),$passidx,$eid);
+ return [$c,travel_row($b)];
+}
+function mark_car_departed($eid,$driver){
+ global $wpdb;
+ $GLOBALS['meta'][$eid]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()-86400);
+ $wpdb->query($wpdb->prepare("UPDATE wp_mi_travel SET departure_at=%s WHERE event_id=%d AND (participant_id=%d OR driver_id=%d)",gmdate('Y-m-d H:i:s',time()-60),$eid,$driver,$driver));
+}
+$p=travel_row($required);
+check_travel(MI_Travel::management_overview(803)['assigned']===1 && MI_Travel::projection_fields($p['participant_id'],803)['travel_driver']!=='','Regression: cancelled-driver-report');
+audit_event(270); // management access in this harness is scoped to event 270
+$group=$groupPayload;$group['travel_booking']=array_replace($driverChoice,['seats'=>2]);
+$book=MI_Registration_Service::create(270,$group,bin2hex(random_bytes(16)),false,'TEST',true);
+check_travel(!is_wp_error($book),'Group fixture unavailable');
+$driver=travel_row($book);
+$companion=$wpdb->get_row($wpdb->prepare("SELECT * FROM wp_mi_travel WHERE companion_of=%d",$driver['participant_id']));
+mark_car_departed(270,$driver['participant_id']);
+$cancel=MI_Registration_Service::cancel_participant($driver['participant_id'],'TRAVEL_LINK');
+$after=$wpdb->get_row($wpdb->prepare("SELECT mode,state,companion_of FROM wp_mi_travel WHERE participant_id=%d",$companion['participant_id']));
+check_travel($cancel==='CANCELLED' && (int)$after['companion_of']===(int)$driver['participant_id'] && MI_Travel::projection_fields($companion['participant_id'],270)['travel_driver']!=='','Regression: companion');
+$historicalCrews=array_column(MI_Travel::management_crews(270),null,'driver_id');
+$crew=$historicalCrews[$driver['participant_id']]??[];
+check_travel(in_array((int)$companion['participant_id'],array_column($crew['members']??[],'participant_id'),true) && $crew['available']===0,'Departed crew missing from management');
+[$car,$p]=make_assigned_ride(906,901,902);mark_car_departed(906,$car['participant_id']);
+$wpdb->update('wp_mi_registrations',['status'=>'PENDING_PAYMENT','expires_at'=>gmdate('Y-m-d H:i:s',time()-7200)],['id'=>$car['registration_id']]);
+MI_Travel::maintain(906);
+check_travel($wpdb->get_var('SELECT state FROM wp_mi_travel WHERE participant_id='.(int)$p['participant_id'])==='WAITING' && MI_Travel::management_overview(906)['assigned']===0,'Regression: overdue-before-departure');
+[$car,$p]=make_assigned_ride(907,903,904);mark_car_departed(907,$car['participant_id']);
+$before=$wpdb->get_var('SELECT MAX(id) FROM wp_mi_email_outbox');
+$ok=MI_Travel::decide($p['participant_id'],travel_link_token($p['participant_id']),'own',$car['participant_id'],'',0,release_choice($p));
+$body=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND id>%d ORDER BY id DESC LIMIT 1",$car['registration_id'],$before));
+check_travel(is_wp_error($ok) && $wpdb->get_var('SELECT state FROM wp_mi_travel WHERE participant_id='.(int)$p['participant_id'])==='ASSIGNED' && !str_contains($body??'','di nuovo disponibile'),'Regression: passenger-release');
+audit_event(908);$book=create_travel_booking(array_replace($driverChoice,['seats'=>2]),905,908);
+$c=travel_row($book);$tok=travel_link_token($c['participant_id']);
+$expectedRoute=offer_route_version($c['participant_id']);
+$first=MI_Travel::decide($c['participant_id'],$tok,'update_seats',0,'',2,['expected_route'=>$expectedRoute,'expected_seats'=>2,'origin'=>'Stazione centrale']);
+$second=MI_Travel::decide($c['participant_id'],$tok,'update_seats',0,'',3,['expected_route'=>$expectedRoute,'expected_seats'=>2,'origin'=>$c['origin']]);
+check_travel($first===true && is_wp_error($second) && travel_row($book)['origin']==='Stazione centrale','Regression: stale-route');
+[$car,$p]=make_assigned_ride(909,906,907);mark_car_departed(909,$car['participant_id']);
+$GLOBALS['meta'][909]['_mi_event_starts_at']=wp_date('Y-m-d\TH:i',time()-30);
+$cancel=MI_Registration_Service::cancel_participant($p['participant_id'],'ADMIN');
+check_travel($cancel==='CANCELLED' && $wpdb->get_var('SELECT state FROM wp_mi_travel WHERE participant_id='.(int)$p['participant_id'])==='CLOSED','Regression: cancel-after-start');
+
+echo "PASS terzo audit passaggi: sei regressioni su MariaDB.\n";
