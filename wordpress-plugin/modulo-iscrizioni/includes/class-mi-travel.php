@@ -1693,7 +1693,8 @@ class MI_Travel {
 		if ( empty( $config['enabled'] ) || ! self::admitted( $row ) || ! in_array( $row['mode'], array( 'OWN', 'NEED' ), true ) || get_post_meta( $row['event_id'], '_mi_event_cancelled_at', true ) || get_post_meta( $row['event_id'], '_mi_event_cancellation_job', true ) ) return '';
 		$need = 'OWN' === $row['mode'];
 		if ( $need && time() >= self::local_timestamp( $config['deadline'] ) - self::event_offer_window_for( $row['event_id'] ) ) return '<p>Il termine per richiedere un nuovo passaggio è trascorso.</p>';
-		$html = '<details class="travel-edit"' . ( $personal && ! $need ? ' id="travel-own"' : '' ) . '><summary>Modifica trasferimento</summary><form method="post" data-travel-mode>';
+		$edit_summary = $personal && 'NEED' === $row['mode'] && 'OFFERED' === $row['state'] ? 'Modifica la richiesta di passaggio' : 'Modifica trasferimento';
+		$html = '<details class="travel-edit"' . ( $personal && ! $need ? ' id="travel-own"' : '' ) . '><summary>' . esc_html( $edit_summary ) . '</summary><form method="post" data-travel-mode>';
 		$driver_form = '';
 		if ( ! $personal && $need ) {
 			$driver_form = '<details class="travel-edit"><summary>Vado in auto e offro posti</summary><form method="post" data-travel-mode><input type="hidden" name="travel_action" value="driver"><label>Posti offerti per altri iscritti, esclusi conducente e accompagnatori già previsti<input type="number" name="seats" min="1" max="8" step="1" required></label><label>Località e punto di partenza<input name="origin" maxlength="180" required></label><label>Data e ora effettiva di partenza (gg/mm/aaaa hh:mm)<input name="departure" data-travel-departure placeholder="gg/mm/aaaa hh:mm" maxlength="16" required></label>';
@@ -1791,7 +1792,10 @@ class MI_Travel {
 		self::render_summary( $row, $rows, $config, $has_external_passages );
 		$start = self::local_timestamp( (string) get_post_meta( $event_id, '_mi_event_starts_at', true ) );
 		$started = $start && $start <= time();
-		if ( ! $started ) echo self::mode_form( $row, $config, true, self::available_rides( $rows ), $rows );
+		$mode_form_html = ! $started ? self::mode_form( $row, $config, true, self::available_rides( $rows ), $rows ) : '';
+		$offer_open = 'OFFERED' === $row['state'] && ! self::booking_expired( $row ) && strtotime( $row['offer_expires_at'] . ' UTC' ) > time();
+		$mode_form_after_decision = ! $started && 'NEED' === $row['mode'] && $offer_open;
+		if ( ! $mode_form_after_decision ) echo $mode_form_html;
 
 		if ( ! $started && ! $event_cancelled && self::admitted( $row ) ) {
 			$is_driver = 'DRIVER' === $row['mode'] && ! self::departed( $row );
@@ -1811,7 +1815,11 @@ class MI_Travel {
 			}
 			echo '<form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
 			echo '<input type="hidden" name="driver_id" value="' . esc_attr( $row['driver_id'] ) . '"><input type="hidden" name="offer_revision" value="' . (int) ( $row['offer_revision'] ?? 0 ) . '"><input type="hidden" name="offer_expires_at" value="' . esc_attr( $row['offer_expires_at'] ) . '">';
-			if ( 'OFFERED' === $row['state'] && ! self::booking_expired( $row ) && strtotime( $row['offer_expires_at'] . ' UTC' ) > time() ) echo '<button name="travel_action" value="accept">Accetta il passaggio</button><button name="travel_action" value="decline">Rifiuta</button>';
+			if ( $offer_open ) echo '<button name="travel_action" value="accept">Accetta il passaggio</button><button name="travel_action" value="decline">Rifiuta</button>';
+			if ( $mode_form_after_decision ) {
+				echo '</form>' . $mode_form_html;
+				echo '<form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
+			}
 			if ( ! $closed && time() < $deadline - self::event_offer_window_for( $event_id ) && 'NEED' === $row['mode'] && in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true ) ) echo '<button name="travel_action" value="rejoin">Rientra in lista d’attesa auto</button>';
 			if ( $is_driver ) {
 				$can_add = ! $deadline_passed && $deadline - time() >= self::event_offer_window_for( $row['event_id'] ) && $offered < 8;
