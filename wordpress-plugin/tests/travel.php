@@ -248,8 +248,11 @@ check_travel(is_wp_error($bad)&&(int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_
 $projection=MI_Travel::projection_fields($firstRow['participant_id'],42);check_travel(isset($projection['travel_state'])&&!str_contains(json_encode($projection),'travel_token'),'Projection missing fields or exposing private links');
 $raceDriver=create_travel_booking($driverChoice,5);$raceId=travel_row($raceDriver)['participant_id'];
 $jobs=[];
+$workerOptions = php_ini_loaded_file()
+ ? ['-c', php_ini_loaded_file()]
+ : ['-n','-d','extension_dir='.ini_get('extension_dir'),'-d','extension=mbstring','-d','extension=mysqli'];
 for($i=0;$i<2;$i++){
- $command=[PHP_BINARY,'-n','-d','extension_dir='.ini_get('extension_dir'),'-d','extension=mbstring','-d','extension=mysqli',__FILE__,'worker',(string)$raceId];
+ $command=[PHP_BINARY,...$workerOptions,__FILE__,'worker',(string)$raceId];
  $pipes=[];$proc=proc_open($command,[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,null,null,['bypass_shell'=>true,'create_new_console'=>false]);check_travel(is_resource($proc),'Concurrency worker failed to start');fclose($pipes[0]);$jobs[]=[$proc,$pipes];
 }
 $successes=0;$workerResults=[];
