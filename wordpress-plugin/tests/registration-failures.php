@@ -89,6 +89,7 @@ class FaultDatabase {
   if($this->failure==='event_lock'&&str_contains($sql,'mi_event_counters')&&str_contains($sql,'FOR UPDATE')){$this->last_error='injected';return null;}
   if(str_contains($sql,'mi_ticket_counters')&&str_contains($sql,'FOR UPDATE')&&$this->failure==='ticket_lock'){$this->last_error='injected';return null;}
   if(str_contains($sql,'mi_event_counters')||str_contains($sql,'mi_ticket_counters'))return ['event_id'=>42,'confirmed_count'=>str_contains($sql,'mi_event_counters')?$this->eventConfirmed:$this->typeConfirmed,'waitlisted_count'=>$this->waitlisted];
+  if(str_contains($sql,'mi_travel'))return null;
   if(str_contains($sql,'mi_participants'))return ['id'=>1,'registration_id'=>1,'ticket_type_code'=>'a','first_name'=>'Persona','last_name'=>'Test','status'=>'ACTIVE'];
   if(str_contains($sql,'mi_registrations'))return $this->registration;
   throw new RuntimeException('Unexpected row query: '.$sql);
@@ -110,6 +111,7 @@ class FaultDatabase {
   if(str_contains($sql,'COUNT(*)')){if($this->failure==='people_count'){$this->last_error='injected';return null;}return 1;}
   return 42;
  }
+ function get_col($sql){$this->last_error='';return [];}
  function insert($table,$data,...$args){if($table==='wp_mi_email_outbox'&&strlen($data['template_type'])>40)return false;if($this->failure==='outbox'&&$table==='wp_mi_email_outbox')return false;$this->writes++;$this->insert_id++;
   if($table==='wp_mi_registrations')$this->registration=$data+['id'=>$this->insert_id,'workspace_status'=>'PENDING'];return 1;
  }

@@ -1405,7 +1405,6 @@ class MI_Travel {
 				if ( 0 === $row['seats'] && ! self::has_active_companions( $id, $rows ) ) { $row['departure_at'] = null; $row['origin'] = ''; $row['price_cents'] = 0; }
 			} elseif ( 'withdraw' === $action && 'DRIVER' === $row['mode'] ) {
 				if ( (int) $row['seats'] === 0 ) throw new InvalidArgumentException( 'I posti offerti sono già stati ritirati.' );
-				self::$withdrawal_notices = array();
 				$audit_context = array( 'previous_seats' => (int) $row['seats'], 'previous_state' => $row['state'] );
 				$row['seats'] = 0;
 				if ( ! self::has_active_companions( $id, $rows ) ) { $row['departure_at'] = null; $row['origin'] = ''; $row['price_cents'] = 0; }

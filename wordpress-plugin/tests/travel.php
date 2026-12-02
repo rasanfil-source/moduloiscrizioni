@@ -268,7 +268,8 @@ check_travel(str_contains($acceptedBody,'Il suo posto in auto è confermato.')&&
 $status=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$firstRow['registration_id']));check_travel($status['status']==='PENDING_PAYMENT'&&(int)$status['initial_due_cents']===2000,'Payment did not start after ride acceptance');
 $driverToken=travel_link_token($driverRow['participant_id']);
 $beforeWithdrawal=(int)$wpdb->get_var('SELECT MAX(id) FROM wp_mi_email_outbox');
-check_travel(true===MI_Travel::decide($driverRow['participant_id'],$driverToken,'withdraw'),'Withdraw failed');
+$withdrawResult=MI_Travel::decide($driverRow['participant_id'],$driverToken,'withdraw');
+check_travel(true===$withdrawResult,'Withdraw failed'.(is_wp_error($withdrawResult)?': '.$withdrawResult->get_error_message():''));
 $withdrawalRows=$wpdb->get_results($wpdb->prepare("SELECT recipient,payload_json FROM wp_mi_email_outbox WHERE id>%d AND template_type='TRAVEL_UPDATE' ORDER BY id",$beforeWithdrawal));
 check_travel(count($withdrawalRows)===2 && count(array_unique(array_column($withdrawalRows,'recipient')))===2,'Withdrawal must send one update per distinct address');
 foreach ($withdrawalRows as $notice) {
