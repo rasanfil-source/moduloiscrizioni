@@ -72,8 +72,8 @@ foreach(MI_Workspace_Client::$messages as $message) {
     foreach(['html','testo'] as $format) {
         $body=$message[$format];
         if($message['destinatario']==='luca@example.invalid') {
-            foreach(['Luca Rossi','Anna Bianchi aggiornata','anna-ora@example.invalid','+39 333 0000002','Sara Neri','email del referente referente@example.invalid','telefono del referente 060000009','Proposte in attesa di risposta'] as $value)driver_expect(str_contains($body,$value),'Dato attuale assente '.$value);
-            foreach(['Grazia Giordano','Paolo Verdi','Persona Annullata','Persona Scaduta','anna-prima@example.invalid'] as $value)driver_expect(!str_contains($body,$value),'Dato non pertinente inviato '.$value);
+            foreach(['Luca Rossi','Anna Bianchi aggiornata','Persona Scaduta','anna-ora@example.invalid','+39 333 0000002','Sara Neri','email del referente referente@example.invalid','telefono del referente 060000009','Proposte in attesa di risposta'] as $value)driver_expect(str_contains($body,$value),'Dato attuale assente '.$value);
+            foreach(['Grazia Giordano','Paolo Verdi','Persona Annullata','anna-prima@example.invalid'] as $value)driver_expect(!str_contains($body,$value),'Dato non pertinente inviato '.$value);
         } else {
             driver_expect($message['destinatario']==='grazia@example.invalid','Destinatario estraneo');
             driver_expect(str_contains($body,'Grazia Giordano')&&str_contains($body,'Paolo Verdi'),'Assegnazione aggiornata assente nella seconda auto');
@@ -91,4 +91,4 @@ foreach(['withdrawn','read-error'] as $scenario) {
     driver_expect(!MI_Workspace_Client::$messages,'Email inviata senza conducente attivo o dati aggiornati leggibili');
     driver_expect($wpdb->rows[1]['status']===($scenario==='withdrawn'?'SUPERSEDED':'PENDING'),'Esito della verifica destinatario non corretto');
 }
-echo "PASS: gestore invii e schede reali, due prenotazioni distinte, isolamento delle auto, nomi/recapiti/assegnazioni riletti prima del trasporto, annullati e scaduti esclusi, proposte separate e ritiro conducente.\n";
+echo "PASS: gestore invii e schede reali, due prenotazioni distinte, isolamento delle auto, nomi/recapiti/assegnazioni riletti prima del trasporto, annullati esclusi e assegnati con pagamento scaduto visibili, proposte separate e ritiro conducente.\n";
