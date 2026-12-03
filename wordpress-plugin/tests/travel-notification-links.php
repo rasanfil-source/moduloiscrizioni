@@ -31,16 +31,17 @@ $passenger = ['participant_id'=>1, 'registration_id'=>9, 'event_id'=>42, 'buyer_
 $GLOBALS['email_meta'][42]['_mi_travel'] = ['enabled'=>true,'deadline'=>'2030-12-20T12:00'];
 foreach ([1,0] as $required) {
  $passenger['required_ride']=$required;
- $offer=(new ReflectionMethod('MI_Travel','offer_message'))->invoke(null,$passenger,['buyer_email'=>'auto@example.invalid']);
- $notify->invoke(null,$passenger,'Passaggio disponibile',$offer);
+ [$offer,$offerHtml]=(new ReflectionMethod('MI_Travel','offer_message'))->invoke(null,$passenger,['buyer_email'=>'auto@example.invalid']);
+ $notify->invoke(null,$passenger,'Passaggio disponibile',$offer,[],false,$offerHtml);
  $notice=json_decode($wpdb->saved['payload_json'],true)['email_preview'];
- $expiry=wp_date('d/m/Y H:i',strtotime($passenger['offer_expires_at'].' UTC'),wp_timezone());
+ $expiry=(new ReflectionMethod('MI_Travel','travel_date'))->invoke(null,strtotime($passenger['offer_expires_at'].' UTC'));
+ $term=(new ReflectionMethod('MI_Travel','travel_date'))->invoke(null,MI_Travel::local_timestamp('2030-12-20T12:00'));
  foreach (['html','testo'] as $format) {
   $plain=strip_tags($notice[$format]);
-  expect(str_contains($plain,'Risposta entro il '.$expiry) && str_contains($plain,'termine delle assegnazioni (20/12/2030 12:00)'),'Scadenze della proposta incomplete');
-  expect(str_contains($plain,$required?'partecipazione sarà annullata':'iscrizione resta attiva'),'Esito della partecipazione errato');
+  expect(str_contains($plain,'il passaggio entro il '.$expiry) && str_contains($plain,$term.', termine delle assegnazioni'),'Scadenze della proposta incomplete');
+  expect(str_contains($plain,$required?'partecipazione all’evento sarà annullata':'iscrizione all’evento resta attiva'),'Esito della partecipazione errato');
  }
- expect(str_contains($notice['html'],'<strong>'.$expiry.'</strong>') && str_contains($notice['html'],'<strong>20/12/2030 12:00</strong>'),'Scadenze senza evidenza');
+ expect(str_contains($notice['html'],'<strong>Può accettare o rifiutare il passaggio entro il '.$expiry.'</strong>') && str_contains($notice['html'],'<strong>'.$term.'</strong>'),'Scadenze senza evidenza');
  if (in_array('--render-offer',$argv,true) && $required) { echo MI_Modello_Email::componi_html($notice); exit; }
 }
 $replacement = new ReflectionMethod('MI_Travel','queue_replacement_offer');

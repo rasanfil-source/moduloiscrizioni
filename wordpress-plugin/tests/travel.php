@@ -242,12 +242,12 @@ check_travel(str_contains($pendingSnapshot['html']??'','mi_travel='.$firstRow['p
 $second=create_travel_booking($needChoice,3);$secondRow=travel_row($second);check_travel($secondRow['state']==='WAITING','Last car seat assigned twice');
 check_travel(abs(strtotime($firstRow['offer_expires_at'].' UTC')-time()-86400)<8,'Proposal is not exactly 24 hours');
 $earlyNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$firstRow['registration_id'])),true)['email_preview'];
-$expiryLabel=wp_date('d/m/Y H:i',strtotime($firstRow['offer_expires_at'].' UTC'),wp_timezone());
-check_travel(str_contains($earlyNotice['testo'],'Risposta entro il '.$expiryLabel)&&str_contains($earlyNotice['html'],'<strong>'.$expiryLabel.'</strong>'),'Offer deadline missing or not emphasized');
+$expiryLabel=(new ReflectionMethod('MI_Travel','travel_date'))->invoke(null,strtotime($firstRow['offer_expires_at'].' UTC'));
+check_travel(str_contains($earlyNotice['testo'],'il passaggio entro il '.$expiryLabel)&&str_contains($earlyNotice['html'],'<strong>Può accettare o rifiutare il passaggio entro il '.$expiryLabel.'</strong>'),'Offer deadline missing or not emphasized');
 $greetedPerson=$wpdb->get_row($wpdb->prepare('SELECT first_name,last_name FROM wp_mi_participants WHERE id=%d',$firstRow['participant_id']));
 check_travel(str_starts_with($earlyNotice['testo'],'Buongiorno '.$greetedPerson['first_name'].' '.$greetedPerson['last_name'].','),'Proposal must begin with greeting without duplicate name prefix');
-check_travel(str_contains($earlyNotice['testo'],'Per l’evento Evento sintetico è stato offerto un passaggio con partenza da '.$firstRow['origin'].' il giorno '.wp_date('d/m/Y',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).' alle ore '.wp_date('H:i',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).'.'),'Proposal must describe event, departure day and time in full sentences');
-check_travel(str_contains($earlyNotice['testo'],"\n\nPer il passaggio è previsto un rimborso spese di €12,00 per persona, andata e ritorno, da versare direttamente al conducente.")&&str_contains($earlyNotice['testo'],"\n\nPer concordare i dettagli del viaggio, può contattare il referente della prenotazione:"),'Proposal must separate reimbursement and contact paragraphs');
+check_travel(str_contains($earlyNotice['testo'],'le proponiamo un passaggio per Evento sintetico, con partenza da '.$firstRow['origin'].', il '.wp_date('j F Y',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).' alle ore '.wp_date('H:i',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).'.'),'Proposal must describe event, departure day and time in full sentences');
+check_travel(str_contains($earlyNotice['testo'],"\n\nÈ previsto un rimborso spese di €12,00 a persona per l’intero viaggio di andata e ritorno, da versare direttamente al conducente.")&&str_contains($earlyNotice['testo'],"\n\nPer concordare i dettagli del viaggio, può contattare il referente della prenotazione:"),'Proposal must separate reimbursement and contact paragraphs');
 $counter=$wpdb->get_row('SELECT * FROM wp_mi_event_counters WHERE event_id=42');check_travel((int)$counter['confirmed_count']===3,'Travel pending must reserve event capacity');
 $token=travel_link_token($firstRow['participant_id']);
 $passengerNotices=$wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC",$firstRow['registration_id']);
@@ -718,8 +718,8 @@ $lateCar=create_travel_booking(array_replace($driverChoice,['departure'=>wp_date
 $latePassenger=create_travel_booking($needChoice,261,260);$lateOffer=travel_row($latePassenger);
 check_travel($lateOffer['state']==='OFFERED'&&abs(strtotime($lateOffer['offer_expires_at'].' UTC')-time()-43200)<8,'Last three days must generate a full 12-hour proposal even with less than 24 hours before deadline');
 $lateNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$lateOffer['registration_id'])),true)['email_preview'];
-$expiryLabel=wp_date('d/m/Y H:i',strtotime($lateOffer['offer_expires_at'].' UTC'),wp_timezone());
-check_travel(str_contains($lateNotice['testo'],'Risposta entro il '.$expiryLabel)&&str_contains($lateNotice['html'],'<strong>'.$expiryLabel.'</strong>'),'Offer deadline missing or not emphasized');
+$expiryLabel=(new ReflectionMethod('MI_Travel','travel_date'))->invoke(null,strtotime($lateOffer['offer_expires_at'].' UTC'));
+check_travel(str_contains($lateNotice['testo'],'il passaggio entro il '.$expiryLabel)&&str_contains($lateNotice['html'],'<strong>Può accettare o rifiutare il passaggio entro il '.$expiryLabel.'</strong>'),'Offer deadline missing or not emphasized');
 $savedExpiry=$lateOffer['offer_expires_at'];$GLOBALS['meta'][260]['_mi_event_starts_at']=wp_date('Y-m-d\TH:i',time()+5*86400);MI_Travel::tick(260);
 check_travel(travel_row($latePassenger)['offer_expires_at']===$savedExpiry,'Existing offer expiry changed after timing threshold change');
 $GLOBALS['meta'][260]['_mi_event_starts_at']=$event['event_starts_at'];$GLOBALS['meta'][260]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()+11*3600);
@@ -735,7 +735,7 @@ $expiredLate=travel_row($latePassenger);$nextLateRow=travel_row($nextLate);$thir
 check_travel($expiredLate['state']==='EXPIRED'&&$expiredLate['driver_id']===null&&$expiredLate['offer_expires_at']===null,'Unanswered 12-hour offer did not release its seat');
 check_travel($nextLateRow['state']==='OFFERED'&&$nextLateRow['driver_id']===travel_row($lateCar)['participant_id']&&abs(strtotime($nextLateRow['offer_expires_at'].' UTC')-time()-43200)<8,'Expired 12-hour seat was not proposed to next person for full 12 hours');
 check_travel($thirdLateRow['state']==='WAITING'&&$thirdLateRow['driver_id']===null,'Expired seat skipped FIFO or was proposed twice');
-$countNextNotice=fn()=>(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$nextLateRow['registration_id'],'%Risposta entro il%'));
+$countNextNotice=fn()=>(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$nextLateRow['registration_id'],'%il passaggio entro il%'));
 check_travel($countNextNotice()===1,'Next waiting person did not receive one 12-hour proposal email');
 MI_Travel::tick(260);
 check_travel(travel_row($nextLate)['offer_expires_at']===$nextLateRow['offer_expires_at']&&$countNextNotice()===1,'Repeated cron duplicated or extended next proposal');
@@ -913,7 +913,7 @@ $config=MI_Travel::config(270);
 $external=false;
 $args=[$testRow,$all,$config,&$external];
 ob_start();(new ReflectionMethod(MI_Travel::class,'render_summary'))->invokeArgs(null,$args);$html=ob_get_clean();
-check_travel($testRow['state']==='OFFERED' && !str_contains($html,'non è più disponibile') && str_contains($html,'Passaggio proposto'),'Renewed offer rendered as a lost ride');
+check_travel($testRow['state']==='OFFERED' && !str_contains($html,'non è più disponibile') && str_contains($html,'Accetta o rifiuta il passaggio entro il'),'Renewed offer rendered as a lost ride');
 echo "PASS secondo audit passaggi: sei regressioni su MariaDB.\n";
 
 function make_assigned_ride($eid,$idx,$passidx){

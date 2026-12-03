@@ -59,8 +59,8 @@ ob_start(static function ($html) {
     $case=getenv('MI_TRAVEL_PREVIEW_CASE');
     $expected=match($case) {
         'pause'=>['La lista riaprirà dal <strong>','La richiesta resta in lista.'],
-        'required'=>['<strong>Risposta entro il','partecipazione sarà annullata'],
-        'optional'=>['<strong>Risposta entro il','iscrizione resta attiva'],
+        'required'=>['<strong>Accetta o rifiuta il passaggio entro il','partecipazione all’evento sarà annullata'],
+        'optional'=>['<strong>Accetta o rifiuta il passaggio entro il','iscrizione all’evento resta attiva'],
         'loss-assigned'=>['Il passaggio assegnato non è più disponibile','<strong>entro'],
         'loss-offered'=>['La proposta di passaggio non è più disponibile','<strong>entro'],
         default=>[],

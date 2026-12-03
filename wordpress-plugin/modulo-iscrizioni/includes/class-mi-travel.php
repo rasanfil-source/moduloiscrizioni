@@ -423,7 +423,7 @@ class MI_Travel {
 	}
 	public static function url( $id ) { return add_query_arg( array( 'mi_travel' => (int) $id, 'travel_token' => self::token( $id ) ), home_url( '/' ) ); }
 	public static function pending_email( $event_id, array $participant_management = array(), $order_code = '', array $economic = array() ) {
-		$message = 'Il posto all’evento è riservato in attesa dei passaggi necessari per partecipare. Durante l’attesa non è richiesto alcun pagamento.';
+		$message = 'Il posto all’evento resta riservato in attesa della conferma del passaggio richiesto. Durante l’attesa non è richiesto alcun pagamento.';
 		if ( $order_code ) $message .= ' Prenotazione ' . sanitize_text_field( $order_code ) . '.';
 		if ( isset( $economic['total_cents'] ) ) $message .= ' Quota prevista per la prenotazione: ' . number_format( (int) $economic['total_cents'] / 100, 2, ',', '.' ) . ' €.';
 		$html = '<p>' . esc_html( $message ) . '</p>';
@@ -828,8 +828,9 @@ class MI_Travel {
 			if ( $deadline ) $message .= "\n\nTermine delle assegnazioni: " . wp_date( 'd/m/Y H:i', $deadline, wp_timezone() ) . '.';
 		}
 		if ( 'PENDING_PAYMENT' === $row['booking_status'] ) $message .= "\n\nPer il pagamento può consultare il riepilogo: " . MI_Portal::status_url( $row['registration_id'], $row['order_code'], $row['buyer_email'] );
-		if ( 'OFFERED' === $row['state'] ) $message = self::offer_message( $row, $people[$row['driver_id']] );
-		self::notify_locked( $row, 'OFFERED' === $row['state'] ? 'Passaggio disponibile' : $subject, $message );
+		$html = null;
+		if ( 'OFFERED' === $row['state'] ) list( $message, $html ) = self::offer_message( $row, $people[$row['driver_id']] );
+		self::notify_locked( $row, 'OFFERED' === $row['state'] ? 'Passaggio disponibile' : $subject, $message, array(), false, $html );
 		$text = html_entity_decode( strip_tags( $intro . "\n\n" . $outcome ), ENT_QUOTES, 'UTF-8' );
 		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, '', '<p>' . $intro . '</p><p>' . $outcome . '</p>', $text );
 		unset( $snapshot['evento']['titolo'] );
@@ -907,26 +908,40 @@ class MI_Travel {
 	protected static function describe( array $row ) {
 		return $row['origin'] . ' · ' . wp_date( 'd/m/Y H:i', strtotime( $row['departure_at'] . ' UTC' ), wp_timezone() ) . ( (int) $row['price_cents'] > 0 ? ' · €' . number_format( (int) $row['price_cents'] / 100, 2, ',', '.' ) . ' per persona, andata e ritorno, direttamente al conducente' : '' );
 	}
-	private static function offer_message( array $row, array $driver ) {
-		$departure = strtotime( $row['departure_at'] . ' UTC' );
-		$message = 'Buongiorno ' . trim( $row['first_name'] . ' ' . $row['last_name'] ) . ','
-			. "\n\nPer l’evento " . sanitize_text_field( get_the_title( $row['event_id'] ) ) . ' è stato offerto un passaggio con partenza da ' . $row['origin'] . ' il giorno ' . wp_date( 'd/m/Y', $departure, wp_timezone() ) . ' alle ore ' . wp_date( 'H:i', $departure, wp_timezone() ) . '.';
-		$message .= (int) $row['price_cents'] > 0
-			? "\n\nPer il passaggio è previsto un rimborso spese di €" . number_format( (int) $row['price_cents'] / 100, 2, ',', '.' ) . ' per persona, andata e ritorno, da versare direttamente al conducente.'
-			: "\n\nPer il passaggio non è previsto alcun rimborso spese.";
-		$contact = trim( self::driver_contact_text( $driver ) );
-		if ( $contact ) $message .= "\n\n" . $contact;
-		$expires = strtotime( $row['offer_expires_at'] . ' UTC' );
-		$message .= "\n\nRisposta entro il " . wp_date( 'd/m/Y H:i', $expires, wp_timezone() ) . '. Può accettare o rifiutare nella pagina Gestione degli spostamenti. Senza risposta, alla scadenza il posto in auto torna disponibile.';
-		$config = self::config( $row['event_id'] );
-		$message .= "\n\n" . self::participation_outcome( $row, self::local_timestamp( $config['deadline'] ) );
-		return $message;
+	private static function travel_date( $timestamp ) {
+		return wp_date( 'j F Y', $timestamp, wp_timezone() ) . ' alle ore ' . wp_date( 'H:i', $timestamp, wp_timezone() );
 	}
-	private static function participation_outcome( array $row, $deadline ) {
-		$term = $deadline ? ' (' . wp_date( 'd/m/Y H:i', $deadline, wp_timezone() ) . ')' : '';
-		return ! empty( $row['required_ride'] )
-			? 'Il passaggio è necessario. Se al termine delle assegnazioni' . $term . ' manca ancora un posto assegnato, la partecipazione sarà annullata.'
-			: 'Il passaggio è facoltativo. Se al termine delle assegnazioni' . $term . ' manca un posto assegnato, l’iscrizione resta attiva e il viaggio sarà autonomo.';
+	private static function offer_message( array $row, array $driver ) {
+		$departure = self::travel_date( strtotime( $row['departure_at'] . ' UTC' ) );
+		$expires = self::travel_date( strtotime( $row['offer_expires_at'] . ' UTC' ) );
+		$html = '<p>Buongiorno ' . esc_html( trim( $row['first_name'] . ' ' . $row['last_name'] ) ) . ',</p>'
+			. '<p>le proponiamo un passaggio per <strong>' . esc_html( get_the_title( $row['event_id'] ) ) . '</strong>, con partenza da <strong>' . esc_html( $row['origin'] . ', il ' . $departure ) . '</strong>.</p>'
+			. '<p>' . self::ride_reimbursement_html( $row['price_cents'] ) . '</p>';
+		$contacts = array();
+		$email = sanitize_email( $driver['buyer_email'] ?? '' );
+		if ( $email ) $contacts[] = '<strong>Email:</strong> <a href="' . esc_url( 'mailto:' . $email ) . '">' . esc_html( $email ) . '</a>';
+		if ( ! empty( $driver['buyer_phone'] ) ) $contacts[] = '<strong>Telefono:</strong> ' . esc_html( $driver['buyer_phone'] );
+		if ( $contacts ) $html .= '<p>Per concordare i dettagli del viaggio, può contattare il referente della prenotazione:<br>' . implode( '<br>', $contacts ) . '</p>';
+		$html .= '<p><strong>Può accettare o rifiutare il passaggio entro il ' . esc_html( $expires ) . '</strong>, dalla pagina <strong>Gestione degli spostamenti</strong>. Il posto in auto è riservato per lei fino a quella scadenza. Se non risponde, tornerà disponibile.</p>';
+		$config = self::config( $row['event_id'] );
+		$html .= self::participation_outcome( $row, self::local_timestamp( $config['deadline'] ), false );
+		$text = trim( html_entity_decode( strip_tags( str_replace( array( '</p>', '<br>' ), array( "\n\n", "\n" ), $html ) ), ENT_QUOTES, 'UTF-8' ) );
+		return array( $text, $html );
+	}
+	private static function participation_outcome( array $row, $deadline, $personal ) {
+		if ( ! empty( $row['required_ride'] ) ) {
+			$intro = $personal
+				? 'Hai indicato che il passaggio è necessario per partecipare. <strong>Il tuo posto all’evento resta riservato in attesa della conferma del passaggio.</strong>'
+				: 'Poiché ha indicato che il passaggio è necessario per partecipare, <strong>il suo posto all’evento resta riservato in attesa della conferma del passaggio</strong>.';
+			$outcome = $personal ? 'la tua partecipazione all’evento sarà annullata' : 'la sua partecipazione all’evento sarà annullata';
+		} else {
+			$intro = $personal
+				? 'Hai indicato di poter partecipare anche senza un passaggio. <strong>La tua iscrizione all’evento resta attiva.</strong>'
+				: 'Poiché ha indicato di poter partecipare anche senza un passaggio, <strong>la sua iscrizione all’evento resta attiva</strong>.';
+			$outcome = $personal ? 'dovrai raggiungere il luogo dell’evento con mezzi propri' : 'dovrà raggiungere il luogo dell’evento con mezzi propri';
+		}
+		$when = $deadline ? 'entro il <strong>' . esc_html( self::travel_date( $deadline ) ) . '</strong>, termine delle assegnazioni,' : 'al termine delle assegnazioni';
+		return '<p>' . $intro . '</p><p>Se ' . $when . ( $personal ? ' non avrai' : ' non avrà' ) . ' un passaggio confermato, <strong>' . $outcome . '</strong>.</p>';
 	}
 	private static function ride_reimbursement_html( $cents ) {
 		return (int) $cents > 0
@@ -1140,7 +1155,8 @@ class MI_Travel {
 				self::queue_replacement_offer( $notifications, $row, $driver, $lost_rides[$row['participant_id']]['assigned'] );
 				unset( $lost_rides[$row['participant_id']] );
 			} elseif ( (int) $row['registration_id'] !== (int) $confirmation_booking && ( ! $request_notice || (int) $row['participant_id'] !== (int) $requester ) ) {
-				self::queue_update( $notifications, $row, 'Passaggio disponibile', self::offer_message( $row, $driver ) );
+				list( $message, $html ) = self::offer_message( $row, $driver );
+				self::queue_update( $notifications, $row, 'Passaggio disponibile', $message, $html );
 			}
 			self::audit_locked( $row, 'TRAVEL_OFFERED' );
 			$id = $driver['participant_id'];
@@ -1683,12 +1699,12 @@ class MI_Travel {
 		$assigned = array();
 		echo '<section class="travel-summary" aria-label="Riepilogo del trasferimento"><h2>' . esc_html( $heading ) . '</h2>';
 		if ( $show_booking && ! in_array( $row['booking_status'], array( 'CONFIRMED', 'TRAVEL_PENDING' ), true ) ) echo '<p><strong>Iscrizione: ' . esc_html( array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Pagamento atteso', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'CANCELLED' => 'Annullata', 'EXPIRED' => 'Scaduta', 'WAITLISTED' => 'In lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto' )[$row['booking_status']] ?? $row['booking_status'] ) . '</strong></p>';
-		if ( 'DRIVER' !== $row['mode'] && trim( $config['instructions'] ) !== '' ) echo '<p>' . nl2br( esc_html( $config['instructions'] ) ) . '</p>';
+		if ( 'OFFERED' !== $row['state'] && 'DRIVER' !== $row['mode'] && trim( $config['instructions'] ) !== '' ) echo '<p>' . nl2br( esc_html( $config['instructions'] ) ) . '</p>';
 		if ( ! $deadline_passed && in_array( $row['state'], array( 'WAITING', 'DECLINED', 'EXPIRED' ), true ) ) {
 			$now = time();
 			$start = self::local_timestamp( (string) get_post_meta( $row['event_id'], '_mi_event_starts_at', true ) );
 			list( $cutoff, $reopens, $last ) = self::offer_windows( $deadline, $start, $now );
-			if ( ! $decision_deadline && self::admitted( $row ) ) echo self::notice_paragraphs( self::participation_outcome( $row, $deadline ) );
+			if ( ! $decision_deadline && self::admitted( $row ) ) echo self::participation_outcome( $row, $deadline, $show_booking );
 			if ( $now >= $cutoff && $reopens && ! $decision_deadline ) {
 				echo '<p>La lista riaprirà dal <strong>' . esc_html( wp_date( 'd/m/Y H:i', $reopens, wp_timezone() ) ) . '</strong> fino al <strong>' . esc_html( wp_date( 'd/m/Y H:i', $last, wp_timezone() ) ) . '</strong>. ' . ( 'WAITING' === $row['state'] ? 'La richiesta resta in lista.' : 'Durante questo intervallo sarà possibile rientrare in lista.' ) . '</p>';
 			} elseif ( $now >= $cutoff && 'WAITING' === $row['state'] && ! $decision_deadline ) {
@@ -1696,23 +1712,29 @@ class MI_Travel {
 			}
 		}
 		if ( 'DRIVER' === $row['mode'] && ! $deadline_passed && $deadline - time() < self::event_offer_window_for( $row['event_id'] ) ) echo '<p>Al momento è possibile ridurre o ritirare i posti. Per aumentarli occorre una finestra completa di risposta.</p>';
-		if ( 'WAITING' === $row['state'] && false !== $decision_deadline && $decision_deadline > time() ) echo '<p>' . esc_html( self::lost_ride_subject( self::previous_lost_ride_state( $row ) ) ) . '. Puoi organizzarti autonomamente o annullare la partecipazione <strong>entro ' . esc_html( wp_date( 'd/m/Y H:i', $decision_deadline, wp_timezone() ) ) . '</strong>. ' . ( $row['required_ride'] ? 'Se non scegli, la partecipazione sarà annullata automaticamente perché avevi indicato che potevi partecipare solo con un passaggio.' : 'Se non scegli, parteciperai organizzandoti autonomamente.' ) . '</p>';
+		if ( 'WAITING' === $row['state'] && false !== $decision_deadline && $decision_deadline > time() ) echo '<p>' . esc_html( self::lost_ride_subject( self::previous_lost_ride_state( $row ) ) ) . '. Puoi organizzarti autonomamente o annullare la partecipazione <strong>entro ' . esc_html( wp_date( 'd/m/Y H:i', $decision_deadline, wp_timezone() ) ) . '</strong>. ' . ( $row['required_ride'] ? 'Se non scegli, la partecipazione sarà annullata automaticamente perché avevi indicato che potevi partecipare solo con un passaggio.' : 'Se non scegli, la tua iscrizione resta attiva e dovrai raggiungere il luogo dell’evento con mezzi propri.' ) . '</p>';
 		elseif ( false !== $decision_deadline && $decision_deadline <= time() && ! empty( $row['required_ride'] ) && 'WAITING' === $row['state'] ) echo '<p>Il termine per scegliere è trascorso; la cancellazione automatica della partecipazione è in elaborazione. Puoi ancora annullare la partecipazione da questa pagina.</p>';
 		$labels = array( 'WAITING' => 'In lista d’attesa per un passaggio', 'OFFERED' => 'Passaggio proposto: rispondi entro la scadenza indicata', 'ASSIGNED' => 'Passaggio assegnato', 'DECLINED' => 'Proposta rifiutata', 'EXPIRED' => 'Proposta scaduta', 'CLOSED' => 'Passaggio chiuso', 'NONE' => 'Viaggio autonomo' );
 		$companion_driver = empty( $row['companion_of'] ) ? null : ( array_column( $rows, null, 'participant_id' )[$row['companion_of']] ?? null );
 		if ( $companion_driver && self::admitted( $row ) && self::crew_driver( $companion_driver ) ) {
 			$driver_name = trim( $companion_driver['first_name'] . ' ' . $companion_driver['last_name'] );
 			echo '<p><strong>In auto con ' . esc_html( $driver_name ) . '</strong></p>';
-		} elseif ( 'DRIVER' !== $row['mode'] ) {
+		} elseif ( 'OFFERED' !== $row['state'] && 'DRIVER' !== $row['mode'] && ! ( 'WAITING' === $row['state'] && $decision_deadline ) ) {
 			echo '<p><strong>' . esc_html( $labels[$row['state']] ?? $row['state'] ) . '</strong></p>';
 		}
-		if ( $show_booking && 'TRAVEL_PENDING' === $row['booking_status'] ) echo '<p>Il posto all’evento è riservato in attesa dei passaggi necessari.</p>';
+		if ( $show_booking && 'TRAVEL_PENDING' === $row['booking_status'] && ( ! $row['required_ride'] || 'ASSIGNED' === $row['state'] ) ) echo '<p>La prenotazione resta in attesa della conferma di un passaggio per chi ne ha bisogno.</p>';
 		if ( in_array( $row['booking_status'], array( 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) ) echo '<p>Occorre prima completare l’ammissione all’evento; i passaggi saranno cercati successivamente.</p>';
 		if ( in_array( $row['state'], array( 'ASSIGNED', 'OFFERED' ), true ) ) {
-			echo '<p>' . esc_html( self::describe( $row ) ) . '</p>';
+			if ( 'ASSIGNED' === $row['state'] ) echo '<p>' . esc_html( self::describe( $row ) ) . '</p>';
 			if ( 'OFFERED' === $row['state'] ) {
-				echo '<p><strong>Risposta entro il ' . esc_html( wp_date( 'd/m/Y H:i', strtotime( $row['offer_expires_at'] . ' UTC' ), wp_timezone() ) ) . '</strong>. Senza risposta il posto in auto torna disponibile.</p>';
-				if ( ! $deadline_passed && ! $decision_deadline ) echo self::notice_paragraphs( self::participation_outcome( $row, $deadline ) );
+				$departure = strtotime( $row['departure_at'] . ' UTC' );
+				echo '<p><strong>Ritrovo:</strong> ' . esc_html( $row['origin'] ) . '.';
+				if ( trim( $config['instructions'] ) !== '' ) echo '<br>' . nl2br( esc_html( trim( $config['instructions'] ) ) );
+				echo '<br><strong>Partenza:</strong> ' . esc_html( wp_date( 'j F Y', $departure, wp_timezone() ) . ', ore ' . wp_date( 'H:i', $departure, wp_timezone() ) ) . '.';
+				echo '<br><strong>Rimborso spese:</strong> ' . ( (int) $row['price_cents'] > 0 ? '€' . number_format( $row['price_cents'] / 100, 2, ',', '.' ) . ' a persona per l’intero viaggio di andata e ritorno, da versare direttamente al conducente.' : 'Non è previsto alcun rimborso.' ) . '</p>';
+				$decision = $show_booking ? 'Accetta o rifiuta il passaggio entro il ' : 'Può accettare o rifiutare il passaggio entro il ';
+				echo '<p><strong>' . $decision . esc_html( self::travel_date( strtotime( $row['offer_expires_at'] . ' UTC' ) ) ) . '.</strong></p><p>' . ( $show_booking ? 'Il posto in auto è riservato per te fino a quella scadenza. Se non rispondi, tornerà disponibile.' : 'Il posto in auto è riservato per lei fino a quella scadenza. Se non risponde, tornerà disponibile.' ) . '</p>';
+				if ( ! $deadline_passed && ! $decision_deadline ) echo self::participation_outcome( $row, $deadline, $show_booking );
 			}
 			if ( 'ASSIGNED' === $row['state'] ) {
 				$driver = array_column( $rows, null, 'participant_id' )[$row['driver_id']] ?? null;
@@ -1886,15 +1908,15 @@ class MI_Travel {
 		$has_external_passages = false;
 		$withdrawal_warning = 'Verranno revocati anche i passaggi confermati e le proposte in attesa. Le persone interessate saranno avvisate.';
 		$name = trim( $row['first_name'] . ' ' . $row['last_name'] );
-		$title_intro = $name . ',';
-		$title = ( self::admitted( $row ) ? 'partecipi a: ' : 'la tua partecipazione a: ' ) . get_the_title( $event_id );
+		$title_intro = $name;
+		$title = 'Il tuo trasferimento per ' . get_the_title( $event_id );
 		if ( 'DRIVER' === $row['mode'] && self::admitted( $row ) ) $title .= ', vai in auto e hai offerto ' . (int) $row['seats'] . ( 1 === (int) $row['seats'] ? ' passaggio' : ' passaggi' );
 		echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . esc_html( $title_intro . ' ' . $title ) . '</title><style>';
 		readfile( __DIR__ . '/../assets/travel-page.css' );
-		echo '</style></head><body><main class="mi-travel-page"><header><p class="eyebrow">Il tuo trasferimento</p><h1>' . esc_html( $title_intro ) . '<br><span class="travel-title-detail">' . esc_html( $title ) . '</span></h1></header>';
+		echo '</style></head><body><main class="mi-travel-page"><header><h1>' . esc_html( $title_intro ) . '<br><span class="travel-title-detail">' . esc_html( $title ) . '</span></h1></header>';
 
 		if ( $message ) echo '<p role="status">' . esc_html( $message ) . '</p>';
-		self::render_summary( $row, $rows, $config, $has_external_passages );
+		self::render_summary( $row, $rows, $config, $has_external_passages, true, 'OFFERED' === $row['state'] ? 'Proposta di passaggio' : 'Riepilogo del viaggio' );
 		$start = self::local_timestamp( (string) get_post_meta( $event_id, '_mi_event_starts_at', true ) );
 		$started = $start && $start <= time();
 		$mode_form_html = ! $started ? self::mode_form( $row, $config, true, self::available_rides( $rows ), $rows ) : '';
@@ -1920,7 +1942,7 @@ class MI_Travel {
 			}
 			echo '<form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
 			echo '<input type="hidden" name="driver_id" value="' . esc_attr( $row['driver_id'] ) . '"><input type="hidden" name="offer_revision" value="' . (int) ( $row['offer_revision'] ?? 0 ) . '"><input type="hidden" name="offer_expires_at" value="' . esc_attr( $row['offer_expires_at'] ) . '">';
-			if ( $offer_open ) echo '<button name="travel_action" value="accept">Accetta il passaggio</button><button name="travel_action" value="decline">Rifiuta</button>';
+			if ( $offer_open ) echo '<button name="travel_action" value="accept">Accetta il passaggio</button><button name="travel_action" value="decline">Rifiuta il passaggio</button>';
 			if ( $mode_form_after_decision ) {
 				echo '</form>' . $mode_form_html;
 				echo '<form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
@@ -1958,7 +1980,7 @@ class MI_Travel {
 					echo '<label>Per te e gli accompagnatori indicati sopra, il passaggio è:<select name="fallback"><option value="">Scegli una risposta</option><option value="REQUIRED">Necessario: chi non trova posto entro la scadenza non potrà partecipare</option><option value="ANYWAY">Facoltativo: le iscrizioni restano attive anche senza passaggio</option></select></label><button name="travel_action" value="withdraw_request" formnovalidate>Ritira l’offerta e avvia la ricerca</button></details>';
 				}
 			}
-			echo '<hr><p>Il pulsante qui sotto consente di annullare la partecipazione all’evento. La segreteria sarà avvisata automaticamente.';
+			echo '<hr><p>Se vuoi annullare la tua partecipazione all’evento, usa il pulsante qui sotto. La segreteria sarà avvisata automaticamente.';
 			if ( $collects_payments ) echo ' Eventuali importi già versati richiedono una verifica separata.';
 			echo '</p>';
 			if ( $has_external_passages && ! self::departed( $row ) ) echo '<p>' . esc_html( $withdrawal_warning ) . '</p>';
