@@ -47,8 +47,8 @@ class MI_Modello_Email {
     const EMAIL_SEGRETERIA = 'sender@example.invalid';
     const NOME_SEGRETERIA = 'Synthetic sender';
     static function ripara_istantanea_codifica($v) { return $v; }
-    static function componi_html($v, $code) { return $v['html']; }
-    static function componi_testo($v) { return $v['testo']; }
+    static function componi_html($v, $code) { return isset($GLOBALS['auditHtmlRenderer']) ? $GLOBALS['auditHtmlRenderer']($v) : $v['html']; }
+    static function componi_testo($v) { return isset($GLOBALS['auditTextRenderer']) ? $GLOBALS['auditTextRenderer']($v) : $v['testo']; }
     static function pulsante_email($label, $url) { return '<a href="'.htmlspecialchars($url).'">'.htmlspecialchars($label).'</a>'; }
 }
 class MI_Workspace_Client {
