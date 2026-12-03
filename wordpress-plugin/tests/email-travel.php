@@ -62,7 +62,7 @@ expect(MI_Travel::confirmation_email($base, $event, 9) === $base, 'Sezione vuota
 $wpdb->last_error = 'errore sintetico';
 try { MI_Travel::confirmation_email($base, $event, 9); expect(false, 'Errore database ignorato'); } catch (RuntimeException $e) {}
 foreach ([
-    'Conserva questa email: contiene i riferimenti utili per la sua iscrizione.',
+    'Conserva questa email: contiene i riferimenti utili per la tua iscrizione.',
     'Riferimenti dell’iscrizione: questa email contiene i riferimenti utili per l’iscrizione.',
 ] as $legacy) {
     $saved = ['html' => '<p>Nota personalizzata.</p><p><strong>' . strstr($legacy, ':', true) . ':</strong>' . substr(strstr($legacy, ':'), 1) . '</p>', 'text' => "Nota personalizzata.\n\n" . $legacy];
