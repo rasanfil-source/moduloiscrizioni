@@ -24,10 +24,25 @@ foreach([[],[['participant_id'=>1,'name'=>'Ada Esempio'],['participant_id'=>2,'n
  }
  expect(!str_contains($snapshot['html'],'<a '),'Inline duplicate remains');
 }
-echo "PASS: single and multiple travel notifications keep one link per person in HTML and text.\n";
+if (!in_array('--render-offer',$argv,true)) echo "PASS: single and multiple travel notifications keep one link per person in HTML and text.\n";
 $passenger = ['participant_id'=>1, 'registration_id'=>9, 'event_id'=>42, 'buyer_email'=>'demo@example.invalid',
  'first_name'=>'Ada', 'last_name'=>'Esempio', 'origin'=>'Piazza A & B', 'departure_at'=>'2026-12-05 06:30:00',
  'offer_expires_at'=>gmdate('Y-m-d H:i:s',time()+12*3600), 'required_ride'=>1, 'price_cents'=>1000];
+$GLOBALS['email_meta'][42]['_mi_travel'] = ['enabled'=>true,'deadline'=>'2030-12-20T12:00'];
+foreach ([1,0] as $required) {
+ $passenger['required_ride']=$required;
+ $offer=(new ReflectionMethod('MI_Travel','offer_message'))->invoke(null,$passenger,['buyer_email'=>'auto@example.invalid']);
+ $notify->invoke(null,$passenger,'Passaggio disponibile',$offer);
+ $notice=json_decode($wpdb->saved['payload_json'],true)['email_preview'];
+ $expiry=wp_date('d/m/Y H:i',strtotime($passenger['offer_expires_at'].' UTC'),wp_timezone());
+ foreach (['html','testo'] as $format) {
+  $plain=strip_tags($notice[$format]);
+  expect(str_contains($plain,'Risposta entro il '.$expiry) && str_contains($plain,'termine delle assegnazioni (20/12/2030 12:00)'),'Scadenze della proposta incomplete');
+  expect(str_contains($plain,$required?'partecipazione sarà annullata':'iscrizione resta attiva'),'Esito della partecipazione errato');
+ }
+ expect(str_contains($notice['html'],'<strong>'.$expiry.'</strong>') && str_contains($notice['html'],'<strong>20/12/2030 12:00</strong>'),'Scadenze senza evidenza');
+ if (in_array('--render-offer',$argv,true) && $required) { echo MI_Modello_Email::componi_html($notice); exit; }
+}
 $replacement = new ReflectionMethod('MI_Travel','queue_replacement_offer');
 $reserved = 'La sua partecipazione all’evento resta riservata in attesa della sua decisione sul nuovo passaggio.';
 $suspended = 'La sua partecipazione all’evento resta riservata e il pagamento rimane sospeso in attesa della sua decisione sul nuovo passaggio.';
@@ -52,7 +67,7 @@ $replacement->invokeArgs(null,[&$queue,$passenger,['buyer_email'=>'auto@example.
 $snapshot=json_decode($wpdb->saved['payload_json'],true)['email_preview'];
 foreach (['html','testo'] as $format) {
  $body=html_entity_decode(strip_tags($snapshot[$format]),ENT_QUOTES,'UTF-8');
- foreach (['Buongiorno Ada Esempio,','le era stato assegnato','un altro passaggio per lei','Piazza A & B','alle ore 07:30','€10,00','auto@example.invalid','Ha 12 ore per accettare o rifiutare questo nuovo passaggio, entro il ','Il posto nella nuova auto è riservato per lei fino a quella scadenza.',$closing] as $expected)
+ foreach (['Buongiorno Ada Esempio,','le era stato assegnato','un altro passaggio per lei','Piazza A & B','alle ore 07:30','€10,00','auto@example.invalid','Risposta entro il ','Il posto nella nuova auto è riservato per lei fino a quella scadenza.',$closing] as $expected)
   expect(str_contains($body,$expected),'Proposta sostitutiva incompleta: '.$expected);
  expect(!str_contains($body,'cerchiamo'),'Ricerca annunciata dopo la proposta sostitutiva');
  expect(str_contains($body,'pagamento') === in_array($closing, [$suspended, $active_paid], true),'Indicazione sul pagamento incoerente con evento o passaggio');
@@ -74,6 +89,11 @@ foreach ([null, '2026-12-03 04:30:00'] as $deadline) {
 }
 }
 
+foreach ([true, false] as $assigned) {
+ (new ReflectionMethod('MI_Travel','flush_updates'))->invoke(null,[],[['row'=>$passenger,'assigned'=>$assigned]]);
+ $loss=json_decode($wpdb->saved['payload_json'],true)['email_preview'];
+ expect($loss['oggetto']===($assigned?'Il passaggio assegnato non è più disponibile':'La proposta di passaggio non è più disponibile'),'Oggetto incoerente con lo stato precedente');
+}
 $members = [
  ['participant_id'=>11,'first_name'=>'Ada','last_name'=>'Esempio','origin'=>'Parrocchia Sant’Eugenio','departure_at'=>'2026-12-05 06:30:00','seats'=>0],
  ['participant_id'=>12,'first_name'=>'Bruno','last_name'=>'Rossi'],
