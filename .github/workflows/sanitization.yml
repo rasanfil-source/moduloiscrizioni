@@ -141,6 +141,10 @@ jobs:
         run: |
           php wordpress-plugin/tests/travel.php
           php wordpress-plugin/tests/travel-page-preview.php > /dev/null
+          php wordpress-plugin/tests/travel-notification-links.php
+          for sample in required optional pause loss-assigned loss-offered; do
+            MI_TRAVEL_PREVIEW_CASE="$sample" php wordpress-plugin/tests/travel-page-preview.php > /dev/null
+          done
 
   sanitization:
     runs-on: ubuntu-latest
