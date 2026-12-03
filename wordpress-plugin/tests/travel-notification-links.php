@@ -68,7 +68,7 @@ $replacement->invokeArgs(null,[&$queue,$passenger,['buyer_email'=>'auto@example.
 $snapshot=json_decode($wpdb->saved['payload_json'],true)['email_preview'];
 foreach (['html','testo'] as $format) {
  $body=html_entity_decode(strip_tags($snapshot[$format]),ENT_QUOTES,'UTF-8');
- foreach (['Buongiorno Ada Esempio,','le era stato assegnato','un altro passaggio per lei','Piazza A & B','alle ore 07:30','€10,00','auto@example.invalid','Risposta entro il ','Il posto nella nuova auto è riservato per lei fino a quella scadenza.',$closing] as $expected)
+ foreach (['Buongiorno Ada Esempio,','che aveva accettato','un altro passaggio per lei','Piazza A & B','alle ore 07:30','€10,00','auto@example.invalid','Risposta entro il ','Il posto nella nuova auto è riservato per lei fino a quella scadenza.',$closing] as $expected)
   expect(str_contains($body,$expected),'Proposta sostitutiva incompleta: '.$expected);
  expect(!str_contains($body,'cerchiamo'),'Ricerca annunciata dopo la proposta sostitutiva');
  expect(str_contains($body,'pagamento') === in_array($closing, [$suspended, $active_paid], true),'Indicazione sul pagamento incoerente con evento o passaggio');
@@ -83,7 +83,7 @@ foreach ([null, '2026-12-03 04:30:00'] as $deadline) {
   expect(str_contains($body,'pagamento')===in_array($closing,[$active_paid,$suspended],true),'Pagamento errato dopo la perdita del passaggio');
   expect(str_contains($body,'Continueremo a cercare')===($deadline===null),'Ricerca annunciata nel momento sbagliato');
   if ($deadline) {
-   expect(str_contains($body,'alle ore 05:30') && str_contains($body,'Se non sceglie entro la scadenza'), 'Termine o conseguenza assente');
+   expect(str_contains($body,'alle ore 05:30') && str_contains($body,$required?'se non ci comunica':'Se non comunica'), 'Termine o conseguenza assente');
    expect(str_contains($body,$required?'sarà annullata automaticamente':'dovrà raggiungere l’evento con mezzi propri'),'Conseguenza errata per il passeggero');
   }
  }
@@ -93,7 +93,7 @@ foreach ([null, '2026-12-03 04:30:00'] as $deadline) {
 foreach ([true, false] as $assigned) {
  (new ReflectionMethod('MI_Travel','flush_updates'))->invoke(null,[],[['row'=>$passenger,'assigned'=>$assigned]]);
  $loss=json_decode($wpdb->saved['payload_json'],true)['email_preview'];
- expect($loss['oggetto']===($assigned?'Il passaggio assegnato non è più disponibile':'La proposta di passaggio non è più disponibile'),'Oggetto incoerente con lo stato precedente');
+ expect($loss['oggetto']===($assigned?'Il passaggio confermato non è più disponibile':'Il passaggio proposto non è più disponibile'),'Oggetto incoerente con lo stato precedente');
 }
 $members = [
  ['participant_id'=>11,'first_name'=>'Ada','last_name'=>'Esempio','origin'=>'Parrocchia Sant’Eugenio','departure_at'=>'2026-12-05 06:30:00','seats'=>0],
@@ -112,5 +112,5 @@ foreach ([MI_Modello_Email::componi_html($group),MI_Modello_Email::componi_testo
  $visible = html_entity_decode(strip_tags($body),ENT_QUOTES,'UTF-8');
  foreach (['Buongiorno Ada Esempio,','abbiamo registrato l’iscrizione a Gita dimostrativa per 3 persone','Destinazione: Santuario','Trasferimento: in auto con Ada Esempio','07:30 in punto','Per annullare una singola partecipazione:'] as $phrase) expect(str_contains($visible,$phrase),'Conferma comune incompleta: '.$phrase);
  expect(substr_count($body,'mi_travel=11')===1 && substr_count($visible,'07:30')===1 && !str_contains($visible,'3 partecipanti — Iscrizione'),'Riepilogo comune duplicato');
- foreach ($management as $item) expect(substr_count($body,$item['url'])===1 && str_contains($visible,'Annulla l’iscrizione di '.$item['name']),'Annullamento individuale errato');
+ foreach ($management as $item) expect(substr_count($body,$item['url'])===1 && str_contains($visible,'Annulli l’iscrizione di '.$item['name']),'Annullamento individuale errato');
 }

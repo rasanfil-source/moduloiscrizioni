@@ -82,7 +82,7 @@ final class MI_Travel_Crews extends MI_Travel {
 				return array( 'saved' => true, 'replayed' => true, 'message' => 'Questo salvataggio era già stato registrato. Nessuna email duplicata.' );
 			}
 			$rows = self::rows( $event_id, true );
-			if ( ! hash_equals( self::crews_version( $event_id, $rows ), $version ) ) throw new InvalidArgumentException( 'Gli equipaggi sono cambiati. Aggiorna i dati e ricontrolla la bozza prima di salvare.' );
+			if ( ! hash_equals( self::crews_version( $event_id, $rows ), $version ) ) throw new InvalidArgumentException( 'Gli equipaggi sono cambiati. Aggiorni i dati e ricontrolli la bozza prima di salvare.' );
 			if ( ! self::crews_event_open( $event_id ) ) throw new InvalidArgumentException( 'Le modifiche agli equipaggi non sono disponibili per questo evento.' );
 			$by_id = array_column( $rows, null, 'participant_id' ); $occupied = self::seat_counts( $rows ); $plan = array();
 			$automatic_matching_open = self::accepting_requests( $event_id );
@@ -91,7 +91,7 @@ final class MI_Travel_Crews extends MI_Travel {
 			$previous_seats = array();
 			foreach ( $increases as $driver_id => $new_seats ) {
 				$driver = $by_id[$driver_id] ?? null;
-				if ( ! $driver || ! self::crews_departure_open( $driver ) || self::booking_expired( $driver ) || $new_seats <= (int) $driver['seats'] || $new_seats > 8 || $new_seats < (int) ( $occupied[$driver_id] ?? 0 ) ) throw new InvalidArgumentException( 'L’aumento dei posti non è più disponibile. Aggiorna gli equipaggi.' );
+				if ( ! $driver || ! self::crews_departure_open( $driver ) || self::booking_expired( $driver ) || $new_seats <= (int) $driver['seats'] || $new_seats > 8 || $new_seats < (int) ( $occupied[$driver_id] ?? 0 ) ) throw new InvalidArgumentException( 'L’aumento dei posti non è più disponibile. Aggiorni gli equipaggi.' );
 				$previous_seats[$driver_id] = (int) $driver['seats'];
 			}
 			foreach ( $normalized as $id => $move ) {
@@ -102,14 +102,14 @@ final class MI_Travel_Crews extends MI_Travel {
 				$driver_matches = $row && ( (int) $row['driver_id'] === $move['from_driver'] || ( $expired_offer && 0 === $move['from_driver'] ) );
 				if ( ! $row || ( ! $from && ! $independent && ! $needs_reoffer ) || ! $to || ! self::admitted( $row ) || self::booking_expired( $row ) || ( ! $independent && 'NEED' !== $row['mode'] ) || ! empty( $row['companion_of'] ) || ! $driver_matches || ( ! $independent && ! $needs_reoffer && ! in_array( $row['state'], array( 'ASSIGNED','OFFERED' ), true ) ) ) throw new InvalidArgumentException( 'Un partecipante non può essere spostato dalla posizione indicata.' );
 				if ( ( $from && ! self::crews_departure_open( $from ) ) || ! self::crews_departure_open( $to ) || self::booking_expired( $to ) ) throw new InvalidArgumentException( 'Una delle auto non è disponibile o è già partita.' );
-				if ( 'OFFERED' === $row['state'] && strtotime( $row['offer_expires_at'] . ' UTC' ) <= time() && ! $needs_reoffer ) throw new InvalidArgumentException( 'Una proposta è scaduta. Aggiorna gli equipaggi.' );
+				if ( 'OFFERED' === $row['state'] && strtotime( $row['offer_expires_at'] . ' UTC' ) <= time() && ! $needs_reoffer ) throw new InvalidArgumentException( 'Una proposta è scaduta. Aggiorni gli equipaggi.' );
 				if ( $move['from_driver'] === $move['to_driver'] ) continue;
 				if ( $from ) --$occupied[$move['from_driver']]; $occupied[$move['to_driver']] = ( $occupied[$move['to_driver']] ?? 0 ) + 1;
 				$previous_driver = $expired_offer && ! $from ? ( $by_id[(int) $row['driver_id']] ?? null ) : null;
 				$plan[] = array( $row, $from, $to, $previous_driver, $expired_offer && ! $from );
 			}
 			foreach ( $increases as $id => $new_seats ) $by_id[$id]['seats'] = $new_seats;
-			foreach ( $occupied as $id => $count ) if ( $count > (int) $by_id[$id]['seats'] ) throw new InvalidArgumentException( 'L’assetto finale supera i posti offerti da un’auto. Completa lo scambio o scegli un’altra auto.' );
+			foreach ( $occupied as $id => $count ) if ( $count > (int) $by_id[$id]['seats'] ) throw new InvalidArgumentException( 'L’assetto finale supera i posti offerti da un’auto. Completi lo scambio o scelga un’altra auto.' );
 			$notices = array(); $affected = array();
 			foreach ( $increases as $id => $new_seats ) {
 				$driver = $by_id[$id];

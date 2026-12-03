@@ -409,14 +409,13 @@
         if (travel?.mode) {
           const detail = document.createElement('p');
           const offeredSeats = Number(travel.seats) || 0;
-          const pluralBooking = totalQuantity() > 1;
           const assignedRides = Array.isArray(travel.assignments) ? travel.assignments.reduce((sum, ride) => sum + (Number(ride.seats) || 0), 0) : (travel.driver_id ? 1 : 0);
           const assignedPeople = Math.min(totalQuantity(), assignedRides);
           const allHaveRide = assignedPeople >= totalQuantity();
           const needSummary = isWaitlistSelection() ? 'Richiesta di passaggio da valutare dopo l’ammissione all’evento; nessun posto auto riservato' : allHaveRide ? 'Passaggio selezionato per ' + assignedPeople + (assignedPeople === 1 ? ' persona' : ' persone') : (assignedPeople > 0 ? 'Passaggio selezionato per ' + assignedPeople + ' su ' + totalQuantity() + ' persone; gli altri posti sono in attesa' : 'Richiesta di passaggio in attesa');
-          const offeredSeatsText = offeredSeats > 0 ? ` · ${pluralBooking ? 'Offrite' : 'Offri'} ${offeredSeats} ${offeredSeats === 1 ? 'posto' : 'posti'} auto` : '';
+          const offeredSeatsText = offeredSeats > 0 ? ` · Offre ${offeredSeats} ${offeredSeats === 1 ? 'posto' : 'posti'} auto` : '';
           const contributionCents = amountCents(travel.price);
-          const contributionText = offeredSeats > 0 && contributionCents > 0 ? ` (${pluralBooking ? 'riceverete' : 'riceverai'} ${formatCurrency(contributionCents)} da ciascun passeggero che accetterà il passaggio)` : '';
+          const contributionText = offeredSeats > 0 && contributionCents > 0 ? ` (riceverà ${formatCurrency(contributionCents)} da ciascun passeggero che accetterà il passaggio)` : '';
           const names = {
             OWN: 'Viaggio organizzato autonomamente',
             DRIVER: `Viaggio in auto${offeredSeatsText}${contributionText}`,
@@ -1121,7 +1120,7 @@
 		  .filter(Boolean)
 		  .join(' ');
 		const successText = result.status === 'TRAVEL_PENDING'
-          ? 'Richiesta registrata: la partecipazione è subordinata al passaggio. Il posto all’evento è riservato fino al termine dei passaggi e non è richiesto alcun pagamento durante l’attesa. Riceverai per email il collegamento per gestire gli spostamenti.'
+          ? 'Richiesta registrata: la partecipazione è subordinata al passaggio. Il posto all’evento è riservato fino al termine dei passaggi e non è richiesto alcun pagamento durante l’attesa. Riceverà per email il collegamento per gestire gli spostamenti.'
           : result.status === 'WAITLISTED'
 		  ? `Richiesta inserita in lista d’attesa. Riceverai gli aggiornamenti alla casella: ${confirmationEmail}`
 		  : result.status === 'PENDING_PAYMENT'

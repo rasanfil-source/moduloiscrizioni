@@ -143,7 +143,7 @@ $testDeadline = MI_Travel::local_timestamp('2026-12-05T07:30');
 foreach ([[120,48,24],[24,18,12],[24,8,0],[84,36,24]] as [$hoursToEventAfterDeadline,$hoursLeft,$cutoffHours]) {
  $message = $expiredMessage->invoke(null,['first_name'=>'Ada','last_name'=>'Esempio','event_id'=>42,'required_ride'=>1],$testDeadline,$testDeadline+$hoursToEventAfterDeadline*3600,$testDeadline-$hoursLeft*3600);
  check_travel(str_contains($message,'Il termine delle assegnazioni è il '.wp_date('j F Y',$testDeadline).' alle ore 07:30') && str_contains($message,'sarà annullata automaticamente'),'Final assignment deadline or cancellation missing');
- check_travel(str_contains($message,'«Rientra in lista d’attesa auto»') === ($cutoffHours>0),'Wrong rejoin action after expiry');
+ check_travel(str_contains($message,'«Rientri in lista d’attesa auto»') === ($cutoffHours>0),'Wrong rejoin action after expiry');
  if ($cutoffHours) {
   $cutoff=$testDeadline-$cutoffHours*3600;
   check_travel(str_contains($message,'chiusura del '.wp_date('j F Y',$cutoff).' alle ore '.wp_date('H:i',$cutoff)),'Wrong rejoin deadline after expiry');
@@ -276,7 +276,7 @@ check_travel(count($withdrawalRows)===2 && count(array_unique(array_column($with
 foreach ($withdrawalRows as $notice) {
  $message=json_decode($notice['payload_json'],true)['email_preview']['testo'];
  if ($notice['recipient']==='segreteria@example.invalid') check_travel(str_contains($message,'ha perso il passaggio assegnato') && str_contains($message,'in attesa di un altro passaggio'),'Missing passenger outcome in withdrawal report');
- else check_travel(str_contains($message,'le confermiamo il ritiro') && str_contains($message,'non è più disponibile'),'Shared address must receive both passenger and driver information');
+ else check_travel(str_contains($message,'le confermiamo il ritiro') && str_contains($message,'ha ritirato il passaggio che aveva accettato'),'Shared address must receive both passenger and driver information');
 }
 $firstRow=travel_row($first);$status=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$firstRow['registration_id']));check_travel($firstRow['state']==='WAITING'&&$status['status']==='TRAVEL_PENDING'&&(int)$status['initial_due_cents']===0,'Driver withdrawal did not suspend conditional booking');
 $newDriver=create_travel_booking($driverChoice,4);$firstRow=travel_row($first);check_travel($firstRow['state']==='OFFERED','Waiter was not matched after driver withdrawal');
@@ -420,7 +420,7 @@ $lateOwnRow=travel_row($lateOwn);$lateCancelRow=travel_row($lateCancel);
 check_travel($lateOwnRow['state']==='WAITING'&&$lateCancelRow['state']==='WAITING'&&!empty($lateOwnRow['decision_deadline_at'])&&!empty($lateCancelRow['decision_deadline_at']),'Required passengers did not receive the grace deadline');
 $graceDeadline=strtotime($lateOwnRow['decision_deadline_at'].' UTC');
 check_travel(abs($graceDeadline-time()-86400)<8,'Grace period was not 24 hours from driver loss');
-check_travel((int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$lateOwnRow['registration_id'],'%spostamento autonomo%'))>0,'Passenger was not told how to resolve a lost ride');
+check_travel((int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$lateOwnRow['registration_id'],'%ce lo comunichi entro quell%'))>0,'Passenger was not told how to resolve a lost ride');
 $GLOBALS['meta'][45]['_mi_travel']['deadline']=wp_date('Y-m-d\\TH:i',time()-60);
 $lateOwnToken=travel_link_token($lateOwnRow['participant_id']);
 check_travel(true===MI_Travel::decide($lateOwnRow['participant_id'],$lateOwnToken,'own'),'Passenger could not choose independent travel after assignment deadline');
@@ -913,7 +913,7 @@ $config=MI_Travel::config(270);
 $external=false;
 $args=[$testRow,$all,$config,&$external];
 ob_start();(new ReflectionMethod(MI_Travel::class,'render_summary'))->invokeArgs(null,$args);$html=ob_get_clean();
-check_travel($testRow['state']==='OFFERED' && !str_contains($html,'non è più disponibile') && str_contains($html,'Accetta o rifiuta il passaggio entro il'),'Renewed offer rendered as a lost ride');
+check_travel($testRow['state']==='OFFERED' && !str_contains($html,'non è più disponibile') && str_contains($html,'Può accettare o rifiutare il passaggio entro il'),'Renewed offer rendered as a lost ride');
 echo "PASS secondo audit passaggi: sei regressioni su MariaDB.\n";
 
 function make_assigned_ride($eid,$idx,$passidx){
