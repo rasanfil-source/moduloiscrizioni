@@ -18,7 +18,7 @@ function set_transient(...$v){}function wp_json_encode($v){return json_encode($v
 function sanitize_title($v){return sanitize_key($v);}function get_posts(...$v){return [];}
 function wp_die($v){throw new RuntimeException($v);}
 class MI_Access{static function can_access_activity($id){return true;}}
-foreach(['event-post-type','admin','extra-services','attendance-report','payment-ledger']as $name)require_once $root.'/wordpress-plugin/modulo-iscrizioni/includes/class-mi-'.$name.'.php';
+foreach(['place-links','event-post-type','admin','extra-services','attendance-report','payment-ledger']as $name)require_once $root.'/wordpress-plugin/modulo-iscrizioni/includes/class-mi-'.$name.'.php';
 function result($name,$data){echo json_encode(['case'=>$name]+$data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)."\n";}
 $options=MI_Extra_Services::parse(['extra_service_code'=>['extra-a','extra-b'],'extra_service_label'=>['Trasferimento A','Trasferimento B'],'extra_service_price'=>['10','20'],'extra_service_category'=>['trasferimento','trasferimento'],'extra_service_group'=>['trasporto','trasporto']]);
 expect(!is_wp_error($options),'Fixture options');$GLOBALS['meta'][42]['_mi_options']=$options;
