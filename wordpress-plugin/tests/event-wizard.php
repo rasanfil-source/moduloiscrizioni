@@ -2,7 +2,14 @@
 define('ABSPATH',__DIR__);
 function absint($v){return abs((int)$v);}function sanitize_key($v){return preg_replace('/[^a-z0-9_-]/','',strtolower($v));}
 function get_post($id){return $id===42?(object)['ID'=>42,'post_type'=>'mi_event','post_status'=>'publish','post_title'=>'Modello','post_content'=>'']:(in_array($id,[12,13,14],true)?(object)['ID'=>$id,'post_type'=>'mi_activity','post_title'=>'Gruppo '.$id]:null);}
-function get_posts($args){return $args['post_type']==='mi_event'?[get_post(42)]:[get_post(12),get_post(13),get_post(14)];}
+function get_posts($args){
+ if(isset($args['meta_query'])){
+  $query=$args['meta_query'][0];
+  $alias=get_post_meta(42,$query['key'],true);
+  return $alias!=='' && $alias===($query['value']??$alias)?[42]:[];
+ }
+ return $args['post_type']==='mi_event'?[get_post(42)]:[get_post(12),get_post(13),get_post(14)];
+}
 function get_post_meta($id,$key,$single){return $GLOBALS['meta'][$id][$key]??'';}
 function metadata_exists($type,$id,$key){return array_key_exists($key,$GLOBALS['meta'][$id]??[]);}
 function current_user_can($cap){return false;}function current_time($format,...$args){return $format==='timestamp'?time():date($format);}
@@ -18,6 +25,7 @@ class MI_Extra_Services {static function render($options){}}
 class MI_Modello_Email {static function impostazioni($id){return ['subject'=>$id?'Oggetto copiato':'Oggetto nuovo','text'=>'Testo'];}static function stile_risolto($id){return self::stile_default();}static function stile_default(){return ['primary_color'=>'#123456','secondary_color'=>'#654321'];}}
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-travel.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-group-links.php';
+require __DIR__.'/../modulo-iscrizioni/includes/class-mi-place-links.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-portal.php';
 $GLOBALS['meta']=[42=>['_mi_reopened_payment_hours'=>72,'_mi_waitlist_offer_hours'=>2,'_mi_capacity'=>77,'_mi_ticket_types'=>[['max_per_order'=>8,'price_cents'=>4200]],'_mi_custom_participant_fields'=>[['key'=>'custom_allergie','label'=>'Allergie','type'=>'text']], '_mi_pricing_mode'=>'CALCULATED','_mi_registration_closes_at'=>'2027-01-01T12:00','_mi_participant_extra_scope'=>'ALL','_mi_accommodation_management'=>'PREBOOKED']];
 $GLOBALS['meta'][12]['_mi_group_links']=['incontri'=>['label'=>'Incontri','enabled'=>true],'gite'=>['label'=>'Gite','enabled'=>true]];
@@ -32,6 +40,7 @@ $_GET['mi_copy_from']=isset($argv[1])?(int)$argv[1]:42;
 $render=new ReflectionMethod(MI_Portal::class,'create_view');ob_start();$render->invoke(null);$html=ob_get_clean();
 if(in_array('--html',$argv,true)){echo $html;exit;}
 function check_wizard($ok,$msg){if(!$ok)throw new RuntimeException($msg);}
+check_wizard(strpos($html,'name="mi_maps_place_url"')>strpos($html,'2 di 9') && strpos($html,'name="mi_maps_place_url"')<strpos($html,'3 di 9'),'Maps fields must appear on step 2');
 check_wizard(str_contains($html,'name="capacity" value="77"'),'Capacity not copied');
 check_wizard(str_contains($html,'name="max_per_order" min="2" max="20" value="8"'),'Multiple limit not copied');
 check_wizard(str_contains($html,'value="Allergie"')&&str_contains($html,'value="42,00"'),'Questions or price not copied');
