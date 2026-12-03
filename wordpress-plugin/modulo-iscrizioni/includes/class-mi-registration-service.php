@@ -1235,13 +1235,19 @@ final class MI_Registration_Service {
 					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passaggio non disponibile.' );
 					$assigned_ride = (bool) $ride;
 					$driver_name = trim( ( $ride['first_name'] ?? '' ) . ' ' . ( $ride['last_name'] ?? '' ) );
-					$passenger_ids = $wpdb->get_col( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE event_id=%d AND driver_id=%d AND state='ASSIGNED' FOR UPDATE", $event_id, $participant_id ) );
+					$previous_travel = $wpdb->get_results( $wpdb->prepare( "SELECT participant_id,state,companion_of FROM {$wpdb->prefix}mi_travel WHERE event_id=%d AND ((driver_id=%d AND state IN ('ASSIGNED','OFFERED')) OR companion_of=%d) FOR UPDATE", $event_id, $participant_id, $participant_id ), ARRAY_A );
+					$previous_travel = array_column( (array) $previous_travel, null, 'participant_id' );
+					$passenger_ids = array_keys( $previous_travel );
 					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passeggeri non disponibile.' );
 					if ( $expired_after_start ) MI_Travel::close_elapsed_decision_locked( $travel );
 					else MI_Travel::maintain_locked( $event_id );
 					if ( $passenger_ids ) {
 						$ids = implode( ',', array_map( 'intval', $passenger_ids ) );
-						$lost_passengers = $wpdb->get_results( $wpdb->prepare( "SELECT p.first_name,p.last_name,t.state,t.decision_deadline_at FROM {$wpdb->prefix}mi_travel t JOIN {$participants} p ON p.id=t.participant_id WHERE t.participant_id IN ({$ids}) AND p.status='ACTIVE' AND (t.driver_id IS NULL OR t.driver_id<>%d) ORDER BY t.participant_id", $participant_id ), ARRAY_A );
+						$lost_passengers = $wpdb->get_results( $wpdb->prepare( "SELECT t.participant_id,p.first_name,p.last_name,t.state,t.decision_deadline_at FROM {$wpdb->prefix}mi_travel t JOIN {$participants} p ON p.id=t.participant_id WHERE t.participant_id IN ({$ids}) AND p.status='ACTIVE' AND (t.driver_id IS NULL OR t.driver_id<>%d) ORDER BY t.participant_id", $participant_id ), ARRAY_A );
+						foreach ( (array) $lost_passengers as $index => $person ) {
+							$before = $previous_travel[$person['participant_id']];
+							$lost_passengers[$index]['previous'] = $before['companion_of'] ? 'COMPANION' : $before['state'];
+						}
 						if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica delle nuove assegnazioni non disponibile.' );
 					}
 				}
@@ -1271,8 +1277,15 @@ final class MI_Registration_Service {
 				$seat_url = 'reference' === $role && $seat_driver ? add_query_arg( 'mi_cancellation_seat', $cancellation_id, MI_Travel::url( $seat_driver ) ) : '';
 				$participant_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $name, $actor_label, $other_participants, $addressee, in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ), $assigned_ride, $seat_url, $participant['first_name'] );
 				if ( $lost_passengers ) {
-					$names = array_map( static function ( $person ) { return trim( $person['first_name'] . ' ' . $person['last_name'] ); }, $lost_passengers );
-					$note = 'È stato annullato anche il passaggio offerto a ' . implode( ', ', $names ) . '.';
+					$effects = array();
+					foreach ( $lost_passengers as $person ) {
+						$name = trim( $person['first_name'] . ' ' . $person['last_name'] );
+						if ( 'COMPANION' === $person['previous'] ) $effects[] = $name . ' risulta ora in viaggio autonomo.';
+						elseif ( 'OFFERED' === $person['state'] ) $effects[] = 'Per ' . $name . ' è disponibile una nuova proposta.';
+						elseif ( 'WAITING' === $person['state'] && empty( $person['decision_deadline_at'] ) ) $effects[] = $name . ' attende un altro passaggio.';
+						else $effects[] = 'Il precedente passaggio di ' . $name . ' non è più disponibile.';
+					}
+					$note = implode( ' ', $effects );
 					$participant_snapshot['html'] = ( $participant_snapshot['html'] ?? '' ) . '<p>' . esc_html( $note ) . '</p>';
 					$participant_snapshot['testo'] = ( $participant_snapshot['testo'] ?? '' ) . "\n\n" . $note;
 				}

@@ -681,6 +681,11 @@ final class MI_Modello_Email {
 			$follow_up = ! empty( $values['_payment_expected'] ) ? 'Se saranno necessari rimborsi o altri adempimenti, seguirà una comunicazione separata della segreteria.' : 'Per eventuali ulteriori adempimenti seguirà una comunicazione separata della segreteria.';
 			$snapshot['html'] = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p><p>Si comunica che <strong>' . esc_html( $event_title ) . '</strong> è stato annullato.</p>' . ( $clean_message ? '<p><strong>Motivo comunicato:</strong><br>' . nl2br( esc_html( $clean_message ) ) . '</p>' : '' ) . '<p>' . esc_html( $follow_up ) . '</p>';
 			$snapshot['testo'] = "Buongiorno {$buyer_name}.\n\nL’evento {$event_title} è stato annullato." . ( $clean_message ? "\n\nMotivo comunicato:\n{$clean_message}" : '' ) . "\n\n" . $follow_up;
+			if ( class_exists( 'MI_Travel' ) && ! empty( MI_Travel::config( $event_id )['enabled'] ) ) {
+				$travel_note = 'Sono annullati anche i passaggi in auto organizzati per questo evento. Non occorre rispondere alle proposte ricevute.';
+				$snapshot['html'] .= '<p>' . esc_html( $travel_note ) . '</p>';
+				$snapshot['testo'] .= "\n\n" . $travel_note;
+			}
 			$contact = MI_Spedizione_Email::destinatario_evento( $event_id );
 
 
@@ -799,7 +804,7 @@ final class MI_Modello_Email {
 			$text = $greeting . "\n\n" . $text;
 		}
 		if ( (int) $other_participants > 0 ) {
-			$note = 'L’annullamento riguarda soltanto ' . ( $is_own_participation ? 'lei' : $participant_name ) . '. La situazione delle altre persone incluse nella stessa prenotazione resta invariata.';
+			$note = 'È stata annullata soltanto la partecipazione di ' . $participant_name . '.';
 			$body .= '<p>' . esc_html( $note ) . '</p>';
 			$text .= "\n\n" . $note;
 		}
@@ -838,6 +843,8 @@ final class MI_Modello_Email {
 		$text = "È stata annullata l’iscrizione di {$participant_name}{$join}{$event_phrase}.";
 		foreach ( $lost_passengers as $person ) {
 			$line = trim( $person['first_name'] . ' ' . $person['last_name'] ) . ' ha perso il passaggio con ' . $participant_name . '. ';
+			if ( 'OFFERED' === ( $person['previous'] ?? '' ) ) $line = trim( $person['first_name'] . ' ' . $person['last_name'] ) . ': la proposta con ' . $participant_name . ' è stata ritirata. ';
+			if ( 'COMPANION' === ( $person['previous'] ?? '' ) ) $line = trim( $person['first_name'] . ' ' . $person['last_name'] ) . ' viaggiava come accompagnatore di ' . $participant_name . '. Il trasferimento risulta ora autonomo. ';
 			if ( 'OFFERED' === $person['state'] ) $line .= 'È già disponibile una nuova proposta, in attesa di risposta.';
 			elseif ( 'WAITING' === $person['state'] && empty( $person['decision_deadline_at'] ) ) $line .= 'È ancora in attesa di un altro passaggio.';
 			elseif ( 'WAITING' === $person['state'] ) $line .= 'Il tempo per una nuova proposta è terminato. Si attende la scelta sul viaggio autonomo.';

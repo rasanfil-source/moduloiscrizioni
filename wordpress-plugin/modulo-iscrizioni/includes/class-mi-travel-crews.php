@@ -147,9 +147,16 @@ final class MI_Travel_Crews extends MI_Travel {
 					$message .= "\n\n" . ( $new_price > $old_price ? 'Il contributo aumenta' : 'Il contributo diminuisce' ) . ' da ' . number_format( $old_price / 100, 2, ',', '.' ) . ' € a ' . number_format( $new_price / 100, 2, ',', '.' ) . ' € a persona, andata e ritorno.';
 				} elseif ( $from ) $message .= ' Il contributo resta invariato.';
 				$message .= "\n\nRisposta entro il " . wp_date( 'd/m/Y H:i', strtotime( $row['offer_expires_at'] . ' UTC' ), wp_timezone() ) . '. Può accettare o rifiutare nella pagina Gestione degli spostamenti.';
-				self::crew_notice( $notices, $row, $name . ': ' . $message );
+				if ( ! empty( $row['required_ride'] ) ) {
+					$message .= ' La partecipazione resta riservata in attesa di un passaggio confermato.';
+					if ( in_array( $row['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $message .= ' Il pagamento della prenotazione è sospeso.';
+				}
+				$message = $name . ': ' . $message;
+				$html = self::notice_paragraphs( $message );
+				$action = array( 'participant_id' => $row['participant_id'], 'label' => 'Risponda alla proposta per ' . $name, 'offer' => self::offer_block( $row, $message, $html ) );
+				self::notify_locked( $row, 'Equipaggi aggiornati', $message, array( $action ), false, $html );
 				if ( $reissued_expired_offer && $previous_driver && (int) $previous_driver['participant_id'] !== (int) $to['participant_id'] ) self::crew_notice( $notices, $previous_driver, $name . ': la proposta precedente è scaduta e la segreteria ne ha emessa una nuova con ' . $new_name . '. Il posto non è più riservato sulla sua auto.' );
-				if ( $from ) self::crew_notice( $notices, $from, $name . ': ' . ( $offered ? 'la precedente proposta è stata annullata' : 'il passaggio è stato trasferito a un’altra auto' ) . '. Il posto sulla sua auto è stato liberato nell’assetto aggiornato.' );
+				if ( $from ) self::crew_notice( $notices, $from, $name . ( $offered ? ': la precedente proposta è stata annullata' : ' non viaggerà più nella sua auto' ) . '. Il posto è stato liberato.' );
 				self::crew_notice( $notices, $to, $name . ': è stata emessa una nuova proposta sulla sua auto, in attesa di accettazione. ' . self::describe( $row ) . '. Può consultare l’equipaggio aggiornato.' );
 				self::audit_locked( $row, 'TRAVEL_CREW_MOVE', array( 'request_id' => $request_id, 'previous_driver_id' => (int) ( $from['participant_id'] ?? $previous_driver['participant_id'] ?? 0 ), 'previous_state' => $before['state'], 'previous_origin' => $before['origin'], 'previous_departure_at' => $before['departure_at'], 'previous_price_cents' => (int) $before['price_cents'], 'previous_offer_expires_at' => $before['offer_expires_at'] ), 'WP#' . get_current_user_id() );
 				foreach ( array_filter( array( $row, $from, $previous_driver, $to ) ) as $person ) $affected[(int) $person['registration_id']] = true;

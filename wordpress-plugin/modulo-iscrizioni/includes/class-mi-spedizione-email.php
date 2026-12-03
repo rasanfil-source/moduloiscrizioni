@@ -639,6 +639,10 @@ final class MI_Spedizione_Email {
 				continue;
 			}
 			// Il lock evento rimane acquisito fino alla consegna del lotto: un versamento
+			if ( 'TRAVEL_UPDATE' === $riga['template_type'] && ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) ) {
+				$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => 'Evento in annullamento.' ), array( 'id' => $id ) );
+				continue;
+			}
 			// non può cambiare il saldo tra questa verifica e la spedizione.
 			if ( in_array( $riga['template_type'], array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) && ! self::refresh_payment_reminder( $riga ) ) continue;
 			$delivery_revision = in_array( $riga['template_type'], array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) ? '|' . hash( 'sha256', $riga['payload_json'] ) : '';
@@ -655,7 +659,18 @@ final class MI_Spedizione_Email {
 			}
 			$payload = json_decode( (string) $riga['payload_json'], true );
 			$istantanea = is_array( $payload ) && isset( $payload['email_preview'] ) && is_array( $payload['email_preview'] ) ? $payload['email_preview'] : array();
+			if ( 'TRAVEL_UPDATE' === $riga['template_type'] && ! array_key_exists( 'travel_offers', $istantanea ) && preg_match( '/può accettare o rifiutare|accettare o rifiutare nella pagina|risposta entro il/iu', $istantanea['testo'] ?? '' ) ) {
+				// Le vecchie istantanee non identificano la revisione della proposta.
+				$istantanea['oggetto'] = $istantanea['titolo'] = $istantanea['preheader'] = 'Aggiornamento degli spostamenti';
+				$istantanea['testo'] = 'Può consultare la situazione attuale e le eventuali proposte aperte nella scheda personale.';
+				$istantanea['html'] = '<p>' . $istantanea['testo'] . '</p>';
+			}
+			if ( ! empty( $istantanea['travel_offers'] ) && ! MI_Travel::refresh_offer_blocks( $istantanea, $event_id ) ) {
+				$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => 'Proposte non più attuali.' ), array( 'id' => $id ) );
+				continue;
+			}
 			if ( 'TRAVEL_DRIVER_SUMMARY' === $riga['template_type'] ) {
+				// I riepiloghi dei conducenti vengono ricostruiti separatamente.
 				try {
 					$drivers = MI_Travel::driver_registrations( $event_id );
 					if ( ! isset( $drivers[(int) $riga['registration_id']] ) ) {
