@@ -32,7 +32,7 @@ expect(str_contains(MI_Modello_Email::componi_testo($snapshot), 'Segreteria parr
 echo "Group identity and signature: OK\n";
 $snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42, 'Persona Esempio', '', 1);
 expect(str_contains($snapshot['html'], 'Persona Esempio') && str_contains($snapshot['testo'], 'Persona Esempio'), 'persona cancellata assente');
-expect(!str_contains($snapshot['testo'], 'annullata dalla segreteria') && str_contains($snapshot['testo'], 'La situazione delle altre persone incluse nella stessa prenotazione resta invariata.'), 'conferma parziale ambigua');
+expect(!str_contains($snapshot['testo'], 'annullata dalla segreteria') && str_contains($snapshot['testo'], 'È stata annullata soltanto la partecipazione di Persona Esempio.'), 'conferma parziale ambigua');
 $seat_url = 'https://example.invalid/?mi_travel=12&mi_cancellation_seat=37';
 $invite = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42,'Giulia Rossi','ADMIN',1,'Ada',false,false,$seat_url,'Giulia');
 $personal = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42,'Giulia','ADMIN',1,'Giulia',false,false);

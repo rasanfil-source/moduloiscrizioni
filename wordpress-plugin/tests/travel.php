@@ -51,6 +51,7 @@ class MI_Management_Service {
 class MI_Portal {static function participant_cancel_url($id,$token){return 'https://example.invalid/cancel/'.$id;}static function status_url(...$args){return 'https://example.invalid/status';}static function waitlist_offer_url($id,$token){return 'https://example.invalid/offer/'.$id;}}
 class MI_Shortcode {static function url_iscrizione($id){return 'https://example.invalid/event/'.$id;}}
 class MI_Modello_Email {
+ static function sanitizza_html_email($html){return $html;}
  static function pulsante_email($label,$url){return '<a href="'.esc_url($url).'">'.esc_html($label).'</a>';}
  static function crea_istantanea_istituzionale($event,$subject,$preheader,$html,$text,$actions=[]){foreach($actions as $action)$html.=self::pulsante_email($action['label'],$action['url']);return ['attivo'=>true,'oggetto'=>$subject,'html'=>$html,'testo'=>$text,'azioni'=>$actions];}
  static function valori_ordine(...$args){return [];}
@@ -262,8 +263,8 @@ $earlyNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM
 $expiryLabel=(new ReflectionMethod('MI_Travel','travel_date'))->invoke(null,strtotime($firstRow['offer_expires_at'].' UTC'));
 check_travel(str_contains($earlyNotice['testo'],'il passaggio entro il '.$expiryLabel)&&str_contains($earlyNotice['html'],'<strong>Può accettare o rifiutare il passaggio entro il '.$expiryLabel.'</strong>'),'Offer deadline missing or not emphasized');
 $greetedPerson=$wpdb->get_row($wpdb->prepare('SELECT first_name,last_name FROM wp_mi_participants WHERE id=%d',$firstRow['participant_id']));
-check_travel(str_starts_with($earlyNotice['testo'],'Buongiorno '.$greetedPerson['first_name'].' '.$greetedPerson['last_name'].','),'Proposal must begin with greeting without duplicate name prefix');
-check_travel(str_contains($earlyNotice['testo'],'le proponiamo un passaggio per Evento sintetico, con partenza da '.$firstRow['origin'].', il '.wp_date('j F Y',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).' alle ore '.wp_date('H:i',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).'.'),'Proposal must describe event, departure day and time in full sentences');
+check_travel(str_starts_with($earlyNotice['testo'],'Buongiorno Ada Esempio,') && str_contains($earlyNotice['testo'],'Per '.$greetedPerson['first_name'].' '.$greetedPerson['last_name'].' è disponibile'),'Proposal must address the buyer and identify the passenger');
+check_travel(str_contains($earlyNotice['testo'],'Partenza da '.$firstRow['origin'].', il '.wp_date('j F Y',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).' alle ore '.wp_date('H:i',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).'.'),'Proposal must describe event, departure day and time in full sentences');
 check_travel(str_contains($earlyNotice['testo'],"\n\nÈ previsto un rimborso spese di €12,00 a persona per l’intero viaggio di andata e ritorno, da versare direttamente al conducente.")&&str_contains($earlyNotice['testo'],"\n\nPer concordare i dettagli del viaggio, può contattare il referente della prenotazione:"),'Proposal must separate reimbursement and contact paragraphs');
 $counter=$wpdb->get_row('SELECT * FROM wp_mi_event_counters WHERE event_id=42');check_travel((int)$counter['confirmed_count']===3,'Travel pending must reserve event capacity');
 $token=travel_link_token($firstRow['participant_id']);
@@ -282,7 +283,7 @@ foreach (['html','testo'] as $format) {
 check_travel(count($driverNotice['azioni'])===1 && $driverNotice['azioni'][0]['url']===MI_Travel::url($driverRow['participant_id']),'Acceptance notice must open the driver’s own travel page');
 check_travel(count($acceptedNotices)===$beforeAcceptance+1,'Acceptance must send one passenger travel email');
 $acceptedBody=json_decode($acceptedNotices[0]['payload_json'],true)['email_preview']['testo'];
-check_travel(str_contains($acceptedBody,'Il suo posto in auto è confermato.')&&str_contains($acceptedBody,'pagamento dell’evento')&&str_contains($acceptedBody,'€12,00'),'Acceptance must combine the ride details and resumed event payment');
+check_travel(str_contains($acceptedBody,'Il passaggio per '.$greetedPerson['first_name'].' '.$greetedPerson['last_name'].' è confermato')&&str_contains($acceptedBody,'Riepilogo e pagamento')&&str_contains($acceptedBody,'€12,00'),'Acceptance must combine the ride details and resumed event payment');
 $status=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$firstRow['registration_id']));check_travel($status['status']==='PENDING_PAYMENT'&&(int)$status['initial_due_cents']===2000,'Payment did not start after ride acceptance');
 $driverToken=travel_link_token($driverRow['participant_id']);
 $beforeWithdrawal=(int)$wpdb->get_var('SELECT MAX(id) FROM wp_mi_email_outbox');
@@ -293,7 +294,7 @@ check_travel(count($withdrawalRows)===2 && count(array_unique(array_column($with
 foreach ($withdrawalRows as $notice) {
  $message=json_decode($notice['payload_json'],true)['email_preview']['testo'];
  if ($notice['recipient']==='segreteria@example.invalid') check_travel(str_contains($message,'ha perso il passaggio assegnato') && str_contains($message,'in attesa di un altro passaggio'),'Missing passenger outcome in withdrawal report');
- else check_travel(str_contains($message,'le confermiamo il ritiro') && str_contains($message,'ha ritirato il passaggio che lei aveva accettato'),'Shared address must receive both passenger and driver information');
+ else check_travel(str_contains($message,'le confermiamo il ritiro') && str_contains($message,'ha ritirato il passaggio precedentemente accettato'),'Shared address must receive both passenger and driver information');
 }
 $firstRow=travel_row($first);$status=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$firstRow['registration_id']));check_travel($firstRow['state']==='WAITING'&&$status['status']==='TRAVEL_PENDING'&&(int)$status['initial_due_cents']===0,'Driver withdrawal did not suspend conditional booking');
 $newDriver=create_travel_booking($driverChoice,4);$firstRow=travel_row($first);check_travel($firstRow['state']==='OFFERED','Waiter was not matched after driver withdrawal');

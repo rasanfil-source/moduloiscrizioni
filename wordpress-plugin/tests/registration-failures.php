@@ -96,6 +96,7 @@ class FaultDatabase {
  }
  function get_results($sql,$mode){
   $this->last_error='';
+  if(str_contains($sql,'SELECT participant_id,state,companion_of FROM wp_mi_travel'))return [];
   if($this->failure==='public_ticket_count' && str_contains($sql,'mi_ticket_counters')){$this->last_error='injected';return [];}
   if(str_contains($sql,'mi_ticket_counters')){if($this->failure==='type_read'&&str_contains($sql,'FOR UPDATE'))$this->last_error='injected';return [];}
   if(str_contains($sql,'mi_registrations')){if($this->failure==='candidate_read')$this->last_error='injected';return [];}
