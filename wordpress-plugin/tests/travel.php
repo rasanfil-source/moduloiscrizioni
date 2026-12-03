@@ -182,6 +182,11 @@ if (($argv[1]??'')==='seat-worker') {
  $_GET=['mi_travel'=>$id,'travel_token'=>travel_link_token($id),'mi_cancellation_seat'=>$cancellationId];
  $_SERVER['REQUEST_METHOD']=$argv[5];
  if ($argv[5]==='POST') $_POST=['confirm_seat'=>'1','_wpnonce'=>"mi_cancellation_seat_{$id}_{$cancellationId}"];
+ if (isset($argv[6])) {
+  $_POST['price']=$argv[6];
+  fwrite(STDERR,"READY\n");
+  check_travel(trim(fgets(STDIN))==='GO','Missing concurrent start signal');
+ }
  MI_Travel::route();exit;
 }
 if(($argv[1]??'')==='worker'){
@@ -884,10 +889,11 @@ $result=MI_Travel_Crews::save_crews(270,$mixed,$board['version'],bin2hex(random_
 check_travel(!is_wp_error($result)&&1===(int)travel_row($ownBooking)['required_ride'],'Salvataggio misto ha perso il requisito del passaggio');
 
 // Regressioni del secondo audit dei passaggi.
-function audit_event($eid) {
+function audit_event($eid,$travelOverrides=[]) {
  global $wpdb,$start,$deadline;
  $config=json_decode($wpdb->get_var("SELECT config_json FROM wp_mi_event_revisions WHERE event_id=42 LIMIT 1"),true);
  $config['id']=$eid; $config['event_starts_at']=$start; $config['travel']['deadline']=$deadline;
+ $config['travel']=array_replace($config['travel'],$travelOverrides);
  $wpdb->insert('wp_mi_event_revisions',['event_id'=>$eid,'revision_number'=>1,'config_hash'=>hash('sha256',(string)$eid),'config_json'=>json_encode($config),'created_at'=>gmdate('Y-m-d H:i:s')]);
  $GLOBALS['meta'][$eid]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_travel'=>$config['travel'],'_mi_capacity'=>50,'_mi_waitlist_enabled'=>'1','_mi_event_starts_at'=>$start];
 }
@@ -1107,9 +1113,11 @@ $wpdb->query("CREATE TRIGGER seat_failure BEFORE UPDATE ON wp_mi_travel FOR EACH
 $failed=MI_Travel::decide($id,$query['travel_token'],'cancellation_seat',0,'',0,['cancellation_id'=>$source]);
 $wpdb->query('DROP TRIGGER seat_failure');
 check_travel(is_wp_error($failed) && !(int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_registration_events WHERE source_cancellation_id=$source") && (int)travel_row($booking)['seats']===2,'Rollback must undo offer receipt');
-function seat_page_start($method,$id,$source,$workerOptions){
- $command=[PHP_BINARY,...$workerOptions,__FILE__,'seat-worker',(string)$id,'991',(string)$source,$method];
- $proc=proc_open($command,[1=>['pipe','w'],2=>['pipe','w']],$pipes,null,null,['bypass_shell'=>true,'create_new_console'=>false]);
+function seat_page_start($method,$id,$source,$workerOptions,$eventId=991,$price=null){
+ $command=[PHP_BINARY,...$workerOptions,__FILE__,'seat-worker',(string)$id,(string)$eventId,(string)$source,$method];
+ $descriptors=[1=>['pipe','w'],2=>['pipe','w']];
+ if($price!==null){$command[]=$price;$descriptors[0]=['pipe','r'];}
+ $proc=proc_open($command,$descriptors,$pipes,null,null,['bypass_shell'=>true,'create_new_console'=>false]);
  check_travel(is_resource($proc),'Seat worker unavailable');
  return [$proc,$pipes];
 }
@@ -1131,3 +1139,28 @@ $reopened=seat_page_read(seat_page_start('GET',$id,$source,$workerOptions));
 check_travel(str_contains($reopened,$already) && !str_contains($reopened,'<button'),'Reopened invitation must only report confirmation');
 check_travel((int)travel_row($booking)['seats']===3 && (int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_registration_events WHERE source_cancellation_id=$source")===1,'Expected one seat and one receipt');
 echo "PASS: conferma personale, proposta solo al referente, rollback e conferme da due processi InnoDB.\n";
+
+foreach (['FIXED'=>1250,'DRIVER'=>675] as $mode=>$expectedCents) {
+ $eventId=$mode==='FIXED'?992:993;
+ audit_event($eventId,['price_mode'=>$mode,'price_cents'=>1250]);
+ $family=MI_Registration_Service::create($eventId,$zeroSeatGroup,bin2hex(random_bytes(16)),false,'TEST',true);
+ $car=travel_row($family);
+ $id=(int)$car['participant_id'];
+ $companion=(int)$wpdb->get_var("SELECT participant_id FROM wp_mi_travel WHERE companion_of=$id");
+ check_travel($companion && MI_Registration_Service::cancel_participant($companion,'ADMIN')==='CANCELLED','Family companion cancellation failed');
+ $payload=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='PARTICIPANT_CANCEL_CONFIRMATION' AND recipient=%s",$car['registration_id'],'ada@example.invalid'));
+ parse_str(parse_url(json_decode($payload,true)['email_preview']['seat_url'],PHP_URL_QUERY),$invite);
+ $source=(int)$invite['mi_cancellation_seat'];
+ $page=seat_page_read(seat_page_start('GET',$id,$source,$workerOptions,$eventId));
+ check_travel(str_contains($page,$mode==='FIXED'?'€12,50':'name="price"') && (int)travel_row($family)['seats']===0,'First seat or displayed contribution incorrect before confirmation');
+ $workers=[];
+ for($i=0;$i<2;$i++) $workers[]=seat_page_start('POST',$id,$source,$workerOptions,$eventId,'6.75');
+ foreach($workers as [$proc,$pipes]) check_travel(trim(fgets($pipes[2]))==='READY','Confirmation worker not ready');
+ foreach($workers as [$proc,$pipes]) {fwrite($pipes[0],"GO\n");fclose($pipes[0]);}
+ $responses=implode('',array_map('seat_page_read',$workers));
+ $saved=travel_row($family);
+ check_travel(substr_count($responses,$thanks)===1 && substr_count($responses,$already)===1,'Duplicate first-seat acknowledgement');
+ check_travel((int)$saved['seats']===1 && (int)$saved['price_cents']===$expectedCents,'Incorrect first-seat inventory or reimbursement');
+ check_travel((int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_registration_events WHERE source_cancellation_id=$source")===1,'Duplicate first-seat receipt');
+ echo "PASS: $mode, due conferme simultanee, 1 posto, 1 ricevuta, $expectedCents centesimi.\n";
+}
