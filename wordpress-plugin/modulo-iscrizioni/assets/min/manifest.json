@@ -111,8 +111,8 @@
   },
   "public.js": {
     "file": "min/public.js",
-    "source": "c8b3c603060db29689ba699407b122b2dbc5eaa527d7ac897c20cef59a23c7b2",
-    "hash": "ac045d052dbed8e4d1c731babdddab87cbfc091be43146014697dad3d6d538c2"
+    "source": "a3f0ee666ef879263da8d27247acc5074754adfebbd718aae73509897464cc9e",
+    "hash": "84e88758c47b590e9b7e6aaf0943a7ed8db4ad2cdc7f5893fe73925277956cf8"
   },
   "qrcode-generator-2.0.4.js": {
     "file": "min/qrcode-generator-2.0.4.js",
@@ -126,7 +126,7 @@
   },
   "travel.js": {
     "file": "min/travel.js",
-    "source": "bae2142c9c014a89c6299391fd8498e202c8e4cd6d5addebff6208f12226a22d",
-    "hash": "af33aa1f9ecf2044dd8eaf044ed4314e3d1f066b4ee751ad1a0c312412ab2dde"
+    "source": "e79bcb6e4a7ef62e6fe5e861f9e03376737ceef3721a91b607cccda7f15e4cd4",
+    "hash": "bfefd0a109e53d7a2317460af5cda203076ff6667e5fa5c6dd46bbcd454c7327"
   }
 }

@@ -1957,9 +1957,9 @@ test('la conferma multipersona anticipa il riepilogo e richiude il dettaglio dei
   assert.match(script, /amount\.className = 'mi-registration__booking-amount'/);
   assert.match(script, /amount\.textContent = formatCurrency\(cost\.subtotal\)/);
   assert.match(script, /offeredSeats === 1 \? 'posto' : 'posti'/);
-  assert.match(script, /pluralBooking \? 'Offrite' : 'Offri'/);
+  assert.match(script, /Offre \$\{offeredSeats\}/);
   assert.match(script, /amountCents\(travel\.price\)/);
-  assert.match(script, /riceverete.*da ciascun passeggero che accetterà il passaggio/);
+  assert.match(script, /riceverà.*da ciascun passeggero che accetterà il passaggio/);
   assert.match(script, /compactDescription\(cost\)/);
   assert.match(script, /detailsSummary\.textContent = 'Dettaglio dei costi'/);
   assert.match(script, /line\(parent, 'Totale'/);
@@ -1976,7 +1976,7 @@ test('la conferma multipersona anticipa il riepilogo e richiude il dettaglio dei
 
 test('la scelta senza passaggio descrive l esito delle persone rimaste senza auto', async () => {
   const script = await read('assets/travel.js');
-  assert.match(script, /party\.length > 1 \? 'Annulla la partecipazione delle persone senza passaggio'/);
+  assert.match(script, /party\.length > 1 \? 'Annulli la partecipazione delle persone senza passaggio'/);
   assert.match(script, /party\.length > 1 \? 'Parteciperanno comunque e si organizzeranno diversamente'/);
 });
 
