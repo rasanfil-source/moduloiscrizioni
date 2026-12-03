@@ -68,7 +68,7 @@ $replacement->invokeArgs(null,[&$queue,$passenger,['buyer_email'=>'auto@example.
 $snapshot=json_decode($wpdb->saved['payload_json'],true)['email_preview'];
 foreach (['html','testo'] as $format) {
  $body=html_entity_decode(strip_tags($snapshot[$format]),ENT_QUOTES,'UTF-8');
- foreach (['Buongiorno Ada Esempio,','che aveva accettato','un altro passaggio per lei','Piazza A & B','alle ore 07:30','€10,00','auto@example.invalid','Risposta entro il ','Il posto nella nuova auto è riservato per lei fino a quella scadenza.',$closing] as $expected)
+ foreach (['Buongiorno Ada Esempio,','che lei aveva accettato','un altro passaggio per lei','Piazza A & B','alle ore 07:30','€10,00','auto@example.invalid','Risposta entro il ','Il posto nella nuova auto è riservato per lei fino a quella scadenza.',$closing] as $expected)
   expect(str_contains($body,$expected),'Proposta sostitutiva incompleta: '.$expected);
  expect(!str_contains($body,'cerchiamo'),'Ricerca annunciata dopo la proposta sostitutiva');
  expect(str_contains($body,'pagamento') === in_array($closing, [$suspended, $active_paid], true),'Indicazione sul pagamento incoerente con evento o passaggio');
@@ -83,8 +83,8 @@ foreach ([null, '2026-12-03 04:30:00'] as $deadline) {
   expect(str_contains($body,'pagamento')===in_array($closing,[$active_paid,$suspended],true),'Pagamento errato dopo la perdita del passaggio');
   expect(str_contains($body,'Continueremo a cercare')===($deadline===null),'Ricerca annunciata nel momento sbagliato');
   if ($deadline) {
-   expect(str_contains($body,'alle ore 05:30') && str_contains($body,$required?'se non ci comunica':'Se non comunica'), 'Termine o conseguenza assente');
-   expect(str_contains($body,$required?'sarà annullata automaticamente':'dovrà raggiungere l’evento con mezzi propri'),'Conseguenza errata per il passeggero');
+   expect(str_contains($body,'alle ore 05:30') === (bool)$required,'Scadenza obbligatoria incoerente con la scelta del passeggero');
+   expect(str_contains($body,$required?'Se non conferma entro la scadenza, la sua partecipazione sarà annullata automaticamente':'La sua iscrizione all’evento resta attiva anche senza risposta'),'Conseguenza errata per il passeggero');
   }
  }
 }

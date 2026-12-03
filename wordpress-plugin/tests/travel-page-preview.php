@@ -61,8 +61,8 @@ ob_start(static function ($html) {
         'pause'=>['La lista riaprirà dal <strong>','La richiesta resta in lista.'],
         'required'=>['<strong>Può accettare o rifiutare il passaggio entro il','partecipazione all’evento sarà annullata'],
         'optional'=>['<strong>Può accettare o rifiutare il passaggio entro il','iscrizione all’evento resta attiva'],
-        'loss-assigned'=>['Il passaggio che aveva accettato non è più disponibile','Scelga come raggiungere l’evento'],
-        'loss-offered'=>['Il passaggio che le avevamo proposto non è più disponibile','Scelga come raggiungere l’evento'],
+        'loss-assigned'=>['Il passaggio che lei aveva accettato non è più disponibile','Confermo che arriverò con mezzi propri'],
+        'loss-offered'=>['Il passaggio che le avevamo proposto non è più disponibile','Confermo che arriverò con mezzi propri'],
         default=>[],
     };
     foreach ($expected as $phrase) if (!str_contains($html,$phrase)) throw new RuntimeException("Anteprima $case incompleta: $phrase");

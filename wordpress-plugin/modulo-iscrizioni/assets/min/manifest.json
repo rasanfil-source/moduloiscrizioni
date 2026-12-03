@@ -121,8 +121,8 @@
   },
   "travel-page.css": {
     "file": "min/travel-page.css",
-    "source": "cc3dc87d1af84ef780c9343d286619a26be46474a9d6f310d43cd4e67ed816d2",
-    "hash": "566012dc80a556c3256fbf154fb9e21e910a9a7e11365253750a76e3e9c6e58e"
+    "source": "cb303b2f183b4b0fd24bd52f6b0d56b51a1f3fca0c04f47dc247f869e517875d",
+    "hash": "544579f790086c8f83f623ac2baa626911be5b9d06476ca552b6f5c33af51f7b"
   },
   "travel.js": {
     "file": "min/travel.js",

@@ -4,3 +4,7 @@ body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f
 
 .mi-travel-page .travel-edit{margin:16px 0}.mi-travel-page select{max-width:100%}
 .mi-travel-page .travel-title-detail{font-size:.9em}
+.mi-travel-page .travel-optional-action{background:#fff;color:#17224a;border-color:#8995a8;font-weight:400}
+.mi-travel-page .travel-optional-action:hover{background:#f5f7fa}
+.mi-travel-page .travel-cancellation>summary{background:#fff;color:#17224a;border-color:#8995a8;font-weight:400}
+.mi-travel-page .travel-cancellation>summary:hover{background:#f5f7fa}

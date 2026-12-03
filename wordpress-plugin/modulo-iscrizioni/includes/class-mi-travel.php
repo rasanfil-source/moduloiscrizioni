@@ -852,7 +852,8 @@ class MI_Travel {
 			$status = $required ? 'La sua partecipazione all’evento resta riservata' : 'La sua iscrizione all’evento resta attiva';
 			if ( self::event_requires_payment( $row ) ) $status .= $required ? ' e il pagamento rimane sospeso' : ' e le scadenze di pagamento restano invariate';
 			$previous = $loss['assigned'] ? 'ASSIGNED' : 'OFFERED';
-			$html = '<p>Buongiorno ' . esc_html( trim( $row['first_name'] . ' ' . $row['last_name'] ) ) . ',</p><p>il conducente ha ritirato ' . self::lost_ride_description( $previous ) . ' per <strong>' . esc_html( get_the_title( $row['event_id'] ) ) . '</strong>.';
+			$ride = $loss['assigned'] ? 'il passaggio che lei aveva accettato' : self::lost_ride_description( $previous );
+			$html = '<p>Buongiorno ' . esc_html( trim( $row['first_name'] . ' ' . $row['last_name'] ) ) . ',</p><p>il conducente ha ritirato ' . $ride . ' per <strong>' . esc_html( get_the_title( $row['event_id'] ) ) . '</strong>.';
 			if ( ! empty( $row['decision_deadline_at'] ) ) {
 				$html .= ' Non c’è più tempo per proporle un altro passaggio.</p>' . self::loss_decision_html( $row, false );
 				if ( self::event_requires_payment( $row ) ) $html .= '<p>' . ( $required ? 'Il pagamento rimane sospeso in attesa della sua scelta.' : 'Le scadenze di pagamento restano invariate.' ) . '</p>';
@@ -1670,18 +1671,18 @@ class MI_Travel {
 		finally { self::$batched_notices = null; }
 	}
 	private static function lost_ride_description( $state ) {
-		if ( 'ASSIGNED' === $state ) return 'il passaggio che aveva accettato';
+		if ( 'ASSIGNED' === $state ) return 'il passaggio che lei aveva accettato';
 		if ( 'OFFERED' === $state ) return 'il passaggio che le avevamo proposto';
 		return 'il passaggio previsto';
 	}
 	private static function loss_decision_html( array $row, $personal ) {
-		$expires = self::travel_date( strtotime( $row['decision_deadline_at'] . ' UTC' ) );
-		$location = trim( (string) get_post_meta( $row['event_id'], '_mi_event_location', true ) );
-		$where = $location ? esc_html( $location ) : 'il luogo dell’evento';
-		if ( ! empty( $row['required_ride'] ) ) {
-			return '<p><strong>Il suo posto all’evento resta riservato fino al ' . esc_html( $expires ) . '.</strong> Se può raggiungere ' . $where . ' con mezzi propri, ' . ( $personal ? 'confermi questa scelta entro la scadenza con il pulsante qui sotto.' : 'ce lo comunichi entro quell’ora dalla pagina <strong>Gestione degli spostamenti</strong>.' ) . ' Può anche annullare la sua partecipazione.</p><p>Al momento dell’iscrizione ha indicato di poter partecipare solo con un passaggio. Per questo, <strong>se non ci comunica la sua scelta entro la scadenza, la sua partecipazione sarà annullata automaticamente</strong>.</p>';
+		if ( empty( $row['required_ride'] ) ) {
+			return '<p><strong>La sua iscrizione all’evento resta attiva anche senza risposta.</strong> Può raggiungere il luogo dell’evento con mezzi propri.</p>';
 		}
-		return '<p><strong>La sua iscrizione all’evento resta attiva.</strong> Entro il <strong>' . esc_html( $expires ) . '</strong> può confermare ' . ( $personal ? 'qui sotto' : 'nella pagina <strong>Gestione degli spostamenti</strong>' ) . ' che raggiungerà ' . $where . ' con mezzi propri. Può anche annullare la sua partecipazione.</p><p>Se non comunica una scelta, la sua iscrizione resterà attiva e dovrà raggiungere l’evento con mezzi propri.</p>';
+		$expires = self::travel_date( strtotime( $row['decision_deadline_at'] . ' UTC' ) );
+		$html = '<p>Per conservare il suo posto all’evento, confermi entro il <strong>' . esc_html( $expires ) . '</strong> che arriverà con mezzi propri.</p><p><strong>Se non conferma entro la scadenza, la sua partecipazione sarà annullata automaticamente.</strong></p>';
+		if ( ! $personal ) $html .= '<p>Apra <strong>Gestione degli spostamenti</strong> e selezioni «Confermo che arriverò con mezzi propri».</p>';
+		return $html;
 	}
 	private static function lost_ride_subject( $previous_state ) {
 		if ( 'ASSIGNED' === $previous_state ) return 'Il passaggio confermato non è più disponibile';
@@ -1832,7 +1833,10 @@ class MI_Travel {
 			return '<p>Il termine per richiedere un nuovo passaggio è trascorso.</p>';
 		}
 		if ( $personal && 'WAITING' === $row['state'] && ! empty( $row['decision_deadline_at'] ) && strtotime( $row['decision_deadline_at'] . ' UTC' ) > time() ) {
-			return '<details class="travel-edit"><summary>Scelga come raggiungere l’evento</summary><form method="post">' . wp_nonce_field( 'mi_travel_' . $row['participant_id'], '_wpnonce', true, false ) . '<input type="hidden" name="travel_action" value="own"><button type="submit">Confermo che arriverò con mezzi propri</button></form></details>';
+			$optional = empty( $row['required_ride'] );
+			$intro = $optional ? '<p>Se lo desidera, può comunicarci che arriverà con mezzi propri.</p>' : '';
+			$button_class = $optional ? ' class="travel-optional-action"' : '';
+			return $intro . '<form method="post">' . wp_nonce_field( 'mi_travel_' . $row['participant_id'], '_wpnonce', true, false ) . '<input type="hidden" name="travel_action" value="own"><button type="submit"' . $button_class . '>Confermo che arriverò con mezzi propri</button></form>';
 		}
 		$edit_summary = $personal && 'NEED' === $row['mode'] && 'OFFERED' === $row['state'] ? 'Modifichi la richiesta di passaggio' : 'Modifichi il trasferimento';
 		$html = '<details class="travel-edit"' . ( $personal && ! $need ? ' id="travel-own"' : '' ) . '><summary>' . esc_html( $edit_summary ) . '</summary><form method="post" data-travel-mode>';
@@ -1997,7 +2001,7 @@ class MI_Travel {
 			if ( 'WAITING' !== $row['state'] || $decision_deadline <= time() ) echo '<hr><p>Se desidera annullare la sua partecipazione all’evento, usi il pulsante qui sotto. La segreteria sarà avvisata automaticamente.</p>';
 			if ( $collects_payments ) echo '<p>Eventuali importi già versati richiedono una verifica separata.</p>';
 			if ( $has_external_passages && ! self::departed( $row ) ) echo '<p>' . esc_html( $withdrawal_warning ) . '</p>';
-			echo '<details><summary>Annulli la partecipazione all’evento</summary><label><input type="checkbox" name="confirm_cancel" value="1"> Confermo di voler annullare la partecipazione</label><button id="travel-cancel_participation" name="travel_action" value="cancel_participation" formnovalidate>Confermi l’annullamento</button></details>';
+			echo '<details class="travel-cancellation"><summary>Annulli la partecipazione all’evento</summary><label><input type="checkbox" name="confirm_cancel" value="1"> Confermo di voler annullare la partecipazione</label><button id="travel-cancel_participation" name="travel_action" value="cancel_participation" formnovalidate>Confermi l’annullamento</button></details>';
 			echo '</form>';
 		}
 		if ( $started ) echo '<p>L’evento è iniziato. Può consultare il riepilogo del viaggio.</p>';
