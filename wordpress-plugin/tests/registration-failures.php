@@ -182,7 +182,7 @@ $result=(new ReflectionMethod(MI_Registration_Service::class,'promote_waitlisted
 check_case($result===[]&&$wpdb->writes===0,'pending cancellation blocks waitlist promotions');
 $GLOBALS['cancellation_pending']=false;
 class ParticipantCancellationDatabase extends FaultDatabase {
- public $emails=[], $cancelled=false, $cancelSnapshot, $remaining=0, $historicalOthers=null, $failConfirmation=false;
+ public $personalEmail=null, $referenceId=1, $emails=[], $cancelled=false, $cancelSnapshot, $remaining=0, $historicalOthers=null, $failConfirmation=false;
  function query($sql){
   if($sql==='START TRANSACTION')$this->cancelSnapshot=[$this->emails,$this->cancelled];
   $result=parent::query($sql);
@@ -190,13 +190,21 @@ class ParticipantCancellationDatabase extends FaultDatabase {
   if(str_starts_with($sql,'UPDATE wp_mi_participants SET status=')&&$result!==false)$this->cancelled=true;
   return $result;
  }
- function get_row($sql,$mode){$row=parent::get_row($sql,$mode);if(str_contains($sql,'mi_participants')&&$this->cancelled)$row['status']='CANCELLED';return $row;}
- function get_var($sql){if(str_contains($sql,'AND id<>'))return $this->historicalOthers??$this->remaining;return str_contains($sql,'COUNT(*)')?$this->remaining:parent::get_var($sql);}
+ function get_row($sql,$mode){$row=parent::get_row($sql,$mode);if($row && str_contains($sql,'mi_participants'))$row['extra_json']=json_encode(['email'=>$this->personalEmail]);if(str_contains($sql,'mi_participants')&&$this->cancelled)$row['status']='CANCELLED';return $row;}
+ function get_var($sql){if(str_contains($sql,'MIN(id)'))return $this->referenceId;if(str_contains($sql,'AND id<>'))return $this->historicalOthers??$this->remaining;return str_contains($sql,'COUNT(*)')?$this->remaining:parent::get_var($sql);}
  function insert($table,$data,...$args){
   if($table==='wp_mi_email_outbox'&&$data['template_type']==='PARTICIPANT_CANCEL_CONFIRMATION'&&$this->failConfirmation)return false;
   $result=parent::insert($table,$data,...$args);
   if($table==='wp_mi_email_outbox'&&$result!==false)$this->emails[]=$data;
   return $result;
+ }
+}
+foreach (['PARTICIPANT_LINK','ADMIN'] as $actor) {
+ foreach ([[2,'giulia@example.invalid',2],[2,'TEST@EXAMPLE.INVALID',1],[2,'',1],[2,'invalid',1],[1,'giulia@example.invalid',1]] as [$id,$email,$expected]) {
+  $wpdb=new ParticipantCancellationDatabase();$wpdb->registration=$stored;$wpdb->remaining=1;$wpdb->personalEmail=$email;
+  check_case(MI_Registration_Service::cancel_participant($id,$actor)==='CANCELLED','Cancellation source '.$actor);
+  $addresses=array_column(array_filter($wpdb->emails,fn($msg)=>$msg['template_type']==='PARTICIPANT_CANCEL_CONFIRMATION'),'recipient');
+  check_case($addresses===($expected===2?[$stored['buyer_email'],$email]:[$stored['buyer_email']]),'Cancellation recipients '.$actor.' '.$id.' '.$email);
  }
 }
 foreach([0,1] as $remaining){

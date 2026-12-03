@@ -341,9 +341,9 @@ final class MI_Spedizione_Email {
 					$live_participant_links = $live_participant_links && (bool) $participant_management;
 					if ( 'PARTICIPATION_CANCELLATION_REMINDER' === $template_type ) $status_url = '';
 					$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, $template_type, $message, $status_url, $participant_management, $live_participant_links, 'OPERATIVO' !== $effective_mode );
-					if ( '' !== $subject && ( $custom_allowed || 'SIMILAR_EVENTS_INVITE' === $template_type ) ) $snapshot['oggetto'] = $subject;
-					if ( '' !== $subject && $custom_allowed ) $snapshot['titolo'] = $subject;
 					}
+					if ( '' !== $subject ) $snapshot['oggetto'] = $subject;
+					if ( '' !== $subject && $custom_allowed ) $snapshot['titolo'] = $subject;
 					$status = $test_only ? 'TEST_PENDING' : ( 'ANTEPRIMA' !== $effective_mode ? self::stato_nuova_email( $snapshot ) : 'PREVIEW' );
 					$payload_data = array( 'communication_id' => $communication_id, 'event_id' => $event_id, 'event_title' => $event['title'], 'order_code' => $test_only ? 'PROVA' : $registration['order_code'], 'template_type' => $template_type, 'portal_test_copy' => $test_only, 'test_recipient' => $test_only ? $test_recipient : '', 'email_preview' => $snapshot );
 					if ( $driver_summary && ! $test_only ) $payload_data['driver_summary_intro'] = $driver_intro;

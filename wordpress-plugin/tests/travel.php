@@ -1,4 +1,5 @@
 <?php
+if (($argv[1]??'')==='seat-worker') ob_start();
 /** Validazione e, con MI_TRAVEL_TEST_PORT, integrazione su MariaDB locale sintetico. */
 define('ABSPATH', dirname(__DIR__,2).'/.tmp/travel-wp/'); define('ARRAY_A','ARRAY_A'); define('MI_VERSION','test-travel');
 define('DAY_IN_SECONDS',86400); define('HOUR_IN_SECONDS',3600);
@@ -19,7 +20,10 @@ function current_time($format='mysql',$utc=false){return $format==='mysql'?gmdat
 function remove_accents($text){return iconv('UTF-8','ASCII//TRANSLIT',$text);}
 function wp_salt($key){return 'synthetic-travel-test-only';}
 function home_url($path=''){return 'https://example.invalid'.$path;}
-function add_query_arg($args,$url){return $url.'?'.http_build_query($args);}
+function add_query_arg($args,$url,$base=null){
+ if ($base!==null){$args=[$args=>$url];$url=$base;}
+ return $url.(str_contains($url,'?')?'&':'?').http_build_query($args);
+}
 function esc_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}
 function esc_attr($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}
 function esc_url($v){return esc_html($v);}
@@ -53,7 +57,7 @@ class MI_Modello_Email {
  static function crea_istantanea(...$args){return ['attivo'=>true,'html'=>'','testo'=>''];}
  static function crea_istantanea_lista_attesa(...$args){return ['attivo'=>true];}
  static function crea_istantanea_nuova_iscrizione_segreteria(...$args){return ['attivo'=>true,'html'=>'','testo'=>''];}
- static function crea_istantanea_annullamento_partecipazione_iscritto(...$args){return ['attivo'=>true];}
+ static function crea_istantanea_annullamento_partecipazione_iscritto(...$args){return ['attivo'=>true,'addressee'=>$args[4],'seat_url'=>$args[7]??''];}
  static function crea_istantanea_annullamento_partecipazione_segreteria(...$args){return ['attivo'=>true];}
  static function crea_istantanea_annullamento_iscrizione_iscritto(...$args){return ['attivo'=>true];}
  static function crea_istantanea_offerta_lista_attesa(...$args){return ['attivo'=>true];}
@@ -166,6 +170,19 @@ class TravelDatabase {
  function delete($table,$where,...$args){$filter=implode(' AND ',array_map(fn($key)=>$key."='".$this->db->real_escape_string((string)$where[$key])."'",array_keys($where)));return $this->query("DELETE FROM $table WHERE $filter");}
 }
 $wpdb=new TravelDatabase();
+if (($argv[1]??'')==='seat-worker') {
+ $id=(int)$argv[2];$eventId=(int)$argv[3];$cancellationId=(int)$argv[4];
+ $config=json_decode($wpdb->get_var("SELECT config_json FROM wp_mi_event_revisions WHERE event_id=$eventId LIMIT 1"),true);
+ $GLOBALS['meta'][$eventId]=['_mi_travel'=>$config['travel'],'_mi_event_starts_at'=>$config['event_starts_at']];
+ function nocache_headers(){}
+ function wp_unslash($value){return $value;}
+ function wp_nonce_field($key){echo '<input type="hidden" name="_wpnonce" value="'.esc_attr($key).'">';}
+ function check_admin_referer($key){check_travel(($_POST['_wpnonce']??'')===$key,'Invalid test nonce');}
+ $_GET=['mi_travel'=>$id,'travel_token'=>travel_link_token($id),'mi_cancellation_seat'=>$cancellationId];
+ $_SERVER['REQUEST_METHOD']=$argv[5];
+ if ($argv[5]==='POST') $_POST=['confirm_seat'=>'1','_wpnonce'=>"mi_cancellation_seat_{$id}_{$cancellationId}"];
+ MI_Travel::route();exit;
+}
 if(($argv[1]??'')==='worker'){
  $event=json_decode($wpdb->get_var('SELECT config_json FROM wp_mi_event_revisions WHERE event_id=42 LIMIT 1'),true);
  $GLOBALS['meta'][42]=['_mi_published_revision_id'=>1,'_mi_travel'=>$event['travel']];
@@ -1068,3 +1085,48 @@ mark_car_departed(988,$departedCardDriver['participant_id']);
 $departedCard=MI_Travel::booking_cards(['html'=>'','testo'=>''],['id'=>988,'travel'=>MI_Travel::config(988)],$departedCardDriver['registration_id'],false,false,false);
 check_travel(str_contains($departedCard['testo'],'La partenza dell’auto è già avvenuta') && !str_contains($departedCard['testo'],'ancora libero 1 posto'),'Departure confirmation showed stale free seats');
 echo "PASS sesto audit passaggi.\n";
+
+audit_event(991);
+$booking=MI_Registration_Service::create(991,$cancelledCompanionGroup,bin2hex(random_bytes(16)),false,'TEST',true);
+$driver=travel_row($booking);
+$id=(int)$driver['participant_id'];
+$companion=(int)$wpdb->get_var("SELECT participant_id FROM wp_mi_travel WHERE companion_of=$id");
+$wpdb->update('wp_mi_participants',['first_name'=>'Giulia','last_name'=>'Rossi','extra_json'=>json_encode(['participant_email'=>'giulia@example.invalid'])],['id'=>$companion]);
+check_travel('CANCELLED'===MI_Registration_Service::cancel_participant($companion,'ADMIN'),'Secretariat cancellation failed');
+$registration=(int)$driver['registration_id'];
+$mails=$wpdb->get_results("SELECT recipient,payload_json FROM wp_mi_email_outbox WHERE registration_id=$registration AND template_type='PARTICIPANT_CANCEL_CONFIRMATION'");
+check_travel(count($mails)===2,'Two individual cancellation confirmations expected');
+$links=[];
+foreach ($mails as $mail) $links[$mail['recipient']]=json_decode($mail['payload_json'],true)['email_preview']['seat_url'];
+check_travel($links['giulia@example.invalid']==='' && !empty($links['ada@example.invalid']),'Seat link must only reach referent');
+parse_str(parse_url($links['ada@example.invalid'],PHP_URL_QUERY),$query);
+$source=(int)$query['mi_cancellation_seat'];
+check_travel($source>0 && (int)travel_row($booking)['seats']===2,'Cancellation itself must not add seats');
+$wpdb->query("CREATE TRIGGER seat_failure BEFORE UPDATE ON wp_mi_travel FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic rollback'");
+$failed=MI_Travel::decide($id,$query['travel_token'],'cancellation_seat',0,'',0,['cancellation_id'=>$source]);
+$wpdb->query('DROP TRIGGER seat_failure');
+check_travel(is_wp_error($failed) && !(int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_registration_events WHERE source_cancellation_id=$source") && (int)travel_row($booking)['seats']===2,'Rollback must undo offer receipt');
+function seat_page_start($method,$id,$source,$workerOptions){
+ $command=[PHP_BINARY,...$workerOptions,__FILE__,'seat-worker',(string)$id,'991',(string)$source,$method];
+ $proc=proc_open($command,[1=>['pipe','w'],2=>['pipe','w']],$pipes,null,null,['bypass_shell'=>true,'create_new_console'=>false]);
+ check_travel(is_resource($proc),'Seat worker unavailable');
+ return [$proc,$pipes];
+}
+function seat_page_read($worker){
+ [$proc,$pipes]=$worker;
+ $out=stream_get_contents($pipes[1]);$errors=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);
+ check_travel(proc_close($proc)===0 && str_contains($out,'<!doctype html>'),'Seat page failed '.$errors);
+ return substr($out,strpos($out,'<!doctype html>'));
+}
+$before=seat_page_read(seat_page_start('GET',$id,$source,$workerOptions));
+check_travel(str_contains($before,'La partecipazione di <strong>Giulia Rossi</strong> è stata annullata.') && str_contains($before,'Conferma di voler mettere a disposizione un posto in più nella sua auto?') && str_contains($before,'name="confirm_seat"'),'Missing cancellation context');
+check_travel((int)travel_row($booking)['seats']===2,'Opening email link changed seats');
+$workers=[seat_page_start('POST',$id,$source,$workerOptions),seat_page_start('POST',$id,$source,$workerOptions)];
+$pages=array_map('seat_page_read',$workers);
+$thanks='Grazie, ha offerto un posto in più.';
+$already='Ha già offerto un posto in più per questa disiscrizione.';
+check_travel(substr_count(implode('',$pages),$thanks)===1 && substr_count(implode('',$pages),$already)===1,'Unexpected concurrent confirmations');
+$reopened=seat_page_read(seat_page_start('GET',$id,$source,$workerOptions));
+check_travel(str_contains($reopened,$already) && !str_contains($reopened,'<button'),'Reopened invitation must only report confirmation');
+check_travel((int)travel_row($booking)['seats']===3 && (int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_registration_events WHERE source_cancellation_id=$source")===1,'Expected one seat and one receipt');
+echo "PASS: conferma personale, proposta solo al referente, rollback e conferme da due processi InnoDB.\n";

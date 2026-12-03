@@ -286,6 +286,39 @@ class MI_Travel {
 		unset( $row );
 		return $rows;
 	}
+	// Il legame va letto prima che la disiscrizione sganci l’accompagnatore.
+	public static function cancellation_seat_driver_locked( $event_id, $participant_id, $reference_id ) {
+		$rows = array_column( self::rows( $event_id, true ), null, 'participant_id' );
+		$person = $rows[$participant_id] ?? null;
+		$driver = $rows[$reference_id] ?? null;
+		if ( ! $person || ! $driver || (int) ( $person['companion_of'] ?? 0 ) !== $reference_id || 'OWN' !== $person['mode'] || ! empty( $person['driver_id'] ) || $person['registration_id'] !== $driver['registration_id'] ) return 0;
+		return self::can_offer_cancellation_seat( $driver ) ? $reference_id : 0;
+	}
+
+	private static function can_offer_cancellation_seat( $driver ) {
+		$event_id = $driver['event_id'];
+		$config = self::config( $event_id );
+		$deadline = self::local_timestamp( $config['deadline'] );
+		return $config['enabled'] && self::driver_bookable( $driver ) && (int) $driver['seats'] < 8
+			&& $deadline && time() + self::event_offer_window_for( $event_id ) <= $deadline
+			&& ! get_post_meta( $event_id, '_mi_event_archived_at', true )
+			&& ! get_post_meta( $event_id, '_mi_event_cancelled_at', true )
+			&& ! get_post_meta( $event_id, '_mi_event_cancellation_job', true );
+	}
+
+	private static function cancellation_invitation( $id, $cancellation_id, $lock = false ) {
+		global $wpdb;
+		$table = $wpdb->prefix . 'mi_registration_events';
+		$invite = $wpdb->get_row( $wpdb->prepare( "SELECT e.registration_id,e.detail_json FROM {$table} e JOIN {$wpdb->prefix}mi_travel d ON d.registration_id=e.registration_id WHERE e.id=%d AND e.event_type='participant_cancelled' AND d.participant_id=%d" . ( $lock ? ' FOR UPDATE' : '' ), $cancellation_id, $id ), ARRAY_A );
+		self::check();
+		$detail = json_decode( (string) ( $invite['detail_json'] ?? '' ), true );
+		if ( (int) ( $detail['seat_driver'] ?? 0 ) !== (int) $id ) return null;
+		$invite['participant_id'] = (int) ( $detail['participant_id'] ?? 0 );
+		$invite['confirmed'] = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE source_cancellation_id=%d" . ( $lock ? ' FOR UPDATE' : '' ), $cancellation_id ) );
+		self::check();
+		return $invite;
+	}
+
 	protected static function admitted( array $row ) {
 		return 'ACTIVE' === $row['person_status'] && empty( $row['capacity_released_at'] ) && in_array( $row['booking_status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING' ), true );
 	}
@@ -1356,6 +1389,15 @@ class MI_Travel {
 			if ( class_exists( 'MI_Event_Deletion' ) && is_wp_error( MI_Event_Deletion::enter( $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile.' );
 			self::check( $wpdb->query( 'START TRANSACTION' ) ); MI_Management_Service::lock_room_event( $event_id );
 			if ( $managed_event ? $event_id !== (int) $managed_event : ! self::valid_token( $id, $token ) ) throw new InvalidArgumentException( 'Accesso al viaggio non disponibile.' );
+			if ( 'cancellation_seat' === $action ) {
+				$cancellation_id = absint( $requested_details['cancellation_id'] ?? 0 );
+				$invitation = self::cancellation_invitation( $id, $cancellation_id, true );
+				if ( ! $invitation ) throw new InvalidArgumentException( 'Proposta non disponibile.' );
+				if ( $invitation['confirmed'] ) {
+					self::check( $wpdb->query( 'COMMIT' ) );
+					return 'already_confirmed';
+				}
+			}
 			$config = self::config( $event_id );
 			$deadline = self::local_timestamp( $config['deadline'] );
 			$after_deadline = false === $deadline || $deadline <= time();
@@ -1404,6 +1446,16 @@ class MI_Travel {
 				if ( time() >= $deadline - self::event_offer_window_for( $event_id ) ) throw new InvalidArgumentException( 'Il termine per nuove proposte è trascorso. Può organizzarsi autonomamente o contattare la segreteria.' );
 				$row['state'] = 'WAITING'; $row['driver_id'] = null; $row['decision_deadline_at'] = null; $row['origin'] = ''; $row['departure_at'] = null; $row['price_cents'] = 0;
 				self::write( $id, array( 'created_at' => current_time( 'mysql', true ) ) );
+			} elseif ( 'cancellation_seat' === $action ) {
+				if ( ! self::can_offer_cancellation_seat( $row ) ) throw new InvalidArgumentException( 'Non è più possibile offrire questo posto.' );
+				self::check( $wpdb->insert( $wpdb->prefix . 'mi_registration_events', array(
+					'registration_id' => $row['registration_id'], 'event_type' => 'cancellation_seat_confirmed',
+					'source_cancellation_id' => $cancellation_id, 'actor_label' => 'PARTICIPANT_LINK',
+					'detail_json' => wp_json_encode( array( 'driver_id' => $id ) ), 'created_at' => current_time( 'mysql', true ),
+				) ) );
+				$audit_context = array( 'previous_seats' => (int) $row['seats'], 'cancellation_id' => $cancellation_id );
+				$row['seats'] = (int) $row['seats'] + 1;
+				$action = 'update_seats';
 			} elseif ( 'update_seats' === $action && 'DRIVER' === $row['mode'] ) {
 				$requested_seats = (int) $requested_seats;
 				if ( $requested_seats < 1 || $requested_seats > 8 ) throw new InvalidArgumentException( 'Indichi da 1 a 8 posti offerti.' );
@@ -1876,6 +1928,42 @@ class MI_Travel {
 		}
 		return $html . '<button type="submit">Confermi: ' . ( $need ? 'Cerco un passaggio' : 'Viaggio autonomo' ) . '</button></form></details>' . $driver_form;
 	}
+	private static function cancellation_seat_page( $id, $token, $cancellation_id, $event_id ) {
+		$message = '';
+		$confirmed_notice = 'Ha già offerto un posto in più per questa disiscrizione.';
+		if ( 'POST' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) && isset( $_POST['confirm_seat'] ) ) {
+			check_admin_referer( 'mi_cancellation_seat_' . $id . '_' . $cancellation_id );
+			$result = self::decide( $id, $token, 'cancellation_seat', 0, '', 0, array( 'cancellation_id' => $cancellation_id ) );
+			$message = is_wp_error( $result ) ? $result->get_error_message() : ( true === $result ? 'Grazie, ha offerto un posto in più.' : $confirmed_notice );
+		}
+		try {
+			$invite = self::cancellation_invitation( $id, $cancellation_id );
+			if ( ! $message && ! empty( $invite['confirmed'] ) ) $message = $confirmed_notice;
+			if ( ! $message ) {
+				$driver = array_column( self::rows( $event_id ), null, 'participant_id' )[$id] ?? null;
+				if ( ! $invite || ! $driver || ! self::can_offer_cancellation_seat( $driver ) ) {
+					$message = 'Non è più possibile offrire questo posto.';
+				} else {
+					global $wpdb;
+					$name = $wpdb->get_var( $wpdb->prepare( "SELECT CONCAT_WS(' ', first_name, last_name) FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d AND status='CANCELLED'", $invite['participant_id'], $invite['registration_id'] ) );
+					self::check();
+					if ( ! $name ) $message = 'Proposta non disponibile.';
+				}
+			}
+		} catch ( Throwable $error ) { $message = 'Verifica temporaneamente non disponibile. Riprovi.'; }
+		echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Offerta di un posto in auto</title><style>';
+		readfile( __DIR__ . '/../assets/travel-page.css' );
+		echo '</style></head><body><main class="mi-travel-page"><h1>' . esc_html( get_the_title( $event_id ) ) . '</h1>';
+		if ( $message ) echo '<p role="status">' . esc_html( $message ) . '</p>';
+		else {
+			echo '<form method="post"><p>La partecipazione di <strong>' . esc_html( $name ) . '</strong> è stata annullata. Conferma di voler mettere a disposizione un posto in più nella sua auto?</p>';
+			wp_nonce_field( 'mi_cancellation_seat_' . $id . '_' . $cancellation_id );
+			echo '<button type="submit" name="confirm_seat" value="1">Conferma l’offerta</button> · <a href="' . esc_url( self::url( $id ) ) . '">Annulla</a></form>';
+		}
+		echo '</main></body></html>';
+		exit;
+	}
+
 	public static function route() {
 		$id = absint( $_GET['mi_travel'] ?? 0 ); if ( ! $id ) return;
 		nocache_headers(); header( 'Referrer-Policy: no-referrer' ); header( 'X-Robots-Tag: noindex, nofollow, noarchive' );
@@ -1884,6 +1972,7 @@ class MI_Travel {
 		global $wpdb;
 		$event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d", $id ) );
 		if ( ! $event_id ) wp_die( 'Viaggio non disponibile.', '', array( 'response' => 404 ) );
+		if ( isset( $_GET['mi_cancellation_seat'] ) ) self::cancellation_seat_page( $id, $token, absint( $_GET['mi_cancellation_seat'] ), $event_id );
 		$message = '';
 		if ( 'POST' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
 			$lease = MI_Event_Deletion::enter( $event_id );

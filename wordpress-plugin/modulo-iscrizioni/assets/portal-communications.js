@@ -69,7 +69,7 @@
       subjects.set(subjectType, subjectField.value);
       subjectType = select.value;
       subjectField.value = subjects.get(subjectType) || '';
-      subject.hidden = !invite && !subjectType.startsWith('CUSTOM_');
+      subject.hidden = false;
     }
   };
   syncAudience();

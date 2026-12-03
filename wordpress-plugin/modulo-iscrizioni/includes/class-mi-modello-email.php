@@ -778,7 +778,7 @@ final class MI_Modello_Email {
 	}
 
 	/** Conferma al sottoscrittore la cancellazione della singola persona. */
-	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true, $assigned_ride = false ) {
+	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true, $assigned_ride = false, $seat_url = '', $first_name = '' ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$buyer_name = trim( sanitize_text_field( (string) $buyer_name ) );
@@ -809,7 +809,15 @@ final class MI_Modello_Email {
 			$body .= '<p>' . esc_html( $reason ) . '</p>';
 			$text .= "\n\n" . $reason;
 		}
-		$snapshot = self::crea_istantanea_istituzionale( $event_id, 'Partecipazione annullata — ' . $event_title, 'Conferma della cancellazione della partecipazione.', $body, $text, array(), true );
+		$actions = array();
+		if ( $seat_url ) {
+			$condition = 'Se ' . ( sanitize_text_field( $first_name ) ?: $participant_name ) . ' doveva viaggiare nella sua auto';
+			$question = ', desidera offrire un posto in più a chi cerca un passaggio?';
+			$body = '<p>La partecipazione di <strong>' . esc_html( $participant_name ) . '</strong> è stata annullata.</p><p><strong>' . esc_html( $condition ) . '</strong>' . $question . '</p>';
+			$text = 'La partecipazione di ' . $participant_name . " è stata annullata.\n\n" . $condition . $question;
+			$actions[] = array( 'label' => 'Offri un posto in più', 'url' => $seat_url );
+		}
+		$snapshot = self::crea_istantanea_istituzionale( $event_id, 'Partecipazione annullata — ' . $event_title, 'Conferma della cancellazione della partecipazione.', $body, $text, $actions, true );
 		$style = self::stile_risolto( $event_id );
 		$snapshot['identita_email']['nome_mittente'] = $style['identity_name'];
 		$snapshot['identita_email']['indirizzo_mittente'] = $style['sender_email'] ?? self::EMAIL_SEGRETERIA;
@@ -1083,7 +1091,8 @@ final class MI_Modello_Email {
 		$action_url = ! empty( $istantanea['action_url'] ) ? esc_url( $istantanea['action_url'] ) : '';
 		$action_label = sanitize_text_field( (string) ( $istantanea['action_label'] ?? 'Collegamento' ) );
 		$action_html = $action_url && empty( $istantanea['inline_action'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $action_url . '" style="' . esc_attr( $event_button_style ) . '">' . esc_html( $action_label ) . '</a></td></tr></table>' : '';
-		$buttons_html = $action_html . $status_html . $management_html . $cta;
+		$participant_links = empty( $istantanea['cancellation_before_event'] ) ? $cta . $management_html : $management_html . $cta;
+		$buttons_html = $action_html . $status_html . $participant_links;
 		foreach ( (array) ( $istantanea['azioni'] ?? array() ) as $action ) {
 			$buttons_html .= '<p>' . ( 'Pagina dell’evento' === $action['label'] ? '<a href="' . esc_url( $action['url'] ) . '" style="color:#294c6a;text-decoration:underline;">' . esc_html( $action['label'] ) . '</a>' : self::pulsante_email( $action['label'], $action['url'] ) ) . '</p>';
 		}

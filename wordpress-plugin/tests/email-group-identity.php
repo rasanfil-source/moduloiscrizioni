@@ -32,7 +32,16 @@ expect(str_contains(MI_Modello_Email::componi_testo($snapshot), 'Segreteria parr
 echo "Group identity and signature: OK\n";
 $snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42, 'Persona Esempio', '', 1);
 expect(str_contains($snapshot['html'], 'Persona Esempio') && str_contains($snapshot['testo'], 'Persona Esempio'), 'persona cancellata assente');
-expect(!str_contains($snapshot['testo'], 'annullata dalla segreteria') && str_contains($snapshot['testo'], 'altre partecipazioni'), 'conferma parziale ambigua');
+expect(!str_contains($snapshot['testo'], 'annullata dalla segreteria') && str_contains($snapshot['testo'], 'La situazione delle altre persone incluse nella stessa prenotazione resta invariata.'), 'conferma parziale ambigua');
+$seat_url = 'https://example.invalid/?mi_travel=12&mi_cancellation_seat=37';
+$invite = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42,'Giulia Rossi','ADMIN',1,'Ada',false,false,$seat_url,'Giulia');
+$personal = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42,'Giulia','ADMIN',1,'Giulia',false,false);
+foreach (['componi_html','componi_testo'] as $render) {
+    $reference_body = MI_Modello_Email::$render($invite);
+    $personal_body = MI_Modello_Email::$render($personal);
+    expect(str_contains(strip_tags($reference_body),'Se Giulia doveva viaggiare nella sua auto, desidera offrire un posto in più a chi cerca un passaggio?') && str_contains($reference_body,'Offri un posto in più') && str_contains($reference_body,'mi_cancellation_seat=37'),'Proposta assente nella conferma al referente');
+    expect(str_contains($personal_body,'Buongiorno Giulia') && !str_contains($personal_body,'mi_cancellation_seat'),'Conferma personale errata');
+}
 $travel_cancel = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42, 'Persona Esempio', 'TRAVEL_DEADLINE');
 expect(str_contains($travel_cancel['html'], 'passaggio richiesto') && str_contains($travel_cancel['testo'], 'non vengono rimborsate automaticamente'), 'cancellazione automatica per passaggio senza spiegazione o indicazioni sui rimborsi');
 $travel_secretariat = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria(42, 'Persona Esempio', 'EXAMPLE', 'TRAVEL_DEADLINE');

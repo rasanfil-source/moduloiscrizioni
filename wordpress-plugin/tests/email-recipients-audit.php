@@ -47,6 +47,14 @@ foreach (array(false, true) as $test_only) {
     $custom = $wpdb->payloads[$test_only ? 0 : 1]['email_preview'];
     expect($custom['oggetto'] === 'Domenica al cineforum' && $custom['titolo'] === 'Domenica al cineforum', 'Oggetto personalizzato perso nella coda o sotto il banner');
 }
+foreach (array(false, true) as $test_only) {
+	$wpdb = new RecipientAuditDatabase();
+	$wpdb->recipient = 'persona@example.invalid';
+    $result = prepare_recipient_audit('PRE_DEPARTURE_REMINDER', array('subject'=>'Ritrovo aggiornato', 'test_only'=>$test_only, 'test_recipient'=>'test@example.invalid'));
+    expect($result['count'] === 1, 'Promemoria con oggetto personalizzato non preparato');
+	$reminder = $wpdb->payloads[$test_only ? 0 : 1]['email_preview'];
+    expect($reminder['oggetto'] === 'Ritrovo aggiornato', 'Oggetto del promemoria ignorato nella coda o nella prova');
+}
 prepare_recipient_audit('PRE_DEPARTURE_REMINDER', array('future_only'=>true));
 expect(str_contains($wpdb->last_select, MI_Spedizione_Email::future_events_condition()), 'Filtro facoltativo perso nel worker');
 prepare_recipient_audit('PRE_DEPARTURE_REMINDER');
