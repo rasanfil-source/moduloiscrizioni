@@ -2263,29 +2263,29 @@ class MI_Travel {
 			$committed = $offered > $free;
 			if ( $is_driver ) echo '<div id="travel-seats"></div>';
 			if ( $free > 0 ) {
-				echo '<details class="travel-edit"><summary>Ritiri i posti liberi</summary><form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
+				echo '<details class="travel-edit"><summary>Ritirare i posti liberi</summary><form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
 				echo '<input type="hidden" name="expected_seats" value="' . $offered . '"><label>Quanti posti liberi desidera ritirare?<select name="seats">';
 				for ( $count = 1; $count <= $free; ++$count ) {
 					$remaining = $offered - $count;
 					$label = $remaining ? $count . ( 1 === $count ? ' posto' : ' posti' ) : 'Tutti i posti offerti (' . $count . ')';
 					echo '<option value="' . $remaining . '">' . esc_html( $label ) . '</option>';
 				}
-				echo '</select></label><button name="travel_action" value="reduce_seats">Confermi il ritiro dei posti liberi</button></form></details>';
+				echo '</select></label><button name="travel_action" value="reduce_seats">Confermare il ritiro dei posti liberi</button></form></details>';
 			}
 			echo '<form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
 			echo '<input type="hidden" name="driver_id" value="' . esc_attr( $row['driver_id'] ) . '"><input type="hidden" name="offer_revision" value="' . (int) ( $row['offer_revision'] ?? 0 ) . '"><input type="hidden" name="offer_expires_at" value="' . esc_attr( $row['offer_expires_at'] ) . '">';
 			if ( $offer_open ) {
-				echo '<button name="travel_action" value="accept">Accetti il passaggio</button>';
+				echo '<button name="travel_action" value="accept">Accettare il passaggio</button>';
 				$warning = self::late_offer_warning( $row, $deadline );
 				if ( $warning ) {
-					echo '<details class="travel-edit"><summary>Rifiuti il passaggio</summary><p>' . esc_html( $warning ) . '</p><button name="travel_action" value="decline_confirmed">Confermo il rifiuto e l’annullamento della partecipazione di ' . esc_html( $name ) . '</button></details>';
-				} else echo '<button name="travel_action" value="decline">Rifiuti il passaggio</button>';
+					echo '<details class="travel-edit"><summary>Rifiutare il passaggio</summary><p>' . esc_html( $warning ) . '</p><button name="travel_action" value="decline_confirmed">Confermare il rifiuto e l’annullamento della partecipazione di ' . esc_html( $name ) . '</button></details>';
+				} else echo '<button name="travel_action" value="decline">Rifiutare il passaggio</button>';
 			}
 			if ( $mode_form_after_decision ) {
 				echo '</form>' . $mode_form_html;
 				echo '<form method="post">'; wp_nonce_field( 'mi_travel_' . $id );
 			}
-			if ( ! $closed && time() < $deadline - self::event_offer_window_for( $event_id ) && 'NEED' === $row['mode'] && in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true ) ) echo '<button name="travel_action" value="rejoin">Rientri in lista d’attesa auto</button>';
+			if ( ! $closed && time() < $deadline - self::event_offer_window_for( $event_id ) && 'NEED' === $row['mode'] && in_array( $row['state'], array( 'DECLINED', 'EXPIRED' ), true ) ) echo '<button name="travel_action" value="rejoin">Rientrare in lista d’attesa auto</button>';
 			if ( $is_driver ) {
 				$can_add = ! $deadline_passed && $deadline - time() >= self::event_offer_window_for( $row['event_id'] ) && $offered < 8;
 				$can_edit_route = ! $deadline_passed && ! $committed && ( $offered > 0 || $can_add );
@@ -2293,7 +2293,7 @@ class MI_Travel {
 					echo '<input type="hidden" name="expected_route" value="' . esc_attr( self::route_key( $row ) ) . '"><input type="hidden" name="expected_seats" value="' . $offered . '">';
 					$default_departure = $row['departure_at'] ? wp_date( 'd/m/Y H:i', strtotime( $row['departure_at'] . ' UTC' ), wp_timezone() ) : '';
 					$default_price = 'FIXED' === $config['price_mode'] ? number_format( $config['price_cents'] / 100, 2, ',', '' ) : number_format( (int) $row['price_cents'] / 100, 2, ',', '' );
-					$label = ! $offered ? 'Offra posti in auto' : ( $can_add && $can_edit_route ? 'Aggiunga posti o modifichi la partenza' : ( $can_add ? 'Aggiunga posti' : 'Modifichi i dettagli della partenza' ) );
+					$label = ! $offered ? 'Offrire posti in auto' : ( $can_add && $can_edit_route ? 'Aggiungere posti o modificare la partenza' : ( $can_add ? 'Aggiungere posti' : 'Modificare i dettagli della partenza' ) );
 					echo '<details class="travel-edit"><summary>' . esc_html( $label ) . '</summary><div class="travel-fields">';
 					if ( $can_add ) {
 						$minimum = max( 1, $offered + ( $can_edit_route ? 0 : 1 ) );
@@ -2305,23 +2305,23 @@ class MI_Travel {
 						echo '<label>Località e punto di partenza<input name="origin" maxlength="180" value="' . esc_attr( $row['origin'] ) . '" required></label><label>Data e ora di partenza (gg/mm/aaaa hh:mm)<input name="departure" inputmode="numeric" placeholder="gg/mm/aaaa hh:mm" maxlength="16" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}" value="' . esc_attr( $default_departure ) . '" required></label>';
 						if ( 'DRIVER' === $config['price_mode'] ) echo '<label>Contributo per persona A/R (€)<input name="price" inputmode="decimal" value="' . esc_attr( $default_price ) . '" required></label>';
 					}
-					echo '<button name="travel_action" value="update_seats">Salvi le modifiche</button></div></details>';
+					echo '<button name="travel_action" value="update_seats">Salvare le modifiche</button></div></details>';
 				}
-				if ( $committed ) echo '<details class="travel-edit"><summary>Ritiri tutta l’offerta</summary><p>' . esc_html( $withdrawal_warning ) . '</p><button name="travel_action" value="withdraw" formnovalidate>Confermi il ritiro di tutta l’offerta</button></details>';
+				if ( $committed ) echo '<details class="travel-edit"><summary>Ritirare tutta l’offerta</summary><p>' . esc_html( $withdrawal_warning ) . '</p><button name="travel_action" value="withdraw" formnovalidate>Confermare il ritiro di tutta l’offerta</button></details>';
 				if ( $is_driver && $offered > 0 && ! self::booking_expired( $row ) && $deadline && time() < $deadline - self::event_offer_window_for( $event_id ) ) {
 					$group_companions = self::linked_driver_companions( $row, $rows );
 					$companion_names = array_map( static function ( $person ) { return trim( $person['first_name'] . ' ' . $person['last_name'] ); }, $group_companions );
-					echo '<details class="travel-edit"><summary>Ritiri l’offerta e richieda un passaggio per sé e per gli accompagnatori</summary>';
+					echo '<details class="travel-edit"><summary>Ritirare l’offerta e richiedere un passaggio per sé e per gli accompagnatori</summary>';
 					if ( $companion_names ) echo '<p>La richiesta sarà avviata per lei e per gli accompagnatori iscritti con lei: <strong>' . esc_html( implode( ', ', $companion_names ) ) . '</strong>. I posti potrebbero essere proposti anche in auto diverse.</p>';
 					else echo '<p>La richiesta di passaggio sarà avviata per lei.</p>';
 					if ( $has_external_passages ) echo '<p>I passeggeri che avevano accolto il suo passaggio perderanno il posto nella sua auto; il sistema cercherà un’altra soluzione anche per loro.</p>';
-					echo '<label>Per lei e gli accompagnatori indicati sopra, il passaggio è:<select name="fallback"><option value="">Scelga una risposta</option><option value="REQUIRED">Necessario: chi non trova posto entro la scadenza non potrà partecipare</option><option value="ANYWAY">Facoltativo: le iscrizioni restano attive anche senza passaggio</option></select></label><button name="travel_action" value="withdraw_request" formnovalidate>Ritiri l’offerta e avvii la ricerca</button></details>';
+					echo '<label>Per lei e gli accompagnatori indicati sopra, il passaggio è:<select name="fallback"><option value="">Scelga una risposta</option><option value="REQUIRED">Necessario: chi non trova posto entro la scadenza non potrà partecipare</option><option value="ANYWAY">Facoltativo: le iscrizioni restano attive anche senza passaggio</option></select></label><button name="travel_action" value="withdraw_request" formnovalidate>Ritirare l’offerta e avviare la ricerca</button></details>';
 				}
 			}
 			if ( 'WAITING' !== $row['state'] || $decision_deadline <= time() ) echo '<hr><p>Se desidera annullare la sua partecipazione all’evento, usi il pulsante qui sotto. La segreteria sarà avvisata automaticamente.</p>';
 			if ( $collects_payments ) echo '<p>Eventuali importi già versati richiedono una verifica separata.</p>';
 			if ( $has_external_passages && ! self::departed( $row ) ) echo '<p>' . esc_html( $withdrawal_warning ) . '</p>';
-			echo '<details class="travel-cancellation"><summary>Annulli la partecipazione all’evento</summary><label><input type="checkbox" name="confirm_cancel" value="1"> Confermo di voler annullare la partecipazione</label><button id="travel-cancel_participation" name="travel_action" value="cancel_participation" formnovalidate>Confermi l’annullamento</button></details>';
+			echo '<details class="travel-cancellation"><summary>Annullare la partecipazione all’evento</summary><label><input type="checkbox" name="confirm_cancel" value="1"> Confermare l’annullamento della partecipazione</label><button id="travel-cancel_participation" name="travel_action" value="cancel_participation" formnovalidate>Confermare l’annullamento</button></details>';
 			echo '</form>';
 		}
 		if ( $started ) echo '<p>L’evento è iniziato. Può consultare il riepilogo del viaggio.</p>';

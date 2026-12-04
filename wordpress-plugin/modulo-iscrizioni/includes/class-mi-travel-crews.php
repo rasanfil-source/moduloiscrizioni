@@ -164,10 +164,14 @@ final class MI_Travel_Crews extends MI_Travel {
 				$old_seats = $previous_seats[$id];
 				self::write( $id, array( 'seats' => $new_seats ) );
 				$driver['seats'] = $new_seats;
+				$added_count = $new_seats - $old_seats;
+				$added_label = 1 === $added_count ? '1 posto' : $added_count . ' posti';
+				$added_places = 1 === $added_count ? 'il nuovo posto' : 'i nuovi posti';
 				$assignment_message = $automatic_matching_open
-					? 'Eventuali assegnazioni automatiche seguono la priorità della lista d’attesa e le regole del servizio.'
-					: 'La finestra per le assegnazioni automatiche è chiusa: i posti liberi non verranno assegnati automaticamente alle persone in attesa.';
-				self::crew_notice( $notices, $driver, 'La segreteria ha aumentato di ' . ( $new_seats - $old_seats ) . ' il numero di posti offerti: da ' . $old_seats . ' a ' . $new_seats . '. ' . $assignment_message );
+					? 'Se ci sono richieste in lista d’attesa, il sistema propone ' . $added_places . ' seguendo l’ordine delle richieste compatibili.'
+					: 'Le assegnazioni automatiche sono chiuse: il sistema non proporrà ' . $added_places . ' alle persone in attesa.';
+				$message = 'La segreteria ha aggiunto ' . $added_label . ' in auto. I posti offerti sono passati da ' . $old_seats . ' a ' . $new_seats . '. ' . $assignment_message;
+				self::crew_notice( $notices, $driver, $message );
 				$affected[(int) $driver['registration_id']] = true;
 				self::audit_locked( $driver, 'TRAVEL_SEATS_INCREASED', array( 'previous_seats' => $old_seats, 'seats' => $new_seats, 'request_id' => $request_id ), 'WP#' . get_current_user_id() );
 			}

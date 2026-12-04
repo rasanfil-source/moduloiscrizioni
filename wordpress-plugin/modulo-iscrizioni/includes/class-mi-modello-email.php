@@ -1142,7 +1142,7 @@ final class MI_Modello_Email {
 			. ( $footer ? '<strong>' . $footer . '</strong><br>' : '' )
 			. ( ! empty( $identity['dettaglio'] ) ? esc_html( $identity['dettaglio'] ) . '<br>' : '' )
 			. ( $footer_contact ? '<a href="mailto:' . esc_attr( $footer_contact ) . '">' . esc_html( $footer_contact ) . '</a><br>' : '' )
-			. '<span>Per assistenza</span> ' . $assistance
+			. '<div style="margin-top:12px;"><span>Per assistenza</span> ' . $assistance . '</div>'
 			. '</div></td></tr></table>'
 			. '</td></tr></table></body></html>';
 	}

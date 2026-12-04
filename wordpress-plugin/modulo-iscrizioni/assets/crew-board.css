@@ -35,3 +35,11 @@
 .mi-crew-origin-dialog h4{margin:0 0 .75rem;color:#17224a;font-size:1.2rem}.mi-crew-origin-dialog p{overflow-wrap:anywhere}.mi-crew-origin-dialog button{padding:.65rem .9rem;border:1px solid #17224a;border-radius:8px;background:#17224a;color:#fff;font:inherit;font-weight:600;cursor:pointer}.mi-crew-origin-dialog button[data-choice=no],.mi-crew-origin-dialog button[data-cancel]{background:#fff;color:#17224a}.mi-crew-origin-dialog button:hover{background:#253768;color:#fff}.mi-crew-origin-dialog button:focus-visible{outline:3px solid #244fc2;outline-offset:2px}.mi-crew-origin-dialog button:disabled{opacity:.55;cursor:not-allowed}@media(max-width:520px){.mi-crew-origin-dialog button{display:flex;width:100%;justify-content:center;margin:.45rem 0}}
 
 .mi-crew-departure button.mi-crew-origin-button:focus-visible{outline:3px solid #244fc2;outline-offset:2px;border-radius:6px}
+
+.mi-crew-toolbar button.mi-crew-confirm,.mi-crew-toolbar button.mi-crew-cancel{min-width:min(10rem,40vw);min-height:44px;padding:.65rem 1rem;border-radius:.5rem;font:inherit;font-weight:600;cursor:pointer}
+.mi-crew-toolbar button.mi-crew-confirm{border:1px solid #17224a;background:#17224a;color:#fff}
+.mi-crew-toolbar button.mi-crew-confirm:hover{background:#253768}
+.mi-crew-toolbar button.mi-crew-cancel{border:1px solid #17224a;background:#fff;color:#17224a}
+.mi-crew-toolbar button.mi-crew-cancel:hover{background:#edf3ff}
+.mi-crew-toolbar button:focus-visible{outline:3px solid #244fc2;outline-offset:2px}
+.mi-crew-toolbar button:disabled{opacity:.55;cursor:not-allowed}

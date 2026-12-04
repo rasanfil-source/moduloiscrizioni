@@ -845,7 +845,7 @@ $driverNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FRO
 $mailAfterOwn=$countMail();
 $savedIncreasePerson=travel_row($increaseBooking);
 check_travel(is_array($savedIncreasePerson),'Stato partecipante del posto aggiunto non leggibile: '.get_debug_type($savedIncreasePerson));
-check_travel(str_contains($driverNotice['testo']??'','da 3 a 4')&&str_contains($driverNotice['testo']??'','Persona274')&&str_contains($driverNotice['testo']??'',$savedIncreasePerson['origin']),'La notifica al conducente non riepiloga aumento e nuova proposta: '.($driverNotice['testo']??'email assente'));
+check_travel(str_contains($driverNotice['testo']??'','ha aggiunto 1 posto in auto')&&str_contains($driverNotice['testo']??'','sono passati da 3 a 4')&&(str_contains($driverNotice['testo']??'','seguendo l’ordine delle richieste compatibili')||str_contains($driverNotice['testo']??'','assegnazioni automatiche sono chiuse'))&&str_contains($driverNotice['testo']??'','Persona274')&&str_contains($driverNotice['testo']??'',$savedIncreasePerson['origin']),'La notifica al conducente non riepiloga aumento e nuova proposta: '.($driverNotice['testo']??'email assente'));
 $retry=MI_Travel_Crews::save_crews(270,$increaseMove,$increaseBoard['version'],$increaseKey,[['driver_id'=>$bigId,'seats'=>4]]);
 check_travel(!is_wp_error($retry)&&!empty($retry['replayed'])&&$countMail()===$mailAfterOwn,'Replay proposta autonoma duplicato: '.(is_wp_error($retry)?$retry->message:''));
 $bookingId=$increasePerson['registration_id'];
