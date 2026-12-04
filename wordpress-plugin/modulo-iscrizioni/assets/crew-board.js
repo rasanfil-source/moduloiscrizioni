@@ -115,7 +115,8 @@
           const departure=[c.origin,c.departure].map(value=>String(value??'').trim())
             .filter(value=>value&&value.toLowerCase()!=='da definire');
           const departureText=[...new Set(departure)].map((value,index)=>index?'<small>'+esc(value)+'</small>':esc(value)).join('');
-          const details=offersSeats&&(departureText||price)?'<dl class="mi-crew-details">'+(departureText?'<div class="mi-crew-detail"><dt>Partenza</dt><dd>'+departureText+'</dd></div>':'')+price+'</dl>':'';
+          const pencil=c.can_correct_origin&&!draft.size&&!seatIncreases.size?'<button type="button" class="mi-crew-origin-button" data-correct-origin aria-label="Correggi luogo di partenza di '+esc(c.driver)+'" title="Correggi luogo di partenza"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z"/></svg></button>':'';
+          const details=offersSeats&&(departureText||price)?'<dl class="mi-crew-details">'+(departureText?'<div class="mi-crew-detail mi-crew-departure"><dt>Partenza</dt><dd>'+departureText+'</dd>'+pencil+'</div>':'')+price+'</dl>':'';
           const person=(item,kind)=>{
             const id=Number(item.participant_id);
             return '<li data-person="'+id+'" data-registration="'+Number(item.registration_id)+'" data-driver-id="'+Number(item.driver_id||0)+'" data-economic-mode="'+esc(item.economic_mode||'')+'" data-mode="'+esc(item.mode)+'" data-state="'+esc(item.state)+'" data-offer-expires="'+esc(item.offer_expires_at||'')+'" data-name="'+esc(item.name)+'" draggable="'+!!item.movable+'" '+(item.movable?'tabindex="0" aria-keyshortcuts="ArrowRight ArrowLeft Enter Escape" ':'')+'class="mi-crew-chip mi-crew-chip--'+kind+'"><i aria-hidden="true">'+esc(initials(item.name))+'</i><span class="mi-person-name">'+esc(item.name)+'</span>'+(kind==='ok'?'<span class="mi-crew-sr-only">Passaggio confermato</span>':'<small>'+(item.draft_move?'nuova proposta':'in attesa')+'</small>')+'</li>';
@@ -133,6 +134,7 @@
           const whatsapp=canWrite?'<a class="mi-crew-contact mi-crew-contact--whatsapp" href="https://wa.me/'+number.slice(1)+'" target="_blank" rel="noopener noreferrer" aria-label="Scrivi su WhatsApp a '+esc(c.driver)+'" title="Scrivi su WhatsApp">' +whatsappIcon+'<span>WhatsApp</span></a>':'';
           const email=c.email?'<a class="mi-crew-contact" href="mailto:'+esc(c.email)+'" title="Scrivi un’email">'+mailIcon+'<span>'+esc(c.email)+'</span></a>':'';
           const contacts=phone||email?'<div class="mi-travel-crew-contacts">'+(phone?'<span class="mi-crew-call">'+phone+whatsapp+'</span>':'')+email+'</div>':'';
+
           const plus=offersSeats&&c.editable&&!seatIncreases.has(Number(c.driver_id))?'<button type="button" class="mi-crew-add-seat" data-add-seat="'+Number(c.driver_id)+'">+ posto</button>':'';
           return '<article data-free="'+available+'" data-car="'+Number(c.driver_id)+'" class="mi-travel-crew'+(offersSeats?' mi-travel-crew--driver':'')+'"><header class="mi-crew-heading"><span class="mi-crew-avatar" aria-hidden="true">'+esc(initials(c.driver))+'</span><div class="mi-crew-who"><h4>'+esc(c.driver)+'</h4>'+together+'</div>'+badge+plus+'</header>'+(offersSeats?'<div class="mi-crew-body">'+occupancy+details+passengers+'</div>':'')+contacts+'</article>';
         };
@@ -170,6 +172,57 @@
       }catch(error){if(ticket===sequence&&panel.open&&isCurrent())status.textContent='Equipaggi non disponibili. '+error.message;}
       finally{if(ticket===sequence){refresh.disabled=false;body.removeAttribute('aria-busy');}}
     };
+    results.addEventListener('click',event=>{
+      const trigger=event.target.closest('[data-correct-origin]');
+      if(!trigger||pending||draft.size||seatIncreases.size)return;
+      const id=Number(trigger.closest('[data-car]').dataset.car);
+      const car=baseData.crews.find(crew=>Number(crew.driver_id)===id);
+      if(!car?.can_correct_origin)return;
+      const version=baseData.version;
+      const box=trigger.closest('.mi-crew-departure');
+      const editor=document.createElement('form');
+      editor.className='mi-crew-origin-editor';
+      editor.innerHTML='<label>Luogo di partenza<input name="origin" required maxlength="180"></label><button type="submit">Salva</button> <button type="button">Annulla</button><span role="status"></span>';
+      const input=editor.elements.origin;
+      input.value=car.origin;
+      box.append(editor);
+      trigger.hidden=true;
+      input.focus();
+      editor.querySelector('[type=button]').onclick=()=>{editor.remove();trigger.hidden=false;trigger.focus();};
+      editor.onsubmit=event=>{
+        event.preventDefault();
+        if(pending||!isCurrent()||!panel.open)return;
+        if(!input.value.trim()||input.value.trim()===car.origin){editor.querySelector('[role=status]').textContent='Inserisci il nuovo luogo di partenza.';input.focus();return;}
+        const dialog=document.createElement('dialog');
+        dialog.className='mi-crew-origin-dialog';
+        dialog.setAttribute('aria-label','Inviamo un’email al conducente?');
+        dialog.innerHTML='<h4>Inviamo un’email al conducente?</h4><p>'+esc(car.driver)+(car.email?' · '+esc(car.email):' · Recapito non disponibile')+'</p><p>Nuova partenza: <strong>'+esc(input.value.trim())+'</strong></p><button type="button" data-choice="yes">Sì, salva e invia</button> <button type="button" data-choice="no">No, salva senza email</button> <button type="button" data-cancel>Annulla</button><p role="status"></p>';
+        panel.append(dialog);
+        const feedback=dialog.querySelector('[role=status]');
+        dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+        dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault();});
+        dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
+        dialog.querySelector('[data-choice=yes]').disabled=!car.email;
+        dialog.addEventListener('click',async e=>{
+          const choice=e.target.closest('[data-choice]');
+          if(!choice||pending||!panel.open||!isCurrent())return;
+          pending=true;
+          dialog.querySelectorAll('button').forEach(button=>button.disabled=true);
+          try{
+            const result=await act({action:'correct_origin',participant_id:id,registration_id:car.registration_id,version,origin:input.value.trim(),email_choice:choice.dataset.choice});
+            dialog.close();
+            await update();
+            if(isCurrent())status.textContent=result.message;
+          }catch(error){
+            feedback.textContent=error.message;
+            dialog.querySelectorAll('button').forEach(button=>button.disabled=false);
+            dialog.querySelector('[data-choice=yes]').disabled=!car.email;
+          }finally{pending=false;}
+        });
+        dialog.showModal();
+        dialog.querySelector('[data-choice=no]').focus();
+      };
+    });
     results.addEventListener('click',e=>{const button=e.target.closest('[data-add-seat]');if(!button||pending)return;const id=Number(button.dataset.addSeat),car=baseData.crews.find(c=>c.driver_id===id);if(!car||Number(car.seats)>=8){status.textContent='Capienza massima raggiunta.';return;}seatIncreases.set(id,Number(car.seats)+1);draw();status.textContent='Un posto aggiuntivo è in bozza. Trascina una tessera autonoma in questa auto, poi conferma.';});
     panel.addEventListener('toggle',()=>{
       body.hidden=!panel.open;

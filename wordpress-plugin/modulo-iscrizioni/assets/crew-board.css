@@ -21,3 +21,17 @@
 .mi-portal .mi-travel-crew.mi-crew-holding.mi-drop{border-color:#244fc2;background:#edf3ff}
 .mi-portal .mi-travel-crew.mi-crew-holding.mi-drop-invalid{border-color:#ad231f;background:#fff0ee}
 .mi-portal .mi-travel-crews .mi-crew-heading button.mi-crew-add-seat{align-self:flex-start;margin-block:0;box-sizing:border-box;height:1.55rem;min-height:0;padding:0 10px;border:1px solid #244fc2;border-radius:999px;background:#fff;color:#17224a;font-size:.8125rem;line-height:1.35;font-weight:600;white-space:nowrap}
+
+.mi-crew-origin-dialog{box-sizing:border-box;width:min(30rem,calc(100% - 2rem));padding:1.5rem;border:1px solid #bbc6d6;border-radius:12px;color:#172033;background:#fff;font:inherit;line-height:1.5}
+.mi-crew-origin-dialog::backdrop{background:rgb(17 24 48 / 45%)}
+
+.mi-crew-departure{position:relative}
+.mi-crew-departure:has([data-correct-origin]) dd,.mi-crew-departure:has([data-correct-origin]) dt{padding-inline-end:2.5rem}
+.mi-crew-departure button.mi-crew-origin-button{position:absolute;inset:.15rem .15rem auto auto;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:transparent;color:inherit;cursor:pointer}
+.mi-crew-departure button.mi-crew-origin-button[hidden]{display:none}
+.mi-crew-origin-editor{grid-column:1/-1;min-width:0;margin:.5rem 0 0}
+.mi-crew-origin-editor input{display:block;width:100%;box-sizing:border-box;margin:.35rem 0;padding:.6rem}
+.mi-crew-origin-editor button,.mi-crew-origin-dialog button{min-height:44px;margin:.25rem .25rem .25rem 0}
+.mi-crew-origin-dialog h4{margin:0 0 .75rem;color:#17224a;font-size:1.2rem}.mi-crew-origin-dialog p{overflow-wrap:anywhere}.mi-crew-origin-dialog button{padding:.65rem .9rem;border:1px solid #17224a;border-radius:8px;background:#17224a;color:#fff;font:inherit;font-weight:600;cursor:pointer}.mi-crew-origin-dialog button[data-choice=no],.mi-crew-origin-dialog button[data-cancel]{background:#fff;color:#17224a}.mi-crew-origin-dialog button:hover{background:#253768;color:#fff}.mi-crew-origin-dialog button:focus-visible{outline:3px solid #244fc2;outline-offset:2px}.mi-crew-origin-dialog button:disabled{opacity:.55;cursor:not-allowed}@media(max-width:520px){.mi-crew-origin-dialog button{display:flex;width:100%;justify-content:center;margin:.45rem 0}}
+
+.mi-crew-departure button.mi-crew-origin-button:focus-visible{outline:3px solid #244fc2;outline-offset:2px;border-radius:6px}

@@ -26,6 +26,7 @@ final class MI_Travel_Crews extends MI_Travel {
 			$version = self::crews_version( $event_id, $raw );
 			$crews = self::management_crews( $event_id );
 			$by_id = array_column( $raw, null, 'participant_id' );
+			$occupied = self::seat_counts( $raw );
 			foreach ( $crews as &$crew ) {
 				if ( isset( $crew['needs_attention'] ) ) foreach ( $crew['needs_attention'] as &$person ) {
 					$row = $by_id[$person['participant_id']] ?? null;
@@ -36,6 +37,8 @@ final class MI_Travel_Crews extends MI_Travel {
 				unset( $person );
 				if ( empty( $crew['driver_id'] ) ) continue;
 				$driver = $by_id[$crew['driver_id']];
+				$crew['registration_id'] = (int) $driver['registration_id'];
+				$crew['can_correct_origin'] = self::origin_edit_open( $event_id, $driver, $occupied[$crew['driver_id']] ?? 0 );
 				$crew['editable'] = self::crews_event_open( $event_id ) && self::crews_departure_open( $driver );
 				foreach ( $crew['members'] as &$member ) {
 					$row = $by_id[$member['participant_id']];
@@ -47,6 +50,51 @@ final class MI_Travel_Crews extends MI_Travel {
 			self::check( $wpdb->query( 'COMMIT' ) );
 			return array( 'crews' => $crews, 'version' => $version );
 		} catch ( Throwable $e ) { $wpdb->query( 'ROLLBACK' ); return new WP_Error( 'mi_travel_board', 'Equipaggi non disponibili. Riprova.', array( 'status' => 503 ) ); }
+	}
+	private static function origin_edit_open( $event_id, $driver, $occupied ) {
+		$start = self::local_timestamp( (string) get_post_meta( $event_id, '_mi_event_starts_at', true ) );
+		$deadline = self::local_timestamp( self::config( $event_id )['deadline'] );
+		$departure = strtotime( $driver['departure_at'] . ' UTC' );
+		return ! $occupied && self::crews_event_open( $event_id ) && self::crews_departure_open( $driver ) && time() < $deadline && $departure > $deadline && $departure <= $start;
+	}
+	public static function correct_origin( $event_id, $id, $registration_id, $version, $origin, $email_choice ) {
+		global $wpdb;
+		if ( ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( $event_id ) ) return new WP_Error( 'mi_travel_access', 'Accesso non consentito.' );
+		$origin = trim( sanitize_text_field( $origin ) );
+		if ( '' === $origin || mb_strlen( $origin ) > 180 || ! in_array( $email_choice, array( 'yes', 'no' ), true ) ) return new WP_Error( 'mi_travel_input', 'Indica un luogo valido e scegli se inviare l’email.' );
+		$lease = false;
+		try {
+			if ( class_exists( 'MI_Event_Deletion' ) ) {
+				$entered = MI_Event_Deletion::enter( $event_id );
+				if ( is_wp_error( $entered ) ) return $entered;
+				$lease = true;
+			}
+			self::check( $wpdb->query( 'START TRANSACTION' ) );
+			MI_Management_Service::lock_room_event( $event_id );
+			$rows = self::rows( $event_id, true );
+			$driver = array_column( $rows, null, 'participant_id' )[$id] ?? null;
+			if ( ! $driver || (int) $driver['registration_id'] !== $registration_id || ! self::origin_edit_open( $event_id, $driver, self::seat_counts( $rows )[$id] ?? 0 ) ) throw new InvalidArgumentException( 'Partenza non modificabile. Aggiorna gli equipaggi per verificare posti e scadenza.' );
+			if ( ! hash_equals( self::crews_version( $event_id, $rows ), $version ) ) throw new InvalidArgumentException( 'Gli equipaggi sono cambiati. Aggiorna e ricontrolla la partenza.' );
+			if ( $origin === $driver['origin'] ) throw new InvalidArgumentException( 'Il luogo indicato è già registrato.' );
+			$notify = 'yes' === $email_choice;
+			if ( $notify && ! is_email( $driver['buyer_email'] ) ) throw new InvalidArgumentException( 'Il recapito email del conducente non è disponibile.' );
+			$previous = $driver['origin'];
+			self::write( $id, array( 'origin' => $origin ) );
+			$driver['origin'] = $origin;
+			self::audit_locked( $driver, 'TRAVEL_ORIGIN_CORRECTED', array( 'previous_origin' => $previous, 'notify_driver' => $notify ), 'WP#' . get_current_user_id() );
+			if ( $notify ) {
+				$name = trim( $driver['first_name'] . ' ' . $driver['last_name'] );
+				self::notify_locked( $driver, 'Luogo di partenza aggiornato', 'Su richiesta di ' . $name . ', la segreteria ha corretto il luogo di partenza della sua auto.' . "\n\nNuovo luogo di partenza: " . $origin . '.' );
+			}
+			self::check( $wpdb->query( 'COMMIT' ) );
+		} catch ( Throwable $e ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'mi_travel_origin', $e instanceof InvalidArgumentException ? $e->getMessage() : 'Correzione non completata. Aggiorna e riprova.' );
+		} finally { if ( $lease ) MI_Event_Deletion::release( $event_id ); }
+		if ( $notify ) {
+			try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $ignored ) { /* Recupero dalla coda persistente. */ }
+		}
+		return array( 'message' => $notify ? 'Partenza corretta. Email registrata per il conducente.' : 'Partenza corretta senza inviare email.' );
 	}
 	/** Tutti i movimenti vengono validati prima di aggiornare una sola riga. */
 	public static function save_crews( $event_id, $moves, $version, $request_id, $seat_increases = array() ) {

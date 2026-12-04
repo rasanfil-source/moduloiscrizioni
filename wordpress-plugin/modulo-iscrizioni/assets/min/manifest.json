@@ -26,13 +26,13 @@
   },
   "crew-board.css": {
     "file": "min/crew-board.css",
-    "source": "06d46b2e4050681151bcad50e827fdd2e78d05f055b2de8b4ba529f110f9e220",
-    "hash": "9f59d4a24f17262aa2e9075dc600095f74fa5caf348cb4617cf4c206ffd5f015"
+    "source": "718416b82cc51870a703b799ddbbf05a7f671c37c6dd421268adb22603c2fa3e",
+    "hash": "c0b2ebe0d9c370b17620df85bac088422d93eecf697439e828bf98a41f674859"
   },
   "crew-board.js": {
     "file": "min/crew-board.js",
-    "source": "761af0a35d00de1b14f9a7c51806094cc7248ead1d228a68ef0909cdfc6e8cc8",
-    "hash": "863860146d0c3fa61e39dd4eed1ce6a1037b176a62cdd275501d6a3fedf5ca13"
+    "source": "2a3c0ff6b4927d8c053f0d5da59a3d971546839753a9a1207ad5c67a1814f8e1",
+    "hash": "fa31b02b17b986b77f77618f113ffb5ae7806b3c8c067e240f5c8a6189310179"
   },
   "event-qr.js": {
     "file": "min/event-qr.js",

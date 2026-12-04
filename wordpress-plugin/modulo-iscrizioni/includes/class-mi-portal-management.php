@@ -59,6 +59,9 @@ final class MI_Portal_Management {
 					if ( in_array( $person['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $message .= ' Verifica il dovuto: l’annullamento non riduce automaticamente gli importi. Eventuali rimborsi si registrano separatamente.';
 					$result = array( 'message' => $message . ' L’allineamento dei fogli può richiedere qualche istante.' );
 				}
+			} elseif ( 'correct_origin' === sanitize_key( $_POST['crew_action'] ?? '' ) ) {
+				if ( ! class_exists( 'MI_Travel_Crews', false ) ) require_once __DIR__ . '/class-mi-travel-crews.php';
+				$result = MI_Travel_Crews::correct_origin( $event_id, $id, $registration_id, sanitize_text_field( wp_unslash( $_POST['version'] ?? '' ) ), sanitize_text_field( wp_unslash( $_POST['origin'] ?? '' ) ), sanitize_key( $_POST['email_choice'] ?? '' ) );
 			} elseif ( 'own' === sanitize_key( $_POST['crew_action'] ?? '' ) ) {
 				$details = array(
 					'confirm_release' => '1' === ( $_POST['confirm_release'] ?? '' ) ? '1' : '',

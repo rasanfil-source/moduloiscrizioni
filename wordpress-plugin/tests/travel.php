@@ -792,7 +792,7 @@ check_travel($chooseBookingDriver->invoke(null,$waitingGroup[1],$waitingGroup,$t
 echo "PASS gruppi nella stessa auto quando possibile, ripiego parziale e distribuzione ordinaria dei singoli.\n";
 echo "PASS cambi trasferimento, conferma conducente, proposte 24/12 ore, scadenza in evidenza e scadenze persistenti.\n";
 require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-travel-crews.php';
-class MI_Access {static function can_access_event($id){return in_array($id,[270,1811,1812,1813],true);}}
+class MI_Access {static function can_access_event($id){return in_array($id,[270,1811,1812,1813,1814],true);}}
 class MI_Portal_Management {static function allowed(){return true;}}
 $board=MI_Travel_Crews::management_board(270);
 check_travel(!is_wp_error($board),'Equipaggi non leggibili');
@@ -1199,3 +1199,45 @@ foreach ([1811=>'decline',1812=>'expiry',1813=>'accept'] as $eid=>$scenario) {
  check_travel($status===($scenario==='accept'?'ACTIVE':'CANCELLED'),'Esito tardivo errato: '.$scenario.' '.$status);
  echo "PASS MariaDB spostamento tardivo: $scenario ($status).\n";
 }
+
+audit_event(1814);
+$booking = create_travel_booking($driverChoice,1,1814);
+$car = travel_row($booking);
+$id = (int)$car['participant_id'];
+$registration = (int)$car['registration_id'];
+$correct = static function($place,$email,$version) use($id,$registration) {
+ return MI_Travel_Crews::correct_origin(1814,$id,$registration,$version,$place,$email);
+};
+$mailCount = static function() use($wpdb,$registration) {
+ return (int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=$registration");
+};
+foreach (['no','yes'] as $choice) {
+ $board=MI_Travel_Crews::management_board(1814);
+ $before=$mailCount();
+ $newPlace='Via Roma '.$choice;
+ check_travel($board['crews'][0]['can_correct_origin'],'Pencil unavailable for unoccupied car');
+ check_travel(!is_wp_error($correct($newPlace,$choice,$board['version'])),'Origin correction failed');
+ $after=travel_row($booking);
+ check_travel($after['origin']===$newPlace && $after['seats']===$car['seats'] && $after['price_cents']===$car['price_cents'] && $after['departure_at']===$car['departure_at'],'Other driver fields changed');
+ check_travel(is_wp_error($correct('Altra partenza',$choice,$board['version'])),'Stale board accepted');
+ check_travel($mailCount()===$before+($choice==='yes'?1:0),'Incorrect number of emails for '.$choice);
+ if($choice==='yes'){
+  $payload=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d ORDER BY id DESC LIMIT 1",$registration)),true);
+  check_travel(str_contains($payload['email_preview']['testo']??'',$newPlace),'Email missing corrected origin');
+ }
+}
+check_travel((int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_registration_events WHERE registration_id=$registration AND event_type='TRAVEL_ORIGIN_CORRECTED' AND actor_label='WP#71'")===2,'Missing operator audit');
+$board=MI_Travel_Crews::management_board(1814);
+$GLOBALS['meta'][1814]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()-60);
+check_travel(is_wp_error($correct('Dopo il termine','no',$board['version'])) && !MI_Travel_Crews::management_board(1814)['crews'][0]['can_correct_origin'],'Deadline not respected');
+$GLOBALS['meta'][1814]['_mi_travel']['deadline']=$deadline;
+$passengerBooking=create_travel_booking(array_replace($needChoice,['fallback'=>'REQUIRED','route_key'=>ride_key(1814,$id),'driver_id'=>$id,'price_cents'=>$car['price_cents']]),2,1814);
+$passenger=travel_row($passengerBooking);
+check_travel($passenger['state']==='ASSIGNED','Test passenger not automatically assigned');
+$wpdb->update('wp_mi_travel',['state'=>'OFFERED','offer_expires_at'=>gmdate('Y-m-d H:i:s',time()+3600),'offer_revision'=>(int)$passenger['offer_revision']+1],['participant_id'=>$passenger['participant_id']]);
+foreach (['OFFERED','ASSIGNED'] as $state) {
+ $board=MI_Travel_Crews::management_board(1814);
+ check_travel(!$board['crews'][0]['can_correct_origin'] && is_wp_error($correct('Posto occupato','yes',$board['version'])),'Occupied car editable: '.$state);
+ if ($state==='OFFERED') $wpdb->update('wp_mi_travel',['state'=>'ASSIGNED','offer_expires_at'=>null,'offer_revision'=>(int)$passenger['offer_revision']+2],['participant_id'=>$passenger['participant_id']]);
+}
+echo "PASS MariaDB correzione partenza: entrambe le scelte email, operatore, concorrenza, termine, posto proposto e assegnato.\n";
