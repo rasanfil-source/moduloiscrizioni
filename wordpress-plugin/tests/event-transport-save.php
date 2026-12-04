@@ -93,3 +93,6 @@ $GLOBALS['transport_meta']=['_mi_capacity'=>30];transport_check($resume->invoke(
 $GLOBALS['transport_meta']+=['_mi_event_starts_at'=>'2027-11-02T12:00','_mi_registration_closes_at'=>'2027-11-01T12:00'];
 transport_check($resume->invoke(null,42)===8,'Bozza completa non ripresa dal controllo finale');
 echo "PASS transport save: free/fixed/calculated bus pricing, explicit removal, preserved advanced options, anonymous free route, validation before writes and draft resume.\n";
+
+$directed = transport_save('CALCULATED', true, ['bus_route_direction'=>['return']]);
+if (($directed['pullman-roma']['direction'] ?? '') !== 'return') throw new RuntimeException('Direzione della tratta persa al salvataggio');

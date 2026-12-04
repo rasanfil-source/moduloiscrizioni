@@ -6,7 +6,7 @@ const source=fs.readFileSync(new URL('../modulo-iscrizioni/assets/public-balance
 function harness() {
   const elements=new Map(), timers=new Map(), requests=[];let timerId=0;
   const element=id=>{if(!elements.has(id))elements.set(id,{style:{},textContent:'',children:[],replaceChildren(){this.children=[];},appendChild(v){this.children.push(v);},append(...v){this.children.push(...v);}});return elements.get(id);};
-  const c={Map,Number,document:{getElementById:element,createElement:()=>element(Symbol())},
+  const c={MIBalance:{editGrants:{1:"personal"}},Map,Number,document:{getElementById:element,createElement:()=>element(Symbol())},
     setTimeout(fn){timers.set(++timerId,fn);return timerId;},clearTimeout(id){timers.delete(id);},
     gasPost(payload){return new Promise(resolve=>requests.push({payload,resolve}));},
     setTextFlash(id,text){element(id).textContent=text;},formatEuro:cents=>String(cents),

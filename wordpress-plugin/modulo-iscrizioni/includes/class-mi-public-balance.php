@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-rate-window.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
 require_once __DIR__ . '/class-mi-iban.php';
@@ -22,6 +23,14 @@ final class MI_Public_Balance {
 	private static function token( $event, $id ) {
 		if ( self::phone_enabled( $event ) ) return MI_Balance_Phone::grant( $event, $id, MI_Balance_Phone::phone( self::bundle( $event, $id ), $id ) );
 		return hash_hmac( 'sha256', 'balance-person|' . $event . '|' . $id, wp_salt( 'auth' ) );
+	}
+	private static function edit_signature( $event, $id, $expires ) {
+		return hash_hmac( 'sha256', 'balance-edit|' . $event . '|' . $id . '|' . $expires, wp_salt( 'auth' ) );
+	}
+	private static function can_edit_transfer( $event, $id, $grant ) {
+		if ( self::phone_enabled( $event ) ) return true; // Il grant telefonico viene ricontrollato sotto lock.
+		$parts = explode( '.', (string) $grant, 2 );
+		return count( $parts ) === 2 && ctype_digit( $parts[0] ) && (int) $parts[0] >= time() && hash_equals( self::edit_signature( $event, $id, $parts[0] ), $parts[1] );
 	}
 	private static function token_valid( $event, $id, $token ) {
 		if ( self::phone_enabled( $event ) ) return MI_Balance_Phone::allowed( $event, $id, MI_Balance_Phone::phone( self::bundle( $event, $id ), $id ), $token );
@@ -65,8 +74,9 @@ final class MI_Public_Balance {
 			$data = json_decode( $raw, true );
 			if ( ! is_array( $data ) || ! wp_verify_nonce( $data['nonce'] ?? '', 'mi_public_balance_' . $event ) ) throw new InvalidArgumentException( 'La pagina è scaduta. Ricaricala e riprova.' );
 			$key = 'mi_balance_rate_' . hash_hmac( 'sha256', MI_Registration_Service::client_ip(), wp_salt( 'nonce' ) );
+			$key = MI_Rate_Window::key( $key, 5 * MINUTE_IN_SECONDS );
 			$count = (int) get_transient( $key );
-			if ( $count > 120 ) throw new InvalidArgumentException( 'Troppe richieste ravvicinate. Attendi qualche minuto.' );
+			if ( $count >= 120 ) throw new InvalidArgumentException( 'Troppe richieste ravvicinate. Attendi qualche minuto.' );
 			set_transient( $key, $count + 1, 5 * MINUTE_IN_SECONDS );
 			$action = $data['action'] ?? '';
 			if ( '__ping__' === $action ) $result = array( 'success' => true );
@@ -132,7 +142,11 @@ final class MI_Public_Balance {
 	private static function definitions( $bundle ) {
 		$snapshot = self::decode( $bundle['registration']['snapshot_json'] );
 		$definitions = array_column( (array) get_post_meta( $bundle['registration']['event_id'], '_mi_options', true ), null, 'code' );
-		foreach ( $snapshot['event']['options'] ?? array() as $o ) $definitions[$o['code']] = $o;
+		foreach ( $snapshot['event']['options'] ?? array() as $o ) {
+			$current = $definitions[$o['code']] ?? array();
+			if ( array_key_exists( 'direction', $current ) ) $o['direction'] = $current['direction'];
+			$definitions[$o['code']] = $o;
+		}
 		return $definitions;
 	}
 	private static function person( $event, $id, $bundle = null ) {
@@ -150,6 +164,8 @@ final class MI_Public_Balance {
 		if ( 'DEPOSIT_BALANCE' === $r['economic_mode'] && empty( $b['individual']['deposits_known'] ) ) throw new InvalidArgumentException( 'La caparra deve essere verificata dalla segreteria prima di confermare il riepilogo.' );
 		foreach ( $definitions as $code => $o ) if ( $can_edit && $managed && 'TICKET' === ( $o['scope'] ?? '' ) && MI_Option_Rules::is_bus( $o ) && (int) ( $o['max_quantity'] ?? 1 ) <= 1 && (int) ( $selected[$code]['quantity'] ?? 0 ) <= 1 ) {
 			$direction = preg_match( '/ritorno|fiumicino.{0,5}roma|santiago.{0,5}a coru/i', $o['name'] ) ? 'Al ritorno' : ( preg_match( '/andata|roma.{0,5}fiumicino|porto.{0,5}tui/i', $o['name'] ) ? 'All’andata' : 'Trasferimenti' );
+			if ( 'outbound' === ( $o['direction'] ?? '' ) ) $direction = 'All’andata';
+			elseif ( 'return' === ( $o['direction'] ?? '' ) ) $direction = 'Al ritorno';
 			$editable[] = array( 'code' => $code, 'name' => $o['name'], 'price' => isset( $selected[$code] ) ? (int) $selected[$code]['unit_price_cents'] : (int) $o['price_cents'], 'selected' => ! empty( $selected[$code]['quantity'] ), 'group' => MI_Option_Rules::choice_group( $o ), 'direction' => $direction );
 		}
 		$editable_codes = array_column( $editable, 'code' );
@@ -278,6 +294,15 @@ final class MI_Public_Balance {
 				$input = $person['services'] ?? array(); if ( ! is_array( $input ) ) throw new InvalidArgumentException( 'Servizi non validi.' );
 				$allowed = array_column( $view['services'], null, 'code' );
 				foreach ( $input as $code => $quantity ) if ( ! isset( $allowed[$code] ) || ! in_array( $quantity, array( 0, 1 ), true ) ) throw new InvalidArgumentException( 'Servizio non modificabile.' );
+				$changed_selection = false;
+				foreach ( $allowed as $code => $service ) {
+					if ( (bool) $service['selected'] !== ! empty( $input[$code] ) ) $changed_selection = true;
+				}
+				if ( $changed_selection ) {
+					$end = get_post_meta( $event, '_mi_event_ends_at', true ) ?: get_post_meta( $event, '_mi_event_starts_at', true );
+					if ( $end && MI_Travel::local_timestamp( $end ) <= time() ) throw new InvalidArgumentException( 'Il termine per modificare i trasferimenti è trascorso.' );
+				}
+				if ( $changed_selection && ! self::can_edit_transfer( $event, $id, $person['editGrant'] ?? '' ) ) throw new InvalidArgumentException( 'Apri il collegamento personale della prenotazione per modificare i trasferimenti.' );
 				$original = self::decode( array_column( $b['people'], null, 'id' )[$id]['options_json'] );
 				$options = array_values( array_filter( $original, static function ( $o ) use ( $allowed ) { return ! isset( $allowed[$o['code']] ); } ) );
 				$lines = $view['locked']; $sum = $view['fixed']; $groups = array();
@@ -298,7 +323,7 @@ final class MI_Public_Balance {
 				$delta = self::option_total( $options ) - self::option_total( $original );
 				$deltas[$rid] = ( $deltas[$rid] ?? 0 ) + $delta;
 				$person_deltas[$rid][$id] = $delta;
-				$changes[$id] = array( 'before' => $original, 'after' => $options );
+				if ( $changed_selection ) $changes[$id] = array( 'before' => $original, 'after' => $options );
 				$person_row = array_column( $b['people'], null, 'id' )[$id]; $fields = self::decode( $person_row['extra_json'] ); $snapshot = self::decode( $r['snapshot_json'] ); $missing = array();
 				if ( 'ALL' === ( $snapshot['event']['participant_extra_scope'] ?? 'ONE' ) || (int) ( $b['people'][0]['id'] ?? 0 ) === $id ) foreach ( $snapshot['event']['participant_fields'] ?? array() as $field ) {
 					if ( ! empty( $field['required'] ) && '' === trim( (string) ( $fields[$field['key']] ?? '' ) ) ) $missing[] = $field['label'] ?? $field['key'];
@@ -308,6 +333,10 @@ final class MI_Public_Balance {
 			}
 			$projected_by_registration = array(); $registration_updates = array();
 			foreach ( $bundles as $rid => $bundle ) {
+				if ( ! array_intersect( array_column( $bundle['people'], 'id' ), array_keys( $changes ) ) ) {
+					$projected_by_registration[$rid] = array();
+					continue;
+				}
 				$new_total = (int) $bundle['registration']['total_cents'] + (int) ( $deltas[$rid] ?? 0 );
 				if ( $new_total < 0 ) throw new InvalidArgumentException( 'La rettifica presente richiede una verifica della segreteria.' );
 				$projected = MI_Payment_People::projected_deposits( $bundle['registration'], $bundle['individual'], $person_deltas[$rid] ?? array(), $new_total );
@@ -353,6 +382,7 @@ final class MI_Public_Balance {
 			if ( ! hash_equals( $receipt['fingerprint'], (string) ( $data['fingerprint'] ?? '' ) ) ) throw new InvalidArgumentException( 'Il riepilogo è cambiato. Controlla di nuovo gli importi prima di confermare.' );
 			foreach ( $changes as $id => $change ) if ( $change['before'] !== $change['after'] && false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'options_json' => wp_json_encode( $change['after'] ) ), array( 'id' => $id ) ) ) throw new RuntimeException( 'Servizi non salvati.' );
 			foreach ( $bundles as $rid => $b ) {
+				if ( ! array_intersect( array_column( $b['people'], 'id' ), array_keys( $changes ) ) ) continue;
 				$deposits = $projected_by_registration[$rid];
 				$registration_changes = $registration_updates[$rid];
 				if ( false === $wpdb->update( $wpdb->prefix . 'mi_registrations', $registration_changes, array( 'id' => $rid ) ) ) throw new RuntimeException( 'Importi non salvati.' );
@@ -372,7 +402,13 @@ final class MI_Public_Balance {
 		try { self::event( $event ); } catch ( Throwable $error ) { wp_die( esc_html( $error->getMessage() ) ); }
 		nocache_headers();
 		$prefill = is_array( $prefill ) ? array( 'row' => absint( $prefill['row'] ?? 0 ), 'nome' => sanitize_text_field( (string) ( $prefill['nome'] ?? '' ) ), 'cognome' => sanitize_text_field( (string) ( $prefill['cognome'] ?? '' ) ), 'people' => array_map( static function ( $person ) { return array( 'row' => absint( $person['row'] ?? 0 ), 'nome' => sanitize_text_field( (string) ( $person['nome'] ?? '' ) ), 'cognome' => sanitize_text_field( (string) ( $person['cognome'] ?? '' ) ) ); }, is_array( $prefill['people'] ?? null ) ? $prefill['people'] : array() ) ) : array();
-		$config = array_merge( self::payment_config( $event ), array( 'eventTitle' => get_the_title( $event ), 'endpoint' => add_query_arg( 'mi_public_balance', $event, home_url( '/' ) ), 'nonce' => wp_create_nonce( 'mi_public_balance_' . $event ), 'prefill' => $prefill ) );
+		$edit_grants = array();
+		$expires = time() + 1800;
+		foreach ( $prefill['people'] as $person ) {
+			$id = $person['row'];
+			$edit_grants[$id] = $expires . '.' . self::edit_signature( $event, $id, $expires );
+		}
+		$config = array_merge( self::payment_config( $event ), array( 'eventTitle' => get_the_title( $event ), 'endpoint' => add_query_arg( 'mi_public_balance', $event, home_url( '/' ) ), 'nonce' => wp_create_nonce( 'mi_public_balance_' . $event ), 'prefill' => $prefill, 'editGrants' => $edit_grants, 'phoneRequired' => self::phone_enabled( $event ) ) );
 		$asset = MI_PLUGIN_URL . 'assets/';
 		header( 'Content-Type: text/html; charset=UTF-8' );
 		echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>Servizi e saldo — ' . esc_html( get_the_title( $event ) ) . '</title><link rel="stylesheet" href="' . esc_url( MI_Assets::filter_url( $asset . 'public-balance.css?ver=' . MI_VERSION ) ) . '"></head><body>';

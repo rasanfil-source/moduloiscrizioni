@@ -115,6 +115,7 @@ echo "Rettifiche: importi precedenti, motivazione, retry, piano coerente e assen
 // Carica il validatore applicativo con un alias di prova e conserva le funzioni simulate della coda.
 require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-option-rules.php';
 $source=file_get_contents(__DIR__.'/../modulo-iscrizioni/includes/class-mi-registration-service.php');
+$source=str_replace("require_once __DIR__ . '/class-mi-rate-window.php';", "", $source);
 $source=str_replace("require_once __DIR__ . '/class-mi-option-rules.php';", '', $source);
 $source=preg_replace("/^require_once __DIR__ \\. '\/class-mi-payment-people\\.php';\\R/m",'', $source);
 $source=preg_replace('/^<\?php\s*/','',$source);$source=str_replace('class MI_Registration_Service','class MI_Registration_Validation_Test',$source);eval($source);

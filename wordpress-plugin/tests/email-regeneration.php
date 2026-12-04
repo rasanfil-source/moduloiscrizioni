@@ -14,6 +14,8 @@ class MI_Access {
  static function can_access_event($id){return $GLOBALS['scope']&&$id===42;}
 }
 class MI_Event_Deletion {
+ static function delivery_lock($id){return true;}
+ static function release_delivery($id){}
  static function registration_event($id){return 42;}
  static function job($id){return ['stage'=>$GLOBALS['deletion_stage']];}
  static function enter($id){$GLOBALS['lease']++;if($GLOBALS['deleting'])return new WP_Error('deleting','Deletion running');return true;}

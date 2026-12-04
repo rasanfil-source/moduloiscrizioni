@@ -4,7 +4,9 @@ require __DIR__.'/publication-email.php';
 define('MINUTE_IN_SECONDS',60);
 function home_url(){return 'https://example.invalid';}
 function wp_salt($scheme){return 'local-test-only';}
-class MI_Event_Deletion {static function enter($id){return true;}static function release($id){}static function job($id){return ['stage'=>'done'];}}
+class MI_Event_Deletion {
+ static function delivery_lock($id){return true;}
+ static function release_delivery($id){}static function enter($id){return true;}static function release($id){}static function job($id){return ['stage'=>'done'];}}
 function update_option($k,$v,$autoload=false){$GLOBALS['email_options'][$k]=$v;return true;}
 class MI_Workspace_Client {static $sent=[];static function request($action,$payload){
  expect($action==='INVIA_EMAIL_LOTTO','batch action');$results=[];

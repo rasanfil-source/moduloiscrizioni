@@ -61,13 +61,32 @@ final class MI_Event_Deletion {
 		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 		unset( self::$leases[$id] );
 	}
-	public static function enter( $id, $deleting = false ) {
+	public static function delivery_lock( $id ) {
+		global $wpdb;
+		$name = 'mi_delivery_' . md5( $wpdb->prefix . ':' . absint( $id ) );
+		return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $name ) );
+	}
+	public static function release_delivery( $id ) {
+		global $wpdb;
+		$name = 'mi_delivery_' . md5( $wpdb->prefix . ':' . absint( $id ) );
+		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+	}
+	public static function enter( $id, $deleting = false, $new_registration = false ) {
 		global $wpdb;
 		$id = absint( $id );
 		if ( ! $id ) return new WP_Error( 'mi_event_missing', 'Evento non disponibile.' );
 		if ( ! isset( self::$leases[ $id ] ) ) {
 			$name = 'mi_event_' . md5( $wpdb->prefix . ':' . $id );
 			if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $name ) ) ) return new WP_Error( 'mi_event_busy', 'È in corso un’altra operazione sull’evento. Riprova tra poco.', array( 'status' => 409 ) );
+			// L'invio può terminare mentre si ammettono nuovi iscritti. Le operazioni
+			// che possono cambiare un messaggio già preparato attendono il prossimo tentativo.
+			if ( ! $new_registration ) {
+				if ( ! self::delivery_lock( $id ) ) {
+					$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+					return new WP_Error( 'mi_event_busy', 'Invio email in corso. Riprova tra poco.', array( 'status' => 409 ) );
+				}
+				self::release_delivery( $id );
+			}
 			self::$leases[ $id ] = $name;
 			register_shutdown_function( static function () use ( $id ) { self::release( $id ); } );
 		}

@@ -31,7 +31,7 @@ function doPost(event) {
     return creaRispostaJson_({ ok: false, error: 'ACTION_NOT_ALLOWED' });
   } catch (error) {
 		console.error('WEBAPP_REQUEST_FAILED', error && error.stack ? error.stack : String(error));
-    return creaRispostaJson_({ ok: false, error: 'REQUEST_FAILED', diagnostic: normalizzaTesto_(error && error.message ? error.message : String(error), 300) });
+    return creaRispostaJson_({ ok: false, error: 'REQUEST_FAILED' });
   }
 }
 

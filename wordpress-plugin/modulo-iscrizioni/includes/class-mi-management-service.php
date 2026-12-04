@@ -612,18 +612,13 @@ final class MI_Management_Service {
 			}
 			foreach ( $groups as $persons ) {
 				$group_size = count( $persons );
-				$full_group = $group_size === $capacity;
 				$empty_room = '';
-				$has_open_room = false;
 				if ( $capacity > 1 ) foreach ( $rooms as $room ) {
 					if ( ! preg_match( '/^' . $type['prefix'] . '[1-9][0-9]*$/', $room['code'] ) || (int) $room['capacity'] !== $capacity || $room['available'] < 1 ) continue;
-					$has_open_room = true;
 					// Non si uniscono prenotazioni diverse nella stessa camera. Un gruppo
 					// può riutilizzare soltanto una camera vuota con posti sufficienti.
 					if ( 0 === (int) $room['occupied'] && $room['available'] >= $group_size ) { $empty_room = $room['code']; break; }
 				}
-				if ( ! $full_group && 1 === $group_size && $has_open_room ) continue;
-				if ( ! $full_group && $group_size > 1 && ! $empty_room && $has_open_room ) continue;
 				$room_code = $empty_room;
 				if ( ! $room_code ) {
 					$prefix = $type['prefix'];

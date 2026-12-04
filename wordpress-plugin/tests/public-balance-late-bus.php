@@ -32,13 +32,15 @@ function late_reset(){
 }
 function late_lookup(){return MI_Public_Balance::lookup(42,['action'=>'lookupByCognome','cognome'=>'decclesia']);}
 function late_data($services,$request='12345678-1234-4234-8234-123456789abc'){
- $p=late_lookup()['persona'];return ['persone'=>[['row'=>1,'token'=>$p['token'],'version'=>$p['version'],'services'=>$services]],'email'=>'scelto@example.invalid','requestId'=>$request];
+ $p=late_lookup()['persona'];return ['persone'=>[['row'=>1,'editGrant'=>balance_edit_grant(1),'token'=>$p['token'],'version'=>$p['version'],'services'=>$services]],'email'=>'scelto@example.invalid','requestId'=>$request];
 }
 function late_run(){
  global $wpdb;late_reset();
  check_balance(late_lookup()['persona']['services']===[],'Il pullman non deve esistere all’apertura');
  $historical=$wpdb->reg['snapshot_json'];$payments=$wpdb->payments;$locked=$wpdb->persons[0]['options_json'];
  $GLOBALS['late_routes']=late_routes();
+ $GLOBALS['late_routes'][0]['direction']='return';
+ check_balance(late_lookup()['persona']['services'][0]['direction']==='Al ritorno','Direzione scelta per la tratta prevale sul nome');
  $person=late_lookup()['persona'];
  check_balance(count($person['services'])===4&&$person['paid']===15000,'Le quattro nuove tratte e la caparra non sono disponibili');
  check_balance($person['fixed']===55000&&count($person['locked'])===3,'Alloggio e servizi originari alterati');
@@ -76,7 +78,7 @@ function late_run(){
  $first=MI_Public_Balance::lookup(42,['action'=>'lookupPersona','cognome'=>'decclesia','nome'=>'Marco','candidate'=>1]);
  $second=MI_Public_Balance::lookup(42,['action'=>'lookupPersona','cognome'=>'decclesia','nome'=>'Maria','candidate'=>2]);
  $data=['persone'=>[],'email'=>'famiglia@example.invalid','requestId'=>'52345678-1234-4234-8234-123456789abc'];
- foreach([[$first,['pullman-roma-fco'=>1,'pullman-porto-tui'=>1]],[$second,['pullman-santiago-coruna'=>1,'pullman-fco-roma'=>1]]] as [$view,$services])$data['persone'][]=['row'=>$view['row'],'token'=>$view['persona']['token'],'version'=>$view['persona']['version'],'services'=>$services];
+ foreach([[$first,['pullman-roma-fco'=>1,'pullman-porto-tui'=>1]],[$second,['pullman-santiago-coruna'=>1,'pullman-fco-roma'=>1]]] as [$view,$services])$data['persone'][]=['row'=>$view['row'],'editGrant'=>balance_edit_grant($view['row']),'token'=>$view['persona']['token'],'version'=>$view['persona']['version'],'services'=>$services];
  $preview=MI_Public_Balance::save(42,$data,true);$data['fingerprint']=$preview['fingerprint'];MI_Public_Balance::save(42,$data);
  check_balance($preview['total']===115000&&$preview['paid']===30000&&$preview['balance']===85000,'Quote familiari non corrette');
  check_balance(count(json_decode($wpdb->persons[0]['options_json'],true))===5&&count(json_decode($wpdb->persons[1]['options_json'],true))===5,'Scelte personali perse nella prenotazione multipla');
