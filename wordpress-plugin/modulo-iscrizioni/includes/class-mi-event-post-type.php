@@ -406,9 +406,11 @@ final class MI_Event_Post_Type {
 		update_post_meta( $post_id, '_mi_payment_methods', $payment_methods );
 		update_post_meta( $post_id, '_mi_operational_profile', MI_Field_Schema::sanitize_operational_profile( wp_unslash( $_POST['mi_operational_profile'] ?? 'AUTOMATICO' ) ) );
 
-		$identifier = isset( $_POST['mi_identifier_display'] ) ? strtoupper( sanitize_key( wp_unslash( $_POST['mi_identifier_display'] ) ) ) : 'TEXT';
 		update_post_meta( $post_id, '_mi_event_qr_enabled', ! empty( $_POST['mi_event_qr_enabled'] ) ? '1' : '0' );
-		update_post_meta( $post_id, '_mi_identifier_display', in_array( $identifier, array( 'NONE', 'TEXT', 'QR', 'BARCODE' ), true ) ? $identifier : 'TEXT' );
+		if ( isset( $_POST['mi_identifier_display'] ) ) {
+			$identifier = strtoupper( sanitize_key( wp_unslash( $_POST['mi_identifier_display'] ) ) );
+			update_post_meta( $post_id, '_mi_identifier_display', in_array( $identifier, array( 'NONE', 'TEXT', 'QR', 'BARCODE' ), true ) ? $identifier : 'TEXT' );
+		}
 
 		$field_configuration = MI_Field_Schema::sanitize_configuration(
 			isset( $_POST['mi_data_profile'] ) ? wp_unslash( $_POST['mi_data_profile'] ) : 'MINIMAL',

@@ -538,7 +538,7 @@
         });
         const totals = document.createElement('div');
         totals.className = 'mi-registration__booking-totals';
-        if (!singleQuotaOnly) renderTotals(totals);
+        renderTotals(totals);
         overview.append(title, bookingName, list, totals);
         summary.append(overview);
         if (!singleQuotaOnly) {
@@ -558,8 +558,8 @@
         if (!samePerson || singleQuotaOnly) line(summary, 'Iscrizione a nome di', buyerName);
         if (!singleQuotaOnly) {
           participantCosts.forEach((cost) => renderParticipantDetail(summary, cost));
-          renderTotals(summary, true);
         } else if (!samePerson) participantCosts.forEach(({ participant }) => line(summary, 'Partecipante', `${participant.firstName} ${participant.lastName}`));
+        renderTotals(summary, true);
       }
     }
 

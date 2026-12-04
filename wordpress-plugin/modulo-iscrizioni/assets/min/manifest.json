@@ -56,8 +56,8 @@
   },
   "portal-management.js": {
     "file": "min/portal-management.js",
-    "source": "856783bf2c8e279760bb58915eb086976897d4b50ca08dd42dc2b70cd04c52e1",
-    "hash": "4bf6333f54a7034f14ed5ad239d419460f4fd4f97e1533ff28eb02dea195c9c5"
+    "source": "c47f7c92072d46a2924c08e35ed5725df650de0fd427c565d3efb9012a7fb1d7",
+    "hash": "1cb36d6e27c23cd9700496e428119964101f38ee18f8c4d075babce344559ffc"
   },
   "portal-payments.css": {
     "file": "min/portal-payments.css",
@@ -111,8 +111,8 @@
   },
   "public.js": {
     "file": "min/public.js",
-    "source": "a3f0ee666ef879263da8d27247acc5074754adfebbd718aae73509897464cc9e",
-    "hash": "84e88758c47b590e9b7e6aaf0943a7ed8db4ad2cdc7f5893fe73925277956cf8"
+    "source": "56bfe74364e78a5f1ea1cf3e5c926fb412f6bde6964e6ea8a27b2d89c89fa7ce",
+    "hash": "5c2d5fb24c864e6a7c1ebbef44dd53a42e1c553573dae56bf5aa3b789c592927"
   },
   "qrcode-generator-2.0.4.js": {
     "file": "min/qrcode-generator-2.0.4.js",

@@ -51,6 +51,7 @@ function driver_seed($count=2) {
     foreach($wpdb->rows as $id=>&$row) {
         $registration=$id===1?7:8;
         $snapshot=MI_Travel::booking_cards($intro,['id'=>43,'travel'=>['enabled'=>true]],$registration,true);
+        $snapshot['oggetto']='Equipaggio aggiornato';
         $row['registration_id']=$registration;
         $row['recipient']=$id===1?'luca@example.invalid':'grazia@example.invalid';
         $row['template_type']='TRAVEL_DRIVER_SUMMARY';
@@ -69,6 +70,7 @@ $wpdb->people[4]['person_status']='CANCELLED';
 MI_Spedizione_Email::spedisci_coda();
 driver_expect(count(MI_Workspace_Client::$messages)===2,'Non è partita una email per ciascuna delle due prenotazioni distinte');
 foreach(MI_Workspace_Client::$messages as $message) {
+    driver_expect($message['oggetto']==='Equipaggio aggiornato','Oggetto personalizzato perso alla spedizione');
     foreach(['html','testo'] as $format) {
         $body=strip_tags($message[$format]);
         if($message['destinatario']==='luca@example.invalid') {

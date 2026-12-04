@@ -495,18 +495,10 @@ final class MI_Portal {
 			'max_per_order' => $max_per_order,
 			'capacity'      => 0,
 		) ) );
-		else {
-			$ticket_types_changed = false;
-			if ( 1 === count( $existing_ticket_types ) && 'standard' === sanitize_key( $existing_ticket_types[0]['code'] ?? '' ) ) {
-				$existing_ticket_types[0]['max_per_order'] = $max_per_order;
-				$ticket_types_changed = true;
-			}
-			if ( 'ZERO' !== $pricing_mode ) {
-				foreach ( $existing_ticket_types as &$ticket_type ) $ticket_type['price_cents'] = $participation_ticket_price;
-				unset( $ticket_type );
-				$ticket_types_changed = true;
-			}
-			if ( $ticket_types_changed ) update_post_meta( $event_id, '_mi_ticket_types', $existing_ticket_types );
+		elseif ( 1 === count( $existing_ticket_types ) && 'standard' === sanitize_key( $existing_ticket_types[0]['code'] ?? '' ) ) {
+			$existing_ticket_types[0]['max_per_order'] = $max_per_order;
+			if ( 'ZERO' !== $pricing_mode ) $existing_ticket_types[0]['price_cents'] = $participation_ticket_price;
+			update_post_meta( $event_id, '_mi_ticket_types', $existing_ticket_types );
 		}
 		update_post_meta( $event_id, '_mi_options', $priced_options );
 		$economic_mode = $portal_economic_mode;

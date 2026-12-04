@@ -44,12 +44,13 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-amount.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-portal.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-group-links.php';
 function transport_check($ok,$message){if(!$ok)throw new RuntimeException($message);}
-function transport_save($mode,$enabled=true,$overrides=[]){
+function transport_save($mode,$enabled=true,$overrides=[], $tickets=[]){
  $GLOBALS['transport_writes']=0;
  $GLOBALS['transport_meta']=['_mi_activity_id'=>12,'_mi_custom_participant_fields'=>[],'_mi_options'=>[
   ['code'=>'pullman-old','name'=>'Pullman precedente','category'=>'pullman','scope'=>'TICKET','price_cents'=>9900],
   ['code'=>'external','name'=>'Opzione avanzata','scope'=>'TICKET','price_cents'=>300]
  ]];
+ $GLOBALS['transport_meta']['_mi_ticket_types']=$tickets;
  $start=(new DateTimeImmutable('+4 days',wp_timezone()))->format('d/m/Y H:i');
  $close=(new DateTimeImmutable('+3 days',wp_timezone()))->format('d/m/Y H:i');
  $_SERVER['REQUEST_METHOD']='POST';
@@ -58,7 +59,10 @@ function transport_save($mode,$enabled=true,$overrides=[]){
  try {MI_Portal::handle_actions();throw new RuntimeException('Salvataggio non intercettato');}catch(TransportSaved $done){}
  return array_column($GLOBALS['transport_meta']['_mi_options'],null,'code');
 }
+$tiers=[['code'=>'adulto','price_cents'=>4000],['code'=>'ridotto','price_cents'=>1500]];
 foreach(['ZERO','FIXED','CALCULATED'] as $mode){
+ transport_save($mode,true,['participation_price'=>'40'],$tiers);
+ transport_check($GLOBALS['transport_meta']['_mi_ticket_types']===$tiers,'Tariffe multiple sovrascritte: '.$mode);
  $saved=transport_save($mode);
  transport_check(isset($saved['pullman-roma'],$saved['external'])&&!isset($saved['pullman-old']),'Tratte rimosse o opzioni avanzate gestite male: '.$mode);
  transport_check($saved['pullman-roma']['price_cents']===($mode==='CALCULATED'?1500:0),'Supplemento pullman errato: '.$mode);

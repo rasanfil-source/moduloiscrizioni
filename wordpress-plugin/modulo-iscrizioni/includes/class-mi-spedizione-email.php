@@ -306,6 +306,7 @@ final class MI_Spedizione_Email {
 					if ( $driver_summary ) {
 						$values = array( '{{evento.titolo}}' => $event['title'], '{{sottoscrittore.nome_completo}}' => $test_only ? 'Persona di prova' : trim( $registration['buyer_first_name'] . ' ' . $registration['buyer_last_name'] ) );
 						$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, $template_type, $message, '' );
+						if ( '' !== $subject ) $snapshot['oggetto'] = $subject;
 						$driver_intro = $snapshot;
 						$snapshot = MI_Travel::booking_cards( $snapshot, $event, (int) $registration['id'], true, $test_only );
 					} else {
@@ -697,7 +698,9 @@ final class MI_Spedizione_Email {
 						continue;
 					}
 					if ( is_array( $payload['driver_summary_intro'] ?? null ) ) {
-						$istantanea = MI_Travel::booking_cards( $payload['driver_summary_intro'], array( 'id' => $event_id, 'travel' => MI_Travel::config( $event_id ) ), (int) $riga['registration_id'], true );
+						$intro = $payload['driver_summary_intro'];
+						if ( ! empty( $istantanea['oggetto'] ) ) $intro['oggetto'] = $istantanea['oggetto'];
+						$istantanea = MI_Travel::booking_cards( $intro, array( 'id' => $event_id, 'travel' => MI_Travel::config( $event_id ) ), (int) $riga['registration_id'], true );
 					}
 				} catch ( Throwable $error ) {
 					$wpdb->update( $table, array( 'status' => $riga['status'], 'processing_started_at' => null, 'last_error' => 'Riepilogo dei passaggi temporaneamente non disponibile. Riprova automatica.' ), array( 'id' => $id ) );
@@ -777,7 +780,8 @@ final class MI_Spedizione_Email {
 		$payload['email_preview'] = MI_Modello_Email::aggiorna_promemoria_pagamento( (array) ( $payload['email_preview'] ?? array() ), $row['template_type'], $payload['reminder_message'], $values );
 		$payload['email_preview']['status_url'] = 'BALANCE_REMINDER' === $row['template_type'] ? MI_Portal::balance_url( (int) $registration['id'], $registration['order_code'], $registration['buyer_email'] ) : MI_Portal::status_url( (int) $registration['id'], $registration['order_code'], $registration['buyer_email'] );
 		$encoded = wp_json_encode( $payload );
-		if ( false === $encoded || false === $wpdb->update( $wpdb->prefix . 'mi_email_outbox', array( 'payload_json' => $encoded ), array( 'id' => $row['id'], 'status' => 'SENDING' ) ) ) throw new RuntimeException( 'Promemoria aggiornato non salvato.' );
+		$sending_status = 'TEST_PENDING' === $row['status'] ? 'TEST_SENDING' : 'SENDING';
+		if ( false === $encoded || false === $wpdb->update( $wpdb->prefix . 'mi_email_outbox', array( 'payload_json' => $encoded ), array( 'id' => $row['id'], 'status' => $sending_status ) ) ) throw new RuntimeException( 'Promemoria aggiornato non salvato.' );
 		$row['payload_json'] = $encoded;
 		return true;
 	}
