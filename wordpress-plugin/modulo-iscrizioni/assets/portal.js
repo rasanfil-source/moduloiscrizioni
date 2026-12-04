@@ -372,7 +372,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const updateOvernight = () => {
       const servicePricing = pricing?.value === 'CALCULATED';
       rooms.hidden = !servicePricing || !overnight.checked;
-      if (!overnight.checked) rooms.querySelectorAll('input').forEach((input) => { input.checked = false; });
+      if (!overnight.checked) rooms.querySelectorAll('[data-mi-accommodation]').forEach((input) => { input.checked = false; });
 	  rooms.querySelectorAll('[data-mi-accommodation]').forEach((accommodation) => {
 		const price = accommodation.closest('.mi-accommodation-fee')?.querySelector('input[name^="accommodation_price"]');
 		if (!price) return;
@@ -670,8 +670,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const end = parseItalianDate(endsAt?.value || '');
       const travelDeadline=travelDeadlineField;
       const deadline=parseItalianDate(travelDeadline?.value||'');
-      if(travelDeadline){
-        travelDeadline.setCustomValidity('');
+      if(travelDeadline && !travelDeadline.validity.customError){
         if(deadline&&deadline<=new Date()&&travelDeadline.value!==originalTravelDeadlineValue)travelDeadline.setCustomValidity('Il termine dei passaggi deve essere nel futuro.');
         else if(deadline&&start&&deadline>=start)travelDeadline.setCustomValidity('Il termine dei passaggi deve precedere l’inizio dell’evento.');
       }

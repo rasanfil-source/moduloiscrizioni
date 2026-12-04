@@ -195,3 +195,9 @@ expect( false !== strpos( $repaired_email['testo'], 'saranno' ) && false !== str
 expect( false !== strpos( $repaired_email['testo'], "(Roma).\nLa finalità" ) && false === strpos( $repaired_email['testo'], 'TEST-1' ), 'a capo singolo o codice storico non riparati' );
 
 fwrite( STDOUT, "PHP behavior tests: OK\n" );
+
+$closed=['opens_at'=>'2001-01-01T10:00','closes_at'=>'2001-02-01T10:00','event_starts_at'=>'2001-02-01T10:30'];
+expect(true===MI_Registration_Service::validate_event_dates($closed,$closed['closes_at']),'Chiusura già salvata respinta');
+expect(is_wp_error(MI_Registration_Service::validate_event_dates($closed)),'Pubblicazione con chiusura trascorsa');
+expect(is_wp_error(MI_Registration_Service::validate_event_dates($closed,'2001-02-01T09:00')),'Nuova chiusura nel passato');
+expect(is_wp_error(MI_Registration_Service::validate_event_dates($closed+['event_ends_at'=>'2001-01-01T10:00'],$closed['closes_at'])),'Conclusione precedente accettata');

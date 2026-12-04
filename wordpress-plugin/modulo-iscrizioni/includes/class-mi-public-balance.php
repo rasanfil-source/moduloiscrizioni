@@ -82,11 +82,24 @@ final class MI_Public_Balance {
 		$surname = self::normalize( $data['cognome'] ?? '' );
 		$name = self::normalize( $data['nome'] ?? '' );
 		if ( ! $surname ) throw new InvalidArgumentException( 'Inserisci il cognome.' );
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY p.last_name,p.first_name,p.id", $event ), ARRAY_A ); self::check();
+		$phone_enabled = self::phone_enabled( $event );
+		$contact_columns = $phone_enabled ? ',p.extra_json,r.buyer_phone' : '';
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY p.last_name,p.first_name,p.id", $event ), ARRAY_A ); self::check();
 		$matches = array_values( array_filter( $rows, static function ( $row ) use ( $surname ) { return self::normalize( $row['last_name'] ) === $surname; } ) );
 		if ( in_array( $data['action'] ?? '', array( 'lookupPersona', 'verifyPhone' ), true ) ) $matches = array_values( array_filter( $matches, static function ( $row ) use ( $name, $data ) { return self::normalize( $row['first_name'] ) === $name && ( empty( $data['candidate'] ) || (int) $row['id'] === (int) $data['candidate'] ); } ) );
 		if ( ! $matches ) return array( 'success' => false, 'error' => 'not_found' );
-		if ( count( $matches ) > 1 ) return array( 'success' => false, 'error' => 'duplicate', 'candidates' => array_map( static function ( $row ) use ( $event ) { return array( 'nome' => $row['first_name'], 'cognome' => $row['last_name'], 'row' => (int) $row['id'], 'room' => self::phone_enabled( $event ) ? '' : $row['room_code'] ); }, $matches ) );
+		if ( count( $matches ) > 1 ) {
+			$names = array_count_values( array_map( static function ( $row ) { return self::normalize( $row['first_name'] ); }, $matches ) );
+			$candidates = array();
+			foreach ( $matches as $row ) {
+				$candidate = array( 'nome' => $row['first_name'], 'cognome' => $row['last_name'], 'row' => (int) $row['id'], 'room' => $phone_enabled ? '' : $row['room_code'] );
+				if ( $phone_enabled && $names[self::normalize( $row['first_name'] )] > 1 ) {
+					$candidate['phone_masked'] = MI_Balance_Phone::masked( MI_Balance_Phone::contact_phone( $row['extra_json'] ?? '{}', $row['buyer_phone'] ?? '' ) );
+				}
+				$candidates[] = $candidate;
+			}
+			return array( 'success' => false, 'error' => 'duplicate', 'candidates' => $candidates );
+		}
 		if ( self::phone_enabled( $event ) ) {
 			$id = (int) $matches[0]['id']; $phone = MI_Balance_Phone::phone( self::bundle( $event, $id ), $id );
 			if ( 'verifyPhone' !== ( $data['action'] ?? '' ) ) return array_merge( MI_Balance_Phone::challenge( $event, $id, $phone ), array( 'nome' => $matches[0]['first_name'] ) );

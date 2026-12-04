@@ -373,8 +373,9 @@ final class MI_Portal {
 		update_post_meta( $event_id, '_mi_operational_profile', MI_Field_Schema::sanitize_operational_profile( wp_unslash( $_POST['operational_profile'] ?? 'AUTOMATICO' ) ) );
 		$overnight = ! empty( $_POST['overnight'] ) ? '1' : '0';
 		update_post_meta( $event_id, '_mi_overnight_enabled', $overnight );
-		$accommodation_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? '' ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
-		update_post_meta( $event_id, '_mi_accommodation_management', '1' === $overnight ? $accommodation_management : 'ON_DEMAND' );
+		$saved_management = get_post_meta( $event_id, '_mi_accommodation_management', true ) ?: ( $existing_event_id ? 'PREBOOKED' : 'ON_DEMAND' );
+		$accommodation_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
+		update_post_meta( $event_id, '_mi_accommodation_management', $accommodation_management );
 		update_post_meta( $event_id, '_mi_bus_assignment_enabled', $transport_settings_present ? ( $bus_requested ? '1' : '0' ) : ( empty( $_POST['bus_assignment_enabled'] ) ? '0' : '1' ) );
 		$accommodations = '1' === $overnight ? array_values( array_intersect( array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $_POST['accommodations'] ?? array() ) ) ) ) ) : array();
 		update_post_meta( $event_id, '_mi_accommodations', $accommodations );
@@ -960,7 +961,7 @@ final class MI_Portal {
 			$ends_input = sanitize_text_field( wp_unslash( $_POST['ends_at'] ?? get_post_meta( $event_id, '_mi_event_ends_at', true ) ) );
 			$ends_at = '' === $ends_input ? '' : self::normalize_portal_date( $ends_input );
 			if ( $ends_input && ! $ends_at ) return self::redirect_result( 'La data di conclusione non è valida.', true, $event_id );
-			$dates = MI_Registration_Service::validate_event_dates( array( 'opens_at' => $opens_at, 'closes_at' => $closes_at, 'event_starts_at' => $starts_at, 'event_ends_at' => $ends_at ) );
+			$dates = MI_Registration_Service::validate_event_dates( array( 'opens_at' => $opens_at, 'closes_at' => $closes_at, 'event_starts_at' => $starts_at, 'event_ends_at' => $ends_at ), (string) get_post_meta( $event_id, '_mi_registration_closes_at', true ) );
 			if ( is_wp_error( $dates ) ) return self::redirect_result( $dates->get_error_message(), true, $event_id );
 			$travel_dates = class_exists( 'MI_Travel' ) ? MI_Travel::validate_event_start( $event_id, $starts_at ) : true;
 			if ( is_wp_error( $travel_dates ) ) return self::redirect_result( $travel_dates->get_error_message(), true, $event_id );

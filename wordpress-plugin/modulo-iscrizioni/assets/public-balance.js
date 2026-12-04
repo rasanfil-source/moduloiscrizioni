@@ -513,8 +513,8 @@ async function lookupPersona(card, index) {
         data.candidates.forEach(c => {
           const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary';
           const sameName = data.candidates.filter(x => normClient(x.nome) === normClient(c.nome)).length > 1;
-          button.textContent = 'Sono ' + c.nome + (sameName && c.room ? ' — ' + c.room : '');
-          if (sameName && (!c.room || data.candidates.some(x=>x.row!==c.row&&normClient(x.nome)===normClient(c.nome)&&x.room===c.room))) { button.textContent += ' — contatta la segreteria'; button.disabled = true; }
+          button.textContent = 'Sono ' + c.nome + (sameName && (c.phone_masked || c.room) ? ' — ' + (c.phone_masked || c.room) : '');
+          if (sameName && !c.phone_masked && (!c.room || data.candidates.some(x=>x.row!==c.row&&normClient(x.nome)===normClient(c.nome)&&x.room===c.room))) { button.textContent += ' — contatta la segreteria'; button.disabled = true; }
           button.addEventListener('click', () => { p.candidate = c.row; card.querySelector('.person-nome').value = c.nome; lookupPersona(card,index); });
           target.appendChild(button);
         });

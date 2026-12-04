@@ -346,7 +346,18 @@ $eventWaiter=create_travel_booking(array_replace($needChoice,['route_key'=>ride_
 check_travel($eventWaiter['status']==='WAITLISTED'&&$eventWaiterRow['state']==='WAITING'&&!$eventWaiterRow['driver_id'],'Event waitlist consumed car seat');
 $eventAvailability=MI_Travel::availability(['id'=>43]);check_travel(count($eventAvailability->data['rides'])===1&&$eventAvailability->data['accepting_new_requests'],'Event waiter hid free car seat: '.json_encode($eventAvailability->data));
 check_travel((int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s",$eventDriverRow['registration_id'],'%ha scelto un posto sulla tua auto%'))===0,'Event waitlist falsely notified a private driver before admission');
+$cancelPerson=(int)$eventDriverRow['participant_id'];
+$personal=str_repeat('a',64);
+$additional=str_repeat('b',64);
+$wpdb->update('wp_mi_participants',['cancellation_token_hash'=>hash('sha256',$personal)],['id'=>$cancelPerson]);
+$wpdb->insert('wp_mi_cancellation_tokens',['participant_id'=>$cancelPerson,'token_hash'=>hash('sha256',$additional),'created_at'=>gmdate('Y-m-d H:i:s')]);
+foreach([$personal,$additional] as $token)check_travel(!is_wp_error(MI_Registration_Service::participant_from_token($cancelPerson,$token)),'Valid cancellation link rejected');
 $cancel=MI_Registration_Service::cancel_registration($eventDriverRow['registration_id'],'TEST',true,false);check_travel(!is_wp_error($cancel),'Driver event cancellation failed');
+foreach([$personal,$additional] as $token)check_travel(is_wp_error(MI_Registration_Service::participant_from_token($cancelPerson,$token)),'Cancelled booking link still works');
+check_travel(!(int)$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM wp_mi_cancellation_tokens WHERE participant_id=%d',$cancelPerson)),'Additional cancellation token retained');
+check_travel(!$wpdb->get_var($wpdb->prepare('SELECT cancellation_token_hash FROM wp_mi_participants WHERE id=%d',$cancelPerson)),'Primary cancellation token retained');
+$wpdb->update('wp_mi_participants',['cancellation_token_hash'=>hash('sha256',$personal)],['id'=>$cancelPerson]);
+check_travel(is_wp_error(MI_Registration_Service::cancel_participant_with_token($cancelPerson,$personal)),'Legacy link accepted after cancellation');
 $eventWaiterBooking=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$eventWaiterRow['registration_id']));check_travel($eventWaiterBooking['status']==='WAITLIST_OFFERED','Event waitlist did not advance');
 $accepted=MI_Registration_Service::respond_waitlist_offer($eventWaiterRow['registration_id'],'','ACCEPT',false);
 check_travel(is_wp_error($accepted),'Event offer accepted without token');

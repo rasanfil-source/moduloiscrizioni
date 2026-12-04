@@ -280,7 +280,7 @@ final class MI_Registration_Service {
 	}
 
 	/** Verifica le date nel portale prima di pubblicare o aggiornare un evento utilizzabile. */
-	public static function validate_event_dates( $event ) {
+	public static function validate_event_dates( $event, $saved_closing = null ) {
 		$state = self::registration_time_state( $event );
 		if ( 'MISCONFIGURED' === $state ) return new WP_Error( 'mi_event_dates', 'Inserisci una chiusura valida e successiva all’apertura. L’apertura può restare vuota per aprire subito le iscrizioni.' );
 		$starts = self::local_datetime( $event['event_starts_at'] ?? '' );
@@ -288,7 +288,7 @@ final class MI_Registration_Service {
 		if ( ! $starts ) return new WP_Error( 'mi_event_dates', 'Inserisci una data di inizio valida.' );
 		$end_valid = self::validate_event_end( $event['event_starts_at'] ?? '', $event['event_ends_at'] ?? '' );
 		if ( true !== $end_valid ) return $end_valid;
-		if ( 'CLOSED' === $state ) return new WP_Error( 'mi_event_dates', 'La chiusura delle iscrizioni è già trascorsa. Aggiorna le date prima di proseguire.' );
+		if ( 'CLOSED' === $state && $event['closes_at'] !== $saved_closing ) return new WP_Error( 'mi_event_dates', 'La chiusura delle iscrizioni è già trascorsa. Aggiorna le date prima di proseguire.' );
 		return true;
 	}
 
@@ -1106,6 +1106,7 @@ final class MI_Registration_Service {
 			$valid = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$token_table} WHERE participant_id=%d AND token_hash=%s LIMIT 1", $participant_id, $token_hash ) );
 		}
 		if ( ! $valid ) return new WP_Error( 'mi_cancel_token_invalid', 'Collegamento non valido o non più utilizzabile.' );
+		if ( in_array( $row['registration_status'], array( 'CANCELLED', 'EXPIRED' ), true ) ) return new WP_Error( 'mi_booking_closed', 'Questa prenotazione è già chiusa. Nessuna altra operazione è necessaria.' );
 		unset( $row['cancellation_token_hash'] );
 		return $row;
 	}
@@ -1386,6 +1387,8 @@ final class MI_Registration_Service {
 			foreach ( $items as $item ) {
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET {$counter_field} = GREATEST(0, {$counter_field} - %d), updated_at = %s WHERE event_id = %d AND ticket_type_code = %s", $item['quantity'], $now, $event_id, $item['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore quota non aggiornato.' );
 			}
+			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$participants} SET cancellation_token_hash=NULL WHERE registration_id=%d AND cancellation_token_hash IS NOT NULL", $registration_id ) )
+				|| false === $wpdb->query( $wpdb->prepare( "DELETE t FROM {$wpdb->prefix}mi_cancellation_tokens t JOIN {$participants} p ON p.id=t.participant_id WHERE p.registration_id=%d", $registration_id ) ) ) throw new RuntimeException( 'Collegamenti di cancellazione non revocati.' );
 			$updated = $wpdb->update( $registrations, array( 'status' => $target_status, 'total_qty' => 0, 'capacity_released_at' => $now, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'status_changed' ), array( 'id' => $registration_id ), array( '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s' ), array( '%d' ) );
 			if ( false === $updated || ! self::append_registration_event( $registration_id, $target_status, $registration['status'], $target_status, $actor_label ) ) {
 				throw new RuntimeException( 'Stato non aggiornato.' );

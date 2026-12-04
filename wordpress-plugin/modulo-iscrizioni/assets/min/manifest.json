@@ -91,8 +91,8 @@
   },
   "portal.js": {
     "file": "min/portal.js",
-    "source": "64df2abcb922a866e3411c4b507867f7835c9d73682f09ca3d79d6872147c5c8",
-    "hash": "8064ed31930b5d8a90c2f1aa9ba617c0cce6bd9dcbce88bd2e113afa1bc68956"
+    "source": "ed21c47ba45b7228c0224b50849991d125d1d4995cf584bbc168eb6ca13137ad",
+    "hash": "9fc8e4e20b372c2fdfbdfa7b6d495ba04103a89df6255e0ef280e4636ff194f8"
   },
   "public-balance.css": {
     "file": "min/public-balance.css",
@@ -101,8 +101,8 @@
   },
   "public-balance.js": {
     "file": "min/public-balance.js",
-    "source": "3f9f701f1ad311aeef5d0385c8b1f72c097b438e78400305c318b5475d7ec8f9",
-    "hash": "5bab41843ebca78f957dd6e5efa49b5b5522e79ff5f845c556bdb4f4299c3425"
+    "source": "3b0ff47dbfacc7c993b16342af9def7ced2c805a43cdd005cd8e786137e6b20b",
+    "hash": "14daa46adb911aafffa30f7b3c944763dd99a776f193369ca9e8617668a778a5"
   },
   "public.css": {
     "file": "min/public.css",
