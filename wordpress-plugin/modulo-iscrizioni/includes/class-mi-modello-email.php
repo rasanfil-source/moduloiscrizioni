@@ -783,7 +783,17 @@ final class MI_Modello_Email {
 	}
 
 	/** Conferma al sottoscrittore la cancellazione della singola persona. */
-	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true, $assigned_ride = false, $seat_url = '', $first_name = '' ) {
+	private static function motivo_scadenza_passaggio( $travel ) {
+		switch ( $travel['state'] ?? '' ) {
+			case 'DECLINED': return 'La proposta di passaggio è stata rifiutata e il termine delle assegnazioni è trascorso.';
+			case 'OFFERED':
+			case 'EXPIRED': return 'La proposta di passaggio è scaduta senza accettazione.';
+			case 'WAITING':
+				if ( ! empty( $travel['decision_deadline_at'] ) ) return 'Il termine per confermare il viaggio con mezzi propri è scaduto senza conferma.';
+		}
+		return 'Entro il termine non è stato assegnato il passaggio richiesto.';
+	}
+	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true, $assigned_ride = false, $seat_url = '', $first_name = '', $travel = array() ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$buyer_name = trim( sanitize_text_field( (string) $buyer_name ) );
@@ -809,7 +819,7 @@ final class MI_Modello_Email {
 			$text .= "\n\n" . $note;
 		}
 		if ( 'TRAVEL_DEADLINE' === $actor ) {
-			$reason = 'L’annullamento è avvenuto automaticamente perché entro il termine non è stato assegnato il passaggio richiesto.';
+			$reason = 'L’annullamento è avvenuto automaticamente. ' . self::motivo_scadenza_passaggio( $travel );
 			if ( $payment_expected ) $reason .= ' Le quote già versate non vengono rimborsate automaticamente: per verificare un eventuale rimborso, è possibile contattare la segreteria.';
 			$body .= '<p>' . esc_html( $reason ) . '</p>';
 			$text .= "\n\n" . $reason;
@@ -830,7 +840,7 @@ final class MI_Modello_Email {
 	}
 
 	/** Avvisa la segreteria quando una persona annulla autonomamente la propria partecipazione. */
-	public static function crea_istantanea_annullamento_partecipazione_segreteria( $event_id, $participant_name, $order_code, $actor = '', $driver_name = '', array $lost_passengers = array() ) {
+	public static function crea_istantanea_annullamento_partecipazione_segreteria( $event_id, $participant_name, $order_code, $actor = '', $driver_name = '', array $lost_passengers = array(), $travel = array() ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$order_code = sanitize_text_field( (string) $order_code );
@@ -858,8 +868,9 @@ final class MI_Modello_Email {
 			$text .= "\n\nSi è liberato un posto nell’auto di {$driver_name}.";
 		}
 		if ( 'TRAVEL_DEADLINE' === $actor ) {
-			$body .= '<p>La cancellazione è automatica: entro il termine non è stato assegnato il passaggio richiesto. Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.</p>';
-			$text .= "\n\nCancellazione automatica: entro il termine non è stato assegnato il passaggio richiesto. Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.";
+			$reason = 'Cancellazione automatica. ' . self::motivo_scadenza_passaggio( $travel ) . ' Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.';
+			$body .= '<p>' . esc_html( $reason ) . '</p>';
+			$text .= "\n\n" . $reason;
 		}
 		$snapshot = self::crea_istantanea_istituzionale( $event_id, $subject, '', $body, $text );
 		$snapshot['titolo'] = 'Partecipazione annullata — ' . $event_title;

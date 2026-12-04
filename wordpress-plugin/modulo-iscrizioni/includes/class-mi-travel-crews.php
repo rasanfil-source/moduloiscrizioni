@@ -140,16 +140,16 @@ final class MI_Travel_Crews extends MI_Travel {
 				$message = $offered ? 'La precedente proposta di passaggio con ' . $old_name . ' è stata annullata. È stata riemessa la seguente proposta con ' . $new_name . ': ' : 'Il precedente passaggio confermato è stato annullato. La segreteria propone di cambiare dall’auto di ' . $old_name . ' all’auto di ' . $new_name . ': ';
 				if ( ! $from ) $message = 'La segreteria le propone un passaggio con ' . $new_name . ': ';
 				if ( $reissued_expired_offer ) $message = 'La proposta precedente è scaduta. La segreteria rinnova la proposta di passaggio con ' . $new_name . ': ';
-				$message .= self::describe( $row ) . '.' . self::driver_contact_text( $to );
+				$message .= "\n\nConducente: " . $new_name . "\nRitrovo: " . $row['origin'] . "\nPartenza: " . self::travel_date( strtotime( $row['departure_at'] . ' UTC' ) ) . "\nRimborso spese: " . ( $row['price_cents'] ? number_format( $row['price_cents'] / 100, 2, ',', '.' ) . ' € a persona per andata e ritorno.' : 'non previsto.' );
 				$old_price = (int) $before['price_cents'];
 				$new_price = (int) $row['price_cents'];
 				if ( $from && $old_price !== $new_price ) {
 					$message .= "\n\n" . ( $new_price > $old_price ? 'Il contributo aumenta' : 'Il contributo diminuisce' ) . ' da ' . number_format( $old_price / 100, 2, ',', '.' ) . ' € a ' . number_format( $new_price / 100, 2, ',', '.' ) . ' € a persona, andata e ritorno.';
 				} elseif ( $from ) $message .= ' Il contributo resta invariato.';
-				$message .= "\n\nRisposta entro il " . wp_date( 'd/m/Y H:i', strtotime( $row['offer_expires_at'] . ' UTC' ), wp_timezone() ) . '. Può accettare o rifiutare nella pagina Gestione degli spostamenti.';
-				if ( ! empty( $row['required_ride'] ) ) {
-					$message .= ' La partecipazione resta riservata in attesa di un passaggio confermato.';
-				}
+				$contact = trim( self::driver_contact_text( $to ) );
+				if ( $contact ) $message .= "\n\n" . $contact;
+
+
 				$proposals[] = array( $row, $name, $message );
 
 				if ( $reissued_expired_offer && $previous_driver && (int) $previous_driver['participant_id'] !== (int) $to['participant_id'] ) self::crew_notice( $notices, $previous_driver, $name . ': la proposta precedente è scaduta e la segreteria ne ha emessa una nuova con ' . $new_name . '. Il posto non è più riservato sulla sua auto.' );
@@ -161,6 +161,17 @@ final class MI_Travel_Crews extends MI_Travel {
 			foreach ( $plan as $entry ) self::refresh_booking_locked( $entry[0]['registration_id'] );
 			foreach ( $proposals as $proposal ) {
 				list( $row, $name, $message ) = $proposal;
+				$warning = '';
+				if ( ! empty( $row['required_ride'] ) ) {
+					$row['booking_status'] = $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ) );
+					self::check();
+					$warning = self::late_offer_warning( $row, self::local_timestamp( self::config( $event_id )['deadline'] ) );
+				}
+				if ( $warning ) $message .= "\n\n" . $warning;
+				else {
+					$message .= "\n\nRisposta entro il " . self::travel_date( strtotime( $row['offer_expires_at'] . ' UTC' ) ) . '. Può accettare o rifiutare nella pagina Gestione degli spostamenti.';
+					if ( ! empty( $row['required_ride'] ) ) $message .= "\n\nLa partecipazione resta riservata in attesa di un passaggio confermato.";
+				}
 				if ( ! empty( $row['required_ride'] ) && self::event_requires_payment( $row ) ) {
 					$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $row['registration_id'] ), ARRAY_A );
 					self::check();

@@ -1251,7 +1251,7 @@ final class MI_Registration_Service {
 						if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica delle nuove assegnazioni non disponibile.' );
 					}
 				}
-				$secretariat_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria( $event_id, trim( $participant['first_name'] . ' ' . $participant['last_name'] ), $registration['order_code'], $actor_label, $driver_name, $lost_passengers );
+				$secretariat_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria( $event_id, trim( $participant['first_name'] . ' ' . $participant['last_name'] ), $registration['order_code'], $actor_label, $driver_name, $lost_passengers, $travel ?? array() );
 				$secretariat_email_status = MI_Spedizione_Email::stato_nuova_email( $secretariat_snapshot );
 				$secretariat_payload = wp_json_encode( array( 'event_title' => get_the_title( $event_id ), 'order_code' => $registration['order_code'], 'status' => 'CANCELLED', 'participant_id' => $participant_id, 'cancellation_actor' => $actor_label, 'email_preview' => $secretariat_snapshot ) );
 				if ( false === $secretariat_payload || false === $wpdb->insert( $outbox, array( 'registration_id' => $registration['id'], 'recipient' => $secretariat_recipient, 'template_type' => 'PARTICIPANT_CANCEL_SECRETARIAT', 'payload_json' => $secretariat_payload, 'status' => $secretariat_email_status, 'created_at' => $now ), array( '%d', '%s', '%s', '%s', '%s', '%s' ) ) ) throw new RuntimeException( 'Notifica di annullamento alla segreteria non salvata.' );
@@ -1275,7 +1275,7 @@ final class MI_Registration_Service {
 				$name = trim( $participant['first_name'] . ' ' . $participant['last_name'] );
 				$addressee = 'personal' === $role ? $name : trim( ( $registration['buyer_first_name'] ?? '' ) . ' ' . ( $registration['buyer_last_name'] ?? '' ) );
 				$seat_url = 'reference' === $role && $seat_driver ? add_query_arg( 'mi_cancellation_seat', $cancellation_id, MI_Travel::url( $seat_driver ) ) : '';
-				$participant_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $name, $actor_label, $other_participants, $addressee, in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ), $assigned_ride, $seat_url, $participant['first_name'] );
+				$participant_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $name, $actor_label, $other_participants, $addressee, in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ), $assigned_ride, $seat_url, $participant['first_name'], $travel ?? array() );
 				if ( $lost_passengers ) {
 					$effects = array();
 					foreach ( $lost_passengers as $person ) {

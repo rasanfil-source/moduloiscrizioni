@@ -792,7 +792,7 @@ check_travel($chooseBookingDriver->invoke(null,$waitingGroup[1],$waitingGroup,$t
 echo "PASS gruppi nella stessa auto quando possibile, ripiego parziale e distribuzione ordinaria dei singoli.\n";
 echo "PASS cambi trasferimento, conferma conducente, proposte 24/12 ore, scadenza in evidenza e scadenze persistenti.\n";
 require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-travel-crews.php';
-class MI_Access {static function can_access_event($id){return $id===270;}}
+class MI_Access {static function can_access_event($id){return in_array($id,[270,1811,1812,1813],true);}}
 class MI_Portal_Management {static function allowed(){return true;}}
 $board=MI_Travel_Crews::management_board(270);
 check_travel(!is_wp_error($board),'Equipaggi non leggibili');
@@ -1163,4 +1163,39 @@ foreach (['FIXED'=>1250,'DRIVER'=>675] as $mode=>$expectedCents) {
  check_travel((int)$saved['seats']===1 && (int)$saved['price_cents']===$expectedCents,'Incorrect first-seat inventory or reimbursement');
  check_travel((int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_registration_events WHERE source_cancellation_id=$source")===1,'Duplicate first-seat receipt');
  echo "PASS: $mode, due conferme simultanee, 1 posto, 1 ricevuta, $expectedCents centesimi.\n";
+}
+
+// Spostamento di un posto accettato dopo il termine pubblico.
+foreach ([1811=>'decline',1812=>'expiry',1813=>'accept'] as $eid=>$scenario) {
+ audit_event($eid);
+ $old=travel_row(create_travel_booking($driverChoice,1,$eid));
+ $booking=create_travel_booking($needChoice,2,$eid);
+ $ride=travel_row($booking);
+ $pid=(int)$ride['participant_id'];
+ $token=travel_link_token($pid);
+ check_travel(true===MI_Travel::decide($pid,$token,'accept',$old['participant_id'],$ride['offer_expires_at'],0,['offer_revision'=>$ride['offer_revision']]),'Prima assegnazione fallita');
+ $new=travel_row(create_travel_booking($driverChoice,3,$eid));
+ $GLOBALS['meta'][$eid]['_mi_travel']['deadline']=wp_date('Y-m-d\\TH:i',time()-60);
+ $board=MI_Travel_Crews::management_board($eid);
+ $move=['participant_id'=>$pid,'from_driver'=>(int)$old['participant_id'],'to_driver'=>(int)$new['participant_id']];
+ $result=MI_Travel_Crews::save_crews($eid,[$move],$board['version'],bin2hex(random_bytes(16)));
+ check_travel(!is_wp_error($result),'Spostamento tardivo fallito: '.(is_wp_error($result)?$result->message:''));
+ $ride=travel_row($booking);
+ $mail=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$ride['registration_id'])),true)['email_preview'];
+ foreach(['testo','html'] as $format) check_travel(str_contains(strip_tags($mail[$format]),'Se rifiuta o non risponde entro la scadenza') && str_contains($mail[$format],'Persona2'),'Avviso nominativo assente');
+ MI_Travel::tick();
+ check_travel(audit_state($booking)[3]['status']==='TRAVEL_PENDING','Partecipazione persa con proposta aperta');
+ $details=['offer_revision'=>$ride['offer_revision']];
+ if($scenario==='decline'){
+  check_travel(is_wp_error(MI_Travel::decide($pid,$token,'decline',$new['participant_id'],$ride['offer_expires_at'],0,$details)) && travel_row($booking)['state']==='OFFERED','Rifiuto senza conferma');
+  $details['confirm_late_decline']=true;
+  check_travel(true===MI_Travel::decide($pid,$token,'decline',$new['participant_id'],$ride['offer_expires_at'],0,$details),'Rifiuto esplicito fallito');
+ }elseif($scenario==='expiry'){
+  $past=gmdate('Y-m-d H:i:s',time()-2);
+  $wpdb->update('wp_mi_travel',['offer_expires_at'=>$past,'decision_deadline_at'=>$past],['participant_id'=>$pid]);
+ }else check_travel(true===MI_Travel::decide($pid,$token,'accept',$new['participant_id'],$ride['offer_expires_at'],0,$details),'Accettazione tardiva fallita');
+ MI_Travel::tick();
+ $status=$wpdb->get_var($wpdb->prepare('SELECT status FROM wp_mi_participants WHERE id=%d',$pid));
+ check_travel($status===($scenario==='accept'?'ACTIVE':'CANCELLED'),'Esito tardivo errato: '.$scenario.' '.$status);
+ echo "PASS MariaDB spostamento tardivo: $scenario ($status).\n";
 }

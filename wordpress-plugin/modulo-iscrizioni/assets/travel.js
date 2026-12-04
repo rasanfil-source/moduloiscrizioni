@@ -65,6 +65,7 @@
     const status = note('', host); status.setAttribute('role', 'status');
     const reload = document.createElement('button'); reload.type = 'button'; reload.textContent = 'Riprovi'; reload.hidden = true; host.append(reload);
     const fallback = field(party.length > 1 ? 'Se una o più persone restano senza passaggio' : 'Se il passaggio non è più disponibile', 'fallback', 'select', need);
+    note('Quando il posto è confermato, il conducente potrà vedere i recapiti disponibili del passeggero o del referente della prenotazione per concordare il viaggio.', need);
     option(fallback, '', 'Scelga un’opzione');
     option(fallback, 'REQUIRED', party.length > 1 ? 'Parteciperanno solo le persone che avranno un passaggio' : 'Parteciperò solo se trovo un passaggio');
     option(fallback, 'ANYWAY', party.length > 1 ? 'Parteciperanno comunque e si organizzeranno diversamente' : 'Parteciperò comunque e mi organizzerò diversamente'); fallback.value = previous.fallback || '';

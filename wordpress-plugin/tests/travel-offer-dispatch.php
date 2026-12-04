@@ -31,3 +31,13 @@ foreach ( array( array(), array( 'driver_id' => 12 ), array( 'state' => 'WAITING
 $driver['seats'] = 0;
 expect( (new ReflectionMethod('MI_Travel','can_offer_cancellation_seat'))->invoke(null,$driver), 'Primo posto della famiglia escluso' );
 echo "PASS: proposta valida, cambio conducente, revisione, ritiro, scadenza, blocco familiare e primo posto.\n";
+
+$notices = array();
+foreach ( array( 'Ada', 'Bruno' ) as $person ) {
+	$notices[] = array( 'html' => '<p>Buongiorno,</p><p>Per ' . $person . ' è disponibile un passaggio per Roma.</p><p>Partenza da Roma.</p>', 'testo' => "Buongiorno,\n\nPer $person è disponibile un passaggio per Roma.\n\nPartenza da Roma." );
+}
+$snapshot = array( 'travel_notices' => $notices );
+expect( MI_Travel::refresh_offer_blocks( $snapshot, 42 ), 'Proposte familiari mancanti' );
+foreach ( array( 'html', 'testo' ) as $key ) {
+	expect( substr_count( $snapshot[$key], 'Partenza da Roma.' ) === 1 && substr_count( $snapshot[$key], 'Buongiorno,' ) === 1 && str_contains( $snapshot[$key], 'Per tutte le proposte' ) && str_contains( $snapshot[$key], 'Ada' ) && str_contains( $snapshot[$key], 'Bruno' ), 'Riepilogo familiare incompleto' );
+}

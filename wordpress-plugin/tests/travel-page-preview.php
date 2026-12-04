@@ -6,10 +6,10 @@ function sanitize_email($value){return filter_var($value,FILTER_SANITIZE_EMAIL);
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-field-schema.php';
 function is_wp_error($v){return false;}function get_transient($v){return true;}
 function esc_html($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}function esc_attr($v){return esc_html($v);}function esc_url($v){return esc_html($v);}
-function get_the_title($id){return 'Gita al Greccio';}function wp_timezone(){return new DateTimeZone('Europe/Rome');}function wp_date($format,$time,$zone){return (new DateTimeImmutable('@'.$time))->setTimezone($zone)->format($format);}
+function get_the_title($id){return 'Gita al Greccio';}function wp_timezone(){return new DateTimeZone('Europe/Rome');}function wp_date($format,$time,$zone){return str_replace('December','dicembre',(new DateTimeImmutable('@'.$time))->setTimezone($zone)->format($format));}
 function get_post_meta($id,$key,$single){return match($key){
     '_mi_event_starts_at'=>getenv('MI_TRAVEL_PREVIEW_CASE')==='pause'?wp_date('Y-m-d\TH:i',time()+76*3600,wp_timezone()):'',
-    '_mi_travel'=>['enabled'=>true,'instructions'=>'Ritrovo nel piazzale della parrocchia.','price_mode'=>'DRIVER','deadline'=>getenv('MI_TRAVEL_PREVIEW_CASE')==='pause'?wp_date('Y-m-d\TH:i',time()+20*3600,wp_timezone()):'2030-12-20T12:00'],
+    '_mi_travel'=>['enabled'=>true,'instructions'=>'Ritrovo nel piazzale della parrocchia.','price_mode'=>'DRIVER','deadline'=>getenv('MI_TRAVEL_PREVIEW_CASE')==='pause'?wp_date('Y-m-d\TH:i',time()+20*3600,wp_timezone()):(getenv('MI_TRAVEL_PREVIEW_CASE')==='late'?'2020-12-20T12:00':'2030-12-20T12:00')],
     '_mi_pricing_mode'=>getenv('MI_TRAVEL_PREVIEW_PRICING')?:'ZERO',
     '_mi_economic_mode'=>getenv('MI_TRAVEL_PREVIEW_ECONOMIC')?:'REGISTRATION_ONLY',
     default=>'',
@@ -46,6 +46,7 @@ if (getenv('MI_TRAVEL_PREVIEW_EXTERNAL')) {
 }
 $case=getenv('MI_TRAVEL_PREVIEW_CASE');
 if ($case) {
+    if ($case==='late') $fixtures[2]['booking_status']='TRAVEL_PENDING';
     $fixtures[2]['required_ride']=$case==='optional'?0:1;
     if ($case==='pause' || str_starts_with($case,'loss-')) {
         $fixtures[2]['state']='WAITING';
@@ -58,6 +59,7 @@ ob_start(static function ($html) {
     if (!str_contains($html,'</main></body></html>') || (!getenv('MI_TRAVEL_PREVIEW_CASE') && !str_contains($html,'referente@example.invalid'))) throw new RuntimeException('Anteprima conducente incompleta');
     $case=getenv('MI_TRAVEL_PREVIEW_CASE');
     $expected=match($case) {
+        'late'=>['Se rifiuta o non risponde entro la scadenza','decline_confirmed','referente@example.invalid'],
         'pause'=>['La lista riaprirà dal <strong>','La richiesta resta in lista.'],
         'required'=>['<strong>Può accettare o rifiutare il passaggio entro il','partecipazione all’evento sarà annullata'],
         'optional'=>['<strong>Può accettare o rifiutare il passaggio entro il','iscrizione all’evento resta attiva'],
