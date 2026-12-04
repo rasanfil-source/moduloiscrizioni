@@ -1976,7 +1976,7 @@ test('la conferma multipersona anticipa il riepilogo e richiude il dettaglio dei
 
 test('la scelta senza passaggio descrive l esito delle persone rimaste senza auto', async () => {
   const script = await read('assets/travel.js');
-  assert.match(script, /party\.length > 1 \? 'Annulli la partecipazione delle persone senza passaggio'/);
+  assert.match(script, /party\.length > 1 \? 'Parteciperanno solo le persone che avranno un passaggio'/);
   assert.match(script, /party\.length > 1 \? 'Parteciperanno comunque e si organizzeranno diversamente'/);
 });
 

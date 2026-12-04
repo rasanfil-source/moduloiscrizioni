@@ -1240,7 +1240,7 @@ final class MI_Registration_Service {
 					$passenger_ids = array_keys( $previous_travel );
 					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passeggeri non disponibile.' );
 					if ( $expired_after_start ) MI_Travel::close_elapsed_decision_locked( $travel );
-					else MI_Travel::maintain_locked( $event_id );
+					else MI_Travel::maintain_locked( $event_id, 0, 0, false, 0, $participant_id );
 					if ( $passenger_ids ) {
 						$ids = implode( ',', array_map( 'intval', $passenger_ids ) );
 						$lost_passengers = $wpdb->get_results( $wpdb->prepare( "SELECT t.participant_id,p.first_name,p.last_name,t.state,t.decision_deadline_at FROM {$wpdb->prefix}mi_travel t JOIN {$participants} p ON p.id=t.participant_id WHERE t.participant_id IN ({$ids}) AND p.status='ACTIVE' AND (t.driver_id IS NULL OR t.driver_id<>%d) ORDER BY t.participant_id", $participant_id ), ARRAY_A );

@@ -73,7 +73,7 @@ foreach (['html','testo'] as $format) {
  expect(!str_contains($body,'cerchiamo'),'Ricerca annunciata dopo la proposta sostitutiva');
  expect(str_contains($body,'pagamento') === in_array($closing, [$suspended, $active_paid], true),'Indicazione sul pagamento incoerente con evento o passaggio');
 }
-expect($snapshot['azioni'][0]['label']==='Ada Esempio – gestione degli spostamenti','Azione personale persa');
+expect($snapshot['azioni'][0]['label']==='Risponda alla proposta per Ada Esempio','Azione personale persa');
 foreach ([null, '2026-12-03 04:30:00'] as $deadline) {
  $passenger['decision_deadline_at'] = $deadline;
  (new ReflectionMethod('MI_Travel','flush_updates'))->invoke(null,[],[['row'=>$passenger,'assigned'=>true]]);

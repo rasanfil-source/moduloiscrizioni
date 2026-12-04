@@ -16,6 +16,18 @@ foreach ( array( array(), array( 'driver_id' => 12 ), array( 'offer_revision' =>
 	expect( MI_Travel::refresh_offer_blocks( $snapshot, 42 ), 'Perso il secondo blocco' );
 	expect( str_contains( $snapshot['html'], 'Giulia' ) === ! $change && str_contains( $snapshot['testo'], 'Altra persona' ), 'Controllo proposta errato' );
 }
+$assignment = array_merge( $offer, array( 'state' => 'ASSIGNED', 'offer_expires_at' => null ) );
+$confirmation = array( 'html' => '<p>Passaggio confermato</p>', 'testo' => 'Passaggio confermato', 'azioni' => array( array( 'url' => $block['url'] ) ) );
+$confirmation['travel_assignments'] = array( array_merge( $assignment, array( 'html' => $confirmation['html'], 'text' => $confirmation['testo'], 'url' => $block['url'] ) ) );
+foreach ( array( array(), array( 'driver_id' => 12 ), array( 'state' => 'WAITING' ), array( 'offer_revision' => 4 ) ) as $change ) {
+	$wpdb->rows = array( $driver, array_merge( $assignment, $change ) );
+	$snapshot = $confirmation;
+	expect( MI_Travel::refresh_offer_blocks( $snapshot, 42 ) === ! $change, 'Conferma obsoleta dopo ritiro, nuova proposta o cambio auto' );
+	$other = array( 'testo' => 'Aggiornamento attuale', 'html' => '<p>Aggiornamento attuale</p>', 'azioni' => $confirmation['azioni'] );
+	$snapshot = array( 'travel_notices' => array( $confirmation, $other ) );
+	expect( MI_Travel::refresh_offer_blocks( $snapshot, 42 ) && count( $snapshot['azioni'] ) === 1 && str_contains( $snapshot['testo'], 'Aggiornamento attuale' ), 'Collegamento condiviso rimosso dal blocco valido' );
+	expect( str_contains( $snapshot['html'], 'confermato' ) === ! $change, 'Conferma familiare superata' );
+}
 $driver['seats'] = 0;
 expect( (new ReflectionMethod('MI_Travel','can_offer_cancellation_seat'))->invoke(null,$driver), 'Primo posto della famiglia escluso' );
 echo "PASS: proposta valida, cambio conducente, revisione, ritiro, scadenza, blocco familiare e primo posto.\n";

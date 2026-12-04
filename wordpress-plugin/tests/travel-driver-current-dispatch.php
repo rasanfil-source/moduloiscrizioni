@@ -70,7 +70,7 @@ MI_Spedizione_Email::spedisci_coda();
 driver_expect(count(MI_Workspace_Client::$messages)===2,'Non è partita una email per ciascuna delle due prenotazioni distinte');
 foreach(MI_Workspace_Client::$messages as $message) {
     foreach(['html','testo'] as $format) {
-        $body=$message[$format];
+        $body=strip_tags($message[$format]);
         if($message['destinatario']==='luca@example.invalid') {
             foreach(['Luca Rossi','Anna Bianchi aggiornata','Persona Scaduta','anna-ora@example.invalid','+39 333 0000002','Sara Neri','email del referente referente@example.invalid','telefono del referente 060000009','Proposte in attesa di risposta'] as $value)driver_expect(str_contains($body,$value),'Dato attuale assente '.$value);
             foreach(['Grazia Giordano','Paolo Verdi','Persona Annullata','anna-prima@example.invalid'] as $value)driver_expect(!str_contains($body,$value),'Dato non pertinente inviato '.$value);

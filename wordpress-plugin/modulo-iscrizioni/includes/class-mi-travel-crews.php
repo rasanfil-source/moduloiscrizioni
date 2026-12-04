@@ -110,7 +110,7 @@ final class MI_Travel_Crews extends MI_Travel {
 			}
 			foreach ( $increases as $id => $new_seats ) $by_id[$id]['seats'] = $new_seats;
 			foreach ( $occupied as $id => $count ) if ( $count > (int) $by_id[$id]['seats'] ) throw new InvalidArgumentException( 'L’assetto finale supera i posti offerti da un’auto. Completi lo scambio o scelga un’altra auto.' );
-			$notices = array(); $affected = array();
+			$notices = array(); $affected = array(); $proposals = array();
 			foreach ( $increases as $id => $new_seats ) {
 				$driver = $by_id[$id];
 				$old_seats = $previous_seats[$id];
@@ -140,7 +140,7 @@ final class MI_Travel_Crews extends MI_Travel {
 				$message = $offered ? 'La precedente proposta di passaggio con ' . $old_name . ' è stata annullata. È stata riemessa la seguente proposta con ' . $new_name . ': ' : 'Il precedente passaggio confermato è stato annullato. La segreteria propone di cambiare dall’auto di ' . $old_name . ' all’auto di ' . $new_name . ': ';
 				if ( ! $from ) $message = 'La segreteria le propone un passaggio con ' . $new_name . ': ';
 				if ( $reissued_expired_offer ) $message = 'La proposta precedente è scaduta. La segreteria rinnova la proposta di passaggio con ' . $new_name . ': ';
-				$message .= self::describe( $row ) . '.';
+				$message .= self::describe( $row ) . '.' . self::driver_contact_text( $to );
 				$old_price = (int) $before['price_cents'];
 				$new_price = (int) $row['price_cents'];
 				if ( $from && $old_price !== $new_price ) {
@@ -149,12 +149,9 @@ final class MI_Travel_Crews extends MI_Travel {
 				$message .= "\n\nRisposta entro il " . wp_date( 'd/m/Y H:i', strtotime( $row['offer_expires_at'] . ' UTC' ), wp_timezone() ) . '. Può accettare o rifiutare nella pagina Gestione degli spostamenti.';
 				if ( ! empty( $row['required_ride'] ) ) {
 					$message .= ' La partecipazione resta riservata in attesa di un passaggio confermato.';
-					if ( in_array( $row['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $message .= ' Il pagamento della prenotazione è sospeso.';
 				}
-				$message = $name . ': ' . $message;
-				$html = self::notice_paragraphs( $message );
-				$action = array( 'participant_id' => $row['participant_id'], 'label' => 'Risponda alla proposta per ' . $name, 'offer' => self::offer_block( $row, $message, $html ) );
-				self::notify_locked( $row, 'Equipaggi aggiornati', $message, array( $action ), false, $html );
+				$proposals[] = array( $row, $name, $message );
+
 				if ( $reissued_expired_offer && $previous_driver && (int) $previous_driver['participant_id'] !== (int) $to['participant_id'] ) self::crew_notice( $notices, $previous_driver, $name . ': la proposta precedente è scaduta e la segreteria ne ha emessa una nuova con ' . $new_name . '. Il posto non è più riservato sulla sua auto.' );
 				if ( $from ) self::crew_notice( $notices, $from, $name . ( $offered ? ': la precedente proposta è stata annullata' : ' non viaggerà più nella sua auto' ) . '. Il posto è stato liberato.' );
 				self::crew_notice( $notices, $to, $name . ': è stata emessa una nuova proposta sulla sua auto, in attesa di accettazione. ' . self::describe( $row ) . '. Può consultare l’equipaggio aggiornato.' );
@@ -162,6 +159,23 @@ final class MI_Travel_Crews extends MI_Travel {
 				foreach ( array_filter( array( $row, $from, $previous_driver, $to ) ) as $person ) $affected[(int) $person['registration_id']] = true;
 			}
 			foreach ( $plan as $entry ) self::refresh_booking_locked( $entry[0]['registration_id'] );
+			foreach ( $proposals as $proposal ) {
+				list( $row, $name, $message ) = $proposal;
+				if ( ! empty( $row['required_ride'] ) && self::event_requires_payment( $row ) ) {
+					$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $row['registration_id'] ), ARRAY_A );
+					self::check();
+					if ( $registration && 'TRAVEL_PENDING' === $registration['status'] && (int) $registration['total_cents'] > 0 ) {
+						$payments = self::check( $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d ORDER BY id", $row['registration_id'] ), ARRAY_A ) );
+						$position = MI_Payment_People::read( $registration, $payments );
+						$active = array_filter( $position['people'], static function ( $person ) { return $person['active']; } );
+						if ( $position['payments_known'] && $position['quotes_known'] && array_sum( array_column( $active, 'balance' ) ) > 0 ) $message .= ' Il pagamento della prenotazione è sospeso.';
+					}
+				}
+				$message = $name . ': ' . $message;
+				$html = self::notice_paragraphs( $message );
+				$action = array( 'participant_id' => $row['participant_id'], 'label' => 'Risponda alla proposta per ' . $name, 'offer' => self::offer_block( $row, $message, $html ) );
+				self::notify_locked( $row, 'Equipaggi aggiornati', $message, array( $action ), false, $html );
+			}
 			if ( $increases || $plan ) self::maintain_locked( $event_id );
 			foreach ( $notices as $notice ) self::notify_locked( $notice['row'], 'Equipaggi aggiornati', implode( "\n\n", $notice['messages'] ), array_values( $notice['management'] ) );
 			foreach ( array_keys( $affected ) as $id ) MI_Registration_Service::mark_workspace_changed_locked( $id );

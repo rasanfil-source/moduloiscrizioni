@@ -818,8 +818,8 @@ final class MI_Modello_Email {
 		if ( $seat_url ) {
 			$condition = 'Se ' . ( sanitize_text_field( $first_name ) ?: $participant_name ) . ' doveva viaggiare nella sua auto';
 			$question = ', desidera offrire un posto in più a chi cerca un passaggio?';
-			$body = '<p>La partecipazione di <strong>' . esc_html( $participant_name ) . '</strong> è stata annullata.</p><p><strong>' . esc_html( $condition ) . '</strong>' . $question . '</p>';
-			$text = 'La partecipazione di ' . $participant_name . " è stata annullata.\n\n" . $condition . $question;
+			$body .= '<p><strong>' . esc_html( $condition ) . '</strong>' . $question . '</p>';
+			$text .= "\n\n" . $condition . $question;
 			$actions[] = array( 'label' => 'Offri un posto in più', 'url' => $seat_url );
 		}
 		$snapshot = self::crea_istantanea_istituzionale( $event_id, 'Partecipazione annullata — ' . $event_title, 'Conferma della cancellazione della partecipazione.', $body, $text, $actions, true );
@@ -834,7 +834,7 @@ final class MI_Modello_Email {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$order_code = sanitize_text_field( (string) $order_code );
-		$mail_title = 'Gita al Greccio' === $event_title ? 'Gita a Greccio' : $event_title;
+		$mail_title = $event_title;
 		$subject = 'Annullamento iscrizione – ' . $mail_title;
 		$is_trip = 0 === strpos( $mail_title, 'Gita ' );
 		$event_phrase = $is_trip ? lcfirst( $mail_title ) : $mail_title;
@@ -1100,8 +1100,14 @@ final class MI_Modello_Email {
 		$action_html = $action_url && empty( $istantanea['inline_action'] ) ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="border-radius:12px;"><a href="' . $action_url . '" style="' . esc_attr( $event_button_style ) . '">' . esc_html( $action_label ) . '</a></td></tr></table>' : '';
 		$participant_links = empty( $istantanea['cancellation_before_event'] ) ? $cta . $management_html : $management_html . $cta;
 		$buttons_html = $action_html . $status_html . $participant_links;
+		$actions = array();
 		foreach ( (array) ( $istantanea['azioni'] ?? array() ) as $action ) {
-			$buttons_html .= '<p>' . ( 'Pagina dell’evento' === $action['label'] ? '<a href="' . esc_url( $action['url'] ) . '" style="color:#294c6a;text-decoration:underline;">' . esc_html( $action['label'] ) . '</a>' : self::pulsante_email( $action['label'], $action['url'] ) ) . '</p>';
+			$actions[] = 'Pagina dell’evento' === $action['label'] ? '<a href="' . esc_url( $action['url'] ) . '" style="color:#294c6a;text-decoration:underline;">' . esc_html( $action['label'] ) . '</a>' : self::pulsante_email( $action['label'], $action['url'] );
+		}
+		if ( $travel_confirmation && 2 === count( $actions ) && 'Pagina dell’evento' === $istantanea['azioni'][0]['label'] ) {
+			$buttons_html .= self::affianca_pulsanti_email( $actions[0], $actions[1] );
+		} else {
+			foreach ( $actions as $action_html ) $buttons_html .= '<p>' . $action_html . '</p>';
 		}
 		$closing = self::chiusura_email( $istantanea );
 		$visible_body = html_entity_decode( strip_tags( $body ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );

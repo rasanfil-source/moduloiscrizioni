@@ -20,7 +20,7 @@
     host.dataset.travelAvailability = 'loading';
     host.dataset.travelBackupAssignments = JSON.stringify(previous.assignments || []);
     host.className = 'mi-registration__travel';
-    const legend = document.createElement('legend'); legend.textContent = party.length > 1 ? 'Come raggiungerete l’evento?' : 'Come raggiungerai l’evento?'; host.append(legend);
+    const legend = document.createElement('legend'); legend.textContent = 'Come è previsto il viaggio per raggiungere l’evento?'; host.append(legend);
     function note(text, parent = host) { const p = document.createElement('p'); p.textContent = text; parent.append(p); return p; }
     function field(label, key, type = 'text', parent = host) {
       const wrap = document.createElement('label');
@@ -59,14 +59,14 @@
     const ridesLabel = document.createElement('strong'); ridesLabel.textContent = 'Passaggi disponibili'; need.append(ridesLabel);
     const ridePrompt = note(party.length > 1
       ? 'Se desidera, può scegliere uno o più equipaggi per il gruppo; altrimenti il sistema proporrà i passaggi in base ai posti disponibili.'
-      : 'Se desidera, scelga l\'equipaggio da cui ricevere il passaggio; altrimenti il sistema gliene proporrà uno.', need);
+      : 'Se desidera, scelga l’equipaggio da cui ricevere il passaggio; altrimenti il sistema gliene proporrà uno.', need);
     ridePrompt.hidden = true;
     const rides = document.createElement('div'); rides.dataset.travelOffers = ''; need.append(rides);
     const status = note('', host); status.setAttribute('role', 'status');
     const reload = document.createElement('button'); reload.type = 'button'; reload.textContent = 'Riprovi'; reload.hidden = true; host.append(reload);
     const fallback = field(party.length > 1 ? 'Se una o più persone restano senza passaggio' : 'Se il passaggio non è più disponibile', 'fallback', 'select', need);
-    option(fallback, '', party.length > 1 ? 'Che farete?' : 'Che farai?');
-    option(fallback, 'REQUIRED', party.length > 1 ? 'Annulli la partecipazione delle persone senza passaggio' : 'Parteciperò solo se trovo un passaggio');
+    option(fallback, '', 'Scelga un’opzione');
+    option(fallback, 'REQUIRED', party.length > 1 ? 'Parteciperanno solo le persone che avranno un passaggio' : 'Parteciperò solo se trovo un passaggio');
     option(fallback, 'ANYWAY', party.length > 1 ? 'Parteciperanno comunque e si organizzeranno diversamente' : 'Parteciperò comunque e mi organizzerò diversamente'); fallback.value = previous.fallback || '';
     let loading = false; let loadedOnce = false; let acceptingNewRequests = true;let availabilityError='';let selectionNotice='';
     async function load() {

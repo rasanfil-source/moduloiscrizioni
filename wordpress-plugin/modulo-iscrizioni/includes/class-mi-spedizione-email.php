@@ -107,8 +107,9 @@ final class MI_Spedizione_Email {
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Destinatari dell’avviso non disponibili.' );
 		$title = html_entity_decode( get_the_title( $event_id ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		$contact = self::destinatario_evento( $event_id );
-		$body = '<p>Si comunica che l’evento <strong>' . esc_html( $title ) . '</strong> è stato eliminato dal programma e la prenotazione non è più attiva.</p><p>Per maggiori informazioni, scrivere a <a href="mailto:' . esc_attr( $contact ) . '">' . esc_html( $contact ) . '</a>.</p>';
-		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Evento eliminato — ' . $title, 'Comunicazione relativa alla prenotazione.', $body, "L’evento {$title} è stato eliminato dal programma e la prenotazione non è più attiva.\nPer maggiori informazioni, scrivere a: {$contact}.", array(), true );
+		$travel_note = ! empty( get_post_meta( $event_id, '_mi_travel', true )['enabled'] ) ? ' Anche i passaggi in auto organizzati per questo evento sono annullati.' : '';
+		$body = '<p>Si comunica che l’evento <strong>' . esc_html( $title ) . '</strong> è stato eliminato dal programma e la prenotazione non è più attiva.' . esc_html( $travel_note ) . '</p><p>Per maggiori informazioni, scrivere a <a href="mailto:' . esc_attr( $contact ) . '">' . esc_html( $contact ) . '</a>.</p>';
+		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Evento eliminato — ' . $title, 'Comunicazione relativa alla prenotazione.', $body, "L’evento {$title} è stato eliminato dal programma e la prenotazione non è più attiva.{$travel_note}\nPer maggiori informazioni, scrivere a: {$contact}.", array(), true );
 		$snapshot['identita_email']['indirizzo_risposte'] = $contact;
 		foreach ( array_unique( array_column( $rows, 'buyer_email' ) ) as $recipient ) {
 			if ( ! is_email( $recipient ) ) continue;
@@ -659,15 +660,33 @@ final class MI_Spedizione_Email {
 			}
 			$payload = json_decode( (string) $riga['payload_json'], true );
 			$istantanea = is_array( $payload ) && isset( $payload['email_preview'] ) && is_array( $payload['email_preview'] ) ? $payload['email_preview'] : array();
-			if ( 'TRAVEL_UPDATE' === $riga['template_type'] && ! array_key_exists( 'travel_offers', $istantanea ) && preg_match( '/può accettare o rifiutare|accettare o rifiutare nella pagina|risposta entro il/iu', $istantanea['testo'] ?? '' ) ) {
+			$legacy_confirmation = empty( $istantanea['travel_assignments'] ) && in_array( $istantanea['oggetto'] ?? '', array( 'Passaggio assegnato', 'Posto in auto assegnato', 'Passaggio accettato' ), true );
+			if ( 'TRAVEL_UPDATE' === $riga['template_type'] && ( $legacy_confirmation || ( ! array_key_exists( 'travel_offers', $istantanea ) && preg_match( '/può accettare o rifiutare|accettare o rifiutare nella pagina|risposta entro il/iu', $istantanea['testo'] ?? '' ) ) ) ) {
 				// Le vecchie istantanee non identificano la revisione della proposta.
 				$istantanea['oggetto'] = $istantanea['titolo'] = $istantanea['preheader'] = 'Aggiornamento degli spostamenti';
 				$istantanea['testo'] = 'Può consultare la situazione attuale e le eventuali proposte aperte nella scheda personale.';
 				$istantanea['html'] = '<p>' . $istantanea['testo'] . '</p>';
 			}
-			if ( ! empty( $istantanea['travel_offers'] ) && ! MI_Travel::refresh_offer_blocks( $istantanea, $event_id ) ) {
+			if ( ( ! empty( $istantanea['travel_offers'] ) || ! empty( $istantanea['travel_assignments'] ) || ! empty( $istantanea['travel_notices'] ) ) && ! MI_Travel::refresh_offer_blocks( $istantanea, $event_id ) ) {
 				$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => 'Proposte non più attuali.' ), array( 'id' => $id ) );
 				continue;
+			}
+			if ( 'TRAVEL_UPDATE' === $riga['template_type'] && ! empty( $istantanea['oggetto'] ) ) {
+				$title = sanitize_text_field( $istantanea['evento']['titolo'] ?? get_the_title( $event_id ) );
+				foreach ( array( 'html' => '~<p>Buongiorno[^<]*,</p>~u', 'testo' => '~(?:^|(?<=\n))Buongiorno[^\n]*,\s*\n~u' ) as $format => $pattern ) {
+					$greeted = false;
+					$istantanea[$format] = preg_replace_callback( $pattern, static function ( $match ) use ( &$greeted ) {
+						if ( $greeted ) return '';
+						$greeted = true;
+						return $match[0];
+					}, $istantanea[$format] ?? '' );
+				}
+				$subject = preg_replace( '/\s+[–—]\s+' . preg_quote( $title, '/' ) . '$/u', '', $istantanea['oggetto'] );
+				$istantanea['oggetto'] = $subject . ' — ' . $title;
+				$istantanea['titolo'] = $subject;
+				$istantanea['evento']['titolo'] = $title;
+				$istantanea['preheader'] = preg_replace( '/^Buongiorno[^,]*,\s*/u', '', trim( $istantanea['testo'] ?? '' ) );
+				$istantanea['preheader'] = mb_substr( $istantanea['preheader'], 0, 130 );
 			}
 			if ( 'TRAVEL_DRIVER_SUMMARY' === $riga['template_type'] ) {
 				// I riepiloghi dei conducenti vengono ricostruiti separatamente.

@@ -39,6 +39,7 @@ $personal = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscrit
 foreach (['componi_html','componi_testo'] as $render) {
     $reference_body = MI_Modello_Email::$render($invite);
     $personal_body = MI_Modello_Email::$render($personal);
+    expect(str_contains(strip_tags($reference_body),'Buongiorno Ada,') && str_contains(strip_tags($reference_body),'È stata annullata soltanto la partecipazione di Giulia Rossi.'),'L’invito al referente ha cancellato i dettagli della disiscrizione');
     expect(str_contains(strip_tags($reference_body),'Se Giulia doveva viaggiare nella sua auto, desidera offrire un posto in più a chi cerca un passaggio?') && str_contains($reference_body,'Offri un posto in più') && str_contains($reference_body,'mi_cancellation_seat=37'),'Proposta assente nella conferma al referente');
     expect(str_contains($personal_body,'Buongiorno Giulia') && !str_contains($personal_body,'mi_cancellation_seat'),'Conferma personale errata');
 }

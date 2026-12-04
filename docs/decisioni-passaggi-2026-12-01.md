@@ -21,3 +21,7 @@ Esito del rilievo relativo a pullman e auto: rinviato, senza modifica al codice.
 ## Scorrimento durante il trascinamento
 
 Durante il trascinamento di una tessera la pagina può scorrere verticalmente per portare in vista gli equipaggi fuori schermo. Questo è il comportamento desiderato, anche su telefono.
+
+## Offerta di un posto dopo una disiscrizione
+
+Dal rilascio 3.28.12 il referente riceve la domanda «Se [nome] doveva viaggiare nella sua auto, desidera offrire un posto in più a chi cerca un passaggio?». La schermata di conferma identifica la persona disiscritta. Alla prima conferma il referente riceve un ringraziamento e alla riapertura vede che il posto è già stato offerto.
