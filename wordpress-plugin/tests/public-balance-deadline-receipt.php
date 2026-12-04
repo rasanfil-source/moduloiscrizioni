@@ -20,7 +20,7 @@ foreach(['2020-01-01 12:00:00',null] as $old){
     $wpdb=new AuditDeadlineDB(); $wpdb->reg['expires_at']=$old; $wpdb->reg['payment_deadline_at']=$old;
     $snapshot=json_decode($wpdb->reg['snapshot_json'],true); $snapshot['event']['payment_deadline_at']='2020-01-01T12:00'; $wpdb->reg['snapshot_json']=json_encode($snapshot);
     $view=MI_Public_Balance::lookup(42,['action'=>'lookupByCognome','cognome'=>'decclesia']);
-    $data=['persone'=>[['row'=>1,'token'=>$view['persona']['token'],'version'=>$view['persona']['version'],'services'=>['pullman-a'=>1]]],'email'=>'','requestId'=>'12345678-1234-4234-8234-123456789d01'];
+    $data=['persone'=>[['row'=>1,'editGrant'=>balance_edit_grant(1),'token'=>$view['persona']['token'],'version'=>$view['persona']['version'],'services'=>['pullman-a'=>1]]],'email'=>'','requestId'=>'12345678-1234-4234-8234-123456789d01'];
     $preview=MI_Public_Balance::save(42,$data,true); $data['fingerprint']=$preview['fingerprint'];
     $GLOBALS['audit_now']+=65;
     $saved=MI_Public_Balance::save(42,$data);

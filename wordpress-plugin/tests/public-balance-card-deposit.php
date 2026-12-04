@@ -8,7 +8,7 @@ $snapshot=json_decode($wpdb->reg['snapshot_json'],true);
 $snapshot['event']['deposit_mode']='PERCENTAGE';$snapshot['event']['deposit_percentage']=30;
 $wpdb->reg['snapshot_json']=json_encode($snapshot);
 $view=MI_Public_Balance::lookup(42,['action'=>'lookupByCognome','cognome'=>'decclesia']);
-$data=['persone'=>[['row'=>1,'token'=>$view['persona']['token'],'version'=>$view['persona']['version'],'services'=>['pullman-a'=>1]]],'email'=>'','requestId'=>'12345678-1234-4234-8234-123456789c01'];
+$data=['persone'=>[['row'=>1,'editGrant'=>balance_edit_grant(1),'token'=>$view['persona']['token'],'version'=>$view['persona']['version'],'services'=>['pullman-a'=>1]]],'email'=>'','requestId'=>'12345678-1234-4234-8234-123456789c01'];
 $receipt=MI_Public_Balance::save(42,$data,true);
 verify_receipt($receipt['depositDue']===15300&&$receipt['saldoDue']===35700,'Percentage preview differs');
 $body=new ReflectionMethod(MI_Public_Balance::class,'email_body');

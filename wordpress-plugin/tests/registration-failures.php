@@ -18,13 +18,14 @@ function esc_html($v){return htmlspecialchars($v,ENT_QUOTES,'UTF-8');}
 function get_post_status($id){return 'publish';}
 function get_post($id){return (object)['post_type'=>'event','post_status'=>'publish'];}
 function wp_list_pluck($rows,$key){return array_column($rows,$key);}
-function get_post_meta($id,$key,...$args){return $key==='_mi_event_cancellation_job'&&!empty($GLOBALS['cancellation_pending'])?['recipients'=>[]]:'';}
+function get_post_meta($id,$key,...$args){if($key==='_mi_event_starts_at')return $GLOBALS['event_start_test']??'';return $key==='_mi_event_cancellation_job'&&!empty($GLOBALS['cancellation_pending'])?['recipients'=>[]]:'';}
 function wp_next_scheduled(...$args){return false;}
 function get_transient($key){return 0;}
 function set_transient(...$args){return true;}
 function wp_schedule_single_event(...$args){if($GLOBALS['fail_schedule'])throw new RuntimeException('cron unavailable');}
 class MI_Event_Post_Type {const EVENT_TYPE='event';}
 class MI_Travel {
+ static function local_timestamp($start){return strtotime($start);}
  static function config($id){return ['enabled'=>false,'instructions'=>'','price_mode'=>'FIXED','price_cents'=>0,'deadline'=>''];}
  static function validate_people($event,$people,$raw,$email,$booking=null){return $people;}
  static function pending_people($people){return false;}
@@ -258,4 +259,24 @@ check_case(is_wp_error($result)&&$result->code==='mi_sold_out'&&$result->data['a
 $wpdb=new FaultDatabase();$wpdb->eventConfirmed=9;$event['waitlist_enabled']=true;unset($group['waitlist_accepted']);
 $result=MI_Registration_Service::create(42,$group,'operator-waitlist-0001',false,'TEST',true);
 check_case(!is_wp_error($result)&&$result['status']==='WAITLISTED','authorized operator flow remains available');
+$wpdb=new FaultDatabase();
+$GLOBALS['event_start_test']='2000-01-01T10:00';
+$promote=new ReflectionMethod(MI_Registration_Service::class,'promote_waitlisted_locked');
+check_case($promote->invoke(null,42,current_time('mysql'))===[] && !$wpdb->writes,'nessuna proposta dopo inizio evento');
+$wpdb->registration=array_replace($stored,['status'=>'WAITLIST_OFFERED','waitlist_offer_expires_at'=>'2099-01-01 12:00:00','waitlist_offer_token_hash'=>hash('sha256',$token)]);
+$result=MI_Registration_Service::respond_waitlist_offer(1,$token,'ACCEPT');
+check_case($result==='EXPIRED' && $wpdb->registration['status']==='EXPIRED','proposta precedente chiusa anche se accettata dopo inizio');
+unset($GLOBALS['event_start_test']);
+$wpdb=new FaultDatabase();
+$event['waitlist_enabled']=false;
+$request=$payload;
+$request['started_at']=time()+3600;
+$request['elapsed_seconds']=6;
+$result=MI_Registration_Service::create(42,$request,'elapsed-clock-skew-0001');
+check_case(!is_wp_error($result),'durata valida con orologio anticipato');
+foreach ([300,900,3600] as $seconds) {
+ $base='event_ip';
+ check_case(MI_Rate_Window::key($base,$seconds,10*$seconds) === MI_Rate_Window::key($base,$seconds,11*$seconds-1)
+  && MI_Rate_Window::key($base,$seconds,11*$seconds-1) !== MI_Rate_Window::key($base,$seconds,11*$seconds),'nuova finestra dopo traffico continuo, durata '.$seconds);
+}
 exit($failures?1:0);

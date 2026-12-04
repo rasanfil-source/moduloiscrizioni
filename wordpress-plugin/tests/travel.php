@@ -39,7 +39,8 @@ function update_option(...$args){return true;}
 function set_transient(...$args){return true;}
 function get_transient(...$args){return 0;}
 function wp_next_scheduled(...$args){return false;}
-function wp_schedule_single_event(...$args){return true;}
+$GLOBALS['scheduledEvents']=[];
+function wp_schedule_single_event(...$args){$GLOBALS['scheduledEvents'][]=$args;return true;}
 function wp_list_pluck($rows,$key){return array_column($rows,$key);}
 class MI_Event_Post_Type {const EVENT_TYPE='event';}
 class MI_REST_Controller {const NAMESPACE='modulo-iscrizioni/v1';}
@@ -253,6 +254,29 @@ check_travel(MI_Registration_Service::respond_waitlist_offer($historyParentId,$h
 $historyParent=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$historyParentId));
 $historyPosition=MI_Payment_People::read($historyParent,[]);
 check_travel($historyParent['status']==='PENDING_PAYMENT'&&(int)$historyParent['initial_due_cents']===2333&&$historyPosition['quotes_known'],'Accepted active participant was charged a cancelled person’s historical quote');
+check_travel((int)$historyParent['total_cents'] === (int)$historyParent['initial_due_cents'] + (int)$historyParent['balance_cents'], 'Totale dopo annullamento parziale e ammissione');
+$nextWaiting = MI_Registration_Service::create(162,$makeHistoryPayload(1,true),bin2hex(random_bytes(16)));
+check_travel($nextWaiting['status']==='WAITLISTED','Preparazione lista di attesa su evento pieno');
+$historyEvent['capacity'] = 2;
+$wpdb->insert('wp_mi_event_revisions',['event_id'=>162,'revision_number'=>2,'config_hash'=>str_repeat('1',64),'config_json'=>json_encode($historyEvent),'created_at'=>gmdate('Y-m-d H:i:s')]);
+$capacityRevisionId=(int)$wpdb->insert_id;
+$publishCapacityRevision=new ReflectionMethod(MI_Registration_Service::class,'publish_capacity_revision');
+$publishCapacityRevision->invoke(null,162,$historyEvent,$capacityRevisionId);
+check_travel((int)$GLOBALS['meta'][162]['_mi_published_revision_id']===$capacityRevisionId && count(array_filter($GLOBALS['scheduledEvents'],static fn($scheduled)=>($scheduled[1]??'')==='mi_promote_available_places'&&($scheduled[2][0]??0)===162))===1,'Increasing published capacity did not schedule promotion');
+MI_Registration_Service::promote_available_places(162,false);
+$previousStatus = $wpdb->get_var($wpdb->prepare('SELECT status FROM wp_mi_registrations WHERE order_code=%s',$nextWaiting['order_code']));
+check_travel($previousStatus==='WAITLIST_OFFERED','An existing compatible waiter was not promoted after capacity publication');
+$incoming = MI_Registration_Service::create(162,$makeHistoryPayload(1,true),bin2hex(random_bytes(16)));
+check_travel($incoming['status']==='WAITLISTED','Il nuovo posto spetta al candidato compatibile già in coda');
+$pastDue=gmdate('Y-m-d H:i:s',time()-300);
+$expiredSnapshot=json_decode($historyParent['snapshot_json'],true);
+$expiredSnapshot['event']['reservation_minutes']=60;
+$wpdb->update('wp_mi_registrations',['expires_at'=>$pastDue,'payment_deadline_at'=>$pastDue,'snapshot_json'=>json_encode($expiredSnapshot)],['id'=>$historyParentId]);
+$wpdb->insert('wp_mi_payments',['registration_id'=>$historyParentId,'effective_at'=>$pastDue,'amount_cents'=>500,'payment_source'=>'CASH','participant_allocations_json'=>json_encode([['participant_id'=>$activeHistory[0]['id'],'amount_cents'=>500]]),'created_at'=>$pastDue]);
+MI_Registration_Service::expire_due_registrations();
+MI_Registration_Service::expire_due_registrations();
+$expiryNotices=$wpdb->get_results($wpdb->prepare("SELECT recipient,payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type IN ('PAYMENT_EXPIRY_BUYER','PAYMENT_EXPIRY_OFFICE')",$historyParentId));
+check_travel(count($expiryNotices)===2 && count(array_unique(array_column($expiryNotices,'recipient')))===2 && str_contains(json_decode($expiryNotices[0]['payload_json'],true)['email_preview']['testo'],'5,00 €'),'Avvisi di decadenza con versamento parziale, una volta per destinatario');
 echo "PASS split waitlist keeps cancelled-person quote history and charges only remaining active participants.\n";
 
 $driverBooking=create_travel_booking($driverChoice);$driverRow=travel_row($driverBooking);
@@ -1252,3 +1276,22 @@ foreach (['OFFERED','ASSIGNED'] as $state) {
  if ($state==='OFFERED') $wpdb->update('wp_mi_travel',['state'=>'ASSIGNED','offer_expires_at'=>null,'offer_revision'=>(int)$passenger['offer_revision']+2],['participant_id'=>$passenger['participant_id']]);
 }
 echo "PASS MariaDB correzione partenza: entrambe le scelte email, operatore, concorrenza, termine, posto proposto e assegnato.\n";
+
+// Due connessioni distinte simulano il tratto remoto del worker e il processo di iscrizione.
+require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-event-deletion.php';
+if (!function_exists('wp_cache_delete')) { function wp_cache_delete($key,$group){return true;} }
+if (!function_exists('get_post_type')) { function get_post_type($id){return 'event';} }
+$admissions=$wpdb;
+$transport=new TravelDatabase();
+$wpdb=$transport;
+check_travel(MI_Event_Deletion::delivery_lock(42),'Acquisizione blocco consegna');
+$wpdb=$admissions;
+check_travel(is_wp_error(MI_Event_Deletion::enter(42,true)),'Eliminazione durante invio in corso');
+check_travel(MI_Event_Deletion::enter(42,false,true)===true,'Iscrizione bloccata dalla connessione di consegna');
+MI_Event_Deletion::release(42);
+$wpdb=$transport;
+MI_Event_Deletion::release_delivery(42);
+$wpdb=$admissions;
+check_travel(MI_Event_Deletion::enter(42,true)===true,'Evento ancora bloccato dopo la consegna');
+MI_Event_Deletion::release(42);
+echo "PASS due connessioni MariaDB: iscrizione e invio simultanei, eliminazione serializzata.\n";

@@ -18,7 +18,7 @@ function audit_public_result($case, $ok, $detail) {
 }
 function audit_public_save($services, $request) {
     $lookup = MI_Public_Balance::lookup(42, ['action' => 'lookupByCognome', 'cognome' => 'decclesia']);
-    $data = ['persone' => [['row' => 1, 'token' => $lookup['persona']['token'], 'version' => $lookup['persona']['version'], 'services' => $services]], 'email' => '', 'requestId' => $request];
+    $data = ['persone' => [['row' => 1, 'editGrant'=>balance_edit_grant(1),'token' => $lookup['persona']['token'], 'version' => $lookup['persona']['version'], 'services' => $services]], 'email' => '', 'requestId' => $request];
     $quote = MI_Public_Balance::save(42, $data, true);
     $data['fingerprint'] = $quote['fingerprint'];
     return MI_Public_Balance::save(42, $data);

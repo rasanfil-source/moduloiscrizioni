@@ -632,20 +632,34 @@ final class MI_Spedizione_Email {
 				MI_Event_Deletion::release( $event_id );
 				continue;
 			}
+			if ( ! isset( $leases[$event_id] ) ) {
+				if ( ! MI_Event_Deletion::delivery_lock( $event_id ) ) {
+					MI_Event_Deletion::release( $event_id );
+					$blocked_events[$event_id] = true;
+					continue;
+				}
+				$leases[$event_id] = true;
+			}
 			$processed++;
 			try {
+			if ( 'WAITLIST_OFFER' === $riga['template_type'] ) {
+				$start = MI_Travel::local_timestamp( get_post_meta( $event_id, '_mi_event_starts_at', true ) );
+				if ( $start && $start <= time() ) {
+					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'last_error' => 'Evento già iniziato.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+					continue;
+				}
+			}
 			$id = absint( $riga['id'] );
 			$invio_prova = 'TEST_PENDING' === $riga['status'];
 			$stato_invio = $invio_prova ? 'TEST_SENDING' : 'SENDING';
 			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = %s, attempts = attempts + 1, processing_started_at = %s WHERE id = %d AND status = %s", $stato_invio, gmdate( 'Y-m-d H:i:s' ), $id, $riga['status'] ) ) ) {
 				continue;
 			}
-			// Il lock evento rimane acquisito fino alla consegna del lotto: un versamento
+			// La protezione della consegna mantiene coerenti il promemoria e i pagamenti.
 			if ( 'TRAVEL_UPDATE' === $riga['template_type'] && ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) ) {
 				$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => 'Evento in annullamento.' ), array( 'id' => $id ) );
 				continue;
 			}
-			// non può cambiare il saldo tra questa verifica e la spedizione.
 			if ( in_array( $riga['template_type'], array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) && ! self::refresh_payment_reminder( $riga ) ) continue;
 			$delivery_revision = in_array( $riga['template_type'], array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) ? '|' . hash( 'sha256', $riga['payload_json'] ) : '';
 			if ( 'BOOKING_UPDATED' === $riga['template_type'] ) {
@@ -727,11 +741,10 @@ final class MI_Spedizione_Email {
 			if ( is_array( $request ) ) {
 				$request['event_id'] = (string) $event_id;
 				$deliveries[] = array( 'row' => $riga, 'payload' => $request );
-				$leases[$event_id] = true;
 			} else self::registra_esito( $riga, $request );
 			} catch ( Throwable $error ) {
 				if ( isset( $id ) ) self::registra_esito( $riga, new WP_Error( 'mi_email_prepare_failed', 'Preparazione email interrotta; tentativo conservato.' ) );
-			} finally { if ( ! isset( $leases[$event_id] ) ) MI_Event_Deletion::release( $event_id ); }
+			} finally { MI_Event_Deletion::release( $event_id ); }
 		}
 		}
 		if ( $deliveries ) {
@@ -744,7 +757,7 @@ final class MI_Spedizione_Email {
 		if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE {$runnable_filter} AND attempts < 5" ) > 0 && ( $processed > 0 || $cursor > 0 || ! $blocked_events ) ) {
 			self::pianifica_spedizione( $deliveries ? 0 : 30 );
 		}
-		} finally { foreach ( $leases as $event_id => $held ) MI_Event_Deletion::release( $event_id ); }
+		} finally { foreach ( $leases as $event_id => $held ) MI_Event_Deletion::release_delivery( $event_id ); }
 	}
 
 	/** Aggiorna i promemoria sospesi e lascia stabile la chiave finché il contenuto non cambia. */

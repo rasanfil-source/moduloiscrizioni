@@ -76,8 +76,12 @@ $wpdb->items = [['ticket_type_code' => 'a', 'unit_price_cents' => 10000]];
 $event = array_replace($event, ['economic_mode' => 'DEPOSIT_BALANCE', 'pricing_mode' => 'FIXED', 'deposit_mode' => 'FIXED', 'deposit_fixed_cents' => 3000, 'payment_methods' => ['CASH'], 'payment_deadline_at' => '2099-01-01T12:00']);
 $offerToken = str_repeat('a', 64);
 $wpdb->registration = array_replace($stored, ['status' => 'WAITLIST_OFFERED', 'economic_mode' => 'DEPOSIT_BALANCE', 'total_qty' => 1, 'total_cents' => 10000, 'initial_due_cents' => 0, 'snapshot_json' => json_encode(['event' => ['deposit_mode' => 'FIXED', 'deposit_fixed_cents' => 2000]]), 'waitlist_offer_expires_at' => gmdate('Y-m-d H:i:s', time() + 86400), 'waitlist_offer_token_hash' => hash('sha256', $offerToken)]);
+$wpdb->people[] = array_replace($wpdb->people[0], ['id' => 2, 'status' => 'CANCELLED']);
+$wpdb->registration['total_cents'] = 20000;
 $accepted = MI_Registration_Service::respond_waitlist_offer(1, $offerToken, 'ACCEPT');
 $position = MI_Payment_People::read($wpdb->registration, []);
 $paymentError = '';
 try { MI_Payment_People::plan($position, [1], 'DEPOSIT', 2000); } catch (InvalidArgumentException $error) { $paymentError = $error->getMessage(); }
 audit_result('waitlist_acceptance_after_fixed_deposit_change', $accepted === 'ACCEPTED' && $position['ready'] && $paymentError === '' && $wpdb->registration['initial_due_cents'] === 2000, ['acceptance' => is_wp_error($accepted) ? $accepted->message : $accepted, 'order_deposit' => $wpdb->registration['initial_due_cents'], 'person_deposit' => $position['people'][0]['deposit'], 'payment_error' => $paymentError]);
+
+audit_result('totale dopo rinuncia e accettazione', $wpdb->registration['total_cents'] === $wpdb->registration['initial_due_cents'] + $wpdb->registration['balance_cents'] && $wpdb->registration['total_cents'] === 10000 && $position['quotes_known'], ['total' => $wpdb->registration['total_cents']]);

@@ -12,7 +12,7 @@
     if (!form) return;
     // Misura il tempo dalla reale inizializzazione nel browser. Il timestamp
     // inserito nell'HTML può diventare vecchio se una cache serve la pagina.
-    const startedAt = Math.floor(Date.now() / 1000);
+    const startedAt = performance.now();
 
     const participantsRoot = root.querySelector('[data-mi-participants]');
     const errorBox = root.querySelector('[data-mi-error]');
@@ -1070,7 +1070,7 @@
       submitButton.textContent = 'Invio in corso…';
       const formData = new FormData(form);
       const payload = {
-        started_at: startedAt,
+        elapsed_seconds: Math.floor((performance.now() - startedAt) / 1000),
         website: formData.get('website') || '',
         privacy_accepted: formData.get('privacyAccepted') === 'on',
 		waitlist_accepted: waitlistChoice.checked && !waitlistChoice.disabled,

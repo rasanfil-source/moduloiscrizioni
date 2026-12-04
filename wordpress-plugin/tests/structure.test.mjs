@@ -298,8 +298,8 @@ test('la pagina concentrata elimina gli asset Divi senza toccare le altre pagine
 test('il controllo temporale misura la sessione browser e il QR viene caricato solo quando serve', async () => {
   const script = await read('assets/public.js');
   const shortcode = await read('includes/class-mi-shortcode.php');
-  assert.match(script, /const startedAt = Math\.floor\(Date\.now\(\) \/ 1000\)/);
-  assert.match(script, /started_at: startedAt/);
+  assert.match(script, /const startedAt = performance\.now\(\)/);
+  assert.match(script, /elapsed_seconds: Math.floor\(\(performance.now\(\) - startedAt\)/);
   assert.doesNotMatch(script, /started_at: Math\.floor\(Date\.now\(\) \/ 1000\)/);
   assert.match(script, /ensureQrGenerator/);
   assert.match(script, /data-mi-qrcode-generator/);
@@ -2498,7 +2498,7 @@ test('la Segreteria autentica nella propria pagina senza usare wp-login.php', as
   assert.match(portal, /check_admin_referer\( 'mi_accesso_portale', 'mi_portal_nonce' \)/);
   assert.match(portal, /wp_signon\(/);
   assert.match(portal, /user_can\( \$utente, 'mi_portal_access' \)/);
-  assert.match(portal, /set_transient\( \$chiave_limite[\s\S]*15 \* MINUTE_IN_SECONDS/);
+  assert.match(portal, /set_transient\( \$key[\s\S]*15 \* MINUTE_IN_SECONDS/);
   assert.match(portal, /hash_hmac\( 'sha256'/);
   assert.doesNotMatch(portal, /wp_login_form\(/);
   assert.match(css, /\.mi-portal-login__form/);

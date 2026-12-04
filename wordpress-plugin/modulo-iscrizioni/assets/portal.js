@@ -417,7 +417,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	  if (busEnabled) busEnabled.disabled = !active;
 	  const enabled = active && Boolean(busEnabled?.checked);
 	  if (busRoutes) busRoutes.hidden = !enabled;
-	  busRoutes?.querySelectorAll('input').forEach((input) => {
+	  busRoutes?.querySelectorAll('input,select').forEach((input) => {
 	    const isPrice = input.name === 'bus_route_price[]';
 	    input.disabled = !enabled;
 	    if (isPrice) input.required = enabled && active;

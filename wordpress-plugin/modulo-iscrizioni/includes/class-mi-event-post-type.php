@@ -484,7 +484,7 @@ final class MI_Event_Post_Type {
 				'max_quantity' => min( 20, max( 1, absint( $option_maximums[ $index ] ?? 1 ) ) ),
 			);
 		}
-		foreach ( $options as &$option ) foreach ( array( 'category', 'choice_group' ) as $key ) {
+		foreach ( $options as &$option ) foreach ( array( 'category', 'choice_group', 'direction' ) as $key ) {
 			$previous = $previous_options[$option['code']] ?? array();
 			if ( array_key_exists( $key, $previous ) ) $option[$key] = $previous[$key];
 		}

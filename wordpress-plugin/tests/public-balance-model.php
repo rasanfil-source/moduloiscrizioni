@@ -21,6 +21,10 @@ class BalanceDB{
  function update($table,$data,$where){$this->writes++;if(strpos($table,'participants')!==false){foreach($this->persons as &$p)if($p['id']===$where['id'])$p=array_merge($p,$data);}else $this->reg=array_merge($this->reg,$data);return 1;}
 }
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-public-balance.php';
+function balance_edit_grant($id, $expires = null) {
+ $expires = $expires ?? time() + 1800;
+ return $expires . '.' . hash_hmac('sha256', "balance-edit|42|$id|$expires", wp_salt('auth'));
+}
 function check_balance($ok,$message){if(!$ok)throw new RuntimeException($message);}
 foreach([[0,15000,35000,50000],[5000,10000,35000,45000],[15000,0,35000,35000],[20000,0,30000,30000],[50000,0,0,0],[60000,0,0,0]] as [$paid,$cap,$saldo,$due]){$p=MI_Public_Balance::payment_position(50000,15000,$paid);check_balance($p['depositDue']===$cap&&$p['saldoDue']===$saldo&&$p['balance']===$due,'Posizione pagamento '.$paid);}
 $wpdb=new BalanceDB();
@@ -34,7 +38,22 @@ $chosen=MI_Public_Balance::lookup(42,['action'=>'lookupPersona','cognome'=>'decc
 array_pop($wpdb->persons);
 $wpdb->reg['total_cents']=50000;$wpdb->reg['initial_due_cents']=15000;$wpdb->reg['balance_cents']=35000;
 $lookup=MI_Public_Balance::lookup(42,['action'=>'lookupByCognome','cognome'=>'decclesia']);
-$data=['persone'=>[['row'=>1,'token'=>$lookup['persona']['token'],'version'=>$lookup['persona']['version'],'services'=>['pullman-a'=>1]]],'email'=>'','requestId'=>'12345678-1234-4234-8234-123456789abc'];
+$data=['persone'=>[['row'=>1,'editGrant'=>balance_edit_grant(1),'token'=>$lookup['persona']['token'],'version'=>$lookup['persona']['version'],'services'=>['pullman-a'=>1]]],'email'=>'','requestId'=>'12345678-1234-4234-8234-123456789abc'];
+$public = $data;
+unset($public['persone'][0]['editGrant']);
+foreach (['', balance_edit_grant(2), balance_edit_grant(1, time()-1)] as $grant) {
+ $public['persone'][0]['editGrant'] = $grant;
+ try { MI_Public_Balance::save(42,$public,true); throw new RuntimeException('Modifica senza autorizzazione'); }
+ catch (InvalidArgumentException $error) { check_balance(str_contains($error->getMessage(),'collegamento personale'),'Modifica riservata alla persona'); }
+}
+$public['persone'][0]['services'] = [];
+$public['email'] = 'scelto@example.invalid';
+$public['requestId'] = '00000000-1234-4234-8234-123456789abc';
+$public['fingerprint'] = MI_Public_Balance::save(42,$public,true)['fingerprint'];
+$before = [$wpdb->reg, $wpdb->persons];
+$receipt = MI_Public_Balance::save(42,$public);
+check_balance($receipt['success'] && $before === [$wpdb->reg, $wpdb->persons], 'Riepilogo pubblico al recapito scelto conserva quote e servizi');
+$wpdb->writes = 0;
 $quote=MI_Public_Balance::save(42,$data,true);check_balance($quote['total']===51000&&$quote['depositDue']===15000&&$quote['saldoDue']===36000,'Caparra non presunta e transfer');check_balance($wpdb->writes===0,'Anteprima non modifica dati');
 check_balance(!isset($quote['email']) && $quote['email_masked']==='d*****@e***.invalid','Anteprima senza email digitata e senza rivelare indirizzo');
 $data['fingerprint']=$quote['fingerprint'];$saved=MI_Public_Balance::save(42,$data);check_balance($saved['balance']===51000&&!$saved['emailQueued']&&$wpdb->reg['total_cents']===51000,'Conferma e modalità email');
@@ -50,7 +69,7 @@ $data['persone'][0]['token']='bad';try{MI_Public_Balance::save(42,$data,true);th
 // Il preventivo non richiede un destinatario email; la conferma sì.
 $wpdb=new BalanceDB();$wpdb->reg['buyer_email']='';$wpdb->persons[0]['extra_json']='{}';
 $lookup=MI_Public_Balance::lookup(42,['action'=>'lookupByCognome','cognome'=>'decclesia']);
-$withoutEmail=['persone'=>[['row'=>1,'token'=>$lookup['persona']['token'],'version'=>$lookup['persona']['version'],'services'=>[]]],'email'=>'','requestId'=>'32345678-1234-4234-8234-123456789abc'];
+$withoutEmail=['persone'=>[['row'=>1,'editGrant'=>balance_edit_grant(1),'token'=>$lookup['persona']['token'],'version'=>$lookup['persona']['version'],'services'=>[]]],'email'=>'','requestId'=>'32345678-1234-4234-8234-123456789abc'];
 $preview=MI_Public_Balance::save(42,$withoutEmail,true);
 check_balance($preview['success']&&isset($preview['fingerprint'])&&$preview['email_masked']===''&&$wpdb->writes===0,'Anteprima con persona senza email valida');
 $withoutEmail['fingerprint']=$preview['fingerprint'];$rejected=false;
@@ -60,7 +79,7 @@ check_balance($rejected&&$wpdb->writes===0,'Conferma senza email valida respinta
 $wpdb=new BalanceDB();$wpdb->persons[0]['extra_json']=json_encode(['participant_email'=>'persona@example.invalid']);
 $lookup=MI_Public_Balance::lookup(42,['action'=>'lookupByCognome','cognome'=>'decclesia']);
 check_balance($lookup['persona']['email_masked']==='pe*****na@e***.invalid','Lookup legge participant_email');
-$withParticipantEmail=['persone'=>[['row'=>1,'token'=>$lookup['persona']['token'],'version'=>$lookup['persona']['version'],'services'=>[]]],'email'=>'','requestId'=>'42345678-1234-4234-8234-123456789abc'];
+$withParticipantEmail=['persone'=>[['row'=>1,'editGrant'=>balance_edit_grant(1),'token'=>$lookup['persona']['token'],'version'=>$lookup['persona']['version'],'services'=>[]]],'email'=>'','requestId'=>'42345678-1234-4234-8234-123456789abc'];
 $preview=MI_Public_Balance::save(42,$withParticipantEmail,true);
 check_balance($preview['email_masked']==='pe*****na@e***.invalid','Anteprima usa participant_email come destinatario predefinito');
 echo "Saldo pubblico: ricerca, omonimi, caparra assente/parziale/versata, rimborsi, preventivo, salvataggio, replay e conflitti verificati.\n";
