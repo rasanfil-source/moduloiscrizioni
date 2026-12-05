@@ -19,7 +19,7 @@ class MI_Access {
     static function activity_ids($user_id = 0) { return array(); }
     static function can_access_event($id) { return true; }
 }
-function get_current_user_id() { return 7; }
+if ( ! function_exists( 'get_current_user_id' ) ) { function get_current_user_id() { return 7; } }
 function get_user_by($field, $id) { return (object) array( 'ID' => $id, 'roles' => array() ); }
 function wp_verify_nonce($nonce, $action) { return true; }
 function wp_is_post_autosave($id) { return false; }

@@ -1,7 +1,7 @@
 <?php
 ob_start(); require __DIR__ . '/email-newlines.php'; ob_end_clean();
 define( 'MINUTE_IN_SECONDS', 60 );
-function get_current_user_id() { return 7; }
+if ( ! function_exists( 'get_current_user_id' ) ) { function get_current_user_id() { return 7; } }
 function set_transient( ...$args ) { $GLOBALS['notices'][] = $args; return true; }
 $GLOBALS['email_meta'][42] = array();
 $values = array( '{{evento.titolo}}' => 'Evento sintetico', '{{sottoscrittore.nome_completo}}' => 'Persona Esempio', '{{sottoscrittore.nome}}' => 'Persona', '{{ordine.codice}}' => '4521' );
