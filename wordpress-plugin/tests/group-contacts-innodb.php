@@ -84,7 +84,11 @@ foreach ( $children as $pid ) {
 	pcntl_waitpid( $pid, $status );
 	gc_check( pcntl_wifexited( $status ) && 0 === pcntl_wexitstatus( $status ), 'Concurrent duplicate consent failed or deadlocked.' );
 }
-gc_check( 1 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$contact_table} WHERE group_id=506" ), 'Concurrent signups with one email created duplicate group contacts.' );
+$duplicate_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$contact_table} WHERE group_id=506" );
+if ( 1 !== $duplicate_count ) {
+	$duplicate_rows = $wpdb->get_results( "SELECT id,identity_hash,email,phone FROM {$contact_table} WHERE group_id=506 ORDER BY id", ARRAY_A );
+	throw new RuntimeException( 'Concurrent signups with one email created ' . $duplicate_count . ' group contacts: ' . json_encode( $duplicate_rows ) );
+}
 gc_check( 3 === (int) $wpdb->get_var( "SELECT revision FROM {$group_table} WHERE group_id=506" ), 'Concurrent duplicate signups did not increment the group revision.' );
 
 MI_Group_Contacts::record( 502, array( 'first_name' => 'Mario', 'last_name' => 'Rossi', 'email' => 'mario@example.invalid', 'phone' => '+39 333 0000000' ), 'Evento', gmdate( 'Y-m-d H:i:s' ) );
