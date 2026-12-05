@@ -4,6 +4,7 @@ define('ABSPATH', __DIR__); define('ARRAY_A', 'ARRAY_A');
 $caps=['mi_portal_access'=>true,'mi_view_registrations'=>true,'mi_manage_payments'=>true]; $logged=true; $no_events=false;
 function current_user_can($cap){return $GLOBALS['caps'][$cap]??false;}
 function is_user_logged_in(){return $GLOBALS['logged'];}
+function get_user_by($field,$id){return false;}
 function is_ssl(){return true;}
 function wp_logout_url($url){return home_url('logout');}
 class MI_Email_Jobs {static function render_progress($id){} static function render_scheduled(){}}

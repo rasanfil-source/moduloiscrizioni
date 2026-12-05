@@ -44,9 +44,17 @@ final class MI_Group_Contacts {
 	private static function touch( $group ) {
 		global $wpdb;
 		$table = $wpdb->prefix . 'mi_contact_groups';
-		// Evita l'upgrade S-lock/X-lock dell'upsert concorrente sulla prima riga del gruppo.
-		self::checked( $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$table} (group_id,revision) VALUES (%d,0)", $group ) ) );
-		self::checked( $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET revision=revision+1 WHERE group_id=%d", $group ) ) );
+		// Serializza anche il caso in cui più transazioni creino insieme la prima riga del gruppo.
+		$lock_name = 'mi_gc_touch_' . substr( hash( 'sha256', $wpdb->prefix . ':' . absint( $group ) ), 0, 40 );
+		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,%d)', $lock_name, 30 ) ) ) {
+			throw new RuntimeException( 'Impossibile bloccare i contatti del gruppo.' );
+		}
+		try {
+			self::checked( $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$table} (group_id,revision) VALUES (%d,0)", $group ) ) );
+			self::checked( $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET revision=revision+1 WHERE group_id=%d", $group ) ) );
+		} finally {
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+		}
 	}
 
 	private static function delivery_lock_name( $group, $contact ) {
