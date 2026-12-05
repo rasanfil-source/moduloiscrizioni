@@ -14,7 +14,13 @@ function get_the_post_thumbnail_url($id, $size) { return ''; }
 function wp_json_encode($value) { return json_encode($value); }
 require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-spedizione-email.php';
 class MI_Shortcode { static function url_iscrizione($id) { return 'https://example.invalid/evento'; } }
-class MI_Access { static function can_access_event($id) { return true; } }
+class MI_Access {
+    static function is_suspended($user_id = 0) { return false; }
+    static function activity_ids($user_id = 0) { return array(); }
+    static function can_access_event($id) { return true; }
+}
+function get_current_user_id() { return 7; }
+function get_user_by($field, $id) { return (object) array( 'ID' => $id, 'roles' => array() ); }
 function wp_verify_nonce($nonce, $action) { return true; }
 function wp_is_post_autosave($id) { return false; }
 function wp_is_post_revision($id) { return false; }

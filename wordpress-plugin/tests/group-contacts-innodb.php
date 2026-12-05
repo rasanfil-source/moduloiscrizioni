@@ -41,7 +41,7 @@ for ( $worker = 0; $worker < 3; $worker++ ) {
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( $wpdb->last_error );
 			exit( 0 );
 		} catch ( Throwable $error ) {
-			fwrite( STDERR, $error->getMessage() . "\n" );
+			fwrite( STDERR, $error->getMessage() . ' MySQL: ' . $wpdb->last_error . "\n" );
 			exit( 2 );
 		}
 	}
@@ -74,7 +74,7 @@ for ( $worker = 0; $worker < 3; $worker++ ) {
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( $wpdb->last_error );
 			exit( 0 );
 		} catch ( Throwable $error ) {
-			fwrite( STDERR, $error->getMessage() . "\n" );
+			fwrite( STDERR, $error->getMessage() . ' MySQL: ' . $wpdb->last_error . "\n" );
 			exit( 2 );
 		}
 	}

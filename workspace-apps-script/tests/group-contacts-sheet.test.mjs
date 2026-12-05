@@ -56,7 +56,7 @@ function fixture({savedId = '', trashed = false, missing = false, accessDenied =
       openById: id => { const book = books.get(id); if (!book) throw new Error('Spreadsheet not found'); return book; },
       flush: () => { counters.flushed++; },
     },
-    inviaComandoWordPress_: () => ({ok: true, title: 'Gruppo prova', contacts: [{id: 5, name: 'Persona', email: 'persona@example.org', phone: '+39 3331234567', accepted_at: '2026-12-05 10:00:00', event_title: 'Evento'}]}),
+    inviaComandoWordPress_: () => ({ok: true, title: 'Gruppo prova', contacts: [{id: 5, name: 'Persona', email: 'persona@example.invalid', phone: '+39 3331234567', accepted_at: '2026-12-05 10:00:00', event_title: 'Evento'}]}),
     spostaFoglioAccantoAlDatabase_: () => { counters.moved++; },
     estendiGrigliaProiezione_: () => {},
     neutralizzaFormula_: value => String(value ?? ''),
@@ -72,7 +72,7 @@ test('group sheet is renamed, moved, protected and filled from the WordPress sna
   assert.equal(result.ok, true);
   assert.equal(f.properties.get('MI_GROUP_CONTACT_SHEET_42'), 'sheet-1');
   assert.equal(f.books.get('sheet-1').sheet.name, 'Contatti');
-  assert.equal(f.books.get('sheet-1').sheet.rows[1][2], 'persona@example.org');
+  assert.equal(f.books.get('sheet-1').sheet.rows[1][2], 'persona@example.invalid');
   assert.equal(f.counters.moved, 1);
   assert.equal(f.counters.protected, 1);
   assert.equal(f.counters.flushed, 1);
