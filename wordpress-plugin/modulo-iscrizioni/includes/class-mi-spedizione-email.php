@@ -231,9 +231,14 @@ final class MI_Spedizione_Email {
 		return array( 'ok' => true, 'count' => $conteggio, 'mode' => $modalita );
 	}
 
-	public static function future_events_condition() {
-		// Le prenotazioni storiche possono documentare la scelta soltanto nello snapshot.
-		return "(COALESCE(marketing_consent_id, '') <> '' OR JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(snapshot_json), snapshot_json, '{}'), '$.consents.marketing.accepted')) IN ('true','1'))";
+	public static function future_events_condition( $registration_alias = '', $group_id = 0 ) {
+		global $wpdb;
+		$group_id = absint( $group_id );
+		if ( ! $group_id ) return '(1=0)';
+		$alias = preg_match( '/^[A-Za-z0-9_]+$/D', (string) $registration_alias ) ? $registration_alias . '.' : '';
+		$contacts = $wpdb->prefix . 'mi_group_contacts';
+		// Lo snapshot prova la scelta storica; la riga attiva impedisce invii dopo revoca.
+		return "((COALESCE({$alias}marketing_consent_id, '') <> '' OR JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID({$alias}snapshot_json), {$alias}snapshot_json, '{}'), '$.consents.marketing.accepted')) IN ('true','1')) AND EXISTS (SELECT 1 FROM {$contacts} active_consent WHERE active_consent.group_id={$group_id} AND active_consent.email<>'' AND LOWER(TRIM(active_consent.email))=LOWER(TRIM({$alias}buyer_email))) )";
 	}
 
 	public static function accoda_comunicazione_operativa( array $payload ) {
@@ -286,16 +291,39 @@ final class MI_Spedizione_Email {
 			if ( $previous ) return array( 'ok' => true, 'count' => 0, 'mode' => $effective_mode, 'outbox_id' => is_array( $previous ) ? absint( $previous['outbox_id'] ?? 0 ) : 0, 'origin_keys' => is_array( $previous ) ? ( $previous['origin_keys'] ?? array() ) : array(), 'message' => 'Questa comunicazione era già stata preparata.' );
 			$registrations_table = $wpdb->prefix . 'mi_registrations';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
-			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table );
+			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) {
+				$result = self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table );
+				if ( is_wp_error( $result ) ) return $result;
+				$outbox_id = absint( $result['outbox_id'] ?? 0 );
+				try { set_transient( $idempotency_key, array( 'outbox_id' => $outbox_id, 'origin_keys' => $result['origin_keys'] ?? array() ), DAY_IN_SECONDS ); } catch ( Throwable $error ) {}
+				$result['outbox_id'] = $outbox_id;
+				return $result;
+			}
+			$future_only = ! empty( $payload['future_only'] ) || 'SIMILAR_EVENTS_INVITE' === $template_type;
+			$group_id = absint( $payload['group_id'] ?? 0 );
+			if ( $future_only && ! $group_id ) return new WP_Error( 'mi_future_consent_group', 'Il gruppo del consenso non è disponibile. Nessuna comunicazione preparata.', array( 'status' => 409 ) );
 			$order_codes = array_keys( $recipient_state );
 			$placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
 			$query_args = array_merge( array( $event_id ), $order_codes );
-			if ( in_array( $template_type, array( 'EVENT_CANCELLATION', 'REGISTRATION_CANCELLATION' ), true ) ) $status_filter = "status='CANCELLED'";
-			elseif ( in_array( $template_type, array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' ), true ) ) $status_filter = "status IN ('CONFIRMED','PENDING_PAYMENT','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL";
-			else $status_filter = "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL";
-			if ( 'SIMILAR_EVENTS_INVITE' === $template_type || ! empty( $payload['future_only'] ) ) $status_filter .= ' AND ' . self::future_events_condition();
-			$registrations = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,status,economic_mode,buyer_first_name,buyer_last_name,buyer_email,total_qty,total_cents,initial_due_cents,balance_cents,payment_methods_json,payment_deadline_at FROM {$registrations_table} WHERE event_id=%d AND order_code IN ({$placeholders}) AND {$status_filter} ORDER BY id LIMIT 1000", $query_args ), ARRAY_A );
+			if ( in_array( $template_type, array( 'EVENT_CANCELLATION', 'REGISTRATION_CANCELLATION' ), true ) ) $status_filter = "r.status='CANCELLED'";
+			elseif ( in_array( $template_type, array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' ), true ) ) $status_filter = "r.status IN ('CONFIRMED','PENDING_PAYMENT','WAITLISTED','WAITLIST_OFFERED') AND r.capacity_released_at IS NULL";
+			else $status_filter = "r.status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND r.capacity_released_at IS NULL";
+			$contact_table = $wpdb->prefix . 'mi_group_contacts';
+			$contact_join = $future_only ? "INNER JOIN {$contact_table} gc ON gc.group_id={$group_id} AND gc.email<>'' AND LOWER(TRIM(gc.email))=LOWER(TRIM(r.buyer_email))" : '';
+			$contact_id_select = $future_only ? 'gc.id' : '0';
+			if ( $future_only ) $status_filter .= ' AND ' . self::future_events_condition( 'r', $group_id );
+			$registrations = $wpdb->get_results( $wpdb->prepare( "SELECT r.id,r.order_code,r.status,r.economic_mode,r.buyer_first_name,r.buyer_last_name,r.buyer_email,r.total_qty,r.total_cents,r.initial_due_cents,r.balance_cents,r.payment_methods_json,r.payment_deadline_at,{$contact_id_select} AS group_contact_id FROM {$registrations_table} r {$contact_join} WHERE r.event_id=%d AND r.order_code IN ({$placeholders}) AND {$status_filter} ORDER BY r.id LIMIT 1000", $query_args ), ARRAY_A );
 			if ( $wpdb->last_error ) return new WP_Error( 'mi_email_read', 'Prenotazioni non disponibili.' );
+			if ( $future_only && ! $test_only ) {
+				$seen_emails = array();
+				$registrations = array_values( array_filter( $registrations, static function ( $row ) use ( &$seen_emails ) {
+					$email = strtolower( trim( (string) $row['buyer_email'] ) );
+					if ( ! is_email( $email ) ) return true;
+					if ( isset( $seen_emails[$email] ) ) return false;
+					$seen_emails[$email] = true;
+					return true;
+				} ) );
+			}
 			if ( 'EVENT_CANCELLATION' === $template_type && count( $registrations ) !== count( $order_codes ) ) return new WP_Error( 'mi_email_cancel_incomplete', 'Annullamento dei destinatari non completato.' );
 			if ( $driver_summary ) $registrations = array_values( array_filter( $registrations, static function ( $row ) use ( $drivers ) { return isset( $drivers[(int) $row['id']] ); } ) );
 			try { $positions = $driver_summary ? array() : MI_Payment_Ledger::positions( $registrations ); }
@@ -354,6 +382,11 @@ final class MI_Spedizione_Email {
 					if ( '' !== $subject && $custom_allowed ) $snapshot['titolo'] = $subject;
 					$status = $test_only ? 'TEST_PENDING' : ( 'ANTEPRIMA' !== $effective_mode ? self::stato_nuova_email( $snapshot ) : 'PREVIEW' );
 					$payload_data = array( 'communication_id' => $communication_id, 'event_id' => $event_id, 'event_title' => $event['title'], 'order_code' => $test_only ? 'PROVA' : $registration['order_code'], 'template_type' => $template_type, 'portal_test_copy' => $test_only, 'test_recipient' => $test_only ? $test_recipient : '', 'email_preview' => $snapshot );
+					if ( $future_only && ! $test_only ) {
+						$payload_data['future_only'] = true;
+						$payload_data['group_id'] = $group_id;
+						$payload_data['group_contact_id'] = absint( $registration['group_contact_id'] ?? 0 );
+					}
 					if ( $driver_summary && ! $test_only ) $payload_data['driver_summary_intro'] = $driver_intro;
 					if ( ! $test_only && in_array( $template_type, array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) ) $payload_data['reminder_message'] = $message;
 					$payload_json = wp_json_encode( $payload_data );
@@ -398,7 +431,7 @@ final class MI_Spedizione_Email {
 			if ( ! $order_codes ) return array( 'ok' => true, 'count' => 0, 'excluded' => 0, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
 			$order_placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
 			$registrations_table = $wpdb->prefix . 'mi_registrations';
-			$matches = $wpdb->get_results( $wpdb->prepare( "SELECT c.id,r.order_code FROM {$contacts_table} c JOIN {$registrations_table} r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.email<>'' AND r.event_id=%d AND r.capacity_released_at IS NULL AND r.order_code IN ({$order_placeholders}) AND " . self::future_events_condition() . " ORDER BY c.id FOR UPDATE", array_merge( array( $group_id, $event_id ), $order_codes ) ), ARRAY_A );
+			$matches = $wpdb->get_results( $wpdb->prepare( "SELECT c.id,r.order_code FROM {$contacts_table} c JOIN {$registrations_table} r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.email<>'' AND r.event_id=%d AND r.capacity_released_at IS NULL AND r.order_code IN ({$order_placeholders}) AND " . self::future_events_condition( 'r', $group_id ) . " ORDER BY c.id FOR UPDATE", array_merge( array( $group_id, $event_id ), $order_codes ) ), ARRAY_A );
 			if ( $wpdb->last_error || ! is_array( $matches ) ) return new WP_Error( 'mi_group_contacts_read', 'Contatti del gruppo non disponibili. Nessuna comunicazione preparata.' );
 			$matched_orders = array();
 			foreach ( $matches as $match ) {
@@ -417,11 +450,12 @@ final class MI_Spedizione_Email {
 		$count = 0;
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
-			$contacts = $wpdb->get_results( $wpdb->prepare( "SELECT id,name,email FROM {$contacts_table} WHERE group_id=%d AND id IN ({$placeholders}) AND email<>'' ORDER BY id FOR UPDATE", array_merge( array( $group_id ), $contact_ids ) ), ARRAY_A );
+			$email_clause = $test_only ? '' : " AND email<>''";
+			$contacts = $wpdb->get_results( $wpdb->prepare( "SELECT id,name,email FROM {$contacts_table} WHERE group_id=%d AND id IN ({$placeholders}){$email_clause} ORDER BY id FOR UPDATE", array_merge( array( $group_id ), $contact_ids ) ), ARRAY_A );
 			if ( $wpdb->last_error || ! is_array( $contacts ) ) throw new RuntimeException( 'Contatti del gruppo non disponibili.' );
 			$excluded += count( $contact_ids ) - count( $contacts );
 			foreach ( $contacts as $contact ) {
-				if ( ! is_email( trim( (string) $contact['email'] ) ) ) { $excluded++; continue; }
+				if ( ! $test_only && ! is_email( trim( (string) $contact['email'] ) ) ) { $excluded++; continue; }
 				$values = array(
 					'{{evento.titolo}}' => $event['title'],
 					'{{sottoscrittore.nome_completo}}' => $test_only ? 'Persona di prova' : $contact['name'],
@@ -457,6 +491,10 @@ final class MI_Spedizione_Email {
 				if ( false === $inserted ) throw new RuntimeException( 'Coda email non salvata.' );
 				if ( $inserted ) $count++;
 				elseif ( $revocation_token ) MI_Group_Contacts::delete_revocation_token( $revocation_token );
+				if ( $test_only ) {
+					$outbox_id = absint( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$outbox_table} WHERE origin_key=%s AND template_type='PORTAL_COMMUNICATION_TEST'", $origin_key ) ) );
+					if ( ! $outbox_id || $wpdb->last_error ) throw new RuntimeException( 'Identificativo della prova non disponibile.' );
+				}
 			}
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
 		} catch ( Throwable $error ) {
@@ -464,7 +502,7 @@ final class MI_Spedizione_Email {
 			return new WP_Error( 'mi_operational_email_storage', 'Non è stato possibile preparare la comunicazione.', array( 'status' => 500 ) );
 		}
 		try { if ( ( $test_only || 'ANTEPRIMA' !== $effective_mode ) && $count ) self::pianifica_spedizione(); } catch ( Throwable $error ) {}
-		return array( 'ok' => true, 'count' => $count, 'excluded' => $excluded, 'mode' => $effective_mode, 'origin_keys' => $origin_keys, 'message' => 'Comunicazione preparata per i contatti attivi del gruppo.' );
+		return array( 'ok' => true, 'count' => $count, 'excluded' => $excluded, 'mode' => $effective_mode, 'outbox_id' => absint( $outbox_id ?? 0 ), 'origin_keys' => $origin_keys, 'message' => 'Comunicazione preparata per i contatti attivi del gruppo.' );
 	}
 
 	public static function aggiungi_pagina() {
@@ -737,17 +775,41 @@ final class MI_Spedizione_Email {
 					continue;
 				}
 			}
-			if ( 'SIMILAR_EVENTS_INVITE' === $riga['template_type'] && ! empty( $event_payload['group_contact_id'] ) ) {
+			$delivery_consent = null;
+			$portal_test_copy = 'PORTAL_COMMUNICATION_TEST' === $riga['template_type'] && ! empty( $event_payload['portal_test_copy'] );
+			$requires_consent = ! $portal_test_copy && ( 'SIMILAR_EVENTS_INVITE' === ( $event_payload['template_type'] ?? $riga['template_type'] ) || ! empty( $event_payload['future_only'] ) );
+			if ( $requires_consent ) {
 				$contact_table = $wpdb->prefix . 'mi_group_contacts';
-				$active_contact = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$contact_table} WHERE group_id=%d AND id=%d", absint( $event_payload['group_id'] ?? 0 ), absint( $event_payload['group_contact_id'] ) ) );
+				$registration_table = $wpdb->prefix . 'mi_registrations';
+				$consent_group_id = absint( $event_payload['group_id'] ?? 0 ) ?: absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
+				$consent_contact_id = absint( $event_payload['group_contact_id'] ?? 0 );
+				if ( $consent_group_id && ! $consent_contact_id && absint( $riga['registration_id'] ) ) {
+					$consent_contact_id = absint( $wpdb->get_var( $wpdb->prepare( "SELECT c.id FROM {$contact_table} c JOIN {$registration_table} r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.email<>'' AND r.id=%d LIMIT 1", $consent_group_id, $riga['registration_id'] ) ) );
+				}
+				if ( $wpdb->last_error ) {
+					$wpdb->update( $table, array( 'last_error' => 'Verifica del consenso non disponibile. Invio mantenuto in attesa.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+					continue;
+				}
+				if ( ! $consent_group_id || ! $consent_contact_id ) {
+					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => 'Nessun consenso attivo per il gruppo. Nessun invio effettuato.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+					continue;
+				}
+				if ( absint( $riga['registration_id'] ) ) {
+					$active_contact = $wpdb->get_var( $wpdb->prepare( "SELECT c.id FROM {$contact_table} c JOIN {$registration_table} r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.id=%d AND c.email<>'' AND r.id=%d LIMIT 1", $consent_group_id, $consent_contact_id, $riga['registration_id'] ) );
+				} else {
+					$active_contact = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$contact_table} WHERE group_id=%d AND id=%d AND email<>'' AND LOWER(TRIM(email))=LOWER(TRIM(%s)) LIMIT 1", $consent_group_id, $consent_contact_id, $riga['recipient'] ) );
+				}
 				if ( $wpdb->last_error ) {
 					$wpdb->update( $table, array( 'last_error' => 'Verifica del consenso non disponibile. Invio mantenuto in attesa.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
 					continue;
 				}
 				if ( ! $active_contact ) {
-					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'last_error' => 'Consenso di gruppo revocato prima della spedizione.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => 'Consenso di gruppo revocato prima della spedizione.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
 					continue;
 				}
+				$event_payload['group_id'] = $consent_group_id;
+				$event_payload['group_contact_id'] = $consent_contact_id;
+				$delivery_consent = array( 'group_id' => $consent_group_id, 'contact_id' => $consent_contact_id, 'registration_id' => absint( $riga['registration_id'] ), 'recipient' => (string) $riga['recipient'] );
 			}
 			$id = absint( $riga['id'] );
 			$invio_prova = 'TEST_PENDING' === $riga['status'];
@@ -840,7 +902,7 @@ final class MI_Spedizione_Email {
 			$riga['event_id'] = $event_id;
 			if ( is_array( $request ) ) {
 				$request['event_id'] = (string) $event_id;
-				$deliveries[] = array( 'row' => $riga, 'payload' => $request );
+				$deliveries[] = array( 'row' => $riga, 'payload' => $request, 'consent' => $delivery_consent );
 			} else self::registra_esito( $riga, $request );
 			} catch ( Throwable $error ) {
 				if ( isset( $id ) ) self::registra_esito( $riga, new WP_Error( 'mi_email_prepare_failed', 'Preparazione email interrotta; tentativo conservato.' ) );
@@ -850,7 +912,13 @@ final class MI_Spedizione_Email {
 		if ( $deliveries ) {
 			// Recupero persistente anche se PHP viene interrotto durante il trasporto.
 			if ( ! wp_next_scheduled( 'mi_spedisci_email_in_coda' ) ) wp_schedule_single_event( time() + 120, 'mi_spedisci_email_in_coda' );
-			self::spedisci_lotto( $deliveries );
+			$prepared = self::lock_active_consent_deliveries( $deliveries, $table );
+			$deliveries = $prepared['deliveries'];
+			try {
+				if ( $deliveries ) self::spedisci_lotto( $deliveries );
+			} finally {
+				foreach ( $prepared['locks'] as $lock ) MI_Group_Contacts::release_delivery_lock( $lock['group_id'], $lock['contact_id'] );
+			}
 		}
 
 		if ( ! $portal_test_id ) update_option( $cursor_key, $cursor, false );
@@ -858,6 +926,58 @@ final class MI_Spedizione_Email {
 			self::pianifica_spedizione( $deliveries ? 0 : 30 );
 		}
 		} finally { foreach ( $leases as $event_id => $held ) MI_Event_Deletion::release_delivery( $event_id ); }
+	}
+
+	/** Serializza la revoca con la verifica finale di ogni destinatario consenziente. */
+	private static function lock_active_consent_deliveries( array $deliveries, $table ) {
+		global $wpdb;
+		$targets = array();
+		foreach ( $deliveries as $delivery ) {
+			$consent = $delivery['consent'] ?? null;
+			if ( ! is_array( $consent ) ) continue;
+			$key = sprintf( '%020d:%020d', absint( $consent['group_id'] ), absint( $consent['contact_id'] ) );
+			$targets[$key] = array( 'group_id' => absint( $consent['group_id'] ), 'contact_id' => absint( $consent['contact_id'] ) );
+		}
+		uksort( $targets, 'strcmp' );
+		$locks = array();
+		foreach ( $targets as $key => $target ) {
+			if ( ! MI_Group_Contacts::acquire_delivery_lock( $target['group_id'], $target['contact_id'], 1 ) ) {
+				foreach ( $locks as $lock ) MI_Group_Contacts::release_delivery_lock( $lock['group_id'], $lock['contact_id'] );
+				foreach ( $deliveries as $delivery ) {
+					if ( empty( $delivery['consent'] ) ) continue;
+					$id = absint( $delivery['row']['id'] );
+					$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status='PENDING',attempts=GREATEST(0,attempts-1),processing_started_at=NULL,last_error=%s WHERE id=%d AND status='SENDING'", 'Verifica del consenso occupata da una revoca. Invio riprogrammato.', $id ) );
+				}
+				return array( 'deliveries' => array_values( array_filter( $deliveries, static function ( $delivery ) { return empty( $delivery['consent'] ); } ) ), 'locks' => array() );
+			}
+			$locks[$key] = $target;
+		}
+
+		$contacts_table = $wpdb->prefix . 'mi_group_contacts';
+		$registrations_table = $wpdb->prefix . 'mi_registrations';
+		$ready = array();
+		foreach ( $deliveries as $delivery ) {
+			$consent = $delivery['consent'] ?? null;
+			if ( ! is_array( $consent ) ) { $ready[] = $delivery; continue; }
+			$group_id = absint( $consent['group_id'] ); $contact_id = absint( $consent['contact_id'] );
+			$recipient = (string) ( $consent['recipient'] ?? '' );
+			$registration_id = absint( $consent['registration_id'] ?? 0 );
+			if ( $registration_id ) {
+				$active = $wpdb->get_var( $wpdb->prepare( "SELECT c.id FROM {$contacts_table} c JOIN {$registrations_table} r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.id=%d AND c.email<>'' AND LOWER(TRIM(c.email))=LOWER(TRIM(%s)) AND r.id=%d LIMIT 1", $group_id, $contact_id, $recipient, $registration_id ) );
+			} else {
+				$active = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$contacts_table} WHERE group_id=%d AND id=%d AND email<>'' AND LOWER(TRIM(email))=LOWER(TRIM(%s)) LIMIT 1", $group_id, $contact_id, $recipient ) );
+			}
+			if ( $wpdb->last_error ) {
+				$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status='PENDING',attempts=GREATEST(0,attempts-1),processing_started_at=NULL,last_error=%s WHERE id=%d AND status='SENDING'", 'Verifica del consenso non disponibile. Invio riprogrammato.', absint( $delivery['row']['id'] ) ) );
+				continue;
+			}
+			if ( ! $active ) {
+				$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status='SUPERSEDED',processing_started_at=NULL,last_error=%s WHERE id=%d AND status='SENDING'", 'Consenso di gruppo revocato prima della spedizione.', absint( $delivery['row']['id'] ) ) );
+				continue;
+			}
+			$ready[] = $delivery;
+		}
+		return array( 'deliveries' => $ready, 'locks' => array_values( $locks ) );
 	}
 
 	/** Aggiorna i promemoria sospesi e lascia stabile la chiave finché il contenuto non cambia. */

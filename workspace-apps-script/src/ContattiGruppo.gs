@@ -1,4 +1,4 @@
-/** Il registro WordPress è autorevole. Il foglio viene creato privato nel Drive del progetto. */
+/** Il registro WordPress è autorevole. Il foglio resta protetto e nel Drive operativo del progetto. */
 function sincronizzaContattiGruppo_(payload) {
   const group = String(payload.group_id || '');
   if (!/^[1-9]\d*$/.test(group)) throw new Error('Gruppo non valido.');
@@ -9,14 +9,31 @@ function sincronizzaContattiGruppo_(payload) {
     if (data.ok !== true || !Array.isArray(data.contacts)) throw new Error('Elenco contatti non disponibile.');
     const properties = PropertiesService.getScriptProperties();
     const key = 'MI_GROUP_CONTACT_SHEET_' + group;
-    const saved = properties.getProperty(key);
-    if (saved && payload.sheet_id && saved !== payload.sheet_id) throw new Error('Foglio di gruppo non coerente.');
-    const id = saved || payload.sheet_id;
+    let saved = properties.getProperty(key) || '';
+    const requested = saved || String(payload.sheet_id || '');
+    if (saved && payload.sheet_id && saved !== payload.sheet_id) {
+      let oldFileMissing = false;
+      try { oldFileMissing = DriveApp.getFileById(String(payload.sheet_id)).isTrashed(); }
+      catch (error) { throw new Error('Foglio di gruppo non verificabile su Drive. ID conservato; controlla accessi e cestino, poi riprova.'); }
+      if (!oldFileMissing) throw new Error('Foglio di gruppo non coerente.');
+    }
+    let id = requested;
+    if (id) {
+      let file = null;
+      try { file = DriveApp.getFileById(id); }
+      catch (error) { throw new Error('Foglio di gruppo non verificabile su Drive. ID conservato; controlla accessi e cestino, poi riprova.'); }
+      if (!file || file.isTrashed()) {
+        if (saved === id) properties.deleteProperty(key);
+        saved = '';
+        id = '';
+      }
+    }
     const book = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.create('Contatti eventi simili · ' + (data.title || group));
-    if (!saved) properties.setProperty(key, book.getId());
-    const sheet = book.getSheets().find(tab => tab.getSheetId() === 0) || book.getSheetByName('Contatti');
+    if (!id) properties.setProperty(key, book.getId());
+    spostaFoglioAccantoAlDatabase_(book.getId());
+    const sheet = book.getSheetByName('Contatti') || book.getSheets()[0];
     if (!sheet) throw new Error('Scheda contatti non disponibile.');
-    if (!id) sheet.setName('Contatti');
+    if (sheet.getName() !== 'Contatti') sheet.setName('Contatti');
     const headers = ['Numero contatto', 'Nome', 'Email', 'Cellulare', 'Ultimo consenso (UTC)', 'Evento'];
     const values = [headers].concat(data.contacts.map(row => [row.id, row.name, row.email, row.phone, row.accepted_at, row.event_title].map(value => neutralizzaFormula_(value, 500))));
     const previous = sheet.getLastRow();
@@ -25,6 +42,7 @@ function sincronizzaContattiGruppo_(payload) {
     if (previous > values.length) sheet.getRange(values.length + 1, 1, previous - values.length, headers.length).clearContent();
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
+    proteggiProiezione_(sheet);
     SpreadsheetApp.flush();
     return {ok:true, sheet_id:book.getId()};
   } finally { lock.releaseLock(); }

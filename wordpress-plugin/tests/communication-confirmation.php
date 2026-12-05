@@ -2,7 +2,7 @@
 define('ABSPATH', __DIR__); define('ARRAY_A','ARRAY_A'); define('MINUTE_IN_SECONDS',60);
 class Redirected extends Exception {}
 function is_user_logged_in(){return true;}
-function current_user_can($cap){return true;}
+function current_user_can($cap){return array_key_exists($cap,$GLOBALS['test_caps']??[])?$GLOBALS['test_caps'][$cap]:($GLOBALS['test_cap_default']??true);}
 function check_admin_referer($a,$b){if(empty($GLOBALS['nonce']))throw new Exception('nonce');}
 function sanitize_key($s){return strtolower(preg_replace('/[^a-zA-Z0-9_-]/','',$s));}
 function sanitize_textarea_field($s){return strip_tags($s);}
@@ -13,6 +13,7 @@ function esc_html($s){return htmlspecialchars($s,ENT_QUOTES,'UTF-8');}
 function wp_unslash($v){return $v;}
 function absint($v){return abs((int)$v);}
 function get_current_user_id(){return 7;}
+function get_user_by($field,$id){return (object)['ID'=>$id,'roles'=>$GLOBALS['test_roles']??[]];}
 function get_transient($k){return $GLOBALS['transients'][$k]??false;}
 function set_transient($k,$v,$ttl){$GLOBALS['transients'][$k]=$v;return true;}
 function delete_transient($k){unset($GLOBALS['transients'][$k]);}
@@ -26,7 +27,7 @@ function get_posts($query=[]){$GLOBALS['event_query']=$query;return $GLOBALS['fi
 function home_url(){return 'https://example.invalid/';}
 function wp_safe_redirect($u){throw new Redirected($u);}
 function is_wp_error($v){return false;}
-class MI_Access{static function is_suspended(){return false;}static function can_access_event($id){return true;}static function event_ids(){return 'ALL';}}
+class MI_Access{static function is_suspended(){return false;}static function can_access_event($id){return true;}static function can_access_activity($id,$user=0){return in_array((int)$id,$GLOBALS['assigned_groups']??[],true);}static function activity_ids(){return $GLOBALS['assigned_groups']??[];}static function event_ids(){return 'ALL';}}
 class MI_Payment_Ledger{static function positions($rows){return [1=>['paid'=>0,'balance'=>100,'effective_paid'=>0,'effective_balance'=>100,'managed'=>true]];}}
 class MI_Spedizione_Email{
  static $calls=[]; static $mode='OPERATIVO';
@@ -76,7 +77,7 @@ function esc_attr($s){return esc_html($s);}
 function esc_url($s){return $s;}
 function esc_textarea($s){return esc_html($s);}
 function get_the_title($id){return 'Evento di prova';}
-function get_post_meta($id,$key,$single=true){return $key==='_mi_event_starts_at'?'2099-12-31T12:00':'';}
+function get_post_meta($id,$key,$single=true){return $key==='_mi_event_starts_at'?'2099-12-31T12:00':($key==='_mi_activity_id'?12:'');}
 function wp_date($format){return '2026-11-09';}
 function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function current_time(...$args){return 1794182400;}
@@ -84,7 +85,7 @@ function wp_nonce_field(...$args){}
 function wp_create_nonce(...$args){return 'nonce';}
 function admin_url($path){return 'https://example.invalid/wp-admin/'.$path;}
 function selected($a,$b,$echo=false){return (string)$a===(string)$b?'selected="selected"':'';}
-class MI_Event_Post_Type{const EVENT_TYPE='mi_event';}
+class MI_Event_Post_Type{const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';}
 $fixture_events=[(object)['ID'=>1,'post_title'=>'Evento di prova']];
 $transients['mi_comm_7_testtoken']['template_type']='BALANCE_REMINDER';
 $transients['mi_comm_7_testtoken']['message']='Testo personalizzato da conservare';
@@ -121,3 +122,16 @@ $_GET=['mi_comm_preview'=>'testtoken'];ob_start();$view->invoke(null);$preview=o
 if(!str_contains($preview,'Per l’iscrizione a {{evento.titolo}} resta da versare il saldo.')||str_contains($preview,'Ti ricordiamo'))throw new Exception('Legacy preview differs from neutral draft');
 if($transients['mi_comm_7_testtoken']['message']!==$legacy)throw new Exception('Rendering overwrote stored draft');
 echo "PASS: Messaggi, tre testi precompilati impersonali, bozze storiche e anteprima coerenti senza sovrascrittura.\n";
+$transients['mi_comm_7_testtoken']=array_merge($draft,['template_type'=>'SIMILAR_EVENTS_INVITE','recipient_source'=>'group','future_only'=>false,'message'=>'Invito di prova','event_id'=>1]);
+$_GET=['mi_comm_edit'=>'testtoken'];ob_start();$view->invoke(null);$form=ob_get_clean();
+preg_match_all('/<option value="(?:0|1|group)"[^>]*selected="selected"/',$form,$selectedAudiences);
+if(count($selectedAudiences[0])!==1||!preg_match('/<option value="0"\s+disabled>/',$form)||!str_contains($form,'Avvisabili del gruppo per eventi simili'))throw new Exception('Destinatari invito non hanno un’unica scelta o l’opzione ordinaria è ancora attiva');
+$transients['mi_comm_7_testtoken']=array_merge($draft,['template_type'=>'SIMILAR_EVENTS_INVITE','recipient_source'=>'event','future_only'=>true,'message'=>'Invito di prova','event_id'=>1]);
+$_GET=['mi_comm_preview'=>'testtoken'];ob_start();$view->invoke(null);$preview=ob_get_clean();
+if(!str_contains($preview,'collegamento personale per revocare il consenso'))throw new Exception('Anteprima invito omette la nota automatica di revoca');
+$auth=new ReflectionMethod('MI_Portal','can_manage_group_contacts');$auth->setAccessible(true);$GLOBALS['test_cap_default']=false;$GLOBALS['test_caps']=[];
+$GLOBALS['test_roles']=['mi_assigned_event_manager'];$GLOBALS['assigned_groups']=[12];if($auth->invoke(null,12))throw new Exception('Gestore evento può accedere alla rubrica completa');
+$GLOBALS['test_roles']=['mi_group_manager'];if(!$auth->invoke(null,12)||$auth->invoke(null,13))throw new Exception('Gestore gruppo esce dal proprio ambito assegnato');
+$GLOBALS['test_roles']=['mi_registration_manager'];$GLOBALS['test_caps']=['mi_manage_groups'=>true];if(!$auth->invoke(null,13))throw new Exception('Gestore iscrizioni non può gestire i contatti globali');
+$GLOBALS['test_cap_default']=true;$GLOBALS['test_caps']=[];$GLOBALS['test_roles']=[];
+echo "PASS: audience inviti, nota di revoca in anteprima e permessi rubrica limitati al gruppo assegnato.\n";

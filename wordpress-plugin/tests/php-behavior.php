@@ -149,6 +149,14 @@ expect( ! is_wp_error( $local_buyer ) && '+39 333 1234567' === $local_buyer['pho
 
 $bad_buyer = invoke_private( 'validate_buyer', array( array( 'first_name' => 'Referente', 'last_name' => 'Demo', 'email' => 'non-valida', 'phone' => '123' ) ) );
 expect( is_wp_error( $bad_buyer ), 'referente non valido accettato' );
+$mutated_emails = array(
+	'mario rossi@example.invalid',
+	'mario<script>@example.invalid',
+);
+foreach ( $mutated_emails as $mutated_email ) {
+	$buyer = invoke_private( 'validate_buyer', array( array( 'first_name' => 'Mario', 'last_name' => 'Rossi', 'email' => $mutated_email, 'phone' => '+39 000 0000000' ) ) );
+	expect( is_wp_error( $buyer ) && 'mi_buyer_invalid' === $buyer->code, 'email malformata corretta silenziosamente e accettata: ' . $mutated_email );
+}
 
 $state = MI_Registration_Service::registration_state( array( 'opens_at' => '2030-02-02T10:00', 'closes_at' => '2030-02-01T10:00' ) );
 expect( 'MISCONFIGURED' === $state, 'finestra temporale inversa non rilevata' );

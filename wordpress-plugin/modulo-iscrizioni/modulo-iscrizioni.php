@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.32
+ * Version: 3.28.33
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -11,7 +11,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.32' );
+define( 'MI_VERSION', '3.28.33' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -28,7 +28,8 @@ add_filter( 'script_loader_src', array( 'MI_Assets', 'filter_url' ) );
 add_filter( 'style_loader_src', array( 'MI_Assets', 'filter_url' ) );
 
 require_once MI_PLUGIN_DIR . 'includes/class-mi-group-contacts.php';
-add_action( 'mi_sync_workspace_pending', array( 'MI_Group_Contacts', 'sync' ), 20 );
+// Prima spedisce la coda email; la proiezione della rubrica usa un solo gruppo per passaggio.
+add_action( 'mi_sync_workspace_pending', array( 'MI_Group_Contacts', 'sync' ), 40 );
 require_once MI_PLUGIN_DIR . 'includes/class-mi-activator.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-field-schema.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-extra-services.php';

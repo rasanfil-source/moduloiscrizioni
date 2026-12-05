@@ -54,11 +54,13 @@ function generaVistaDaProiezioneDiretta_(projection) {
   applicaSchemaColonneEvento_(colonne,evento,iscrizioni,attive,pagamenti,cache);
   aggiungiColonneCronologiaEvento_(colonne,evento);
   const scelte = new Map();
+  const ordiniVisibili = new Set(attive.map(row=>String(row.codice_ordine)));
   iscrizioni.forEach(row => {
+    if(!ordiniVisibili.has(String(row.codice_ordine)))return;
     const scelta = cache.object(row.snapshot_json).consents?.marketing?.group_choice;
     if (scelta === 'YES' || scelta === 'UNSELECTED') scelte.set(String(row.codice_ordine), scelta === 'YES' ? 'Sì' : 'Non selezionato');
   });
-  if (scelte.size) colonne.push({key:'group_choice',label:'Eventi simili (referente)',gruppo:'Prenotazione'});
+  if (scelte.size) colonne.push({key:'group_choice',label:'Eventi simili (scelta all’iscrizione)',gruppo:'Prenotazione'});
   anteponiColonnaProgressiva_(colonne);
   const referentiImporti=referentiImportiOrdine_(attive);
   const righe=attive.map((persona,indice)=>{

@@ -25,4 +25,5 @@ class DatabaseAdapter {
  function get_var($sql){$r=$this->get_row($sql,ARRAY_A);return $r?reset($r):null;}
  function insert($table,$data){$vals=array_map(fn($v)=>$v===null?'NULL':"'".$this->db->real_escape_string((string)$v)."'",array_values($data));$r=$this->query('INSERT INTO '.$table.' (`'.implode('`,`',array_keys($data)).'`) VALUES ('.implode(',',$vals).')');$this->insert_id=$this->db->insert_id;return $r;}
  function update($table,$data,$where){$set=[];foreach($data as $k=>$v)$set[]="`$k`=".($v===null?'NULL':"'".$this->db->real_escape_string((string)$v)."'");return $this->query('UPDATE '.$table.' SET '.implode(',',$set).' WHERE id='.(int)$where['id']);}
+ function delete($table,$where){$conditions=[];foreach($where as $key=>$value){$key=preg_replace('/[^a-zA-Z0-9_]/','',$key);$conditions[]='`'.$key.'`='.(is_int($value)||ctype_digit((string)$value)?(string)(int)$value:"'".$this->db->real_escape_string((string)$value)."'");}return $this->query('DELETE FROM '.$table.' WHERE '.implode(' AND ',$conditions));}
 }

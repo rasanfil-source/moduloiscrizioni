@@ -65,6 +65,7 @@
       const selectedGroup = invite && audience.value === 'group';
       audience.value = drivers ? '0' : (invite ? (selectedGroup ? 'group' : '1') : optionalAudience);
       audience.disabled = drivers;
+      if (audience.options[0]) audience.options[0].disabled = invite;
       if (groupAudience) {
         groupAudience.hidden = !invite;
         groupAudience.disabled = !invite;

@@ -745,19 +745,33 @@ final class MI_Portal {
 		$recipient_source = $invite && 'group' === (string) ( $input['recipient_source'] ?? $input['future_only'] ?? '' ) ? 'group' : 'event';
 		if ( 'group' === (string) ( $input['recipient_source'] ?? $input['future_only'] ?? '' ) && ! $invite ) return self::redirect_portal_result( 'I contatti del gruppo possono ricevere soltanto inviti per eventi simili.', true, 'communications' );
 		$future_only = ! $driver_summary && ( ( $invite && 'event' === $recipient_source ) || ( ! $invite && ! empty( $input['future_only'] ) ) );
+		$group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
+		if ( 'group' === $recipient_source && ! self::can_manage_group_contacts( $group_id ) ) wp_die( 'Non puoi consultare o contattare la rubrica di questo gruppo.', 403 );
 		$subject = mb_substr( sanitize_text_field( $input['subject'] ?? '' ), 0, 180 );
 		if ( $invite && '' === $subject ) $subject = 'Un nuovo appuntamento dopo ' . get_the_title( $event_id );
-		if ( $future_only ) $communication_status .= ' AND ' . MI_Spedizione_Email::future_events_condition();
+		if ( $future_only ) {
+			if ( ! $group_id ) return self::redirect_portal_result( 'L’evento non ha un gruppo valido per verificare il consenso.', true, 'communications' );
+			$communication_status .= ' AND ' . MI_Spedizione_Email::future_events_condition( '', $group_id );
+		}
 		if ( 'group' === $recipient_source ) {
-			$group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
 			$group_contacts = MI_Group_Contacts::snapshot( $group_id );
 			if ( is_wp_error( $group_contacts ) ) return self::redirect_portal_result( 'Contatti del gruppo non disponibili. Nessun invio preparato.', true, 'communications' );
-			$rows = array_values( array_filter( $group_contacts['contacts'], static function ( $contact ) { return is_email( trim( (string) $contact['email'] ) ); } ) );
+			$rows = $group_contacts['contacts'];
 		} else {
 			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_email,total_cents,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND {$communication_status} AND capacity_released_at IS NULL ORDER BY id LIMIT 1001", $event_id ), ARRAY_A );
 		}
 		if ( $wpdb->last_error || ! is_array( $rows ) ) return self::redirect_portal_result( 'Destinatari non disponibili. Nessun invio preparato.', true, 'communications' );
 		if ( count( $rows ) > 1000 ) return self::redirect_portal_result( 'Oltre 1000 destinatari: invio non disponibile da questa schermata.', true, 'communications' );
+		if ( $future_only && 'event' === $recipient_source ) {
+			$seen_emails = array();
+			$rows = array_values( array_filter( $rows, static function ( $row ) use ( &$seen_emails ) {
+				$email = strtolower( trim( (string) ( $row['buyer_email'] ?? '' ) ) );
+				if ( ! is_email( $email ) ) return true;
+				if ( isset( $seen_emails[$email] ) ) return false;
+				$seen_emails[$email] = true;
+				return true;
+			} ) );
+		}
 		if ( $driver_summary ) $rows = array_values( array_filter( $rows, static function ( $row ) use ( $drivers ) { return isset( $drivers[(int) $row['id']] ); } ) );
 		$recipients = array(); $sample_recipients = array(); $excluded = 0;
 		try { $positions = ( $driver_summary || 'group' === $recipient_source ) ? array() : MI_Payment_Ledger::positions( $rows ); }
@@ -766,6 +780,7 @@ final class MI_Portal {
 			if ( 'group' === $recipient_source ) {
 				$recipient = array( 'group_contact_id' => absint( $row['id'] ) );
 				$sample_recipients[] = $recipient;
+				if ( ! is_email( trim( (string) ( $row['email'] ?? '' ) ) ) ) { $excluded++; continue; }
 				$recipients[] = $recipient;
 				continue;
 			}
@@ -782,7 +797,7 @@ final class MI_Portal {
 			if ( ! in_array( $template, array( 'BALANCE_REMINDER', 'PARTICIPATION_CANCELLATION_REMINDER', 'TRAVEL_DRIVER_SUMMARY' ), true ) && ! trim( $message ) ) return self::redirect_portal_result( 'Inserisci il messaggio.', true, 'communications' );
 			$token = strtolower( wp_generate_password( 32, false, false ) );
 			if ( 'group' === $recipient_source ) {
-				$preview_emails = array_column( $rows, 'email' );
+				$preview_emails = array_values( array_unique( array_map( static function ( $row ) { return trim( (string) $row['email'] ); }, array_filter( $rows, static function ( $row ) { return is_email( trim( (string) ( $row['email'] ?? '' ) ) ); } ) ) ) );
 			} else {
 				$matching_rows = array_filter( $rows, static function ( $row ) use ( $recipient_codes ) { return isset( $recipient_codes[$row['order_code']] ); } );
 				$preview_emails = array_values( array_unique( array_column( $matching_rows, 'buyer_email' ) ) );
@@ -801,7 +816,7 @@ final class MI_Portal {
 			set_transient( 'mi_comm_' . get_current_user_id() . '_' . $token, $draft, 30 * MINUTE_IN_SECONDS );
 			$result = MI_Email_Jobs::enqueue( array(
 				'communication_id' => 'portal-test-' . get_current_user_id() . '-' . $token . '-' . hash( 'sha256', $test_request . '|' . strtolower( $test_recipient ) ),
-				'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'invite_from_event' => $invite && 'event' === $recipient_source, 'group_id' => $invite || 'group' === $recipient_source ? absint( get_post_meta( $event_id, '_mi_activity_id', true ) ) : 0, 'subject' => $subject,
+				'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'invite_from_event' => $invite && 'event' === $recipient_source, 'group_id' => $future_only || $invite || 'group' === $recipient_source ? $group_id : 0, 'subject' => $subject,
 				'allow_operational' => false, 'test_only' => true, 'test_recipient' => $test_recipient,
 				'recipients' => array_slice( $sample_recipients, 0, 1 ),
 			) );
@@ -827,7 +842,7 @@ final class MI_Portal {
 		}
 		$result = MI_Email_Jobs::enqueue( array(
 			'communication_id' => 'portal-' . get_current_user_id() . '-' . $token,
-			'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'invite_from_event' => $invite && 'event' === $recipient_source, 'group_id' => $invite || 'group' === $recipient_source ? absint( get_post_meta( $event_id, '_mi_activity_id', true ) ) : 0, 'subject' => $subject,
+			'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'invite_from_event' => $invite && 'event' === $recipient_source, 'group_id' => $future_only || $invite || 'group' === $recipient_source ? $group_id : 0, 'subject' => $subject,
 			'allow_operational' => true, 'recipients' => $recipients, 'start_at' => $start_at,
 		) );
 		if ( is_wp_error( $result ) ) return self::redirect_portal_result( $result->get_error_message(), true, 'communications' );
@@ -1229,6 +1244,22 @@ final class MI_Portal {
 		return ! MI_Access::is_suspended() && ( current_user_can( 'manage_options' ) || current_user_can( 'mi_manage_groups' ) );
 	}
 
+	private static function can_manage_group_contacts( $group_id, $user_id = 0 ) {
+		if ( self::can_manage_groups() ) return true;
+		$user_id = $user_id ?: get_current_user_id();
+		$user = get_user_by( 'id', $user_id );
+		return ! MI_Access::is_suspended( $user_id ) && $user && in_array( 'mi_group_manager', (array) $user->roles, true ) && MI_Access::can_access_activity( absint( $group_id ), $user_id );
+	}
+
+	private static function is_assigned_group_manager( $user_id = 0 ) {
+		$user_id = $user_id ?: get_current_user_id();
+		if ( MI_Access::is_suspended( $user_id ) ) return false;
+		$user = get_user_by( 'id', $user_id );
+		if ( ! $user || ! in_array( 'mi_group_manager', (array) $user->roles, true ) ) return false;
+		$groups = MI_Access::activity_ids( $user->ID );
+		return is_array( $groups ) && (bool) $groups;
+	}
+
 	private static function redirect_group_result( $message, $error = false, $group_id = 0 ) {
 		$args = array(
 			'mi_portal'         => '1',
@@ -1242,16 +1273,18 @@ final class MI_Portal {
 	}
 
 	private static function handle_group_action( $action ) {
-		if ( ! is_user_logged_in() || ! self::can_manage_groups() ) wp_die( 'Solo un amministratore o un Gestore iscrizioni può gestire i gruppi.', 403 );
+		if ( ! is_user_logged_in() ) wp_die( 'Accesso non consentito.', 403 );
 		check_admin_referer( 'mi_portal_manage_groups', 'mi_portal_nonce' );
 		$group_id = absint( $_POST['group_id'] ?? 0 );
 		if ( 'create_group' === $action ) $group_id = 0;
 		if ( 'revoke_contact' === $action ) {
 			if ( ! $group_id || MI_Event_Post_Type::GROUP_TYPE !== get_post_type( $group_id ) ) wp_die( 'Gruppo non valido.', 404 );
+			if ( ! self::can_manage_group_contacts( $group_id ) ) wp_die( 'Non puoi revocare contatti di questo gruppo.', 403 );
 			try { $removed = MI_Group_Contacts::revoke( $group_id, absint( $_POST['contact_id'] ?? 0 ) ); }
 			catch ( Throwable $error ) { return self::redirect_group_result( 'Revoca non riuscita. Riprova.', true, $group_id ); }
 			return self::redirect_group_result( $removed ? 'Consenso revocato per questo gruppo.' : 'Numero contatto non presente nel gruppo.', ! $removed, $group_id );
 		}
+		if ( ! self::can_manage_groups() ) wp_die( 'Solo un amministratore o un Gestore iscrizioni può configurare i gruppi.', 403 );
 		$group_links = null;
 		if ( 'delete_group' !== $action ) {
 			$sender_email = trim( (string) wp_unslash( $_POST['group_email_sender'] ?? '' ) );
@@ -1276,7 +1309,11 @@ final class MI_Portal {
 		if ( 'delete_group' === $action ) {
 			$linked_events = get_posts( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private', 'mi_archived' ), 'numberposts' => 1, 'fields' => 'ids', 'meta_key' => '_mi_activity_id', 'meta_value' => $group_id ) );
 			if ( $linked_events ) return self::redirect_group_result( 'Il gruppo non può essere eliminato perché è assegnato ad almeno un evento.', true, $group_id );
-			wp_trash_post( $group_id );
+			try { $has_group_data = MI_Group_Contacts::purge_group( $group_id, false ); }
+			catch ( Throwable $error ) { return self::redirect_group_result( 'I contatti del gruppo non sono stati eliminati. Riprova.', true, $group_id ); }
+			$trashed = wp_trash_post( $group_id );
+			if ( ! $trashed || is_wp_error( $trashed ) ) return self::redirect_group_result( 'Il gruppo non è stato spostato nel cestino.', true, $group_id );
+			if ( $has_group_data ) MI_Group_Contacts::sync_group( $group_id );
 			return self::redirect_group_result( 'Gruppo spostato nel cestino.' );
 		}
 		$title = mb_substr( sanitize_text_field( wp_unslash( $_POST['group_title'] ?? '' ) ), 0, 120 );
@@ -1372,7 +1409,7 @@ final class MI_Portal {
 		if ( ! current_user_can( 'mi_portal_access' ) && ! current_user_can( 'manage_options' ) ) return '<div class="mi-portal-empty"><h2>C’è qualcuno qui…?</h2><p>Il tuo account non è abilitato al servizio iscrizioni.</p></div>';
 		$view = self::current_view();
 		if ( 'communications' === $view && ! self::can_manage_communications() ) return '<div class="mi-portal-notice mi-portal-error">Accesso ai messaggi non consentito.</div>';
-		$can_view_groups = self::can_manage_groups() || ( class_exists( 'MI_Portal_PWA' ) && MI_Portal_PWA::enabled() && MI_Portal_PWA::allowed_groups() );
+		$can_view_groups = self::can_manage_groups() || self::is_assigned_group_manager() || ( class_exists( 'MI_Portal_PWA' ) && MI_Portal_PWA::enabled() && MI_Portal_PWA::allowed_groups() );
 		$can_create = current_user_can( 'mi_create_events' ) || current_user_can( 'manage_options' );
 		$requested_edit_id = absint( $_GET['mi_portal_edit'] ?? $_GET['mi_portal_draft'] ?? 0 );
 		$can_edit_requested = $requested_edit_id && ( current_user_can( 'mi_manage_events' ) || current_user_can( 'manage_options' ) ) && MI_Access::can_access_event( $requested_edit_id );
@@ -1676,7 +1713,7 @@ final class MI_Portal {
 	private static function communications_view() {
 		$token = sanitize_key( $_GET['mi_comm_preview'] ?? '' );
 		$draft = $token ? get_transient( 'mi_comm_' . get_current_user_id() . '_' . $token ) : false;
-		if ( is_array( $draft ) && MI_Access::can_access_event( $draft['event_id'] ) ) {
+		if ( is_array( $draft ) && MI_Access::can_access_event( $draft['event_id'] ) && ( 'group' !== ( $draft['recipient_source'] ?? '' ) || self::can_manage_group_contacts( absint( get_post_meta( $draft['event_id'], '_mi_activity_id', true ) ) ) ) ) {
 			if ( ! empty( $draft['test_job'] ) ) MI_Email_Jobs::render_progress( $draft['test_job'] );
 			$test_recipient = $draft['test_recipient'] ?? MI_Spedizione_Email::destinatario_evento( $draft['event_id'] );
 			$display_mode = 'publish' === get_post_status( $draft['event_id'] ) ? $draft['mode'] : 'ANTEPRIMA';
@@ -1694,7 +1731,7 @@ final class MI_Portal {
 				try { echo self::driver_summary_preview( $draft ); }
 				catch ( Throwable $error ) { echo '<p role="alert">Il riepilogo dei passaggi non è disponibile. Aggiorna l’anteprima prima di confermare l’invio.</p>'; }
 			}
-			elseif ( 'SIMILAR_EVENTS_INVITE' === $draft['template_type'] ) echo MI_Modello_Email::formatta_comunicazione( str_replace( '{{evento.titolo}}', get_the_title( $draft['event_id'] ), $draft['message'] ) );
+			elseif ( 'SIMILAR_EVENTS_INVITE' === $draft['template_type'] ) echo MI_Modello_Email::formatta_comunicazione( str_replace( '{{evento.titolo}}', get_the_title( $draft['event_id'] ), $draft['message'] ) ) . '<p>Nell’invio operativo sarà presente un collegamento personale per revocare il consenso.</p>';
 			else echo MI_Modello_Email::formatta_comunicazione( $draft['message'] );
 			echo '<form class="mi-communication-test" method="post"><input type="hidden" name="mi_portal_action" value="prepare_communication"><input type="hidden" name="communication_token" value="' . esc_attr( $token ) . '"><input type="hidden" name="communication_test" value="1"><input type="hidden" name="communication_test_request" value="' . esc_attr( bin2hex( random_bytes( 16 ) ) ) . '">';
 			wp_nonce_field( 'mi_portal_prepare_communication', 'mi_portal_nonce' );
@@ -1737,7 +1774,8 @@ final class MI_Portal {
 		$initial_message = MI_Modello_Email::uniforma_testo_comunicazione( $edit['message'] ?? MI_Modello_Email::default_communication_message( $initial_type ) );
 		$initial_help = MI_Modello_Email::default_communication_help( $initial_type );
 		$invite = 'SIMILAR_EVENTS_INVITE' === $initial_type;
-		echo '</select></label><label>Destinatari<select name="future_only"><option value="0">Tutte le prenotazioni idonee al messaggio</option><option value="1" ' . selected( $invite || ! empty( $edit['future_only'] ), true, false ) . '>Solo iscritti interessati a eventi futuri</option><option value="group" ' . selected( 'group' === ( $edit['recipient_source'] ?? '' ), true, false ) . '>Contatti del gruppo per eventi simili</option></select><small>La lista del gruppo include soltanto email attive e viene aggiornata prima della preparazione dell’invio.</small></label>';
+		$recipient_audience = $invite && 'group' === ( $edit['recipient_source'] ?? '' ) ? 'group' : ( $invite || ! empty( $edit['future_only'] ) ? '1' : '0' );
+		echo '</select></label><label>Destinatari<select name="future_only"><option value="0" ' . selected( $recipient_audience, '0', false ) . ( $invite ? ' disabled' : '' ) . '>Tutte le prenotazioni idonee al messaggio</option><option value="1" ' . selected( $recipient_audience, '1', false ) . '>Solo iscritti interessati a eventi futuri</option><option value="group" ' . selected( $recipient_audience, 'group', false ) . '>Avvisabili del gruppo per eventi simili</option></select><small>La lista del gruppo include soltanto email con consenso attivo e viene aggiornata prima della preparazione dell’invio.</small></label>';
 		echo '<label data-mi-communication-subject>Oggetto dell’email<small>Lascia vuoto per usare l’oggetto previsto per il tipo di messaggio.</small><input name="subject" maxlength="180" value="' . esc_attr( $edit['subject'] ?? '' ) . '"></label>';
 		echo '<label>Messaggio<small data-mi-communication-help role="status" aria-live="polite">' . esc_html( $initial_help ) . '</small><textarea name="message" data-mi-communication-message rows="8" maxlength="4000">' . esc_textarea( $initial_message ) . '</textarea></label><button type="button" class="mi-secondary" data-mi-communication-reset hidden>Ripristina testo suggerito</button><p class="mi-portal-muted">Grassetto: **testo** · Corsivo: *testo* · Elenco: una riga per voce preceduta da - . I segnaposto disponibili cambiano in base al tipo di messaggio.</p><button class="mi-primary" type="submit">Controlla anteprima e destinatari</button></form>';
 		if ( current_user_can( 'mi_manage_all_events' ) || current_user_can( 'manage_options' ) ) {
@@ -1760,6 +1798,21 @@ final class MI_Portal {
 		if ( ! self::can_manage_groups() ) echo '<h2>Gruppi</h2>';
 		if ( class_exists( 'MI_Portal_PWA' ) ) MI_Portal_PWA::render_install_help();
 		if ( self::can_manage_groups() ) self::groups_view();
+		elseif ( self::is_assigned_group_manager() ) self::group_contacts_view();
+	}
+
+	private static function group_contacts_view() {
+		if ( ! self::is_assigned_group_manager() ) wp_die( 'Accesso ai contatti di gruppo non consentito.', 403 );
+		$group_ids = array_values( array_filter( array_map( 'absint', (array) MI_Access::activity_ids() ) ) );
+		$groups = $group_ids ? get_posts( array( 'post_type' => MI_Event_Post_Type::GROUP_TYPE, 'post_status' => array( 'publish', 'draft' ), 'post__in' => $group_ids, 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) ) : array();
+		echo '<section class="mi-groups"><h2>Consensi del gruppo</h2><p class="mi-portal-muted">Puoi consultare e revocare i consensi soltanto dei gruppi che ti sono stati assegnati.</p>';
+		if ( ! $groups ) echo '<p class="mi-portal-empty">Non hai gruppi assegnati.</p>';
+		foreach ( $groups as $group ) {
+			echo '<details class="mi-group-card"><summary><strong>' . esc_html( $group->post_title ) . '</strong><span>Consensi eventi simili</span></summary>';
+			MI_Group_Contacts::render( $group->ID );
+			echo '</details>';
+		}
+		echo '</section>';
 	}
 
 	private static function groups_view() {

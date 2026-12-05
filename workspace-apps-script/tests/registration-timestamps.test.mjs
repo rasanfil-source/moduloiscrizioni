@@ -28,6 +28,16 @@ test('existing events keep active-only rows and current columns',()=>{
   assert.equal(view.righe.length,1);assert.ok(!view.colonne.some(c=>['registration_time','cancellation_time'].includes(c.key)));
  }
 });
+test('historical group choice is labeled as an enrollment choice and omitted when its order has no visible participants',()=>{
+ const {c,projection,rows}=fixture(false);
+ rows.orders[0].snapshot_json=JSON.stringify({consents:{marketing:{group_choice:'YES'}}});
+ let view=c.generaVistaDaProiezioneDiretta_(projection);
+ assert.equal(view.colonne.find(column=>column.key==='group_choice').label,'Eventi simili (scelta all’iscrizione)');
+ assert.equal(view.righe.find(row=>row.codice_ordine==='ORD-1').valori.group_choice,'Sì');
+ rows.orders[0].stato='CANCELLED';
+ view=c.generaVistaDaProiezioneDiretta_(projection);
+ assert.ok(!view.colonne.some(column=>column.key==='group_choice'));
+});
 test('dates precede optional code even in saved/custom layouts, without duplicate columns',()=>{
  const {c,rows}=fixture();rows.views=[{id_evento:'42',campi_json:'["order_code","last_name","registration_time"]'}];
  const keys=Array.from(c.generaVistaOperativaEvento_('42').colonne,c=>c.key);

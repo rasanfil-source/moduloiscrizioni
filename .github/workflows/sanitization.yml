@@ -85,6 +85,8 @@ jobs:
           php wordpress-plugin/tests/code-image.php
           php wordpress-plugin/tests/registration-failures.php
           php wordpress-plugin/tests/email-transaction-failures.php
+          php wordpress-plugin/tests/communication-confirmation.php
+          php wordpress-plugin/tests/php-behavior.php
 
       - name: Verify consolidated audit regressions
         env:
@@ -124,6 +126,7 @@ jobs:
           coverage: none
       - name: Verify economic logic with MariaDB
         run: |
+          php wordpress-plugin/tests/group-contacts-innodb.php
           php wordpress-plugin/tests/payment-people-innodb.php
           php wordpress-plugin/tests/individual-management-innodb.php
           php wordpress-plugin/tests/combined-services-innodb.php

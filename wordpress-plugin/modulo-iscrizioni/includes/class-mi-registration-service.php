@@ -167,9 +167,20 @@ final class MI_Registration_Service {
 			if ( ! is_array( $revision_config ) ) {
 				return new WP_Error( 'mi_event_revision_unavailable', 'La revisione pubblicata non è disponibile. Riprova più tardi.', array( 'status' => 503 ) );
 			}
-			if ( ! empty( $revision_config['marketing_enabled'] ) && ! isset( $revision_config['activity_id'] ) ) {
-				$revision_config['activity_id'] = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
-				$revision_config['activity'] = get_the_title( $revision_config['activity_id'] );
+			// Il gruppo attuale è la destinazione autorevole del nuovo consenso, anche
+			// quando una revisione storica conteneva zero o un gruppo precedente.
+			$revision_config['activity_id'] = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
+			$revision_config['activity'] = $revision_config['activity_id'] ? get_the_title( $revision_config['activity_id'] ) : '';
+			if ( ! empty( $revision_config['marketing_enabled'] ) ) {
+				if ( ! $revision_config['activity_id'] || MI_Event_Post_Type::GROUP_TYPE !== get_post_type( $revision_config['activity_id'] ) ) {
+					return new WP_Error( 'mi_marketing_group_misconfigured', 'La richiesta di consenso per eventi simili richiede un gruppo valido. Correggi o disattiva l’opzione nell’evento.', array( 'status' => 409 ) );
+				}
+				$marketing_consent_id = (string) get_post_meta( $event_id, '_mi_marketing_consent_id', true );
+				if ( '' === $marketing_consent_id ) {
+					$marketing_consent_id = 'marketing-' . absint( $event_id );
+					update_post_meta( $event_id, '_mi_marketing_consent_id', $marketing_consent_id );
+				}
+				$revision_config['marketing_consent_id'] = $marketing_consent_id;
 			}
 			$revision_config['revision'] = array( 'id' => (int) $revision['id'], 'number' => (int) $revision['revision_number'], 'hash' => (string) $revision['config_hash'] );
 			return $include_availability ? self::with_availability( $revision_config ) : $revision_config;
@@ -193,6 +204,15 @@ final class MI_Registration_Service {
 
 		$activity_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
 		$activity = get_post( $activity_id );
+		$marketing_enabled = '1' === get_post_meta( $event_id, '_mi_marketing_enabled', true );
+		$marketing_consent_id = (string) get_post_meta( $event_id, '_mi_marketing_consent_id', true );
+		if ( $marketing_enabled && ( ! $activity_id || ! $activity || MI_Event_Post_Type::GROUP_TYPE !== $activity->post_type || 'trash' === $activity->post_status ) ) {
+			return new WP_Error( 'mi_marketing_group_misconfigured', 'La richiesta di consenso per eventi simili richiede un gruppo valido. Correggi o disattiva l’opzione nell’evento.', array( 'status' => 409 ) );
+		}
+		if ( $marketing_enabled && '' === $marketing_consent_id ) {
+			$marketing_consent_id = 'marketing-' . absint( $event_id );
+			update_post_meta( $event_id, '_mi_marketing_consent_id', $marketing_consent_id );
+		}
 		$field_configuration = MI_Field_Schema::event_configuration( $event_id );
 		$activity_thumbnail_id = $activity ? get_post_thumbnail_id( $activity ) : 0;
 		$event_thumbnail_id = get_post_thumbnail_id( $event_id );
@@ -254,8 +274,8 @@ final class MI_Registration_Service {
 			'privacy_url'      => $privacy_url,
 			'privacy_policy_version' => $privacy_policy_version,
 			'privacy_consent_id' => $privacy_consent_id,
-			'marketing_enabled' => '1' === get_post_meta( $event_id, '_mi_marketing_enabled', true ),
-			'marketing_consent_id' => (string) get_post_meta( $event_id, '_mi_marketing_consent_id', true ),
+			'marketing_enabled' => $marketing_enabled,
+			'marketing_consent_id' => $marketing_consent_id,
 		);
 		return self::with_availability( $public_event );
 	}
@@ -549,7 +569,7 @@ final class MI_Registration_Service {
 			if ( 'WAITLISTED' === $status ) $snapshot['waitlist_accepted'] = true === ( $payload['waitlist_accepted'] ?? false );
 			if ( ! empty( $event['marketing_enabled'] ) ) {
 				$snapshot['consents']['marketing']['group_choice'] = $marketing_accepted ? 'YES' : 'UNSELECTED';
-				if ( $marketing_accepted ) MI_Group_Contacts::record( absint( $event['activity_id'] ?? get_post_meta( $event_id, '_mi_activity_id', true ) ), $buyer, $event['title'], $accepted_at );
+				if ( $marketing_accepted ) MI_Group_Contacts::record( absint( $event['activity_id'] ) ?: absint( get_post_meta( $event_id, '_mi_activity_id', true ) ), $buyer, $event['title'], $accepted_at );
 			}
 			$snapshot_json = wp_json_encode( $snapshot );
 			if ( false === $snapshot_json || strlen( $snapshot_json ) > 45000 ) {
@@ -2271,10 +2291,12 @@ final class MI_Registration_Service {
 
 	private static function validate_buyer( $raw ) {
 		if ( ! is_array( $raw ) ) return new WP_Error( 'mi_buyer_invalid', 'Controlla le informazioni di contatto.', array( 'status' => 400 ) );
+		$email = trim( (string) ( $raw['email'] ?? '' ) );
+		if ( $email && ( ! is_email( $email ) || sanitize_email( $email ) !== $email ) ) return new WP_Error( 'mi_buyer_invalid', 'Controlla le informazioni di contatto.', array( 'status' => 400 ) );
 		$buyer = array(
 			'first_name' => sanitize_text_field( $raw['first_name'] ?? '' ),
 			'last_name'  => sanitize_text_field( $raw['last_name'] ?? '' ),
-			'email'      => sanitize_email( $raw['email'] ?? '' ),
+			'email'      => strtolower( $email ),
 			'phone'      => MI_Field_Schema::normalize_phone( $raw['phone'] ?? '' ),
 		);
 		if ( ! $buyer['first_name'] || ! $buyer['last_name'] || mb_strlen( $buyer['first_name'] ) > 80 || mb_strlen( $buyer['last_name'] ) > 80 || ( $buyer['email'] && ! is_email( $buyer['email'] ) ) || ! preg_match( '/^\+[1-9][0-9().\s-]{6,30}$/', $buyer['phone'] ) ) {
