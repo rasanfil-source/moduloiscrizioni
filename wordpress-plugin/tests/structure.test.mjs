@@ -932,7 +932,7 @@ test('il prezzo supporta una quota di partecipazione uguale per tutti', async ()
 	assert.match(eventType, /_mi_fixed_price_cents/);
 	assert.match(service, /'FIXED' === \$event\['pricing_mode'\]/);
 	assert.match(shortcode, /name="buyerEmail" type="email" maxlength="254"/);
-	assert.match(shortcode, /\$waitlist_email_required \? 'required ' : ''/);
+	assert.match(shortcode, /\$buyer_email_required \? 'required ' : ''/);
 	assert.match(shortcode, /autocomplete="email">/);
 	assert.match(shortcode, /<h3 data-mi-participants-heading>Prenotazione<\/h3>/);
 	assert.match(shortcode, /mi-registration__availability[^>]*role="status"><span>/);
@@ -1004,10 +1004,17 @@ test('gli eventi supportano domande personalizzate e richieste particolari', asy
 
 test('consenso futuro e approvazioni tecniche hanno il corretto livello di interfaccia', async () => {
 	const eventType = await read('includes/class-mi-event-post-type.php');
+	const shortcode = await read('includes/class-mi-shortcode.php');
+	const service = await read('includes/class-mi-registration-service.php');
 	const publicScript = await read('assets/public.js');
-	assert.match(eventType, /Vuoi essere avvisato delle future iniziative/);
+	assert.match(eventType, /Chiedi al referente se desidera ricevere informazioni su eventi simili/);
+	assert.match(eventType, /indirizzo email del referente sarà obbligatorio per le nuove iscrizioni/);
+	assert.match(shortcode, /\$buyer_email_required = \$waitlist_email_required \|\| ! empty\( \$event\['marketing_enabled'\] \)/);
+	assert.match(shortcode, /\$buyer_email_required \? 'required ' : ''/);
+	assert.match(service, /mi_marketing_email_required/);
 	assert.doesNotMatch(eventType, /name="mi_high_impact_approved"/);
-	assert.match(await read('includes/class-mi-shortcode.php'), /Desidero ricevere da .*event\['activity'\].*informazioni su eventi simili via email o cellulare/);
+	assert.match(shortcode, /Desidero ricevere da .*event\['activity'\].*informazioni su eventi simili via email/);
+	assert.doesNotMatch(shortcode, /name="marketingAccepted" type="checkbox" required/);
 	assert.doesNotMatch(publicScript, /marketingText|Vuoi essere avvisato delle future iniziative/);
 });
 
