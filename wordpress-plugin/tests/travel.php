@@ -29,7 +29,7 @@ function esc_attr($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}
 function esc_url($v){return esc_html($v);}
 function esc_url_raw($v,...$args){return $v;}
 function get_the_title($id){return 'Evento sintetico';}
-function get_post($id){return (object)['post_type'=>'event','post_status'=>'publish','post_title'=>'Evento sintetico'];}
+function get_post($id){return (object)['post_type'=>in_array((int)$id,[71,72],true)?MI_Event_Post_Type::GROUP_TYPE:'event','post_status'=>'publish','post_title'=>'Evento sintetico'];}
 function get_post_status($id){return 'publish';}
 function get_post_meta($id,$key,...$args){return $GLOBALS['meta'][$id][$key]??'';}
 function update_post_meta($id,$key,$value){$GLOBALS['meta'][$id][$key]=$value;return true;}
@@ -42,7 +42,7 @@ function wp_next_scheduled(...$args){return false;}
 $GLOBALS['scheduledEvents']=[];
 function wp_schedule_single_event(...$args){$GLOBALS['scheduledEvents'][]=$args;return true;}
 function wp_list_pluck($rows,$key){return array_column($rows,$key);}
-class MI_Event_Post_Type {const EVENT_TYPE='event';}
+class MI_Event_Post_Type {const EVENT_TYPE='event';const GROUP_TYPE='mi_activity';}
 class MI_REST_Controller {const NAMESPACE='modulo-iscrizioni/v1';}
 class MI_Field_Schema {static function validate_answers(...$args){return [];}static function relay_only_keys(...$args){return [];}static function normalize_phone($v){return $v;}}
 class MI_Management_Service {
