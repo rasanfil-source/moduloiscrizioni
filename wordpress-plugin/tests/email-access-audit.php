@@ -2,6 +2,7 @@
 define( 'ABSPATH', __DIR__ );
 class AuditResponse extends RuntimeException { public function __construct( public $data ) { parent::__construct( json_encode( $data ) ); } }
 function get_current_user_id() { return 7; }
+function get_user_by( $field, $id ) { return (object) array( 'ID' => $id, 'roles' => array() ); }
 function get_user_meta( ...$args ) { return $GLOBALS['suspended']; }
 function is_user_logged_in() { return true; }
 function is_ssl() { return true; }

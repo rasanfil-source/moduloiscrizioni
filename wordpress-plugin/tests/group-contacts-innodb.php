@@ -60,6 +60,7 @@ gc_check( 3 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$contact_table} WHE
 MI_Group_Contacts::record( 501, array( 'first_name' => 'Persona', 'last_name' => 'Aggiornata', 'email' => 'persona0@example.invalid', 'phone' => '+39 333 1234567' ), 'Secondo evento', gmdate( 'Y-m-d H:i:s' ) );
 gc_check( 3 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$contact_table} WHERE group_id=501" ), 'Repeated signup with the same email created a duplicate contact.' );
 
+$wpdb->db->close();
 $children = array();
 for ( $worker = 0; $worker < 3; $worker++ ) {
 	$pid = pcntl_fork();
@@ -71,9 +72,6 @@ for ( $worker = 0; $worker < 3; $worker++ ) {
 			$wpdb->prefix = $prefix;
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( $wpdb->last_error );
 			MI_Group_Contacts::record( 506, array( 'first_name' => 'Persona', 'last_name' => 'Unica', 'email' => 'unica@example.invalid', 'phone' => '+39 333 7654321' ), 'Evento concorrente', gmdate( 'Y-m-d H:i:s' ) );
-			$visible = $wpdb->get_results( "SELECT group_id,id,identity_hash,email FROM {$contact_table} WHERE email='unica@example.invalid' ORDER BY id", ARRAY_A );
-			$revision = $wpdb->get_var( "SELECT revision FROM {$group_table} WHERE group_id=506" );
-			fwrite( STDERR, 'Worker ' . $worker . ' sees revision=' . $revision . ' contacts=' . json_encode( $visible ) . "\n" );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( $wpdb->last_error );
 			exit( 0 );
 		} catch ( Throwable $error ) {
@@ -87,6 +85,9 @@ foreach ( $children as $pid ) {
 	pcntl_waitpid( $pid, $status );
 	gc_check( pcntl_wifexited( $status ) && 0 === pcntl_wexitstatus( $status ), 'Concurrent duplicate consent failed or deadlocked.' );
 }
+$wpdb = new DatabaseAdapter();
+$wpdb->db->select_db( 'mi_ledger_test' );
+$wpdb->prefix = $prefix;
 $duplicate_count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$contact_table} WHERE group_id=506" );
 if ( 1 !== $duplicate_count ) {
 	$duplicate_rows = $wpdb->get_results( "SELECT id,identity_hash,email,phone FROM {$contact_table} WHERE group_id=506 ORDER BY id", ARRAY_A );
