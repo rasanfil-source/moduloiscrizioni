@@ -80,11 +80,12 @@
 	waitlistChoice.addEventListener('change', () => { if (waitlistChoice.dataset.miErrorShown === '1') updateFieldError(waitlistChoice); });
 	function updateContactEmailRequirement() {
 	  if (!buyerEmail) return;
-	  const required=isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
+	  const required=Boolean(config.event.marketing_enabled) || isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
 	    const travel = travelForRow(row);return travel?.mode === 'NEED' || (travel?.mode === 'DRIVER' && Number(travel.seats) > 0);
 	  });
 	  buyerEmail.required=required;
-	  buyerEmail.setCustomValidity(required&&!buyerEmail.value.trim()?'Serve un indirizzo email per ricevere le comunicazioni relative alla lista d’attesa o ai passaggi auto.':'');
+	  const missingEmailMessage=config.event.marketing_enabled?'Per questo evento è necessario indicare l’email del referente; la scelta di ricevere informazioni future resta facoltativa.':'Serve un indirizzo email per ricevere le comunicazioni relative alla lista d’attesa o ai passaggi auto.';
+	  buyerEmail.setCustomValidity(required&&!buyerEmail.value.trim()?missingEmailMessage:'');
 	}
 	buyerEmail?.addEventListener('input',updateContactEmailRequirement);
 	if (config.event.special_requests_enabled) {

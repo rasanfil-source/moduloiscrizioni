@@ -418,6 +418,9 @@ final class MI_Registration_Service {
 		if ( is_wp_error( $buyer ) ) {
 			return $buyer;
 		}
+		if ( ! empty( $event['marketing_enabled'] ) && ! is_email( $buyer['email'] ) ) {
+			return new WP_Error( 'mi_marketing_email_required', 'Per questo evento è necessario indicare l’indirizzo email del referente. La scelta di ricevere informazioni future resta facoltativa.', array( 'status' => 400 ) );
+		}
 		if ( class_exists( 'MI_Travel' ) ) {
 			$participants = MI_Travel::validate_people( $event, $participants, $payload['participants'] ?? array(), $buyer['email'], $payload['travel_booking'] ?? null );
 			if ( is_wp_error( $participants ) ) return $participants;
