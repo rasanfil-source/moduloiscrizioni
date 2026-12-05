@@ -1007,7 +1007,7 @@ test('consenso futuro e approvazioni tecniche hanno il corretto livello di inter
 	const publicScript = await read('assets/public.js');
 	assert.match(eventType, /Vuoi essere avvisato delle future iniziative/);
 	assert.doesNotMatch(eventType, /name="mi_high_impact_approved"/);
-	assert.match(await read('includes/class-mi-shortcode.php'), /Vuoi essere avvisato delle future iniziative/);
+	assert.match(await read('includes/class-mi-shortcode.php'), /Desidero ricevere da .*event\['activity'\].*informazioni su eventi simili via email o cellulare/);
 	assert.doesNotMatch(publicScript, /marketingText|Vuoi essere avvisato delle future iniziative/);
 });
 

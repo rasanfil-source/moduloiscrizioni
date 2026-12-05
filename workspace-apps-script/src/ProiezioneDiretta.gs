@@ -53,6 +53,12 @@ function generaVistaDaProiezioneDiretta_(projection) {
   aggiungiColonneDomande_(colonne,evento,iscrizioni,attive,cache);
   applicaSchemaColonneEvento_(colonne,evento,iscrizioni,attive,pagamenti,cache);
   aggiungiColonneCronologiaEvento_(colonne,evento);
+  const scelte = new Map();
+  iscrizioni.forEach(row => {
+    const scelta = cache.object(row.snapshot_json).consents?.marketing?.group_choice;
+    if (scelta === 'YES' || scelta === 'UNSELECTED') scelte.set(String(row.codice_ordine), scelta === 'YES' ? 'Sì' : 'Non selezionato');
+  });
+  if (scelte.size) colonne.push({key:'group_choice',label:'Eventi simili (referente)',gruppo:'Prenotazione'});
   anteponiColonnaProgressiva_(colonne);
   const referentiImporti=referentiImportiOrdine_(attive);
   const righe=attive.map((persona,indice)=>{
@@ -62,6 +68,7 @@ function generaVistaDaProiezioneDiretta_(projection) {
     const personale={total:'totale_centesimi',paid:'versato_centesimi',balance:'saldo_centesimi'};
     const referente=referentiImporti.get(String(persona.codice_ordine))===persona;
     Object.keys(personale).forEach(key=>{const amount=persona[personale[key]];if(amount!==''&&amount!=null&&Number.isFinite(Number(amount)))valori[key]=Number(amount)/100;else if(!referente)valori[key]='';});
+    if(scelte.size) valori.group_choice = referente ? scelte.get(String(persona.codice_ordine)) || '' : '';
     if(!referente)['paid_cash','paid_transfer','paid_card'].forEach(key=>valori[key]='');
     return {codice_ordine:String(persona.codice_ordine),numero_partecipante:Number(persona.numero_partecipante),valori:valori,workspace_revision:String(iscrizione.workspace_revision||'')};
   });

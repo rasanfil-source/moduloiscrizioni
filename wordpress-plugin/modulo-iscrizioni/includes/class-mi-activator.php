@@ -3,7 +3,7 @@
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Activator {
-	const SCHEMA_REVISION = 12;
+	const SCHEMA_REVISION = 13;
 	public static function activate() {
 		self::upgrade_schema( true );
 		self::ensure_schedule();
@@ -119,6 +119,7 @@ final class MI_Activator {
 
 		if ( class_exists( 'MI_Travel' ) && ! MI_Travel::create_table() ) return false;
 		$charset = $wpdb->get_charset_collate();
+		if ( ! MI_Group_Contacts::install( $charset ) ) return false;
 		$registrations = $wpdb->prefix . 'mi_registrations';
 		$items = $wpdb->prefix . 'mi_registration_items';
 		$participants = $wpdb->prefix . 'mi_participants';

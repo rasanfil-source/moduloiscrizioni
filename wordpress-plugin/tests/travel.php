@@ -206,8 +206,24 @@ function dbDelta($sql){global $wpdb;if(false===$wpdb->query($sql))throw new Runt
 foreach($wpdb->get_col('SHOW TABLES')as$table)$wpdb->query("DROP TABLE `$table`");
 if(!is_dir(ABSPATH.'wp-admin/includes'))mkdir(ABSPATH.'wp-admin/includes',0777,true);
 file_put_contents(ABSPATH.'wp-admin/includes/upgrade.php',"<?php\n");
+require __DIR__.'/../modulo-iscrizioni/includes/class-mi-group-contacts.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-activator.php';
 (new ReflectionMethod(MI_Activator::class,'create_tables'))->invoke(null);
+$record_contact = static function($group,$email,$phone,$title) use ($wpdb) {
+ $wpdb->query('START TRANSACTION');
+ MI_Group_Contacts::record($group,['first_name'=>'Ada','last_name'=>'Test','email'=>$email,'phone'=>$phone],$title,'2026-12-05 10:00:00');
+ $wpdb->query('COMMIT');
+};
+$record_contact(71,'','','Ignorato');
+$record_contact(71,'','0039 333 1234567','Primo');
+$record_contact(71,' Ada@Example.invalid ','+393331234567','Secondo');
+$record_contact(71,'ada@example.invalid','','Terzo');
+$record_contact(72,'ada@example.invalid','','Altro gruppo');
+$contacts = MI_Group_Contacts::snapshot(71)['contacts'];
+check_travel(count($contacts)===1 && $contacts[0]['email']==='ada@example.invalid' && $contacts[0]['phone']==='+393331234567' && $contacts[0]['event_title']==='Terzo','Unione e aggiornamento contatti');
+check_travel(!MI_Group_Contacts::revoke(72,$contacts[0]['id']),'Revoca fuori gruppo');
+check_travel(MI_Group_Contacts::revoke(71,$contacts[0]['id']) && !MI_Group_Contacts::snapshot(71)['contacts'] && count(MI_Group_Contacts::snapshot(72)['contacts'])===1,'Revoca per gruppo');
+echo "PASS MariaDB consensi per gruppo, unione recapiti e revoca.\n";
 $event+=['capacity'=>50,'waitlist_enabled'=>true,'options'=>[],'participant_fields'=>[],'participant_extra_scope'=>'ALL','pricing_mode'=>'FIXED','fixed_price_cents'=>2000,'economic_mode'=>'FULL_PAYMENT','payment_methods'=>['CASH'],'deposit_percentage'=>30,'opens_at'=>'','closes_at'=>wp_date('Y-m-d\TH:i',time()+3*86400),'privacy_url'=>'https://example.invalid/privacy','privacy_policy_version'=>'test','privacy_consent_id'=>'test','ticket_types'=>[['code'=>'standard','name'=>'Partecipazione','price_cents'=>2000,'max_per_order'=>20,'capacity'=>0]]];
 $wpdb->insert('wp_mi_event_revisions',['event_id'=>42,'revision_number'=>1,'config_hash'=>str_repeat('a',64),'config_json'=>json_encode($event),'created_at'=>gmdate('Y-m-d H:i:s')]);
 $GLOBALS['meta'][42]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_travel'=>$event['travel'],'_mi_capacity'=>50,'_mi_waitlist_enabled'=>'1','_mi_event_starts_at'=>$start];

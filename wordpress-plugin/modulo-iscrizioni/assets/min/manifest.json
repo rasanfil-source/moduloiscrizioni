@@ -46,8 +46,8 @@
   },
   "portal-communications.js": {
     "file": "min/portal-communications.js",
-    "source": "314ae9c43cae08f216cc7d1f67c1a8d98864ce61944673a09e087a9dfaf1a52a",
-    "hash": "0373430804220a3c37a9ffa6b4119f38fdd7a747d7b8210e2f372de2d9b31296"
+    "source": "93a0caffdc0d42cc2c6cf437dbb6289b15caaafd0df6e1efe639b632737fc8f6",
+    "hash": "dd9dc5cb14d2ddfe86b77f85edc4f6030a8835f23b27984ebeb8b5c407bcb4bd"
   },
   "portal-management.css": {
     "file": "min/portal-management.css",

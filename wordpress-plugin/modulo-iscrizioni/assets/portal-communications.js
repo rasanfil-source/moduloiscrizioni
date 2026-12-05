@@ -21,7 +21,7 @@
         if (!response.ok || !result.success) throw new Error('Stato non disponibile');
         failures = 0;
         const s = result.data;
-        panel.textContent = 'Preparate: ' + s.prepared + '/' + s.total + ' prenotazioni. Accettate da Google: ' + s.sent + '. In attesa: ' + s.pending + '. Errori: ' + s.failed + '.' +
+        panel.textContent = 'Preparati: ' + s.prepared + '/' + s.total + ' destinatari. Accettate da Google: ' + s.sent + '. In attesa: ' + s.pending + '. Errori: ' + s.failed + '.' +
           (s.preview ? ' Solo anteprima: ' + s.preview + '.' : '') +
           (s.excluded ? ' Escluse senza recapito valido: ' + s.excluded + '.' : '') +
           (s.test_sent ? ' Invii di prova: ' + s.test_sent + '.' : '') +
@@ -51,18 +51,24 @@
   if (!select || !field || !help || !reset) return;
   const audience = form.querySelector('[name="future_only"]');
   const defaultAudienceLabel = audience?.options[0]?.textContent;
+  const groupAudience = audience?.querySelector('option[value="group"]');
   const subject = form.querySelector('[data-mi-communication-subject]');
   const subjectField = subject?.querySelector('input');
   const subjects = new Map([[select.value, subjectField?.value || '']]);
   let subjectType = select.value;
-  let optionalAudience = audience && !audience.disabled ? audience.value : '0';
+  let optionalAudience = audience && ['0', '1'].includes(audience.value) ? audience.value : '0';
   const syncAudience = () => {
     const invite = select.value === 'SIMILAR_EVENTS_INVITE';
     const drivers = select.value === 'TRAVEL_DRIVER_SUMMARY';
     if (audience) {
-      if (!audience.disabled) optionalAudience = audience.value;
-      audience.value = drivers ? '0' : (invite ? '1' : optionalAudience);
-      audience.disabled = invite || drivers;
+      if (!audience.disabled && ['0', '1'].includes(audience.value)) optionalAudience = audience.value;
+      const selectedGroup = invite && audience.value === 'group';
+      audience.value = drivers ? '0' : (invite ? (selectedGroup ? 'group' : '1') : optionalAudience);
+      audience.disabled = drivers;
+      if (groupAudience) {
+        groupAudience.hidden = !invite;
+        groupAudience.disabled = !invite;
+      }
       audience.options[0].textContent = drivers ? 'Solo chi offre posti in auto' : defaultAudienceLabel;
     }
     if (subjectField) {

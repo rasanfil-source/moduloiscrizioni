@@ -667,11 +667,12 @@ final class MI_Modello_Email {
 			$snapshot['status_url'] = '';
 		} elseif ( 'SIMILAR_EVENTS_INVITE' === $template_type ) {
 			$body = self::renderizza( trim( $message ) ?: self::default_communication_message( $template_type ), $values );
+			$revocation = 'Per revocare il consenso a ricevere informazioni su eventi simili di questo gruppo, rispondi a questo messaggio chiedendo la revoca.';
 			$snapshot['oggetto'] = 'Un nuovo appuntamento dopo ' . $event_title;
 			$snapshot['titolo'] = 'Invito eventi simili';
 			$snapshot['preheader'] = 'Un nuovo appuntamento in programma.';
-			$snapshot['html'] = self::formatta_comunicazione( $body );
-			$snapshot['testo'] = $body;
+			$snapshot['html'] = self::formatta_comunicazione( $body ) . '<p>' . esc_html( $revocation ) . '</p>';
+			$snapshot['testo'] = $body . "\n\n" . $revocation;
 			$snapshot['status_url'] = '';
 			$snapshot['evento']['url'] = '';
 		} elseif ( 'EVENT_CANCELLATION' === $template_type ) {

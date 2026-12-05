@@ -167,6 +167,10 @@ final class MI_Registration_Service {
 			if ( ! is_array( $revision_config ) ) {
 				return new WP_Error( 'mi_event_revision_unavailable', 'La revisione pubblicata non è disponibile. Riprova più tardi.', array( 'status' => 503 ) );
 			}
+			if ( ! empty( $revision_config['marketing_enabled'] ) && ! isset( $revision_config['activity_id'] ) ) {
+				$revision_config['activity_id'] = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
+				$revision_config['activity'] = get_the_title( $revision_config['activity_id'] );
+			}
 			$revision_config['revision'] = array( 'id' => (int) $revision['id'], 'number' => (int) $revision['revision_number'], 'hash' => (string) $revision['config_hash'] );
 			return $include_availability ? self::with_availability( $revision_config ) : $revision_config;
 		}
@@ -205,6 +209,7 @@ final class MI_Registration_Service {
 			'id'               => $event_id,
 			'title'            => get_the_title( $event_id ),
 			'description'      => mb_substr( wp_strip_all_tags( $event->post_content ), 0, 5000 ),
+			'activity_id'      => $activity_id,
 			'activity'         => $activity ? $activity->post_title : '',
 			'activity_logo'    => $activity ? ( get_the_post_thumbnail_url( $activity, 'medium' ) ?: $external_group_logo ) : '',
 			'activity_logo_alt'=> $activity_thumbnail_id ? (string) get_post_meta( $activity_thumbnail_id, '_wp_attachment_image_alt', true ) : '',
@@ -539,6 +544,10 @@ final class MI_Registration_Service {
 			$snapshot = self::build_order_snapshot( $event, $selection, $participants, $order_options, $buyer, $economic_summary, $status, $accepted_at, $marketing_accepted, $special_requests );
 			$snapshot['request_hash'] = self::registration_request_hash( $payload );
 			if ( 'WAITLISTED' === $status ) $snapshot['waitlist_accepted'] = true === ( $payload['waitlist_accepted'] ?? false );
+			if ( ! empty( $event['marketing_enabled'] ) ) {
+				$snapshot['consents']['marketing']['group_choice'] = $marketing_accepted ? 'YES' : 'UNSELECTED';
+				if ( $marketing_accepted ) MI_Group_Contacts::record( absint( $event['activity_id'] ?? get_post_meta( $event_id, '_mi_activity_id', true ) ), $buyer, $event['title'], $accepted_at );
+			}
 			$snapshot_json = wp_json_encode( $snapshot );
 			if ( false === $snapshot_json || strlen( $snapshot_json ) > 45000 ) {
 				throw new RuntimeException( 'Istantanea ordine non serializzabile.' );

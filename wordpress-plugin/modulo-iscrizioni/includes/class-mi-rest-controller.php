@@ -48,6 +48,7 @@ final class MI_REST_Controller {
 		if ( is_wp_error( $verified ) ) return $verified;
 		$action = strtoupper( sanitize_key( (string) ( $envelope['action'] ?? '' ) ) );
 		$payload = $verified;
+		if ( 'GET_GROUP_CONTACTS' === $action ) return MI_Group_Contacts::snapshot( absint( $payload['group_id'] ?? 0 ) );
 		if ( 'GET_EVENT_PROJECTION' === $action ) return self::event_projection_for_workspace( $payload );
 		if ( 'GET_EMAIL_MODE' === $action ) return array( 'ok' => true, 'mode' => MI_Spedizione_Email::modalita() );
 		if ( 'GET_EMAIL_RETENTION' === $action ) return MI_Spedizione_Email::retention_event_deadlines( $payload );
