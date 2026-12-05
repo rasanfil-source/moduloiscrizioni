@@ -110,7 +110,7 @@ final class MI_Portal {
 	}
 
 	public static function secure_cancellation_headers() {
-		if ( ( empty( $_GET['mi_cancel_participant'] ) || empty( $_GET['mi_cancel_token'] ) ) && empty( $_GET['mi_cancel_demo'] ) && empty( $_GET['mi_status'] ) && empty( $_GET['mi_waitlist_offer'] ) ) return;
+		if ( ( empty( $_GET['mi_cancel_participant'] ) || empty( $_GET['mi_cancel_token'] ) ) && empty( $_GET['mi_cancel_demo'] ) && empty( $_GET['mi_status'] ) && empty( $_GET['mi_waitlist_offer'] ) && empty( $_GET['mi_group_unsubscribe'] ) && empty( $_GET['mi_group_unsubscribe_result'] ) ) return;
 		header( 'Referrer-Policy: no-referrer' );
 		header( 'X-Robots-Tag: noindex, nofollow, noarchive', true );
 	}
@@ -128,7 +128,7 @@ final class MI_Portal {
 	}
 
 	private static function is_public_response_view() {
-		foreach ( array( 'mi_status', 'mi_waitlist_offer', 'mi_cancel_participant', 'mi_cancel_token', 'mi_cancel_result', 'mi_cancel_demo' ) as $flag ) {
+		foreach ( array( 'mi_status', 'mi_waitlist_offer', 'mi_cancel_participant', 'mi_cancel_token', 'mi_cancel_result', 'mi_cancel_demo', 'mi_group_unsubscribe', 'mi_group_unsubscribe_result' ) as $flag ) {
 			if ( ! empty( $_GET[ $flag ] ) ) return true;
 		}
 		return false;
@@ -184,6 +184,22 @@ final class MI_Portal {
 		if ( ! empty( $_GET['mi_cancel_demo'] ) ) return;
 		$action = sanitize_key( wp_unslash( $_POST['mi_portal_action'] ?? '' ) );
 		if ( 'accedi_portale' === $action ) return self::gestisci_accesso_portale();
+		if ( 'revoke_group_contact_consent' === $action ) {
+			$token = sanitize_text_field( wp_unslash( $_POST['revocation_token'] ?? '' ) );
+			$nonce = sanitize_text_field( wp_unslash( $_POST['mi_portal_nonce'] ?? '' ) );
+			$nonce_action = 'mi_group_contact_revocation_' . hash( 'sha256', $token );
+			$result_code = 'error';
+			if ( is_ssl() && preg_match( '/^[a-f0-9]{64}$/D', $token ) && wp_verify_nonce( $nonce, $nonce_action ) ) {
+				try {
+					$result = MI_Group_Contacts::revoke_by_token( $token );
+					$result_code = 'revoked' === $result['status'] ? ( ! empty( $result['sheet_synced'] ) ? 'revoked' : 'revoked_pending' ) : 'inactive';
+				} catch ( Throwable $error ) {
+					$result_code = 'error';
+				}
+			}
+			wp_safe_redirect( add_query_arg( array( 'mi_portal' => '1', 'mi_group_unsubscribe_result' => $result_code ), home_url( '/' ) ) );
+			exit;
+		}
 		if ( 'cancel_participant_public' === $action ) {
 			$participant_id = absint( $_POST['participant_id'] ?? 0 );
 			check_admin_referer( 'mi_cancel_participant_public_' . $participant_id, 'mi_portal_nonce' );
@@ -785,7 +801,7 @@ final class MI_Portal {
 			set_transient( 'mi_comm_' . get_current_user_id() . '_' . $token, $draft, 30 * MINUTE_IN_SECONDS );
 			$result = MI_Email_Jobs::enqueue( array(
 				'communication_id' => 'portal-test-' . get_current_user_id() . '-' . $token . '-' . hash( 'sha256', $test_request . '|' . strtolower( $test_recipient ) ),
-				'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'group_id' => 'group' === $recipient_source ? absint( get_post_meta( $event_id, '_mi_activity_id', true ) ) : 0, 'subject' => $subject,
+				'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'invite_from_event' => $invite && 'event' === $recipient_source, 'group_id' => $invite || 'group' === $recipient_source ? absint( get_post_meta( $event_id, '_mi_activity_id', true ) ) : 0, 'subject' => $subject,
 				'allow_operational' => false, 'test_only' => true, 'test_recipient' => $test_recipient,
 				'recipients' => array_slice( $sample_recipients, 0, 1 ),
 			) );
@@ -811,7 +827,7 @@ final class MI_Portal {
 		}
 		$result = MI_Email_Jobs::enqueue( array(
 			'communication_id' => 'portal-' . get_current_user_id() . '-' . $token,
-			'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'group_id' => 'group' === $recipient_source ? absint( get_post_meta( $event_id, '_mi_activity_id', true ) ) : 0, 'subject' => $subject,
+			'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'invite_from_event' => $invite && 'event' === $recipient_source, 'group_id' => $invite || 'group' === $recipient_source ? absint( get_post_meta( $event_id, '_mi_activity_id', true ) ) : 0, 'subject' => $subject,
 			'allow_operational' => true, 'recipients' => $recipients, 'start_at' => $start_at,
 		) );
 		if ( is_wp_error( $result ) ) return self::redirect_portal_result( $result->get_error_message(), true, 'communications' );
@@ -1052,6 +1068,10 @@ final class MI_Portal {
 		return add_query_arg( array( 'mi_cancel_participant' => absint( $participant_id ), 'mi_cancel_token' => (string) $token ), self::url() );
 	}
 
+	public static function group_contact_revocation_url( $token ) {
+		return add_query_arg( array( 'mi_portal' => '1', 'mi_group_unsubscribe' => (string) $token ), home_url( '/' ) );
+	}
+
 	public static function waitlist_offer_url( $registration_id, $token ) {
 		return add_query_arg( array( 'mi_waitlist_offer' => absint( $registration_id ), 'mi_waitlist_token' => (string) $token ), home_url( '/' ) );
 	}
@@ -1082,7 +1102,7 @@ final class MI_Portal {
 			}
 		}
 		if ( $protected && 'balance' === (string) $_GET['mi_status'] ) { MI_Public_Balance::render( $status_event ); exit; }
-		if ( empty( $_GET['mi_portal'] ) && empty( $_GET['mi_status'] ) && empty( $_GET['mi_waitlist_offer'] ) ) return;
+		if ( empty( $_GET['mi_portal'] ) && empty( $_GET['mi_status'] ) && empty( $_GET['mi_waitlist_offer'] ) && empty( $_GET['mi_group_unsubscribe'] ) && empty( $_GET['mi_group_unsubscribe_result'] ) ) return;
 		status_header( 200 );
 		nocache_headers();
 		$is_event_panel_request = ! empty( $_GET['mi_portal_event_panel'] ) && 'xmlhttprequest' === strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '' ) ) );
@@ -1104,7 +1124,7 @@ final class MI_Portal {
 			exit;
 		}
 		$asset_version = rawurlencode( MI_VERSION );
-		$page_title = ! empty( $_GET['mi_status'] ) ? 'Stato della prenotazione' : ( ! empty( $_GET['mi_waitlist_offer'] ) ? 'Posto disponibile' : ( ! empty( $_GET['mi_cancel_result'] ) ? 'Esito annullamento' : 'Segreteria eventi' ) );
+		$page_title = ! empty( $_GET['mi_group_unsubscribe'] ) || ! empty( $_GET['mi_group_unsubscribe_result'] ) ? 'Revoca informazioni eventi simili' : ( ! empty( $_GET['mi_status'] ) ? 'Stato della prenotazione' : ( ! empty( $_GET['mi_waitlist_offer'] ) ? 'Posto disponibile' : ( ! empty( $_GET['mi_cancel_result'] ) ? 'Esito annullamento' : 'Segreteria eventi' ) ) );
 		?><!doctype html>
 		<html <?php language_attributes(); ?>>
 		<head>
@@ -1340,6 +1360,8 @@ final class MI_Portal {
 
 	public static function render() {
 		if ( ! is_ssl() ) return '<div class="mi-portal-notice mi-portal-error"><strong>Connessione sicura necessaria.</strong><p>Il portale non può essere usato finché HTTPS non è configurato correttamente.</p></div>';
+		if ( ! empty( $_GET['mi_group_unsubscribe_result'] ) ) return self::group_contact_unsubscribe_result_view();
+		if ( ! empty( $_GET['mi_group_unsubscribe'] ) ) return self::group_contact_unsubscribe_view();
 		if ( ! empty( $_GET['mi_cancel_demo'] ) ) return self::cancellation_demo_view();
 		if ( ! empty( $_GET['mi_status'] ) ) return self::public_status_view();
 		if ( ! empty( $_GET['mi_waitlist_offer'] ) ) return self::waitlist_offer_view();
@@ -1372,6 +1394,28 @@ final class MI_Portal {
 			: 'Non è stato possibile annullare la partecipazione. Contatta la segreteria se hai bisogno di assistenza.';
 		$class = $success ? 'mi-portal-notice mi-portal-success' : 'mi-portal-notice mi-portal-error';
 		return '<main class="mi-portal"><section class="' . esc_attr( $class ) . '"><h1>' . esc_html( $title ) . '</h1><p>' . esc_html( $message ) . '</p></section></main>';
+	}
+
+	private static function group_contact_unsubscribe_view() {
+		$token = sanitize_text_field( wp_unslash( $_GET['mi_group_unsubscribe'] ?? '' ) );
+		$contact = MI_Group_Contacts::revocation_preview( $token );
+		if ( ! $contact ) return '<main class="mi-portal"><section class="mi-portal-notice mi-portal-error"><h1>Link non valido o già utilizzato</h1><p>Il consenso potrebbe essere già stato revocato. Se continui a ricevere messaggi, contatta il gruppo.</p></section></main>';
+		$nonce_action = 'mi_group_contact_revocation_' . hash( 'sha256', $token );
+		ob_start(); ?>
+		<main class="mi-portal mi-public-status"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Preferenze di comunicazione</span><h1>Vuoi revocare il consenso?</h1><p>Confermando, non riceverai più inviti a eventi simili del gruppo <strong><?php echo esc_html( $contact['title'] ?: 'selezionato' ); ?></strong>. La revoca non annulla eventuali iscrizioni agli eventi.</p><form method="post"><input type="hidden" name="mi_portal_action" value="revoke_group_contact_consent"><input type="hidden" name="revocation_token" value="<?php echo esc_attr( $token ); ?>"><?php wp_nonce_field( $nonce_action, 'mi_portal_nonce' ); ?><button class="mi-danger" type="submit">Conferma la revoca</button></form><p class="mi-portal-muted">Se hai aperto il link per errore, puoi semplicemente chiudere questa pagina.</p></section></main>
+		<?php return ob_get_clean();
+	}
+
+	private static function group_contact_unsubscribe_result_view() {
+		$result = sanitize_key( wp_unslash( $_GET['mi_group_unsubscribe_result'] ?? '' ) );
+		$messages = array(
+			'revoked' => array( 'success', 'Consenso revocato', 'La revoca è stata registrata per il gruppo e il foglio contatti è stato aggiornato. Non riceverai altri inviti a eventi simili da questo gruppo.' ),
+			'revoked_pending' => array( 'success', 'Consenso revocato', 'La revoca è registrata nel database. L’aggiornamento del foglio contatti è in attesa e verrà ritentato automaticamente.' ),
+			'inactive' => array( 'success', 'Nessun consenso attivo', 'Il link non è più attivo: il consenso risulta già revocato oppure il collegamento non è valido.' ),
+			'error' => array( 'error', 'Richiesta non completata', 'Non è stato possibile completare la revoca. Riprova dal collegamento ricevuto o contatta il gruppo.' ),
+		);
+		$message = $messages[ $result ] ?? $messages['error'];
+		return '<main class="mi-portal"><section class="mi-portal-notice mi-portal-' . esc_attr( $message[0] ) . '"><h1>' . esc_html( $message[1] ) . '</h1><p>' . esc_html( $message[2] ) . '</p></section></main>';
 	}
 
 	private static function public_status_view() {

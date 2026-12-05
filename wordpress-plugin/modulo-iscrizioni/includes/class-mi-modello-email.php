@@ -619,7 +619,7 @@ final class MI_Modello_Email {
 		return add_query_arg( array( 'mi_portal' => '1', 'mi_cancel_demo' => '1' ), home_url( '/' ) );
 	}
 
-	public static function crea_istantanea_operativa( $event_id, $values, $template_type, $message, $status_url, $participant_management = array(), $live_participant_links = false, $demo_participant_links = false ) {
+	public static function crea_istantanea_operativa( $event_id, $values, $template_type, $message, $status_url, $participant_management = array(), $live_participant_links = false, $demo_participant_links = false, $revocation_url = '' ) {
 		$snapshot = self::crea_istantanea( $event_id, $values );
 		// Le comunicazioni esplicite sono indipendenti dall'abilitazione della conferma automatica.
 		$snapshot['attivo'] = true;
@@ -667,12 +667,19 @@ final class MI_Modello_Email {
 			$snapshot['status_url'] = '';
 		} elseif ( 'SIMILAR_EVENTS_INVITE' === $template_type ) {
 			$body = self::renderizza( trim( $message ) ?: self::default_communication_message( $template_type ), $values );
-			$revocation = 'Per revocare il consenso a ricevere informazioni su eventi simili di questo gruppo, rispondi a questo messaggio chiedendo la revoca.';
+			$revocation_url = esc_url_raw( (string) $revocation_url );
+			$revocation = 'Revoca il consenso per ricevere informazioni su eventi simili di questo gruppo';
 			$snapshot['oggetto'] = 'Un nuovo appuntamento dopo ' . $event_title;
 			$snapshot['titolo'] = 'Invito eventi simili';
 			$snapshot['preheader'] = 'Un nuovo appuntamento in programma.';
-			$snapshot['html'] = self::formatta_comunicazione( $body ) . '<p>' . esc_html( $revocation ) . '</p>';
-			$snapshot['testo'] = $body . "\n\n" . $revocation;
+			if ( $revocation_url ) {
+				$snapshot['html'] = self::formatta_comunicazione( $body ) . '<p style="margin-top:24px;padding-top:16px;border-top:1px solid #d8dee8;"><a href="' . esc_url( $revocation_url ) . '">' . esc_html( $revocation ) . '</a></p>';
+				$snapshot['testo'] = $body . "\n\n" . $revocation . ': ' . $revocation_url;
+			} else {
+				$preview_note = 'Nell’invio operativo sarà presente un collegamento personale per revocare il consenso.';
+				$snapshot['html'] = self::formatta_comunicazione( $body ) . '<p>' . esc_html( $preview_note ) . '</p>';
+				$snapshot['testo'] = $body . "\n\n" . $preview_note;
+			}
 			$snapshot['status_url'] = '';
 			$snapshot['evento']['url'] = '';
 		} elseif ( 'EVENT_CANCELLATION' === $template_type ) {

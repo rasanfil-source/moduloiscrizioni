@@ -286,7 +286,7 @@ final class MI_Spedizione_Email {
 			if ( $previous ) return array( 'ok' => true, 'count' => 0, 'mode' => $effective_mode, 'outbox_id' => is_array( $previous ) ? absint( $previous['outbox_id'] ?? 0 ) : 0, 'origin_keys' => is_array( $previous ) ? ( $previous['origin_keys'] ?? array() ) : array(), 'message' => 'Questa comunicazione era già stata preparata.' );
 			$registrations_table = $wpdb->prefix . 'mi_registrations';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
-			if ( ! empty( $payload['group_contacts'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table );
+			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table );
 			$order_codes = array_keys( $recipient_state );
 			$placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
 			$query_args = array_merge( array( $event_id ), $order_codes );
@@ -390,25 +390,49 @@ final class MI_Spedizione_Email {
 		$group_id = absint( $payload['group_id'] ?? 0 );
 		$event_group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
 		if ( 'SIMILAR_EVENTS_INVITE' !== $template_type || ! $group_id || $group_id !== $event_group_id ) return new WP_Error( 'mi_group_contacts_scope', 'I contatti del gruppo possono ricevere soltanto inviti relativi al loro gruppo.' );
-		$contact_ids = array_values( array_unique( array_filter( array_map( static function ( $recipient ) { return absint( $recipient['group_contact_id'] ?? 0 ); }, $recipient_state ) ) ) );
-		if ( ! $contact_ids ) return array( 'ok' => true, 'count' => 0, 'excluded' => 0, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
-		$placeholders = implode( ',', array_fill( 0, count( $contact_ids ), '%d' ) );
 		$contacts_table = $wpdb->prefix . 'mi_group_contacts';
-		$contacts = $wpdb->get_results( $wpdb->prepare( "SELECT id,name,email FROM {$contacts_table} WHERE group_id=%d AND id IN ({$placeholders}) AND email<>'' ORDER BY id", array_merge( array( $group_id ), $contact_ids ) ), ARRAY_A );
-		if ( $wpdb->last_error || ! is_array( $contacts ) ) return new WP_Error( 'mi_group_contacts_read', 'Contatti del gruppo non disponibili. Nessuna comunicazione preparata.' );
+		$contact_ids = array();
+		$excluded = 0;
+		if ( ! empty( $payload['invite_from_event'] ) ) {
+			$order_codes = array_values( array_unique( array_filter( array_map( 'sanitize_text_field', array_keys( $recipient_state ) ) ) ) );
+			if ( ! $order_codes ) return array( 'ok' => true, 'count' => 0, 'excluded' => 0, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
+			$order_placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
+			$registrations_table = $wpdb->prefix . 'mi_registrations';
+			$matches = $wpdb->get_results( $wpdb->prepare( "SELECT c.id,r.order_code FROM {$contacts_table} c JOIN {$registrations_table} r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.email<>'' AND r.event_id=%d AND r.capacity_released_at IS NULL AND r.order_code IN ({$order_placeholders}) AND " . self::future_events_condition() . " ORDER BY c.id FOR UPDATE", array_merge( array( $group_id, $event_id ), $order_codes ) ), ARRAY_A );
+			if ( $wpdb->last_error || ! is_array( $matches ) ) return new WP_Error( 'mi_group_contacts_read', 'Contatti del gruppo non disponibili. Nessuna comunicazione preparata.' );
+			$matched_orders = array();
+			foreach ( $matches as $match ) {
+				$contact_ids[] = absint( $match['id'] );
+				$matched_orders[ $match['order_code'] ] = true;
+			}
+			$contact_ids = array_values( array_unique( array_filter( $contact_ids ) ) );
+			$excluded = max( 0, count( $order_codes ) - count( $matched_orders ) );
+		} else {
+			$contact_ids = array_values( array_unique( array_filter( array_map( static function ( $recipient ) { return absint( $recipient['group_contact_id'] ?? 0 ); }, $recipient_state ) ) ) );
+		}
+		if ( ! $contact_ids ) return array( 'ok' => true, 'count' => 0, 'excluded' => $excluded, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
+		$placeholders = implode( ',', array_fill( 0, count( $contact_ids ), '%d' ) );
 		$now = current_time( 'mysql', true );
 		$origin_keys = array();
 		$count = 0;
-		$excluded = count( $contact_ids ) - count( $contacts );
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
+			$contacts = $wpdb->get_results( $wpdb->prepare( "SELECT id,name,email FROM {$contacts_table} WHERE group_id=%d AND id IN ({$placeholders}) AND email<>'' ORDER BY id FOR UPDATE", array_merge( array( $group_id ), $contact_ids ) ), ARRAY_A );
+			if ( $wpdb->last_error || ! is_array( $contacts ) ) throw new RuntimeException( 'Contatti del gruppo non disponibili.' );
+			$excluded += count( $contact_ids ) - count( $contacts );
 			foreach ( $contacts as $contact ) {
 				if ( ! is_email( trim( (string) $contact['email'] ) ) ) { $excluded++; continue; }
 				$values = array(
 					'{{evento.titolo}}' => $event['title'],
 					'{{sottoscrittore.nome_completo}}' => $test_only ? 'Persona di prova' : $contact['name'],
 				);
-				$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, 'SIMILAR_EVENTS_INVITE', $message, '' );
+				$revocation_token = '';
+				$revocation_url = '';
+				if ( ! $test_only && 'OPERATIVO' === $effective_mode ) {
+					$revocation_token = MI_Group_Contacts::create_revocation_token( $group_id, (int) $contact['id'] );
+					$revocation_url = MI_Portal::group_contact_revocation_url( $revocation_token );
+				}
+				$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, 'SIMILAR_EVENTS_INVITE', $message, '', array(), false, false, $revocation_url );
 				if ( '' !== $subject ) $snapshot['oggetto'] = $subject;
 				$origin_key = hash( 'sha256', $communication_id . '|group-contact|' . (int) $contact['id'] );
 				$origin_keys[] = $origin_key;
@@ -432,6 +456,7 @@ final class MI_Spedizione_Email {
 				$inserted = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$outbox_table} (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (0,%s,%s,%s,%s,%s,%s)", $recipient, $type, $origin_key, $json, $status, $now ) );
 				if ( false === $inserted ) throw new RuntimeException( 'Coda email non salvata.' );
 				if ( $inserted ) $count++;
+				elseif ( $revocation_token ) MI_Group_Contacts::delete_revocation_token( $revocation_token );
 			}
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
 		} catch ( Throwable $error ) {

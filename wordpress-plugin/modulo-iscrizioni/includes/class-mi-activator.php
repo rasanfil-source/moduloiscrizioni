@@ -3,7 +3,7 @@
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Activator {
-	const SCHEMA_REVISION = 13;
+	const SCHEMA_REVISION = 14;
 	public static function activate() {
 		self::upgrade_schema( true );
 		self::ensure_schedule();
