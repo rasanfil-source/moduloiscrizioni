@@ -5,9 +5,9 @@ class MI_Travel {
     public static function config($event) { return ['enabled'=>true]; }
     public static function driver_registrations($event) {
         if (self::$eligible===null) throw new RuntimeException('Lettura temporaneamente non disponibile');
-        return self::$eligible ? [7=>[['participant_id'=>11]]] : [];
+        return self::$eligible ? [7=>[['participant_id'=>11,'buyer_email'=>'autista@example.invalid']]] : [];
     }
-    public static function booking_cards($snapshot,$event,$registration,$driversOnly=false) {
+    public static function booking_cards($snapshot,$event,$registration,$driversOnly=false,$demo=false,$includeLinks=true) {
         if (!$driversOnly || $registration!==7) throw new RuntimeException('Ambito del riepilogo non corretto');
         $snapshot['html'].='<p>Riepilogo aggiornato prima dell’invio</p>';
         $snapshot['testo'].="\nRiepilogo aggiornato prima dell’invio";
@@ -22,7 +22,7 @@ foreach([true,false,null] as $eligible){
     $wpdb->rows[1]['payload_json']=json_encode(['event_id'=>43,'email_preview'=>$intro,'driver_summary_intro'=>$intro]);
     MI_Spedizione_Email::spedisci_coda();
     if($eligible===true){
-        if($wpdb->rows[1]['status']!=='SENT'||!str_contains(MI_Workspace_Client::$messages[0]['html'],'aggiornato prima'))throw new RuntimeException('Riepilogo non aggiornato prima del trasporto');
+        if($wpdb->rows[1]['status']!=='SENT'||(MI_Workspace_Client::$messages[0]['destinatario']??'')!=='autista@example.invalid'||!str_contains(MI_Workspace_Client::$messages[0]['html']??'','aggiornato prima'))throw new RuntimeException('Destinatario o riepilogo non aggiornato prima del trasporto');
     }else{
         if(MI_Workspace_Client::$messages)throw new RuntimeException('Email consegnata dopo perdita idoneità o errore di lettura');
         if($wpdb->rows[1]['status']!==($eligible===null?'PENDING':'SUPERSEDED'))throw new RuntimeException('Esito della verifica destinatario non corretto');
