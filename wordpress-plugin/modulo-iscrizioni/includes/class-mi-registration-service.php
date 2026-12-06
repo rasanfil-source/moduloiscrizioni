@@ -6,6 +6,24 @@ require_once __DIR__ . '/class-mi-option-rules.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
 
 final class MI_Registration_Service {
+	/** Firma lato server l'istante di caricamento del modulo; il client non può dichiarare un'attesa inventata. */
+	public static function create_registration_start_token( $event_id ) {
+		$event_id = absint( $event_id );
+		$issued_at = time();
+		try { $nonce = bin2hex( random_bytes( 16 ) ); }
+		catch ( Throwable $error ) { $nonce = substr( hash( 'sha256', wp_generate_password( 64, false, false ) . '|' . microtime( true ) ), 0, 32 ); }
+		$message = $event_id . '|' . $issued_at . '|' . $nonce;
+		return $issued_at . '.' . $nonce . '.' . hash_hmac( 'sha256', 'mi_registration_start|' . $message, wp_salt( 'auth' ) );
+	}
+	private static function valid_registration_start_token( $token, $event_id ) {
+		if ( ! is_string( $token ) || ! preg_match( '/^([0-9]{10})\.([a-f0-9]{32})\.([a-f0-9]{64})$/D', $token, $match ) ) return false;
+		$issued_at = (int) $match[1];
+		$age = time() - $issued_at;
+		if ( $age < 2 || $age > DAY_IN_SECONDS ) return false;
+		$message = absint( $event_id ) . '|' . $issued_at . '|' . $match[2];
+		$expected = hash_hmac( 'sha256', 'mi_registration_start|' . $message, wp_salt( 'auth' ) );
+		return hash_equals( $expected, $match[3] );
+	}
 	/**
 	 * Calcola una scadenza UTC quando una posizione torna in attesa di pagamento.
 	 * La rettifica non crea una scadenza individuale se l'evento non ne aveva una
@@ -126,7 +144,11 @@ final class MI_Registration_Service {
 			$after = (int) ( $type['capacity'] ?? 0 );
 			if ( $before && ( ! $after || $after > $before ) ) $increased = true;
 		}
-		if ( $increased && ! wp_next_scheduled( 'mi_promote_available_places', array( $event_id ) ) ) wp_schedule_single_event( time(), 'mi_promote_available_places', array( $event_id ) );
+		if ( $increased ) {
+			delete_option( 'mi_promote_failures_' . $event_id );
+			delete_option( 'mi_promote_last_error_' . $event_id );
+			if ( ! wp_next_scheduled( 'mi_promote_available_places', array( $event_id ) ) ) wp_schedule_single_event( time(), 'mi_promote_available_places', array( $event_id ) );
+		}
 	}
 
 	private static function published_revision_row( $event_id ) {
@@ -178,7 +200,6 @@ final class MI_Registration_Service {
 				$marketing_consent_id = (string) get_post_meta( $event_id, '_mi_marketing_consent_id', true );
 				if ( '' === $marketing_consent_id ) {
 					$marketing_consent_id = 'marketing-' . absint( $event_id );
-					update_post_meta( $event_id, '_mi_marketing_consent_id', $marketing_consent_id );
 				}
 				$revision_config['marketing_consent_id'] = $marketing_consent_id;
 			}
@@ -211,7 +232,6 @@ final class MI_Registration_Service {
 		}
 		if ( $marketing_enabled && '' === $marketing_consent_id ) {
 			$marketing_consent_id = 'marketing-' . absint( $event_id );
-			update_post_meta( $event_id, '_mi_marketing_consent_id', $marketing_consent_id );
 		}
 		$field_configuration = MI_Field_Schema::event_configuration( $event_id );
 		$activity_thumbnail_id = $activity ? get_post_thumbnail_id( $activity ) : 0;
@@ -227,7 +247,7 @@ final class MI_Registration_Service {
 		$activity_secondary_color = $activity_secondary_color ?: '#337ab7';
 		$public_event = array(
 			'id'               => $event_id,
-			'title'            => get_the_title( $event_id ),
+			'title'            => wp_specialchars_decode( get_the_title( $event_id ), ENT_QUOTES ),
 			'description'      => mb_substr( wp_strip_all_tags( $event->post_content ), 0, 5000 ),
 			'activity_id'      => $activity_id,
 			'activity'         => $activity ? $activity->post_title : '',
@@ -416,9 +436,7 @@ final class MI_Registration_Service {
 		if ( ! $trusted_operator && ! empty( $payload['website'] ) ) {
 			return new WP_Error( 'mi_spam', 'Richiesta non valida.', array( 'status' => 400 ) );
 		}
-		$started_at = isset( $payload['started_at'] ) ? absint( $payload['started_at'] ) : 0;
-		$elapsed = isset( $payload['elapsed_seconds'] ) ? (int) $payload['elapsed_seconds'] : time() - $started_at;
-		if ( ! $trusted_operator && ( $elapsed < 2 || $elapsed > DAY_IN_SECONDS ) ) {
+		if ( ! $trusted_operator && ! self::valid_registration_start_token( $payload['form_start_token'] ?? '', $event_id ) ) {
 			return new WP_Error( 'mi_form_timing', 'Aggiorna la pagina e riprova.', array( 'status' => 400 ) );
 		}
 
@@ -446,7 +464,7 @@ final class MI_Registration_Service {
 			if ( is_wp_error( $participants ) ) return $participants;
 		}
 		$special_requests = ! empty( $event['special_requests_enabled'] ) ? sanitize_textarea_field( $payload['special_requests'] ?? '' ) : '';
-		if ( strlen( $special_requests ) > 2000 ) return new WP_Error( 'mi_special_requests_invalid', 'Le richieste particolari sono troppo lunghe.', array( 'status' => 400 ) );
+		if ( mb_strlen( $special_requests, 'UTF-8' ) > 2000 ) return new WP_Error( 'mi_special_requests_invalid', 'Le richieste particolari sono troppo lunghe.', array( 'status' => 400 ) );
 		if ( true !== ( $payload['privacy_accepted'] ?? false ) ) {
 			return new WP_Error( 'mi_privacy_required', 'È necessario accettare l’informativa privacy.', array( 'status' => 400 ) );
 		}
@@ -457,11 +475,6 @@ final class MI_Registration_Service {
 			return new WP_Error( 'mi_marketing_misconfigured', 'Le comunicazioni su future iniziative non sono configurate correttamente. Salva nuovamente l’evento oppure disattiva questa opzione.', array( 'status' => 409 ) );
 		}
 		$marketing_accepted = ! empty( $event['marketing_enabled'] ) && true === ( $payload['marketing_accepted'] ?? false );
-		if ( ! $allow_unpublished && ! $trusted_operator ) {
-			$rate_limit = self::consume_registration_rate_limit( $event_id, $buyer['email'] ?: $buyer['phone'] );
-			if ( is_wp_error( $rate_limit ) ) return $rate_limit;
-		}
-
 		$counters_table = $wpdb->prefix . 'mi_event_counters';
 		$ticket_counters_table = $wpdb->prefix . 'mi_ticket_counters';
 		$items_table = $wpdb->prefix . 'mi_registration_items';
@@ -475,8 +488,14 @@ final class MI_Registration_Service {
 			return new WP_Error( 'mi_total_limit', 'Il totale dell’iscrizione supera il limite di 1.000.000 €. Riduci le quantità o contatta la segreteria.', array( 'status' => 400 ) );
 		}
 
+		if ( ! empty( $event['waitlist_enabled'] ) ) {
+			try {
+				self::promote_available_places( $event_id, true );
+			} catch ( Throwable $error ) {
+				return new WP_Error( 'mi_waitlist_promotion_retry', 'La lista d’attesa è in aggiornamento. Riprova tra poco; la richiesta non è stata registrata.', array( 'status' => 503 ) );
+			}
+		}
 		try {
-			if ( ! empty( $event['waitlist_enabled'] ) ) self::promote_available_places( $event_id, false );
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $event_id );
 			if ( false === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$counters_table} (event_id, confirmed_count, waitlisted_count, updated_at) VALUES (%d, 0, 0, %s)", $event_id, $now ) ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
@@ -560,19 +579,32 @@ final class MI_Registration_Service {
 			$economic_summary = self::riepilogo_economico( $event, $selection['total_cents'] + $options_total, $status, count( $participants ), $quote_totals );
 			// Una caparra nulla non deve creare un'attesa di pagamento impossibile da soddisfare.
 			if ( 'PENDING_PAYMENT' === $status && (int) $economic_summary['initial_due_cents'] < 1 ) $status = 'CONFIRMED';
+			// Consuma il limite solo dopo aver verificato capienza e lista d'attesa:
+			// un conflitto di posti non deve impedire un successivo tentativo valido.
+			if ( ! $allow_unpublished && ! $trusted_operator ) {
+				$rate_limit = self::consume_registration_rate_limit( $event_id, $buyer['email'] ?: $buyer['phone'] );
+				if ( is_wp_error( $rate_limit ) ) { $wpdb->query( 'ROLLBACK' ); return $rate_limit; }
+			}
 			$order_code = self::generate_order_code( $event_id, $event['title'] );
 			$expires_at = self::registration_expiry( $event, $status, $now );
 			$revision = (array) ( $event['revision'] ?? array() );
 			$accepted_at = current_time( 'mysql', true );
+			$marketing_group_id = 0;
+			$marketing_reactivation_token = '';
 			$snapshot = self::build_order_snapshot( $event, $selection, $participants, $order_options, $buyer, $economic_summary, $status, $accepted_at, $marketing_accepted, $special_requests );
 			$snapshot['request_hash'] = self::registration_request_hash( $payload );
 			if ( 'WAITLISTED' === $status ) $snapshot['waitlist_accepted'] = true === ( $payload['waitlist_accepted'] ?? false );
 			if ( ! empty( $event['marketing_enabled'] ) ) {
 				$snapshot['consents']['marketing']['group_choice'] = $marketing_accepted ? 'YES' : 'UNSELECTED';
-				if ( $marketing_accepted ) MI_Group_Contacts::record( absint( $event['activity_id'] ) ?: absint( get_post_meta( $event_id, '_mi_activity_id', true ) ), $buyer, $event['title'], $accepted_at );
+				if ( $marketing_accepted ) {
+					$consent_text = MI_Group_Contacts::consent_text( $event['activity'] ?? '' );
+					$snapshot['consents']['marketing']['text'] = $consent_text;
+					$snapshot['consents']['marketing']['text_sha256'] = hash( 'sha256', $consent_text );
+				}
+				if ( $marketing_accepted ) $marketing_group_id = absint( $event['activity_id'] ) ?: absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
 			}
 			$snapshot_json = wp_json_encode( $snapshot );
-			if ( false === $snapshot_json || strlen( $snapshot_json ) > 45000 ) {
+			if ( false === $snapshot_json ) {
 				throw new RuntimeException( 'Istantanea ordine non serializzabile.' );
 			}
 
@@ -621,6 +653,11 @@ final class MI_Registration_Service {
 				throw new RuntimeException( 'Registrazione non salvata.' );
 			}
 			$registration_id = (int) $wpdb->insert_id;
+			if ( $marketing_accepted ) {
+				MI_Group_Contacts::enqueue_registration( $marketing_group_id, $registration_id, $event['title'], $accepted_at );
+				try { $marketing_reactivation_token = MI_Group_Contacts::reactivation_token_for_registration( $marketing_group_id, $registration_id, $buyer ); }
+				catch ( Throwable $error ) { error_log( 'MI_GROUP_CONTACT_REACTIVATION_TOKEN_FAILED' ); }
+			}
 			foreach ( $selection['items'] as $item ) {
 				if ( false === $wpdb->insert( $items_table, array( 'registration_id' => $registration_id, 'ticket_type_code' => $item['code'], 'ticket_type_name' => $item['name'], 'quantity' => $item['quantity'], 'unit_price_cents' => $item['unit_price_cents'] ), array( '%d', '%s', '%s', '%d', '%d' ) ) ) {
 					throw new RuntimeException( 'Quota non salvata.' );
@@ -654,6 +691,20 @@ final class MI_Registration_Service {
 					throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
 				}
 			}
+			if ( class_exists( 'MI_Travel' ) && ! empty( $event['travel']['enabled'] ) && 'WAITLISTED' !== $status ) {
+				// Riconcilia anche le nuove righe di viaggio prima di comporre conferme e notifiche.
+				// Così un nuovo conducente o passeggero riceve un solo riepilogo aggiornato.
+				MI_Travel::maintain_locked( $event_id, 0, 0, false, $registration_id );
+				$current_registration = $wpdb->get_row( $wpdb->prepare( "SELECT status,economic_mode,total_cents,initial_due_cents,balance_cents,payment_methods_json,expires_at FROM {$registrations_table} WHERE id=%d FOR UPDATE", $registration_id ), ARRAY_A );
+				if ( ! $current_registration || $wpdb->last_error ) throw new RuntimeException( 'Stato aggiornato della prenotazione non disponibile.' );
+				$status = $current_registration['status'];
+				$expires_at = $current_registration['expires_at'];
+				$economic_summary = self::riepilogo_salvato( $current_registration );
+				$snapshot['status'] = $status;
+				$snapshot['economic_summary'] = $economic_summary;
+				$snapshot_json = wp_json_encode( $snapshot );
+				if ( false === $snapshot_json || false === $wpdb->update( $registrations_table, array( 'snapshot_json' => $snapshot_json ), array( 'id' => $registration_id ), array( '%s' ), array( '%d' ) ) ) throw new RuntimeException( 'Istantanea aggiornata non salvata.' );
+			}
 			if ( ! self::append_registration_event( $registration_id, 'CREATED', '', $status, sanitize_key( $audit_actor ), array( 'expires_at' => $expires_at ) ) ) {
 				throw new RuntimeException( 'Evento di audit non salvato.' );
 			}
@@ -663,6 +714,7 @@ final class MI_Registration_Service {
 			$email_snapshot = 'WAITLISTED' === $status
 				? MI_Modello_Email::crea_istantanea_lista_attesa( $event_id, $email_values )
 				: MI_Modello_Email::crea_istantanea( $event_id, $email_values );
+			if ( $marketing_reactivation_token ) $email_snapshot = MI_Group_Contacts::add_reactivation_link( $email_snapshot, $marketing_reactivation_token );
 			if ( in_array( $status, array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $economic_summary['mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && (int) $economic_summary['total_cents'] > 0 ) {
 				$email_snapshot['status_url'] = MI_Portal::status_url( $registration_id, $order_code, $buyer['email'] );
 			}
@@ -686,15 +738,19 @@ final class MI_Registration_Service {
 				throw new RuntimeException( 'Notifica alla segreteria non salvata.' );
 			}
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
+			if ( $marketing_accepted ) {
+				try { MI_Group_Contacts::process_pending( $registration_id, 1 ); }
+				catch ( Throwable $error ) { error_log( 'MI_GROUP_CONTACT_QUEUE_DEFERRED' ); }
+			}
 			if ( class_exists( 'MI_Web_Push' ) ) {
 				try { MI_Web_Push::schedule_registration( $registration_id, $event_id ); } catch ( Throwable $ignored ) {}
 			}
 			if ( MI_Spedizione_Email::email_da_spedire( $email_status ) || MI_Spedizione_Email::email_da_spedire( $secretariat_status ) ) {
 				self::schedule_email_safely();
 			}
-			// Il cron riprende l'abbinamento: un errore successivo al commit non annulla l'iscrizione.
+			// Le assegnazioni sono già riconciliate nella transazione; qui avvia solo la coda persistente.
 			if ( ! empty( $event['travel']['enabled'] ) ) {
-				try { MI_Travel::maintain( $event_id ); } catch ( Throwable $error ) { error_log( 'MI_TRAVEL_POST_COMMIT_RETRY' ); }
+				try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $ignored ) { error_log( 'MI_TRAVEL_EMAIL_SCHEDULE_FAILED' ); }
 			}
 			$workspace_status = self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
 			return array( 'order_code' => $order_code, 'status' => $status, 'workspace_status' => $workspace_status, 'economic_summary' => $economic_summary, 'replayed' => false );
@@ -719,8 +775,12 @@ final class MI_Registration_Service {
 		if ( is_string( $trusted ) ) $trusted = preg_split( '/[,\s]+/', $trusted, -1, PREG_SPLIT_NO_EMPTY );
 		$trusted = array_values( array_filter( (array) $trusted, 'is_string' ) );
 		if ( ! self::ip_in_cidrs( $remote, $trusted ) ) return $remote;
+		$cloudflare_cidrs = defined( 'MI_CLOUDFLARE_PROXY_CIDRS' ) ? MI_CLOUDFLARE_PROXY_CIDRS : array();
+		$cloudflare_cidrs = apply_filters( 'mi_cloudflare_proxy_cidrs', $cloudflare_cidrs );
+		if ( is_string( $cloudflare_cidrs ) ) $cloudflare_cidrs = preg_split( '/[,\s]+/', $cloudflare_cidrs, -1, PREG_SPLIT_NO_EMPTY );
+		$cloudflare_cidrs = array_values( array_filter( (array) $cloudflare_cidrs, 'is_string' ) );
 		$cloudflare_ip = trim( (string) ( $_SERVER['HTTP_CF_CONNECTING_IP'] ?? '' ) );
-		if ( filter_var( $cloudflare_ip, FILTER_VALIDATE_IP ) ) return $cloudflare_ip;
+		if ( filter_var( $cloudflare_ip, FILTER_VALIDATE_IP ) && self::ip_in_cidrs( $remote, $cloudflare_cidrs ) ) return $cloudflare_ip;
 		$forwarded = array();
 		foreach ( explode( ',', (string) ( $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '' ) ) as $candidate ) {
 			$candidate = trim( $candidate );
@@ -1012,21 +1072,35 @@ final class MI_Registration_Service {
 		global $wpdb;
 		$registrations = $wpdb->prefix . 'mi_registrations';
 		$now = current_time( 'mysql', true );
+		$cursor = absint( get_option( 'mi_payment_expiry_cursor', 0 ) );
 		// La riconciliazione migliora la coerenza con Workspace, ma un endpoint GAS
 		// temporaneamente non aggiornato non deve sospendere le scadenze WordPress.
 		// I pagamenti autorevoli sono locali: Google non interviene nelle scadenze.
-		$ids = $wpdb->get_col(
-			$wpdb->prepare(
+		$ids = $wpdb->get_col( $wpdb->prepare(
+			"SELECT id FROM {$registrations}
+			 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s AND id > %d
+			 ORDER BY id LIMIT 50",
+			$now,
+			$cursor
+		) );
+		if ( $wpdb->last_error ) return;
+		if ( count( $ids ) < 50 ) {
+			$wrapped = $wpdb->get_col( $wpdb->prepare(
 				"SELECT id FROM {$registrations}
-				 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s
-				 ORDER BY id LIMIT 50",
-				$now
-			)
-		);
+				 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s AND id <= %d
+				 ORDER BY id LIMIT %d",
+				$now,
+				$cursor,
+				50 - count( $ids )
+			) );
+			if ( $wpdb->last_error ) return;
+			$ids = array_merge( (array) $ids, (array) $wrapped );
+		}
 		foreach ( $ids as $registration_id ) {
 			try { self::transition_registration_status( (int) $registration_id, 'EXPIRED', 'SYSTEM_CRON' ); }
 			finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( MI_Event_Deletion::registration_event( $registration_id ) ); }
 		}
+		update_option( 'mi_payment_expiry_cursor', count( $ids ) === 50 ? (int) end( $ids ) : 0, false );
 	}
 
 	/** Restituisce i movimenti del registro MySQL senza importazioni da Google. */
@@ -1071,7 +1145,7 @@ final class MI_Registration_Service {
 		catch ( Throwable $error ) { return new WP_Error( 'mi_status_unavailable', 'Saldo momentaneamente non disponibile. Riprova più tardi.' ); }
 		$individual = MI_Payment_People::summary( $coverage['position'] );
 		$paid = $individual['totals_known'] ? $individual['paid'] : (int) $coverage['paid'];
-		$total = $individual['totals_known'] ? $individual['total'] : max( 0, (int) $registration['total_cents'] );
+		$total = $individual['quotes_known'] ? $individual['quoted_total'] : max( 0, (int) $registration['total_cents'] );
 		$balance = $individual['totals_known'] ? $individual['balance'] : max( 0, $total - $paid );
 		$deposit_due = $individual['deposit_due'];
 		$deposit_missing = $individual['deposit_missing'];
@@ -1134,6 +1208,8 @@ final class MI_Registration_Service {
 		global $wpdb;
 		$registration_id = (int) $row['id'];
 		$snapshot = MI_Modello_Email::crea_istantanea_annullamento_iscrizione_iscritto( (int) $row['event_id'], trim( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ), $row['order_code'] );
+		$travel_note = class_exists( 'MI_Travel' ) && ! empty( MI_Travel::config( (int) $row['event_id'] )['enabled'] ) ? 'Eventuali richieste, proposte e assegnazioni di passaggi collegate alla prenotazione sono state aggiornate insieme all’annullamento. I posti liberati possono essere riassegnati.' : '';
+		if ( $travel_note ) { $snapshot['html'] .= '<p>' . esc_html( $travel_note ) . '</p>'; $snapshot['testo'] .= "\n\n" . $travel_note; }
 		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
 		$payload = wp_json_encode( array( 'event_title' => get_the_title( (int) $row['event_id'] ), 'order_code' => $row['order_code'], 'status' => 'CANCELLED', 'email_preview' => $snapshot ) );
 		if ( is_email( $row['buyer_email'] ) ) {
@@ -1141,6 +1217,7 @@ final class MI_Registration_Service {
 		}
 		$recipient = MI_Spedizione_Email::destinatario_evento( (int) $row['event_id'] );
 		$internal = MI_Modello_Email::crea_istantanea_istituzionale( (int) $row['event_id'], 'Iscrizione annullata — ' . get_the_title( (int) $row['event_id'] ), 'Una prenotazione è stata annullata.', '<p>È stata annullata la prenotazione a nome di <strong>' . esc_html( trim( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ) ) . '</strong>.</p>', 'È stata annullata la prenotazione a nome di ' . trim( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ) . '.' );
+		if ( $travel_note ) { $internal['html'] .= '<p>' . esc_html( $travel_note ) . '</p>'; $internal['testo'] .= "\n\n" . $travel_note; }
 		$internal_status = MI_Spedizione_Email::stato_nuova_email( $internal );
 		$internal_payload = wp_json_encode( array( 'event_title' => get_the_title( (int) $row['event_id'] ), 'order_code' => $row['order_code'], 'status' => 'CANCELLED', 'email_preview' => $internal ) );
 		if ( false === $internal_payload || false === $wpdb->insert( $wpdb->prefix . 'mi_email_outbox', array( 'registration_id' => $registration_id, 'recipient' => $recipient, 'template_type' => 'REGISTRATION_CANCELLATION_ORGANIZER', 'payload_json' => $internal_payload, 'status' => $internal_status, 'created_at' => current_time( 'mysql', true ) ), array( '%d', '%s', '%s', '%s', '%s', '%s' ) ) ) throw new RuntimeException( 'Notifica agli organizzatori non salvata.' );
@@ -1187,7 +1264,6 @@ final class MI_Registration_Service {
 	}
 
 	public static function cancel_participant( $participant_id, $actor_label = 'ADMIN' ) {
-		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::participant_event( $participant_id ) ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		$participants = $wpdb->prefix . 'mi_participants';
 		$registrations = $wpdb->prefix . 'mi_registrations';
@@ -1195,16 +1271,22 @@ final class MI_Registration_Service {
 		$ticket_counters = $wpdb->prefix . 'mi_ticket_counters';
 		$outbox = $wpdb->prefix . 'mi_email_outbox';
 		$participant_id = absint( $participant_id );
+		$event_id_for_lock = (int) $wpdb->get_var( $wpdb->prepare( "SELECT r.event_id FROM {$participants} p JOIN {$registrations} r ON r.id=p.registration_id WHERE p.id=%d", $participant_id ) );
+		if ( $wpdb->last_error || ! $participant_id || ! $event_id_for_lock ) return new WP_Error( 'mi_participant_cancel_failed', 'Non è stato possibile individuare l’evento della partecipazione.' );
+		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id_for_lock ); if ( is_wp_error( $lease ) ) return $lease; }
 		$secretariat_email_status = '';
 		$participant_email_status = '';
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
+			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $event_id_for_lock );
 			$participant = $wpdb->get_row( $wpdb->prepare( "SELECT id,registration_id,ticket_type_code,first_name,last_name,status,extra_json FROM {$participants} WHERE id=%d FOR UPDATE", $participant_id ), ARRAY_A );
 			if ( ! $participant ) throw new RuntimeException( 'Partecipante non trovato.' );
 			if ( 'CANCELLED' === $participant['status'] ) { if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' ); return 'CANCELLED'; }
 			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id=%d FOR UPDATE", $participant['registration_id'] ), ARRAY_A );
-			if ( ! $registration || ! in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) || $registration['capacity_released_at'] ) throw new RuntimeException( 'Partecipazione non annullabile.' );
+			if ( ! $registration || (int) $registration['event_id'] !== $event_id_for_lock || ! in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) || $registration['capacity_released_at'] ) throw new RuntimeException( 'Partecipazione non annullabile.' );
 			$event_id = (int) $registration['event_id'];
+			$payment_coverage_before = null;
+			if ( in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $payment_coverage_before = self::payment_coverage( $registration );
 			$expired_after_start = false;
 			if ( in_array( $actor_label, array( 'TRAVEL_DEADLINE', 'TRAVEL_LINK' ), true ) ) {
 				$start = MI_Travel::local_timestamp( (string) get_post_meta( $event_id, '_mi_event_starts_at', true ) );
@@ -1241,7 +1323,7 @@ final class MI_Registration_Service {
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET {$counter_field}=GREATEST(0,{$counter_field}-1),updated_at=%s WHERE event_id=%d", $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET {$counter_field}=GREATEST(0,{$counter_field}-1),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $now, $event_id, $participant['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore quota non aggiornato.' );
 			$actor_label = substr( sanitize_text_field( $actor_label ), 0, 120 );
-			$participant_updated = $wpdb->query( $wpdb->prepare( "UPDATE {$participants} SET status='CANCELLED',cancelled_at=%s,cancellation_actor=%s,cancellation_token_hash=NULL WHERE id=%d AND status='ACTIVE'", $now, $actor_label, $participant_id ) );
+			$participant_updated = $wpdb->query( $wpdb->prepare( "UPDATE {$participants} SET status='CANCELLED',deposit_due_cents=0,cancelled_at=%s,cancellation_actor=%s,cancellation_token_hash=NULL WHERE id=%d AND status='ACTIVE'", $now, $actor_label, $participant_id ) );
 			if ( 1 !== $participant_updated ) throw new RuntimeException( 'Partecipante non aggiornato.' );
 			$token_table = $wpdb->prefix . 'mi_cancellation_tokens';
 			if ( false === $wpdb->delete( $token_table, array( 'participant_id' => $participant_id ), array( '%d' ) ) ) throw new RuntimeException( 'Collegamenti di annullamento non aggiornati.' );
@@ -1251,6 +1333,8 @@ final class MI_Registration_Service {
 			// nello storico dei partecipanti e nella replica Workspace.
 			$registration_update = array( 'total_qty' => $remaining, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'participant_cancelled' );
 			$formats = array( '%d', '%s', '%s' );
+			$removed_quote_cents = 0;
+			$financial_review_required = false;
 			if ( 0 === $remaining ) {
 				$registration_update['status'] = 'CANCELLED';
 				$registration_update['capacity_released_at'] = $now;
@@ -1258,10 +1342,43 @@ final class MI_Registration_Service {
 				$registration_update['waitlist_offer_expires_at'] = null;
 				$registration_update['expires_at'] = null;
 				$formats = array_merge( $formats, array( '%s', '%s', '%s', '%s', '%s' ) );
-			} elseif ( in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
-				$coverage = self::payment_coverage( $registration );
+			} elseif ( in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && is_array( $payment_coverage_before ) ) {
+				$position_before = $payment_coverage_before['position'] ?? array();
+				$people_before = (array) ( $position_before['people'] ?? array() );
+				$cancelled_quote = null;
+				$new_total = 0;
+				$new_initial_due = 0;
+				$active_deposits = 0;
+				foreach ( $people_before as $person_position ) {
+					if ( (int) ( $person_position['id'] ?? 0 ) === $participant_id ) { $cancelled_quote = $person_position; continue; }
+					if ( ! empty( $person_position['active'] ) ) {
+						$new_total += max( 0, (int) ( $person_position['total'] ?? 0 ) );
+						$active_deposits += max( 0, (int) ( $person_position['deposit'] ?? 0 ) );
+					}
+				}
+			if ( ! empty( $position_before['quotes_known'] ) && is_array( $cancelled_quote ) ) {
+				$removed_quote_cents = max( 0, (int) $cancelled_quote['total'] );
+				$adjustments = json_decode( (string) ( $registration['quote_adjustments_json'] ?? '{}' ), true );
+				if ( ! is_array( $adjustments ) ) $adjustments = array();
+				$adjustments[$participant_id] = (int) ( $adjustments[$participant_id] ?? 0 ) - $removed_quote_cents;
+				$adjustments_json = wp_json_encode( $adjustments );
+				if ( false === $adjustments_json ) throw new RuntimeException( 'Rettifica quote non codificabile.' );
+				$new_initial_due = 'FULL_PAYMENT' === $registration['economic_mode'] ? $new_total : max( 0, (int) $registration['initial_due_cents'] - max( 0, (int) ( $cancelled_quote['deposit'] ?? 0 ) ) );
+				if ( 'DEPOSIT_BALANCE' === $registration['economic_mode'] && ! empty( $position_before['deposits_known'] ) ) $new_initial_due = $active_deposits;
+				if ( ! in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) ) $new_initial_due = 0;
+				$new_initial_due = min( $new_total, $new_initial_due );
+				$registration_update['total_cents'] = $new_total;
+				$registration_update['initial_due_cents'] = $new_initial_due;
+				$registration_update['balance_cents'] = max( 0, $new_total - $new_initial_due );
+				$registration_update['quote_adjustments_json'] = $adjustments_json;
+				$formats = array_merge( $formats, array( '%d', '%d', '%d', '%s' ) );
+				$financial_review_required = ( 'DEPOSIT_BALANCE' === $registration['economic_mode'] && empty( $position_before['deposits_known'] ) ) || empty( $position_before['payments_known'] );
+				if ( $financial_review_required ) $registration_update['workspace_last_error'] = 'payment_expiry_review_required';
+			}
+			if ( in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
+				$coverage = self::payment_coverage( array_merge( $registration, $registration_update ) );
 				$position = $coverage['position'] ?? array();
-				$known = ! empty( $position['quotes_known'] ) && ! empty( $position['payments_known'] );
+				$known = ! $financial_review_required && ! empty( $position['quotes_known'] ) && ! empty( $position['payments_known'] );
 				if ( 'DEPOSIT_BALANCE' === ( $registration['economic_mode'] ?? '' ) ) $known = $known && ! empty( $position['deposits_known'] );
 				if ( ! $known ) {
 					$registration_update['status'] = 'PENDING_PAYMENT';
@@ -1278,14 +1395,14 @@ final class MI_Registration_Service {
 			if ( false === $wpdb->update( $registrations, $registration_update, array( 'id' => $registration['id'] ), $formats, array( '%d' ) ) ) throw new RuntimeException( 'Prenotazione non aggiornata.' );
 			self::mark_workspace_changed_locked( (int) $registration['id'] );
 			$new_registration_status = $registration_update['status'] ?? $registration['status'];
-			if ( ! self::append_registration_event( (int) $registration['id'], 'PARTICIPANT_CANCELLED', $status_before_cancellation, $new_registration_status, $actor_label, array( 'participant_id' => $participant_id, 'remaining_participants' => $remaining, 'seat_driver' => $seat_driver ), $cancellation_id ) ) throw new RuntimeException( 'Audit non aggiornato.' );
+			if ( ! self::append_registration_event( (int) $registration['id'], 'PARTICIPANT_CANCELLED', $status_before_cancellation, $new_registration_status, $actor_label, array( 'participant_id' => $participant_id, 'remaining_participants' => $remaining, 'removed_quote_cents' => $removed_quote_cents, 'total_cents' => $registration_update['total_cents'] ?? (int) $registration['total_cents'], 'financial_review_required' => $financial_review_required, 'seat_driver' => $seat_driver ), $cancellation_id ) ) throw new RuntimeException( 'Audit non aggiornato.' );
 			{
 				$secretariat_recipient = MI_Spedizione_Email::destinatario_evento( $event_id );
 				$assigned_ride = false;
 				$driver_name = '';
 				$lost_passengers = array();
 				if ( class_exists( 'MI_Travel' ) ) {
-					$ride = $wpdb->get_row( $wpdb->prepare( "SELECT d.first_name,d.last_name FROM {$wpdb->prefix}mi_travel t LEFT JOIN {$participants} d ON d.id=t.driver_id WHERE t.participant_id=%d AND t.mode='NEED' AND t.state='ASSIGNED' FOR UPDATE", $participant_id ), ARRAY_A );
+					$ride = $wpdb->get_row( $wpdb->prepare( "SELECT d.id driver_id,d.first_name,d.last_name FROM {$wpdb->prefix}mi_travel t LEFT JOIN {$participants} d ON d.id=t.driver_id WHERE t.participant_id=%d AND t.mode='NEED' AND t.state='ASSIGNED' FOR UPDATE", $participant_id ), ARRAY_A );
 					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passaggio non disponibile.' );
 					$assigned_ride = (bool) $ride;
 					$driver_name = trim( ( $ride['first_name'] ?? '' ) . ' ' . ( $ride['last_name'] ?? '' ) );
@@ -1295,6 +1412,7 @@ final class MI_Registration_Service {
 					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passeggeri non disponibile.' );
 					if ( $expired_after_start ) MI_Travel::close_elapsed_decision_locked( $travel );
 					else MI_Travel::maintain_locked( $event_id, 0, 0, false, 0, $participant_id );
+					if ( $driver_name && ! $expired_after_start && MI_Travel::available_seats_locked( $event_id, absint( $ride['driver_id'] ?? 0 ) ) < 1 ) $driver_name = '';
 					if ( $passenger_ids ) {
 						$ids = implode( ',', array_map( 'intval', $passenger_ids ) );
 						$lost_passengers = $wpdb->get_results( $wpdb->prepare( "SELECT t.participant_id,p.first_name,p.last_name,t.state,t.decision_deadline_at FROM {$wpdb->prefix}mi_travel t JOIN {$participants} p ON p.id=t.participant_id WHERE t.participant_id IN ({$ids}) AND p.status='ACTIVE' AND (t.driver_id IS NULL OR t.driver_id<>%d) ORDER BY t.participant_id", $participant_id ), ARRAY_A );
@@ -1305,7 +1423,8 @@ final class MI_Registration_Service {
 						if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica delle nuove assegnazioni non disponibile.' );
 					}
 				}
-				$secretariat_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria( $event_id, trim( $participant['first_name'] . ' ' . $participant['last_name'] ), $registration['order_code'], $actor_label, $driver_name, $lost_passengers, $travel ?? array() );
+			$payment_expected = (int) ( $registration_update['total_cents'] ?? $registration['total_cents'] ?? 0 ) > 0 && in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
+			$secretariat_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria( $event_id, trim( $participant['first_name'] . ' ' . $participant['last_name'] ), $registration['order_code'], $actor_label, $driver_name, $lost_passengers, $travel ?? array(), $payment_expected );
 				$secretariat_email_status = MI_Spedizione_Email::stato_nuova_email( $secretariat_snapshot );
 				$secretariat_payload = wp_json_encode( array( 'event_title' => get_the_title( $event_id ), 'order_code' => $registration['order_code'], 'status' => 'CANCELLED', 'participant_id' => $participant_id, 'cancellation_actor' => $actor_label, 'email_preview' => $secretariat_snapshot ) );
 				if ( false === $secretariat_payload || false === $wpdb->insert( $outbox, array( 'registration_id' => $registration['id'], 'recipient' => $secretariat_recipient, 'template_type' => 'PARTICIPANT_CANCEL_SECRETARIAT', 'payload_json' => $secretariat_payload, 'status' => $secretariat_email_status, 'created_at' => $now ), array( '%d', '%s', '%s', '%s', '%s', '%s' ) ) ) throw new RuntimeException( 'Notifica di annullamento alla segreteria non salvata.' );
@@ -1329,17 +1448,9 @@ final class MI_Registration_Service {
 				$name = trim( $participant['first_name'] . ' ' . $participant['last_name'] );
 				$addressee = 'personal' === $role ? $name : trim( ( $registration['buyer_first_name'] ?? '' ) . ' ' . ( $registration['buyer_last_name'] ?? '' ) );
 				$seat_url = 'reference' === $role && $seat_driver ? add_query_arg( 'mi_cancellation_seat', $cancellation_id, MI_Travel::url( $seat_driver ) ) : '';
-				$participant_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $name, $actor_label, $other_participants, $addressee, in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ), $assigned_ride, $seat_url, $participant['first_name'], $travel ?? array() );
+				$participant_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $name, $actor_label, $other_participants, $addressee, $payment_expected, $assigned_ride, $seat_url, $participant['first_name'], $travel ?? array() );
 				if ( $lost_passengers ) {
-					$effects = array();
-					foreach ( $lost_passengers as $person ) {
-						$name = trim( $person['first_name'] . ' ' . $person['last_name'] );
-						if ( 'COMPANION' === $person['previous'] ) $effects[] = $name . ' risulta ora in viaggio autonomo.';
-						elseif ( 'OFFERED' === $person['state'] ) $effects[] = 'Per ' . $name . ' è disponibile una nuova proposta.';
-						elseif ( 'WAITING' === $person['state'] && empty( $person['decision_deadline_at'] ) ) $effects[] = $name . ' attende un altro passaggio.';
-						else $effects[] = 'Il precedente passaggio di ' . $name . ' non è più disponibile.';
-					}
-					$note = implode( ' ', $effects );
+					$note = 'Le assegnazioni di viaggio sono state aggiornate. Eventuali comunicazioni saranno inviate direttamente alle persone interessate.';
 					$participant_snapshot['html'] = ( $participant_snapshot['html'] ?? '' ) . '<p>' . esc_html( $note ) . '</p>';
 					$participant_snapshot['testo'] = ( $participant_snapshot['testo'] ?? '' ) . "\n\n" . $note;
 				}
@@ -1360,21 +1471,24 @@ final class MI_Registration_Service {
 	}
 
 	private static function transition_registration_status( $registration_id, $target_status, $actor_label, $promote_waitlist = true, $notify = false ) {
-		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $registration_id ) ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		$registrations = $wpdb->prefix . 'mi_registrations';
 		$items_table = $wpdb->prefix . 'mi_registration_items';
 		$participants = $wpdb->prefix . 'mi_participants';
 		$counters = $wpdb->prefix . 'mi_event_counters';
 		$ticket_counters = $wpdb->prefix . 'mi_ticket_counters';
+		$event_id_for_lock = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$registrations} WHERE id=%d", $registration_id ) );
+		if ( $wpdb->last_error || ! $event_id_for_lock ) return new WP_Error( 'mi_status_transition_failed', 'Impossibile individuare l’evento dell’iscrizione.' );
+		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id_for_lock ); if ( is_wp_error( $lease ) ) return $lease; }
 		$target_status = strtoupper( sanitize_key( $target_status ) );
 		if ( ! in_array( $target_status, array( 'CANCELLED', 'EXPIRED' ), true ) ) {
 			return new WP_Error( 'mi_status_invalid', 'Stato non valido.' );
 		}
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
+			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $event_id_for_lock );
 			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id = %d FOR UPDATE", $registration_id ), ARRAY_A );
-			if ( ! $registration ) {
+			if ( ! $registration || (int) $registration['event_id'] !== $event_id_for_lock ) {
 				throw new RuntimeException( 'Iscrizione non trovata.' );
 			}
 			if ( in_array( $registration['status'], array( 'CANCELLED', 'EXPIRED' ), true ) ) {
@@ -1440,8 +1554,7 @@ final class MI_Registration_Service {
 			foreach ( $items as $item ) {
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET {$counter_field} = GREATEST(0, {$counter_field} - %d), updated_at = %s WHERE event_id = %d AND ticket_type_code = %s", $item['quantity'], $now, $event_id, $item['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore quota non aggiornato.' );
 			}
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$participants} SET cancellation_token_hash=NULL WHERE registration_id=%d AND cancellation_token_hash IS NOT NULL", $registration_id ) )
-				|| false === $wpdb->query( $wpdb->prepare( "DELETE t FROM {$wpdb->prefix}mi_cancellation_tokens t JOIN {$participants} p ON p.id=t.participant_id WHERE p.registration_id=%d", $registration_id ) ) ) throw new RuntimeException( 'Collegamenti di cancellazione non revocati.' );
+			self::close_registration_participants_locked( $registration_id, $target_status, $actor_label, $now );
 			$updated = $wpdb->update( $registrations, array( 'status' => $target_status, 'total_qty' => 0, 'capacity_released_at' => $now, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'status_changed' ), array( 'id' => $registration_id ), array( '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s' ), array( '%d' ) );
 			if ( false === $updated || ! self::append_registration_event( $registration_id, $target_status, $registration['status'], $target_status, $actor_label ) ) {
 				throw new RuntimeException( 'Stato non aggiornato.' );
@@ -1462,6 +1575,18 @@ final class MI_Registration_Service {
 			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( 'mi_status_transition_failed', 'Impossibile aggiornare lo stato dell’iscrizione.' );
 		}
+	}
+
+	/** Chiude le persone ancora attive e invalida tutti i relativi collegamenti di cancellazione. */
+	private static function close_registration_participants_locked( $registration_id, $target_status, $actor_label = 'SYSTEM', $now = '' ) {
+		global $wpdb;
+		if ( ! in_array( $target_status, array( 'CANCELLED', 'EXPIRED' ), true ) ) throw new InvalidArgumentException( 'Stato partecipante non valido.' );
+		$participants = $wpdb->prefix . 'mi_participants';
+		$now = $now ?: current_time( 'mysql', true );
+		$actor_label = substr( sanitize_text_field( (string) $actor_label ), 0, 120 );
+		$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$participants} SET status=%s,cancellation_token_hash=NULL,cancelled_at=IF(%s='CANCELLED',%s,cancelled_at),cancellation_actor=IF(%s='CANCELLED',%s,cancellation_actor) WHERE registration_id=%d AND status='ACTIVE'", $target_status, $target_status, $now, $target_status, $actor_label, $registration_id ) );
+		if ( false === $changed
+			|| false === $wpdb->query( $wpdb->prepare( "DELETE t FROM {$wpdb->prefix}mi_cancellation_tokens t JOIN {$participants} p ON p.id=t.participant_id WHERE p.registration_id=%d", $registration_id ) ) ) throw new RuntimeException( 'Partecipanti o collegamenti di cancellazione non aggiornati.' );
 	}
 
 	/** Scade soltanto le persone con pagamento individuale attribuibile; in caso contrario sospende la scadenza per verifica. Va chiamata con la transazione e il lock della prenotazione già aperti. */
@@ -1519,6 +1644,7 @@ final class MI_Registration_Service {
 		foreach ( array_keys( $unpaid ) as $participant_id ) {
 			$changed = $wpdb->update( $participants_table, array( 'status' => 'EXPIRED', 'deposit_due_cents' => 0, 'cancellation_token_hash' => null ), array( 'id' => $participant_id, 'registration_id' => $registration_id, 'status' => 'ACTIVE' ), array( '%s', '%d', '%s' ), array( '%d', '%d', '%s' ) );
 			if ( 1 !== $changed ) throw new RuntimeException( 'Partecipante non scaduto.' );
+			if ( false === $wpdb->delete( $wpdb->prefix . 'mi_cancellation_tokens', array( 'participant_id' => (int) $participant_id ), array( '%d' ) ) ) throw new RuntimeException( 'Collegamento di cancellazione non revocato.' );
 		}
 
 		$adjustments = json_decode( (string) ( $registration['quote_adjustments_json'] ?? '{}' ), true );
@@ -1573,6 +1699,7 @@ final class MI_Registration_Service {
 		}
 		$subject = 'Scadenza del pagamento — ' . get_the_title( $event_id );
 		$message = 'Prenotazione ' . $registration['order_code'] . '. Il termine per completare il pagamento è trascorso. Il posto è stato liberato per ' . implode( ', ', $lines ) . '.';
+		if ( class_exists( 'MI_Travel' ) && ! empty( MI_Travel::config( $event_id )['enabled'] ) ) $message .= ' Le richieste, le proposte e le assegnazioni di passaggio collegate alla prenotazione sono state aggiornate; gli eventuali posti liberati possono essere riassegnati.';
 		$destinations = array( 'PAYMENT_EXPIRY_BUYER' => $registration['buyer_email'], 'PAYMENT_EXPIRY_OFFICE' => MI_Spedizione_Email::destinatario_evento( $event_id ) );
 		foreach ( $destinations as $type => $recipient ) {
 			if ( ! is_email( $recipient ) ) continue;
@@ -1587,11 +1714,12 @@ final class MI_Registration_Service {
 		$registration_id = absint( $registration_id );
 		$token = (string) $token;
 		if ( ! $registration_id || ! preg_match( '/^[a-f0-9]{64}$/', $token ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido.' );
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,status,buyer_first_name,buyer_last_name,waitlist_partial_type,waitlist_offer_token_hash,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,status,economic_mode,buyer_first_name,buyer_last_name,waitlist_partial_type,waitlist_offer_token_hash,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ), ARRAY_A );
 		if ( ! $row || empty( $row['waitlist_offer_token_hash'] ) || ! hash_equals( (string) $row['waitlist_offer_token_hash'], hash( 'sha256', $token ) ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido o non più utilizzabile.' );
 		if ( 'WAITLIST_OFFERED' !== $row['status'] ) return new WP_Error( 'mi_waitlist_offer_closed', 'Questa proposta è già stata conclusa.' );
 		$expires = strtotime( (string) $row['waitlist_offer_expires_at'] . ' UTC' );
 		$common_deadline_timestamp = self::common_payment_deadline_timestamp( array( 'payment_deadline_at' => get_post_meta( (int) $row['event_id'], '_mi_payment_deadline_at', true ) ) );
+		if ( false === $common_deadline_timestamp && ! in_array( $row['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $common_deadline_timestamp = null;
 		if ( false === $common_deadline_timestamp ) return new WP_Error( 'mi_waitlist_offer_invalid_deadline', 'La scadenza comune dell’evento non è valida.' );
 		if ( null !== $common_deadline_timestamp ) $expires = $expires ? min( $expires, $common_deadline_timestamp ) : $common_deadline_timestamp;
 		$start = self::event_start_timestamp( $row['event_id'] );
@@ -1629,7 +1757,12 @@ final class MI_Registration_Service {
 			$expires_at = ! empty( $row['waitlist_offer_expires_at'] ) ? strtotime( $row['waitlist_offer_expires_at'] . ' UTC' ) : false;
 			$event_id = (int) $row['event_id'];
 			$common_deadline_timestamp = self::common_payment_deadline_timestamp( array( 'payment_deadline_at' => get_post_meta( $event_id, '_mi_payment_deadline_at', true ) ) );
-			if ( false === $common_deadline_timestamp || ( null !== $common_deadline_timestamp && $common_deadline_timestamp <= time() ) ) $system_expiry = true;
+			if ( false === $common_deadline_timestamp && ! in_array( $row['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $common_deadline_timestamp = null;
+			if ( false === $common_deadline_timestamp ) {
+				$wpdb->query( 'ROLLBACK' );
+				return new WP_Error( 'mi_waitlist_invalid_deadline', 'La scadenza comune dell’evento non è valida. Contatta l’organizzazione.' );
+			}
+			if ( null !== $common_deadline_timestamp && $common_deadline_timestamp <= time() ) $system_expiry = true;
 			if ( null !== $common_deadline_timestamp && false !== $common_deadline_timestamp ) $expires_at = $expires_at ? min( $expires_at, $common_deadline_timestamp ) : $common_deadline_timestamp;
 			$start = self::event_start_timestamp( $event_id );
 			if ( $start ) $expires_at = min( $start, $expires_at );
@@ -1662,7 +1795,8 @@ final class MI_Registration_Service {
 					if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=confirmed_count-%d,waitlisted_count=waitlisted_count+%d,updated_at=%s WHERE event_id=%d AND ticket_type_code=%s AND confirmed_count>=%d AND waitlisted_count>=%d", $reserved, $delta, $now, $event_id, $item['ticket_type_code'], $reserved, max( 0, -$delta ) ) ) ) throw new RuntimeException( 'Tipologia della proposta non aggiornata.' );
 				}
 				$target = $keep_group ? 'WAITLISTED' : ( 'EXPIRE' === $decision ? 'EXPIRED' : 'CANCELLED' );
-				$changes = array( 'status' => $target, 'waitlist_together' => (int) $keep_group, 'waitlist_partial_type' => null, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'capacity_released_at' => $keep_group ? null : $now );
+				if ( ! $keep_group ) self::close_registration_participants_locked( $registration_id, $target, $system_expiry ? 'SYSTEM_CRON' : 'PUBLIC_LINK', $now );
+				$changes = array( 'status' => $target, 'total_qty' => $keep_group ? $active_qty : 0, 'waitlist_together' => (int) $keep_group, 'waitlist_partial_type' => null, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'capacity_released_at' => $keep_group ? null : $now );
 				if ( 1 !== $wpdb->update( $registrations, $changes, array( 'id' => $registration_id, 'status' => 'WAITLIST_OFFERED' ) ) ) throw new RuntimeException( 'Scelta della coppia non salvata.' );
 				if ( ! self::append_registration_event( $registration_id, 'WAITLIST_' . $decision, 'WAITLIST_OFFERED', $target, $system_expiry ? 'SYSTEM_CRON' : 'PUBLIC_LINK' ) ) throw new RuntimeException( 'Scelta non registrata nello storico.' );
 				self::mark_workspace_changed_locked( $registration_id );
@@ -1697,10 +1831,18 @@ final class MI_Registration_Service {
 				$payment_deadline = self::registration_expiry( $event, $target, $now );
 				if ( 'PENDING_PAYMENT' === $target && ( ! $payment_deadline || strtotime( $payment_deadline . ' UTC' ) <= time() ) ) {
 					$hours = min( 168, max( 1, absint( $event['waitlist_offer_hours'] ?? 48 ) ) );
-					$payment_deadline = gmdate( 'Y-m-d H:i:s', time() + $hours * HOUR_IN_SECONDS );
+					$fallback_deadline = time() + $hours * HOUR_IN_SECONDS;
+					if ( null !== $common_deadline_timestamp ) $fallback_deadline = min( $fallback_deadline, $common_deadline_timestamp );
+					if ( $start ) $fallback_deadline = min( $fallback_deadline, $start );
+					if ( $fallback_deadline <= time() ) {
+						$wpdb->query( 'ROLLBACK' );
+						return new WP_Error( 'mi_waitlist_deadline_expired', 'Il termine per completare il pagamento è trascorso. La proposta non è stata accettata.' );
+					}
+					$payment_deadline = gmdate( 'Y-m-d H:i:s', $fallback_deadline );
 				}
 				$updated = $wpdb->update( $registrations, array( 'status' => $target, 'total_cents' => $active_total, 'quote_adjustments_json' => wp_json_encode( $adjustments ), 'initial_due_cents' => $economic['initial_due_cents'], 'balance_cents' => $economic['balance_cents'], 'expires_at' => $payment_deadline, 'payment_deadline_at' => $payment_deadline, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'waitlist_offer_accepted' ), array( 'id' => $registration_id, 'status' => 'WAITLIST_OFFERED' ), array( '%s', '%d', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s' ), array( '%d', '%s' ) );
 				if ( 1 !== $updated || ! self::append_registration_event( $registration_id, 'WAITLIST_ACCEPTED', 'WAITLIST_OFFERED', $target, 'PUBLIC_LINK', array( 'payment_deadline_at' => $payment_deadline ) ) ) throw new RuntimeException( 'Accettazione non salvata.' );
+				if ( $waiting_parent ) self::refresh_split_registration_snapshot_locked( $registration_id, $target, $economic );
 				if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::auto_assign_rooms_locked( $registration_id );
 				self::mark_workspace_changed_locked( $registration_id );
 				$event['payment_deadline_at'] = $payment_deadline ? wp_date( 'Y-m-d\TH:i', strtotime( $payment_deadline . ' UTC' ), wp_timezone() ) : '';
@@ -1714,7 +1856,8 @@ final class MI_Registration_Service {
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d", $active_qty, $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
 				foreach ( $items as $item ) if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $item['quantity'], $now, $event_id, $item['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
 				$target = 'DECLINE' === $decision ? 'CANCELLED' : 'EXPIRED';
-				$closed = $wpdb->update( $registrations, array( 'status' => $target, 'capacity_released_at' => $now, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'waitlist_offer_closed' ), array( 'id' => $registration_id, 'status' => 'WAITLIST_OFFERED' ), array( '%s', '%s', '%s', '%s', '%s', '%s', '%s' ), array( '%d', '%s' ) );
+				self::close_registration_participants_locked( $registration_id, $target, $system_expiry ? 'SYSTEM_CRON' : 'PUBLIC_LINK', $now );
+				$closed = $wpdb->update( $registrations, array( 'status' => $target, 'total_qty' => 0, 'capacity_released_at' => $now, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'waitlist_offer_closed' ), array( 'id' => $registration_id, 'status' => 'WAITLIST_OFFERED' ), array( '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s' ), array( '%d', '%s' ) );
 				if ( 1 !== $closed || ! self::append_registration_event( $registration_id, 'DECLINE' === $decision ? 'WAITLIST_DECLINED' : 'WAITLIST_OFFER_EXPIRED', 'WAITLIST_OFFERED', $target, $system_expiry ? 'SYSTEM_CRON' : 'PUBLIC_LINK' ) ) throw new RuntimeException( 'Chiusura proposta non salvata.' );
 				self::mark_workspace_changed_locked( $registration_id );
 				$promoted = self::promote_waitlisted_locked( $event_id, $now );
@@ -1788,7 +1931,8 @@ final class MI_Registration_Service {
 		$child_ticket['registration_id'] = $child['id'];
 		if ( false === $wpdb->insert( $items_table, $child_ticket ) ) throw new RuntimeException( 'Quota individuale non creata.' );
 		$changed = (int) $ticket['quantity'] === 1 ? $wpdb->delete( $items_table, array( 'id' => $ticket['id'] ) ) : $wpdb->update( $items_table, array( 'quantity' => (int) $ticket['quantity'] - 1 ), array( 'id' => $ticket['id'] ) );
-		if ( 1 !== $changed || 1 !== $wpdb->update( $participants, array( 'registration_id' => $child['id'] ), array( 'id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Partecipazione individuale non trasferita.' );
+		if ( 1 !== $changed || 1 !== $wpdb->update( $participants, array( 'registration_id' => $child['id'], 'ticket_index' => 1 ), array( 'id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Partecipazione individuale non trasferita.' );
+		if ( 1 !== $wpdb->update( $participants, array( 'ticket_index' => 1 ), array( 'id' => $remaining_id, 'registration_id' => $parent_id, 'status' => 'ACTIVE' ) ) ) throw new RuntimeException( 'Indice partecipante residuo non aggiornato.' );
 		if ( false === $wpdb->update( $wpdb->prefix . 'mi_travel', array( 'registration_id' => $child['id'] ), array( 'participant_id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Passaggio non aggiornato.' );
 		// Le quote degli annullati restano sul documento originario. Redistribuisce il
 		// costo comune tra le righe rimaste e compensa le differenze con rettifiche.
@@ -1801,16 +1945,59 @@ final class MI_Registration_Service {
 			$id = (int) $person['id'];
 			$parent_adjustments[$id] = (int) ( $adjustments[$id] ?? 0 ) + (int) ( $shares[$id] ?? 0 ) - (int) ( $parent_shares[$id] ?? 0 );
 		}
+		$parent_active_qty = count( array_filter( $parent_people, static function ( $person ) { return 'ACTIVE' === ( $person['status'] ?? '' ); } ) );
 		$parent = array(
-			'status' => 'WAITLISTED', 'total_qty' => (int) $row['total_qty'] - 1, 'total_cents' => array_sum( array_diff_key( $totals, array( $participant_id => true ) ) ),
+			'status' => 'WAITLISTED', 'total_qty' => $parent_active_qty, 'total_cents' => array_sum( array_diff_key( $totals, array( $participant_id => true ) ) ),
 			'initial_due_cents' => 0, 'balance_cents' => 0, 'waitlist_partial_type' => null, 'waitlist_offer_token_hash' => null,
 			'waitlist_offer_expires_at' => null, 'expires_at' => null, 'common_allocations_json' => wp_json_encode( $parent_shares ),
 			'quote_adjustments_json' => wp_json_encode( $parent_adjustments ),
 		);
 		if ( 1 !== $wpdb->update( $registrations, $parent, array( 'id' => $parent_id, 'status' => 'WAITLIST_OFFERED' ) ) ) throw new RuntimeException( 'Posizione in lista non conservata.' );
+		self::refresh_split_registration_snapshot_locked( $parent_id, 'WAITLISTED' );
 		if ( ! self::append_registration_event( $parent_id, 'WAITLIST_SPLIT', 'WAITLIST_OFFERED', 'WAITLISTED', 'PUBLIC_LINK', array( 'participant_id' => $participant_id, 'accepted_registration_id' => $child['id'] ) ) ) throw new RuntimeException( 'Separazione non registrata.' );
 		self::mark_workspace_changed_locked( $parent_id );
 		return $child;
+	}
+
+	/** Ricostruisce l'istantanea autorevole dopo che una proposta ha separato una coppia. */
+	private static function refresh_split_registration_snapshot_locked( $registration_id, $status = null, $economic = null ) {
+		global $wpdb;
+		$registrations = $wpdb->prefix . 'mi_registrations';
+		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id=%d FOR UPDATE", absint( $registration_id ) ), ARRAY_A );
+		if ( ! $registration || $wpdb->last_error ) throw new RuntimeException( 'Prenotazione separata non disponibile.' );
+		$original = json_decode( (string) $registration['snapshot_json'], true );
+		if ( ! is_array( $original ) || ! is_array( $original['event'] ?? null ) ) throw new RuntimeException( 'Istantanea della prenotazione separata non valida.' );
+		$people = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code,ticket_index,first_name,last_name,extra_json,options_json FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $registration_id ), ARRAY_A );
+		$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code,ticket_type_name,quantity,unit_price_cents FROM {$wpdb->prefix}mi_registration_items WHERE registration_id=%d ORDER BY id FOR UPDATE", $registration_id ), ARRAY_A );
+		if ( $wpdb->last_error || ! is_array( $people ) || ! is_array( $items ) || ! $people || ! $items ) throw new RuntimeException( 'Partecipanti o quote della prenotazione separata non disponibili.' );
+		$participant_snapshot = array_map( static function ( $person ) {
+			$fields = json_decode( (string) $person['extra_json'], true );
+			$options = json_decode( (string) $person['options_json'], true );
+			return array( 'ticket_type_code' => $person['ticket_type_code'], 'ticket_index' => (int) $person['ticket_index'], 'first_name' => $person['first_name'], 'last_name' => $person['last_name'], 'fields' => is_array( $fields ) ? $fields : array(), 'options' => is_array( $options ) ? $options : array() );
+		}, $people );
+		$selection_items = array_map( static function ( $item ) {
+			return array( 'code' => $item['ticket_type_code'], 'name' => $item['ticket_type_name'], 'quantity' => (int) $item['quantity'], 'unit_price_cents' => (int) $item['unit_price_cents'] );
+		}, $items );
+		$quantity = array_sum( array_column( $selection_items, 'quantity' ) );
+		if ( $quantity !== count( $participant_snapshot ) ) throw new RuntimeException( 'Quantità e partecipanti della prenotazione separata non coincidono.' );
+		$totals = MI_Payment_People::quote_totals( $registration, $people, $items );
+		$total_cents = array_sum( $totals );
+		$status = $status ?: $registration['status'];
+		$event = $original['event'];
+		$economic = is_array( $economic ) ? $economic : self::riepilogo_economico( $event, $total_cents, $status, $quantity, array_values( $totals ) );
+		$buyer = array( 'first_name' => $registration['buyer_first_name'], 'last_name' => $registration['buyer_last_name'], 'email' => $registration['buyer_email'], 'phone' => $registration['buyer_phone'] );
+		$privacy = (array) ( $original['consents']['privacy'] ?? array() );
+		$marketing = (array) ( $original['consents']['marketing'] ?? array() );
+		$accepted_at = $registration['privacy_accepted_at'] ?: ( $privacy['accepted_at'] ?? $registration['created_at'] );
+		$marketing_accepted = ! empty( $registration['marketing_accepted_at'] ) || ! empty( $marketing['accepted'] );
+		$snapshot = self::build_order_snapshot( $event, array( 'items' => $selection_items, 'quantity' => $quantity ), $participant_snapshot, json_decode( (string) $registration['order_options_json'], true ) ?: array(), $buyer, $economic, $status, $accepted_at, $marketing_accepted, (string) $registration['special_requests'] );
+		if ( ! empty( $original['request_hash'] ) ) $snapshot['request_hash'] = $original['request_hash'];
+		if ( array_key_exists( 'waitlist_accepted', $original ) ) $snapshot['waitlist_accepted'] = $original['waitlist_accepted'];
+		if ( array_key_exists( 'group_choice', $marketing ) ) $snapshot['consents']['marketing']['group_choice'] = $marketing['group_choice'];
+		foreach ( array( 'text', 'text_sha256' ) as $consent_key ) if ( array_key_exists( $consent_key, $marketing ) ) $snapshot['consents']['marketing'][ $consent_key ] = $marketing[ $consent_key ];
+		$snapshot_json = wp_json_encode( $snapshot );
+		if ( false === $snapshot_json ) throw new RuntimeException( 'Istantanea aggiornata non serializzabile.' );
+		if ( false === $wpdb->update( $registrations, array( 'snapshot_json' => $snapshot_json ), array( 'id' => $registration_id ), array( '%s' ), array( '%d' ) ) ) throw new RuntimeException( 'Istantanea aggiornata non salvata.' );
 	}
 
 	private static function queue_waitlist_acceptance_email_locked( $row, $event, $economic, $target, $items, $outbox, $participants, $now ) {
@@ -1841,12 +2028,13 @@ final class MI_Registration_Service {
 		$now_timestamp = strtotime( $now . ' UTC' );
 		// La scadenza comune può anticipare quella individuale: visita anche le pagine successive.
 		$cursor = absint( get_option( 'mi_waitlist_expiry_cursor', 0 ) );
-		$offers = $wpdb->get_results( $wpdb->prepare( "SELECT id,event_id,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE status='WAITLIST_OFFERED' AND id>%d ORDER BY id LIMIT 200", $cursor ), ARRAY_A );
+		$offers = $wpdb->get_results( $wpdb->prepare( "SELECT id,event_id,economic_mode,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE status='WAITLIST_OFFERED' AND id>%d ORDER BY id LIMIT 200", $cursor ), ARRAY_A );
 		if ( $wpdb->last_error ) return;
 		foreach ( $offers as $offer ) {
 			$offer_expires = ! empty( $offer['waitlist_offer_expires_at'] ) ? strtotime( $offer['waitlist_offer_expires_at'] . ' UTC' ) : false;
 			$common_deadline = self::common_payment_deadline_timestamp( array( 'payment_deadline_at' => get_post_meta( (int) $offer['event_id'], '_mi_payment_deadline_at', true ) ) );
-			if ( false === $common_deadline ) $offer_expires = $now_timestamp;
+			if ( false === $common_deadline && ! in_array( $offer['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $common_deadline = null;
+			if ( false === $common_deadline ) continue;
 			elseif ( null !== $common_deadline && ( false === $offer_expires || $common_deadline < $offer_expires ) ) $offer_expires = $common_deadline;
 			elseif ( false === $offer_expires ) $offer_expires = $now_timestamp;
 			$start = self::event_start_timestamp( $offer['event_id'] );
@@ -1895,6 +2083,7 @@ final class MI_Registration_Service {
 		$start = self::event_start_timestamp( $event_id );
 		if ( $start && $start <= time() ) return array();
 		$common_deadline_timestamp = self::common_payment_deadline_timestamp( $event );
+		if ( false === $common_deadline_timestamp && ! in_array( $event['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $common_deadline_timestamp = null;
 		if ( false === $common_deadline_timestamp ) throw new RuntimeException( 'Scadenza comune del pagamento non valida.' );
 		$now_timestamp = strtotime( $now . ' UTC' );
 		if ( null !== $common_deadline_timestamp && ( false === $now_timestamp || $common_deadline_timestamp <= $now_timestamp ) ) return array();
@@ -1969,7 +2158,9 @@ final class MI_Registration_Service {
 			$email_snapshot = $partial_type
 				? MI_Modello_Email::crea_offerta_un_posto_per_due( $event_id, $email_values, $offer_url, $expires_label )
 				: MI_Modello_Email::crea_istantanea_offerta_lista_attesa( $event_id, $email_values, $offer_url, $expires_label );
-			if ( $offer_hours < min( 168, max( 1, absint( $event['waitlist_offer_hours'] ?? 48 ) ) ) ) {
+			$effective_offer_hours = ( $offer_expires_timestamp - $base->getTimestamp() ) / HOUR_IN_SECONDS;
+			$configured_offer_hours = min( 168, max( 1, absint( $event['waitlist_offer_hours'] ?? 48 ) ) );
+			if ( $offer_hours < $configured_offer_hours || $effective_offer_hours + ( 1 / 60 ) < $offer_hours ) {
 				$remaining_hours = ( $offer_expires_timestamp - $base->getTimestamp() ) / HOUR_IN_SECONDS;
 				$email_snapshot = MI_Modello_Email::avviso_coda_rapida( $email_snapshot, $remaining_hours );
 			}
@@ -2125,7 +2316,7 @@ final class MI_Registration_Service {
 			$raw_fields = is_array( $raw['fields'] ?? null ) ? $raw['fields'] : array();
 			$raw_options = is_array( $raw['options'] ?? null ) ? $raw['options'] : array();
 			$has_extra_data = array_filter( $raw_fields, static function ( $value ) { return '' !== trim( (string) $value ); } ) || array_filter( $raw_options, static function ( $value ) { return (int) $value > 0; } );
-			if ( ! $first_name || ! $last_name || strlen( $first_name ) > 80 || strlen( $last_name ) > 80 ) {
+			if ( ! $first_name || ! $last_name || mb_strlen( $first_name, 'UTF-8' ) > 80 || mb_strlen( $last_name, 'UTF-8' ) > 80 ) {
 				return new WP_Error( 'mi_participant_invalid', 'Controlla i dati dei partecipanti.', array( 'status' => 400 ) );
 			}
 			$requires_extra_data = 'ALL' === $extra_scope || 0 === $participant_position;
@@ -2299,7 +2490,8 @@ final class MI_Registration_Service {
 			'email'      => strtolower( $email ),
 			'phone'      => MI_Field_Schema::normalize_phone( $raw['phone'] ?? '' ),
 		);
-		if ( ! $buyer['first_name'] || ! $buyer['last_name'] || mb_strlen( $buyer['first_name'] ) > 80 || mb_strlen( $buyer['last_name'] ) > 80 || ( $buyer['email'] && ! is_email( $buyer['email'] ) ) || ! preg_match( '/^\+[1-9][0-9().\s-]{6,30}$/', $buyer['phone'] ) ) {
+		$phone_digits = preg_replace( '/\D+/', '', $buyer['phone'] );
+		if ( ! $buyer['first_name'] || ! $buyer['last_name'] || mb_strlen( $buyer['first_name'] ) > 80 || mb_strlen( $buyer['last_name'] ) > 80 || ( $buyer['email'] && ! is_email( $buyer['email'] ) ) || ! preg_match( '/^\+[1-9][0-9().\s-]{6,30}$/', $buyer['phone'] ) || strlen( $phone_digits ) < 7 || strlen( $phone_digits ) > 15 ) {
 			return new WP_Error( 'mi_buyer_invalid', 'Controlla le informazioni di contatto.', array( 'status' => 400 ) );
 		}
 		return $buyer;

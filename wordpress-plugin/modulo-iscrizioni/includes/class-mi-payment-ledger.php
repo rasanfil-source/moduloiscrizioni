@@ -46,10 +46,12 @@ final class MI_Payment_Ledger {
 			$summary = MI_Payment_People::summary( $individual );
 			$position['individual'] = $individual;
 			$position['individual_known'] = $summary['known'];
-			foreach ( array( 'people_count', 'active_count', 'total', 'paid', 'balance', 'credit', 'deposit_due', 'deposit_missing' ) as $field ) $position['individual_' . $field] = $summary[$field];
-			$position['effective_total'] = $summary['totals_known'] ? $summary['total'] : $position['total'];
+			foreach ( array( 'quotes_known', 'payments_known', 'deposits_known', 'people_count', 'active_count', 'quoted_total', 'total', 'paid', 'balance', 'credit', 'deposit_due', 'deposit_missing' ) as $field ) $position['individual_' . $field] = $summary[$field];
+			$position['effective_total'] = $summary['quotes_known'] ? $summary['quoted_total'] : $position['total'];
 			$position['effective_paid'] = $summary['totals_known'] ? $summary['paid'] : $position['paid'];
-			$position['effective_balance'] = $summary['totals_known'] ? $summary['balance'] : $position['balance'];
+			$position['effective_balance'] = $summary['totals_known'] ? $summary['balance'] : max( 0, $position['effective_total'] - $position['effective_paid'] );
+			$position['effective_deposit_due'] = $summary['deposits_known'] ? $summary['deposit_due'] : $position['deposit_due'];
+			$position['effective_deposit_missing'] = $summary['known'] ? $summary['deposit_missing'] : null;
 			$result[$id] = $position;
 		}
 		return $result;
@@ -146,6 +148,11 @@ final class MI_Payment_Ledger {
 		}
 		try { $individual = MI_Payment_People::read( $r, $rows ); $summary = MI_Payment_People::summary( $individual ); }
 		catch ( Throwable $error ) { return new WP_Error( 'mi_payment_read', 'Attribuzioni dei pagamenti non disponibili. Richiedi una verifica alla segreteria.' ); }
+		if ( $summary['quotes_known'] ) {
+			$position['total'] = $summary['quoted_total'];
+			$position['balance'] = max( 0, $position['total'] - $position['paid'] );
+		}
+		if ( $summary['deposits_known'] ) $position['deposit_due'] = $summary['deposit_due'];
 		if ( $summary['known'] ) { foreach ( array( 'total', 'paid', 'balance', 'deposit_due', 'deposit_missing' ) as $field ) $position[$field] = $summary[$field]; $position['deposit_covered'] = $position['deposit_plan'] && $summary['deposit_due'] > 0 && $summary['deposit_missing'] === 0; }
 		if ( $summary['totals_known'] ) foreach ( array( 'total', 'paid', 'balance' ) as $field ) $position[$field] = $summary[$field];
 		if ( false === $individual['deposits_known'] ) { $position['deposit_due'] = null; $position['deposit_missing'] = null; $position['deposit_covered'] = false; }

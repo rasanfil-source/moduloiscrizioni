@@ -111,8 +111,8 @@
   },
   "public.js": {
     "file": "min/public.js",
-    "source": "0535af019bfa6b78e0911d1fd8b6ad284fc8e28198f9d8a013f166893f93d1fc",
-    "hash": "8fb3f3ce37ff23e8112b7997239c7fe1a752cd74615603a1cc5247a955c66868"
+    "source": "ed34555b3d98c9838b6256a5de13345c19e16f3c8f537ed4391b07d79e9a046e",
+    "hash": "e641474830df90c7b916b38df7f3eadc33c9c68a053985277bb8e266902fb3d9"
   },
   "qrcode-generator-2.0.4.js": {
     "file": "min/qrcode-generator-2.0.4.js",

@@ -136,6 +136,33 @@ final class MI_Email_Jobs {
 			$payload = $job['payload'];
 			if ( empty( $payload['test_only'] ) && 'ANTEPRIMA' !== $job['mode'] && ( $job['mode'] !== MI_Spedizione_Email::modalita() || ! self::mode_ready( $job['mode'] ) ) ) continue;
 			if ( 'ANTEPRIMA' === $job['mode'] ) $payload['allow_operational'] = false;
+			if ( ! empty( $payload['refresh_driver_recipients_at_start'] ) && empty( $job['started_at'] ) ) {
+				try {
+					$drivers = MI_Travel::driver_registrations( $job['event_id'] );
+					$recipients = array();
+					foreach ( $drivers as $people ) {
+						if ( empty( $people[0]['order_code'] ) || ! is_email( trim( (string) ( $people[0]['buyer_email'] ?? '' ) ) ) ) continue;
+						$recipients[ $people[0]['order_code'] ] = array( 'order_code' => $people[0]['order_code'] );
+					}
+					$recipients = array_values( $recipients );
+				} catch ( Throwable $error ) {
+					update_option( 'mi_email_job_cursor', 0, false );
+					if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 30, 'mi_prepara_comunicazioni' );
+					return;
+				}
+				if ( ! $recipients || count( $recipients ) > 1000 ) {
+					$job['state'] = 'failed';
+					$job['error'] = $recipients ? 'Sono presenti più di 1000 prenotazioni di conducenti: invio programmato non preparato.' : 'All’ora programmata non risultano conducenti con un recapito email valido.';
+					unset( $job['payload'] );
+					update_option( $key, $job, false );
+					self::remove_pending( $id );
+					delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
+					return;
+				}
+				$payload['recipients'] = $recipients;
+				$job['payload'] = $payload;
+				$job['total'] = count( $recipients );
+			}
 			if ( ! empty( $job['start_at'] ) && empty( $job['started_at'] ) ) {
 				$job['started_at'] = time();
 				if ( ! update_option( $key, $job, false ) ) continue;

@@ -20,8 +20,8 @@ function doPost(event) {
 	if (envelope.action === 'ORGANIZZA_FOGLI_EVENTO') return creaRispostaJson_(envelope.payload.direct_projection === true ? organizzaFogliEventoDaWordPress_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'});
 	if (envelope.action === 'INVIA_EMAIL_LOTTO') return creaRispostaJson_(inviaEmailLottoDaWordPress_(envelope.payload));
 	if (envelope.action === 'INVIA_EMAIL_PROVA') return creaRispostaJson_(inviaEmailProvaDaWordPress_(envelope.payload));
-	if (envelope.action === 'INVIA_EMAIL_CONFERMA') return creaRispostaJson_(inviaEmailConfermaDaWordPress_(envelope.payload));
-	if (envelope.action === 'INVIA_EMAIL_CONFERMA_MITTENTE') return creaRispostaJson_(envelope.payload && envelope.payload.indirizzo_mittente ? inviaEmailConfermaDaWordPress_(envelope.payload) : {ok:false,error:'INVALID_SENDER_EMAIL'});
+	if (envelope.action === 'INVIA_EMAIL_CONFERMA') return creaRispostaJson_(inviaEmailConfermaStandardDaWordPress_(envelope.payload));
+	if (envelope.action === 'INVIA_EMAIL_CONFERMA_MITTENTE') return creaRispostaJson_(inviaEmailConfermaMittenteDaWordPress_(envelope.payload));
 	if (envelope.action === 'STATO_CANALE_EMAIL') return creaRispostaJson_(statoCanaleEmail_());
     if (envelope.action === 'PROIETTA_EVENTO') return creaRispostaJson_(proiettaEventoDaWordPress_(envelope.payload));
     if (envelope.action === 'REGISTRA_PAGAMENTO_PORTALE') return creaRispostaJson_({ok:false,error:'USE_MYSQL_PAYMENT_LEDGER'});
@@ -37,6 +37,10 @@ function doPost(event) {
 }
 
 function verificaBusta_(envelope) {
+  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) return { ok: false, error: 'INVALID_ENVELOPE' };
+  const protocol = envelope.protocollo === undefined || envelope.protocollo === null ? 1 : Number(envelope.protocollo);
+  if (![1, 2].includes(protocol)) return { ok: false, error: 'INVALID_PROTOCOL' };
+  if (protocol === 2 && typeof envelope.payload_firmato !== 'string') return { ok: false, error: 'INVALID_SIGNATURE' };
   const timestamp = Number(envelope.timestamp || 0);
   const nonce = normalizzaTesto_(envelope.nonce, 80);
   const signature = normalizzaTesto_(envelope.signature, 200);
@@ -54,7 +58,7 @@ function verificaBusta_(envelope) {
     payloadFirmato = serializzaInModoStabile_(envelope.payload || {});
   }
   let contenutoFirma = payloadFirmato;
-  if (Number(envelope.protocollo || 1) === 2) {
+  if (protocol === 2) {
     const payloadHash = normalizzaTesto_(envelope.payload_hash, 64).toLowerCase();
     const hashCalcolato = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, payloadFirmato, Utilities.Charset.UTF_8).map(function (valore) { return ('0' + (valore & 255).toString(16)).slice(-2); }).join('');
     if (!/^[a-f0-9]{64}$/.test(payloadHash) || !confrontaInTempoCostante_(hashCalcolato, payloadHash)) return { ok: false, error: 'INVALID_PAYLOAD_HASH' };

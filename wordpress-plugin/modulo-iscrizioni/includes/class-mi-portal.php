@@ -110,7 +110,7 @@ final class MI_Portal {
 	}
 
 	public static function secure_cancellation_headers() {
-		if ( ( empty( $_GET['mi_cancel_participant'] ) || empty( $_GET['mi_cancel_token'] ) ) && empty( $_GET['mi_cancel_demo'] ) && empty( $_GET['mi_status'] ) && empty( $_GET['mi_waitlist_offer'] ) && empty( $_GET['mi_group_unsubscribe'] ) && empty( $_GET['mi_group_unsubscribe_result'] ) ) return;
+		if ( ( empty( $_GET['mi_cancel_participant'] ) || empty( $_GET['mi_cancel_token'] ) ) && empty( $_GET['mi_cancel_demo'] ) && empty( $_GET['mi_status'] ) && empty( $_GET['mi_waitlist_offer'] ) && empty( $_GET['mi_group_unsubscribe'] ) && empty( $_GET['mi_group_unsubscribe_result'] ) && empty( $_GET['mi_group_reactivate'] ) && empty( $_GET['mi_group_reactivate_result'] ) ) return;
 		header( 'Referrer-Policy: no-referrer' );
 		header( 'X-Robots-Tag: noindex, nofollow, noarchive', true );
 	}
@@ -128,7 +128,7 @@ final class MI_Portal {
 	}
 
 	private static function is_public_response_view() {
-		foreach ( array( 'mi_status', 'mi_waitlist_offer', 'mi_cancel_participant', 'mi_cancel_token', 'mi_cancel_result', 'mi_cancel_demo', 'mi_group_unsubscribe', 'mi_group_unsubscribe_result' ) as $flag ) {
+		foreach ( array( 'mi_status', 'mi_waitlist_offer', 'mi_cancel_participant', 'mi_cancel_token', 'mi_cancel_result', 'mi_cancel_demo', 'mi_group_unsubscribe', 'mi_group_unsubscribe_result', 'mi_group_reactivate', 'mi_group_reactivate_result' ) as $flag ) {
 			if ( ! empty( $_GET[ $flag ] ) ) return true;
 		}
 		return false;
@@ -200,21 +200,35 @@ final class MI_Portal {
 			wp_safe_redirect( add_query_arg( array( 'mi_portal' => '1', 'mi_group_unsubscribe_result' => $result_code ), home_url( '/' ) ) );
 			exit;
 		}
+		if ( 'confirm_group_contact_reactivation' === $action ) {
+			$token = sanitize_text_field( wp_unslash( $_POST['reactivation_token'] ?? '' ) );
+			$nonce = sanitize_text_field( wp_unslash( $_POST['mi_portal_nonce'] ?? '' ) );
+			$nonce_action = 'mi_group_contact_reactivation_' . hash( 'sha256', $token );
+			$result_code = 'error';
+			if ( is_ssl() && preg_match( '/^[a-f0-9]{64}$/D', $token ) && wp_verify_nonce( $nonce, $nonce_action ) ) {
+				try {
+					$result = MI_Group_Contacts::confirm_reactivation_by_token( $token );
+					$result_code = 'confirmed' === $result['status'] ? ( ! empty( $result['sheet_synced'] ) ? 'confirmed' : 'confirmed_pending' ) : 'inactive';
+				} catch ( Throwable $error ) {
+					$result_code = 'error';
+				}
+			}
+			wp_safe_redirect( add_query_arg( array( 'mi_portal' => '1', 'mi_group_reactivate_result' => $result_code ), home_url( '/' ) ) );
+			exit;
+		}
 		if ( 'cancel_participant_public' === $action ) {
 			$participant_id = absint( $_POST['participant_id'] ?? 0 );
-			check_admin_referer( 'mi_cancel_participant_public_' . $participant_id, 'mi_portal_nonce' );
 			return self::redirect_cancel_result( MI_Registration_Service::cancel_participant_with_token( $participant_id, sanitize_text_field( wp_unslash( $_POST['cancel_token'] ?? '' ) ) ), true );
 		}
 		if ( 'waitlist_offer_decision' === $action ) {
 			$registration_id = absint( $_POST['registration_id'] ?? 0 );
-			check_admin_referer( 'mi_waitlist_offer_' . $registration_id, 'mi_portal_nonce' );
 			$result = MI_Registration_Service::respond_waitlist_offer( $registration_id, sanitize_text_field( wp_unslash( $_POST['offer_token'] ?? '' ) ), sanitize_key( wp_unslash( $_POST['decision'] ?? '' ) ), false, absint( $_POST['participant_id'] ?? 0 ) );
-			$code = is_wp_error( $result ) ? 'error' : strtolower( (string) $result );
+			$code = is_wp_error( $result ) ? ( 'mi_waitlist_travel_closed' === $result->get_error_code() ? 'travel_closed' : 'error' ) : strtolower( (string) $result );
 			wp_safe_redirect( add_query_arg( array( 'mi_waitlist_offer' => $registration_id, 'mi_waitlist_result' => $code ), home_url( '/' ) ) );
 			exit;
 		}
 		if ( 'cancel_participant_portal' === $action ) {
-			if ( ! is_user_logged_in() || ( ! current_user_can( 'mi_manage_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
+			if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( 'mi_manage_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
 			$participant_id = absint( $_POST['participant_id'] ?? 0 );
 			check_admin_referer( 'mi_cancel_participant_portal_' . $participant_id, 'mi_portal_nonce' );
 			global $wpdb; $event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT r.event_id FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d", $participant_id ) );
@@ -238,7 +252,7 @@ final class MI_Portal {
 		if ( 'create_event' !== $action ) return;
 		$existing_event_id = absint( $_POST['event_id'] ?? $_POST['draft_event_id'] ?? 0 );
 		$required_capability = $existing_event_id ? 'mi_manage_events' : 'mi_create_events';
-		if ( ! is_user_logged_in() || ( ! current_user_can( $required_capability ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
+		if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( $required_capability ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
 		check_admin_referer( 'mi_portal_create_event', 'mi_portal_nonce' );
 		$extra_services = MI_Extra_Services::parse( wp_unslash( $_POST ) );
 		if ( is_wp_error( $extra_services ) ) return self::redirect_result( $extra_services->get_error_message(), true );
@@ -247,6 +261,8 @@ final class MI_Portal {
 			$existing_event = get_post( $existing_event_id );
 			$allowed_statuses = array( 'draft', 'publish', 'private' );
 			if ( ! $existing_event || MI_Event_Post_Type::EVENT_TYPE !== $existing_event->post_type || ! in_array( $existing_event->post_status, $allowed_statuses, true ) || get_post_meta( $existing_event_id, '_mi_event_cancelled_at', true ) || ! MI_Access::can_access_event( $existing_event_id ) ) wp_die( 'Evento non accessibile.', 403 );
+			$lease = MI_Event_Deletion::enter( $existing_event_id );
+			if ( is_wp_error( $lease ) ) wp_die( esc_html( $lease->get_error_message() ), '', array( 'response' => 409 ) );
 		}
 		$title = sanitize_text_field( wp_unslash( $_POST['title'] ?? '' ) );
 		if ( ! $title ) return self::redirect_result( 'Titolo obbligatorio.', true );
@@ -266,11 +282,13 @@ final class MI_Portal {
 		$closes_input = sanitize_text_field( wp_unslash( $_POST['closes_at'] ?? '' ) );
 		$opens_at = $opens_input ? self::normalize_portal_date( $opens_input ) : '';
 		$closes_auto = '' === $closes_input;
-		$closes_at = $closes_auto ? $start_date->modify( '-30 minutes' )->format( 'Y-m-d\TH:i' ) : self::normalize_portal_date( $closes_input );
+		$now_minute = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', current_time( 'Y-m-d\TH:i' ), wp_timezone() );
+		$automatic_close = $start_date->modify( '-30 minutes' );
+		if ( $closes_auto && $now_minute && $automatic_close < $now_minute ) $automatic_close = $start_date;
+		$closes_at = $closes_auto ? $automatic_close->format( 'Y-m-d\TH:i' ) : self::normalize_portal_date( $closes_input );
 		if ( ( $opens_input && ! $opens_at ) || ! $closes_at ) return self::redirect_result( 'Le date devono usare il formato gg/mm/aaaa hh:mm, con un anno di quattro cifre.', true );
 		$open_date = $opens_at ? DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', $opens_at, wp_timezone() ) : null;
 		$close_date = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', $closes_at, wp_timezone() );
-		$now_minute = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', current_time( 'Y-m-d\TH:i' ), wp_timezone() );
 		if ( ( $opens_at && ! $open_date ) || ! $close_date ) return self::redirect_result( 'Controlla le date di apertura e chiusura delle iscrizioni.', true );
 		$unchanged_close = $existing_event && $closes_at === (string) get_post_meta( $existing_event_id, '_mi_registration_closes_at', true );
 		if ( $now_minute && ! $unchanged_close && $close_date < $now_minute ) return self::redirect_result( 'La chiusura delle iscrizioni non può essere precedente a questo momento.', true );
@@ -317,6 +335,11 @@ final class MI_Portal {
 		if ( ! in_array( $portal_deposit_mode, array( 'FIXED', 'PERCENTAGE' ), true ) ) return self::redirect_result( 'La modalità della caparra non è valida. Le impostazioni precedenti sono state conservate.', true, $existing_event_id );
 		$deposit_fixed = self::parse_euro_cents( wp_unslash( $_POST['deposit_fixed'] ?? '' ) );
 		if ( 'DEPOSIT_BALANCE' === $portal_economic_mode && 'FIXED' === $portal_deposit_mode && ( is_wp_error( $deposit_fixed ) || $deposit_fixed < 1 ) ) return self::redirect_result( 'Indica un importo fisso valido per la caparra.', true, $existing_event_id );
+		$deposit_percentage = absint( $_POST['deposit_percentage'] ?? 30 );
+		if ( 'DEPOSIT_BALANCE' === $portal_economic_mode && 'PERCENTAGE' === $portal_deposit_mode && ( $deposit_percentage < 1 || $deposit_percentage > 99 ) ) return self::redirect_result( 'Indica una percentuale di caparra compresa tra 1 e 99.', true, $existing_event_id );
+		$payment_methods = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $_POST['payment_methods'] ?? array() ) ) ) ) );
+		$requires_payment_methods = 'ZERO' !== $portal_pricing_mode && in_array( $portal_economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
+		if ( $requires_payment_methods && ! $payment_methods ) return self::redirect_result( 'Se è richiesto un pagamento, seleziona almeno un metodo accettato.', true, $existing_event_id );
 		$travel_config = null;
 		if ( class_exists( 'MI_Travel' ) ) {
 			$travel_config = MI_Travel::validate_config( wp_unslash( $_POST ), $starts_at, $existing_event_id ? MI_Travel::config( $existing_event_id )['deadline'] : '' );
@@ -339,7 +362,8 @@ final class MI_Portal {
 			$has_registrations = $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d LIMIT 1", $existing_event_id ) );
 			if ( $wpdb->last_error || $has_registrations ) return self::redirect_result( 'Il gruppo di un evento con iscrizioni si cambia tramite la procedura di migrazione.', true, $existing_event_id );
 		}
-		if ( ! $activity_id || MI_Event_Post_Type::GROUP_TYPE !== get_post_type( $activity_id ) || ( ! $keeps_assigned_activity && ! MI_Access::can_access_activity( $activity_id ) ) ) wp_die( 'Gruppo non accessibile.', 403 );
+		if ( ! $activity_id ) return self::redirect_result( 'Scegli il gruppo che organizza l’evento.', true, $existing_event_id );
+		if ( MI_Event_Post_Type::GROUP_TYPE !== get_post_type( $activity_id ) || ( ! $keeps_assigned_activity && ! MI_Access::can_access_activity( $activity_id ) ) ) wp_die( 'Gruppo non accessibile.', 403 );
 		$description = self::limit_text_lines( sanitize_textarea_field( wp_unslash( $_POST['description'] ?? '' ) ), 6, 1200 );
 		$previous_group_link = $existing_event ? (string) get_post_meta( $existing_event_id, MI_Group_Links::EVENT_META, true ) : '';
 		$group_link = MI_Group_Links::validate_event_link( $activity_id, wp_unslash( 'INDIVIDUAL' === ( $_POST['event_link_mode'] ?? '' ) ? '' : ( $_POST['group_link'] ?? ( $keeps_assigned_activity ? $previous_group_link : '' ) ) ), $keeps_assigned_activity ? $previous_group_link : '' );
@@ -349,10 +373,10 @@ final class MI_Portal {
 		if ( is_wp_error( $public_slug ) ) return self::redirect_result( $public_slug->get_error_message(), true, $existing_event_id );
 		if ( class_exists( 'MI_Place_Links' ) ) { $maps_validation = MI_Place_Links::validate_request( $existing_event_id ); if ( is_wp_error( $maps_validation ) ) return self::redirect_result( $maps_validation->get_error_message(), true, $existing_event_id ); }
 		if ( $existing_event ) {
-			$event_id = wp_update_post( array( 'ID' => $existing_event_id, 'post_title' => $title, 'post_content' => $description ), true );
+			$event_id = wp_update_post( wp_slash( array( 'ID' => $existing_event_id, 'post_title' => $title, 'post_content' => $description ) ), true );
 			if ( is_wp_error( $event_id ) ) return self::redirect_result( 'Non è stato possibile aggiornare l’evento.', true, $existing_event_id );
 		} else {
-			$event_id = wp_insert_post( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'draft', 'post_title' => $title, 'post_content' => $description, 'post_author' => get_current_user_id() ), true );
+			$event_id = wp_insert_post( wp_slash( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'draft', 'post_title' => $title, 'post_content' => $description, 'post_author' => get_current_user_id() ) ), true );
 			if ( is_wp_error( $event_id ) ) return self::redirect_result( 'Non è stato possibile creare la bozza.', true );
 			if ( $copy_id ) self::copy_configuration( $copy_id, $event_id );
 		}
@@ -366,7 +390,7 @@ final class MI_Portal {
 		update_post_meta( $event_id, '_mi_activity_id', $activity_id );
 		update_post_meta( $event_id, MI_Group_Links::EVENT_META, $group_link );
 		$gestore = self::risolvi_gestore_evento( $event_id, false );
-		if ( $gestore instanceof WP_User ) update_post_meta( $event_id, '_mi_manager_user_id', $gestore->ID );
+		if ( $gestore instanceof WP_User ) self::assign_event_manager( $event_id, $gestore->ID );
 		self::save_date( $event_id, '_mi_event_starts_at', $starts_at );
 		self::save_date( $event_id, '_mi_event_ends_at', $ends_at );
 		self::save_date( $event_id, '_mi_registration_opens_at', $opens_at );
@@ -429,7 +453,7 @@ final class MI_Portal {
 			$custom_questions[] = array( 'key' => $question_key, 'label' => $label, 'type' => $question_types[ $index ] ?? ( $existing_question['type'] ?? 'text' ), 'options' => $question_options[ $index ] ?? $existing_options, 'required' => ! empty( $question_required[ $index ] ), 'retention' => $question_retentions[ $index ] ?? ( $existing_question['retention'] ?? 'STANDARD' ) );
 		}
 		foreach ( $existing_questions as $existing_question ) if ( ! in_array( $existing_question['key'], $submitted_question_keys, true ) ) $custom_questions[] = $existing_question;
-		update_post_meta( $event_id, '_mi_custom_participant_fields', MI_Field_Schema::sanitize_custom_fields( $custom_questions ) );
+		update_post_meta( $event_id, '_mi_custom_participant_fields', wp_slash( MI_Field_Schema::sanitize_custom_fields( $custom_questions ) ) );
 		update_post_meta( $event_id, '_mi_special_requests_enabled', ! empty( $_POST['special_requests_enabled'] ) ? '1' : '0' );
 		if ( isset( $_POST['completion_url'] ) ) update_post_meta( $event_id, '_mi_completion_url', esc_url_raw( wp_unslash( $_POST['completion_url'] ), array( 'http', 'https' ) ) );
 		update_post_meta( $event_id, '_mi_marketing_enabled', ! empty( $_POST['marketing_enabled'] ) ? '1' : '0' );
@@ -520,16 +544,15 @@ final class MI_Portal {
 			if ( 'ZERO' !== $pricing_mode ) $existing_ticket_types[0]['price_cents'] = $participation_ticket_price;
 			update_post_meta( $event_id, '_mi_ticket_types', $existing_ticket_types );
 		}
-		update_post_meta( $event_id, '_mi_options', $priced_options );
+		update_post_meta( $event_id, '_mi_options', wp_slash( $priced_options ) );
 		$economic_mode = $portal_economic_mode;
 		$economic_mode = 'ZERO' === $pricing_mode ? 'REGISTRATION_ONLY' : ( in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ? $economic_mode : 'FULL_PAYMENT' );
 		update_post_meta( $event_id, '_mi_economic_mode', $economic_mode );
 		if ( isset( $_POST['balance_phone_settings_present'] ) ) update_post_meta( $event_id, '_mi_balance_phone_check', ! empty( $_POST['balance_phone_check'] ) ? '1' : '0' );
 		$deposit_mode = $portal_deposit_mode;
 		update_post_meta( $event_id, '_mi_deposit_mode', $deposit_mode );
-		update_post_meta( $event_id, '_mi_deposit_percentage', min( 99, max( 1, absint( $_POST['deposit_percentage'] ?? 30 ) ) ) );
+		update_post_meta( $event_id, '_mi_deposit_percentage', min( 99, max( 1, $deposit_percentage ) ) );
 		update_post_meta( $event_id, '_mi_deposit_fixed_cents', 'FIXED' === $deposit_mode && ! is_wp_error( $deposit_fixed ) ? max( 0, $deposit_fixed ) : 0 );
-		$payment_methods = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $_POST['payment_methods'] ?? array() ) ) ) ) );
 		update_post_meta( $event_id, '_mi_payment_methods', in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ? $payment_methods : array() );
 		if ( isset( $_POST['event_email_style_present'] ) ) {
 			$email_style = array();
@@ -556,7 +579,7 @@ final class MI_Portal {
 	}
 
 	private static function handle_event_outputs_action() {
-		if ( ! is_user_logged_in() || ( ! current_user_can( 'mi_manage_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
+		if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( 'mi_manage_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
 		$event_id = absint( $_POST['event_id'] ?? 0 );
 		check_admin_referer( 'mi_portal_prepare_event_outputs_' . $event_id, 'mi_portal_nonce' );
 		$event = get_post( $event_id );
@@ -568,7 +591,7 @@ final class MI_Portal {
 
 	/** Verifica il collegamento e ricrea dai dati centrali un foglio mancante. */
 	private static function handle_event_sheet_repair_action() {
-		if ( ! is_user_logged_in() || ( ! current_user_can( 'mi_manage_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
+		if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( 'mi_manage_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
 		$event_id = absint( $_POST['event_id'] ?? 0 );
 		check_admin_referer( 'mi_portal_repair_event_sheet_' . $event_id, 'mi_portal_nonce' );
 		if ( ! $event_id || ! MI_Access::can_access_event( $event_id ) ) wp_die( 'Evento non accessibile.', 403 );
@@ -649,8 +672,8 @@ final class MI_Portal {
 		update_post_meta( $event_id, '_mi_outputs_prepared_at', current_time( 'mysql', true ) );
 		delete_post_meta( $event_id, '_mi_sheet_missing' );
 		delete_post_meta( $event_id, '_mi_sheet_unavailable' );
-		if ( $gestore ) update_post_meta( $event_id, '_mi_manager_user_id', $gestore->ID );
-		else delete_post_meta( $event_id, '_mi_manager_user_id' );
+		if ( $gestore ) self::assign_event_manager( $event_id, $gestore->ID );
+		else self::assign_event_manager( $event_id, 0 );
 		// Certifica la proiezione anche a zero iscrizioni, prima del primo Apri.
 		MI_Sheet_Open::enqueue( $event_id );
 		return $result;
@@ -686,7 +709,7 @@ final class MI_Portal {
 	}
 
 	private static function handle_event_publication_action() {
-		if ( ! is_user_logged_in() || ( ! current_user_can( 'mi_publish_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Non disponi del permesso per pubblicare eventi.', 403 );
+		if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( 'mi_publish_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Non disponi del permesso per pubblicare eventi.', 403 );
 		$event_id = absint( $_POST['event_id'] ?? 0 );
 		check_admin_referer( 'mi_portal_publish_event_' . $event_id, 'mi_portal_nonce' );
 		$event = get_post( $event_id );
@@ -786,14 +809,14 @@ final class MI_Portal {
 			}
 			$position = $driver_summary ? array( 'managed' => false, 'effective_paid' => 0, 'effective_balance' => 0 ) : $positions[$row['id']]; if ( 'BALANCE_REMINDER' === $template && ( ! $position['managed'] || $position['effective_balance'] < 1 ) ) continue;
 			$recipient = array( 'order_code' => $row['order_code'], 'paid_cents' => $position['effective_paid'], 'balance_cents' => $position['managed'] ? $position['effective_balance'] : 0 );
+			if ( ! is_email( trim( (string) $row['buyer_email'] ) ) ) { $excluded++; if ( ! $driver_summary ) $sample_recipients[] = $recipient; continue; }
 			$sample_recipients[] = $recipient;
-			if ( ! is_email( trim( (string) $row['buyer_email'] ) ) ) { $excluded++; continue; }
 			$recipients[] = $recipient;
 		}
 		$recipient_codes = array_fill_keys( array_column( $recipients, 'order_code' ), true );
 		$fingerprint = hash( 'sha256', wp_json_encode( array( get_post_status( $event_id ), $rows, $recipients, $drivers ) ) );
 		if ( ! $token ) {
-			if ( ! $sample_recipients ) return self::redirect_portal_result( 'Nessun destinatario corrisponde ai criteri.', true, 'communications' );
+			if ( ! $sample_recipients && ! $driver_summary ) return self::redirect_portal_result( 'Nessun destinatario corrisponde ai criteri.', true, 'communications' );
 			if ( ! in_array( $template, array( 'BALANCE_REMINDER', 'PARTICIPATION_CANCELLATION_REMINDER', 'TRAVEL_DRIVER_SUMMARY' ), true ) && ! trim( $message ) ) return self::redirect_portal_result( 'Inserisci il messaggio.', true, 'communications' );
 			$token = strtolower( wp_generate_password( 32, false, false ) );
 			if ( 'group' === $recipient_source ) {
@@ -818,7 +841,7 @@ final class MI_Portal {
 				'communication_id' => 'portal-test-' . get_current_user_id() . '-' . $token . '-' . hash( 'sha256', $test_request . '|' . strtolower( $test_recipient ) ),
 				'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'invite_from_event' => $invite && 'event' === $recipient_source, 'group_id' => $future_only || $invite || 'group' === $recipient_source ? $group_id : 0, 'subject' => $subject,
 				'allow_operational' => false, 'test_only' => true, 'test_recipient' => $test_recipient,
-				'recipients' => array_slice( $sample_recipients, 0, 1 ),
+				'recipients' => $sample_recipients ? array_slice( $sample_recipients, 0, 1 ) : ( $driver_summary ? array( array( 'order_code' => 'MI_DRIVER_SUMMARY_DEMO' ) ) : array() ),
 			) );
 			if ( is_wp_error( $result ) ) return self::redirect_communication_preview( $token, $result->get_error_message(), true );
 			$draft['test_job'] = $result['job_id'];
@@ -843,7 +866,10 @@ final class MI_Portal {
 		$result = MI_Email_Jobs::enqueue( array(
 			'communication_id' => 'portal-' . get_current_user_id() . '-' . $token,
 			'event_id' => $event_id, 'template_type' => $template, 'message' => $message, 'future_only' => $future_only, 'group_contacts' => 'group' === $recipient_source, 'invite_from_event' => $invite && 'event' === $recipient_source, 'group_id' => $future_only || $invite || 'group' === $recipient_source ? $group_id : 0, 'subject' => $subject,
-			'allow_operational' => true, 'recipients' => $recipients, 'start_at' => $start_at,
+			'allow_operational' => true,
+			'recipients' => $driver_summary && $start_at ? array( array( 'order_code' => 'MI_DRIVER_SUMMARY_SCHEDULED' ) ) : $recipients,
+			'refresh_driver_recipients_at_start' => $driver_summary && (bool) $start_at,
+			'start_at' => $start_at,
 		) );
 		if ( is_wp_error( $result ) ) return self::redirect_portal_result( $result->get_error_message(), true, 'communications' );
 		delete_transient( 'mi_comm_' . get_current_user_id() . '_' . $token );
@@ -900,19 +926,33 @@ final class MI_Portal {
 		return ! MI_Access::is_suspended() && ( current_user_can( 'manage_options' ) || current_user_can( 'mi_manage_module_users' ) );
 	}
 
+	/** Mantiene una traccia delle assegnazioni del referente, senza esporla ai partecipanti. */
+	private static function assign_event_manager( $event_id, $user_id ) {
+		$event_id = absint( $event_id );
+		$user_id = absint( $user_id );
+		$previous_id = absint( get_post_meta( $event_id, '_mi_manager_user_id', true ) );
+		if ( $previous_id === $user_id ) return;
+		$history = get_post_meta( $event_id, '_mi_manager_history', true );
+		$history = is_array( $history ) ? $history : array();
+		$history[] = array( 'from_user_id' => $previous_id, 'to_user_id' => $user_id, 'changed_at' => current_time( 'mysql', true ), 'changed_by' => get_current_user_id() );
+		update_post_meta( $event_id, '_mi_manager_history', $history );
+		if ( $user_id ) update_post_meta( $event_id, '_mi_manager_user_id', $user_id );
+		else delete_post_meta( $event_id, '_mi_manager_user_id' );
+	}
+
 	private static function save_operator_scope( $user_id, $role, $groups, $events ) {
 		$previous_events = get_user_meta( $user_id, '_mi_event_scope', true );
 		$previous_events = array_values( array_filter( array_map( 'absint', is_array( $previous_events ) ? $previous_events : array() ) ) );
 		if ( 'mi_group_manager' === $role ) update_user_meta( $user_id, '_mi_activity_scope', $groups ); else delete_user_meta( $user_id, '_mi_activity_scope' );
 		if ( 'mi_assigned_event_manager' === $role ) {
 			update_user_meta( $user_id, '_mi_event_scope', $events );
-			foreach ( $events as $event_id ) update_post_meta( $event_id, '_mi_manager_user_id', $user_id );
+			foreach ( $events as $event_id ) self::assign_event_manager( $event_id, $user_id );
 		} else {
 			$events = array();
 			delete_user_meta( $user_id, '_mi_event_scope' );
 		}
 		foreach ( array_diff( $previous_events, $events ) as $event_id ) {
-			if ( $user_id === absint( get_post_meta( $event_id, '_mi_manager_user_id', true ) ) ) delete_post_meta( $event_id, '_mi_manager_user_id' );
+			if ( $user_id === absint( get_post_meta( $event_id, '_mi_manager_user_id', true ) ) ) self::assign_event_manager( $event_id, 0 );
 		}
 	}
 
@@ -978,12 +1018,13 @@ final class MI_Portal {
 	}
 
 	private static function handle_event_management_action( $action ) {
-		if ( ! is_user_logged_in() || ( ! current_user_can( 'mi_manage_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
+		if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( 'mi_manage_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
 		$event_id = absint( $_POST['event_id'] ?? 0 );
 		if ( ! $event_id || ! MI_Access::can_access_event( $event_id ) ) wp_die( 'Evento non accessibile.', 403 );
 		check_admin_referer( 'mi_portal_manage_event_' . $event_id, 'mi_portal_nonce' );
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( absint( $_POST['event_id'] ?? 0 ) ); if ( is_wp_error( $lease ) ) wp_die( esc_html( $lease->get_error_message() ), '', array( 'response' => 409 ) ); }
 		if ( 'duplicate_event' === $action ) {
+			if ( ! current_user_can( 'mi_create_events' ) && ! current_user_can( 'manage_options' ) ) wp_die( 'Non disponi del permesso per creare eventi.', 403 );
 			$result = MI_Event_Duplicator::duplicate( $event_id, sanitize_text_field( wp_unslash( $_POST['duplicate_request'] ?? '' ) ) );
 			if ( is_wp_error( $result ) ) return self::redirect_result( $result->get_error_message(), true, $event_id );
 			return self::redirect_result( 'Bozza creata: ' . get_the_title( $result ) . '. Impostazioni mantenute: inserisci le nuove date e, se attivi, il termine dei passaggi.', false, $result );
@@ -1003,6 +1044,7 @@ final class MI_Portal {
 			return self::redirect_result( 'Bozza spostata nel cestino. Puoi ripristinarla oppure eliminarla definitivamente con la procedura «Elimina evento e dati».', false );
 		}
 		if ( 'update_event' === $action ) {
+			if ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return self::redirect_result( 'Un evento annullato o in annullamento non può essere modificato.', true, $event_id );
 			$title = sanitize_text_field( wp_unslash( $_POST['title'] ?? '' ) );
 			if ( ! $title ) return self::redirect_result( 'Il titolo è obbligatorio.', true, $event_id );
 			$starts_at = sanitize_text_field( wp_unslash( $_POST['starts_at'] ?? '' ) );
@@ -1011,7 +1053,12 @@ final class MI_Portal {
 			$closes_auto = '' === $closes_at;
 			if ( $closes_auto ) {
 				$automatic_start = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', $starts_at, wp_timezone() );
-				if ( $automatic_start ) $closes_at = $automatic_start->modify( '-30 minutes' )->format( 'Y-m-d\TH:i' );
+				if ( $automatic_start ) {
+					$automatic_close = $automatic_start->modify( '-30 minutes' );
+					$now_minute = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', current_time( 'Y-m-d\TH:i' ), wp_timezone() );
+					if ( $now_minute && $automatic_close < $now_minute ) $automatic_close = $automatic_start;
+					$closes_at = $automatic_close->format( 'Y-m-d\TH:i' );
+				}
 			}
 			$ends_input = sanitize_text_field( wp_unslash( $_POST['ends_at'] ?? get_post_meta( $event_id, '_mi_event_ends_at', true ) ) );
 			$ends_at = '' === $ends_input ? '' : self::normalize_portal_date( $ends_input );
@@ -1020,7 +1067,6 @@ final class MI_Portal {
 			if ( is_wp_error( $dates ) ) return self::redirect_result( $dates->get_error_message(), true, $event_id );
 			$travel_dates = class_exists( 'MI_Travel' ) ? MI_Travel::validate_event_start( $event_id, $starts_at ) : true;
 			if ( is_wp_error( $travel_dates ) ) return self::redirect_result( $travel_dates->get_error_message(), true, $event_id );
-			wp_update_post( array( 'ID' => $event_id, 'post_title' => $title ) );
 			update_post_meta( $event_id, '_mi_event_location', mb_substr( sanitize_text_field( wp_unslash( $_POST['location'] ?? '' ) ), 0, 180 ) );
 			update_post_meta( $event_id, '_mi_capacity', min( 10000, max( 1, absint( $_POST['capacity'] ?? 1 ) ) ) );
 			self::save_date( $event_id, '_mi_event_starts_at', $starts_at );
@@ -1028,6 +1074,8 @@ final class MI_Portal {
 			self::save_date( $event_id, '_mi_registration_opens_at', $opens_at );
 			self::save_date( $event_id, '_mi_registration_closes_at', $closes_at );
 			update_post_meta( $event_id, '_mi_registration_closes_auto', $closes_auto ? '1' : '0' );
+			$post_update = wp_update_post( array( 'ID' => $event_id, 'post_title' => $title ), true );
+			if ( is_wp_error( $post_update ) ) return self::redirect_result( 'Titolo non aggiornato: ' . $post_update->get_error_message(), true, $event_id );
 			if ( 'publish' === get_post_status( $event_id ) ) {
 				MI_Registration_Service::ensure_published_revision( $event_id, true );
 				self::accoda_evento_workspace( $event_id );
@@ -1087,6 +1135,10 @@ final class MI_Portal {
 		return add_query_arg( array( 'mi_portal' => '1', 'mi_group_unsubscribe' => (string) $token ), home_url( '/' ) );
 	}
 
+	public static function group_contact_reactivation_url( $token ) {
+		return add_query_arg( array( 'mi_portal' => '1', 'mi_group_reactivate' => (string) $token ), home_url( '/' ) );
+	}
+
 	public static function waitlist_offer_url( $registration_id, $token ) {
 		return add_query_arg( array( 'mi_waitlist_offer' => absint( $registration_id ), 'mi_waitlist_token' => (string) $token ), home_url( '/' ) );
 	}
@@ -1117,12 +1169,12 @@ final class MI_Portal {
 			}
 		}
 		if ( $protected && 'balance' === (string) $_GET['mi_status'] ) { MI_Public_Balance::render( $status_event ); exit; }
-		if ( empty( $_GET['mi_portal'] ) && empty( $_GET['mi_status'] ) && empty( $_GET['mi_waitlist_offer'] ) && empty( $_GET['mi_group_unsubscribe'] ) && empty( $_GET['mi_group_unsubscribe_result'] ) ) return;
+		if ( empty( $_GET['mi_portal'] ) && empty( $_GET['mi_status'] ) && empty( $_GET['mi_waitlist_offer'] ) && empty( $_GET['mi_group_unsubscribe'] ) && empty( $_GET['mi_group_unsubscribe_result'] ) && empty( $_GET['mi_group_reactivate'] ) && empty( $_GET['mi_group_reactivate_result'] ) ) return;
 		status_header( 200 );
 		nocache_headers();
 		$is_event_panel_request = ! empty( $_GET['mi_portal_event_panel'] ) && 'xmlhttprequest' === strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '' ) ) );
 		if ( $is_event_panel_request ) {
-			if ( ! is_user_logged_in() || ( ! current_user_can( 'mi_portal_access' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
+			if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( 'mi_portal_access' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
 			$event_id = absint( $_GET['mi_portal_event'] ?? 0 );
 			if ( ! $event_id || ! MI_Access::can_access_event( $event_id ) ) wp_die( 'Evento non accessibile.', 403 );
 			header( 'Content-Type: text/html; charset=' . get_option( 'blog_charset' ) );
@@ -1133,13 +1185,16 @@ final class MI_Portal {
 		}
 		$is_detail_request = ! empty( $_GET['mi_portal_booking'] ) && 'xmlhttprequest' === strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '' ) ) );
 		if ( $is_detail_request ) {
-			if ( ! is_user_logged_in() || ( ! current_user_can( 'mi_portal_access' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
+			if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( 'mi_portal_access' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
+			$registration_id = absint( $_GET['mi_portal_booking'] );
+			$booking_event_id = MI_Event_Deletion::registration_event( $registration_id );
+			if ( ! $registration_id || ! $booking_event_id || ! MI_Access::can_access_event( $booking_event_id ) ) wp_die( 'Prenotazione non accessibile.', 403 );
 			header( 'Content-Type: text/html; charset=' . get_option( 'blog_charset' ) );
-			self::booking_detail( absint( $_GET['mi_portal_booking'] ) );
+			self::booking_detail( $registration_id );
 			exit;
 		}
 		$asset_version = rawurlencode( MI_VERSION );
-		$page_title = ! empty( $_GET['mi_group_unsubscribe'] ) || ! empty( $_GET['mi_group_unsubscribe_result'] ) ? 'Revoca informazioni eventi simili' : ( ! empty( $_GET['mi_status'] ) ? 'Stato della prenotazione' : ( ! empty( $_GET['mi_waitlist_offer'] ) ? 'Posto disponibile' : ( ! empty( $_GET['mi_cancel_result'] ) ? 'Esito annullamento' : 'Segreteria eventi' ) ) );
+		$page_title = ! empty( $_GET['mi_group_unsubscribe'] ) || ! empty( $_GET['mi_group_unsubscribe_result'] ) ? 'Revoca informazioni eventi simili' : ( ! empty( $_GET['mi_group_reactivate'] ) || ! empty( $_GET['mi_group_reactivate_result'] ) ? 'Conferma informazioni eventi simili' : ( ! empty( $_GET['mi_status'] ) ? 'Stato della prenotazione' : ( ! empty( $_GET['mi_waitlist_offer'] ) ? 'Posto disponibile' : ( ! empty( $_GET['mi_cancel_result'] ) ? 'Esito annullamento' : 'Segreteria eventi' ) ) ) );
 		?><!doctype html>
 		<html <?php language_attributes(); ?>>
 		<head>
@@ -1233,10 +1288,14 @@ final class MI_Portal {
 		if ( (int) $file['size'] > 2 * MB_IN_BYTES ) return new WP_Error( 'mi_group_upload_size', 'L’immagine non può superare 2 MB.' );
 		$checked = wp_check_filetype_and_ext( $file['tmp_name'], sanitize_file_name( $file['name'] ) );
 		if ( ! in_array( $checked['type'] ?? '', array( 'image/jpeg', 'image/png', 'image/webp' ), true ) ) return new WP_Error( 'mi_group_upload_type', 'Sono ammesse soltanto immagini JPG, PNG o WebP.' );
+		$dimensions = wp_getimagesize( $file['tmp_name'] );
+		if ( ! is_array( $dimensions ) || empty( $dimensions[0] ) || empty( $dimensions[1] ) ) return new WP_Error( 'mi_group_upload_dimensions', 'WordPress non ha potuto leggere le dimensioni dell’immagine.' );
+		if ( $dimensions[0] > 4096 || $dimensions[1] > 4096 || ( $dimensions[0] * $dimensions[1] ) > 20000000 ) return new WP_Error( 'mi_group_upload_pixels', 'L’immagine del gruppo supera i limiti di 4096 pixel per lato o 20 megapixel.' );
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 		require_once ABSPATH . 'wp-admin/includes/media.php';
-		$attachment_id = media_handle_upload( $field_name, $group_id, array(), array( 'test_form' => false ) );
+		try { $attachment_id = media_handle_upload( $field_name, $group_id, array(), array( 'test_form' => false ) ); }
+		catch ( Throwable $error ) { return new WP_Error( 'mi_group_upload_failed', 'WordPress non ha potuto elaborare l’immagine.' ); }
 		return is_wp_error( $attachment_id ) ? new WP_Error( 'mi_group_upload_failed', 'WordPress non ha potuto salvare l’immagine.' ) : absint( $attachment_id );
 	}
 
@@ -1289,6 +1348,8 @@ final class MI_Portal {
 		if ( 'delete_group' !== $action ) {
 			$sender_email = trim( (string) wp_unslash( $_POST['group_email_sender'] ?? '' ) );
 			if ( '' !== $sender_email && ! is_email( $sender_email ) ) return self::redirect_group_result( 'Indica un indirizzo mittente email valido.', true, $group_id );
+			$contact_email = trim( (string) wp_unslash( $_POST['group_email_contact'] ?? '' ) );
+			if ( '' !== $contact_email && ( ! is_email( $contact_email ) || sanitize_email( $contact_email ) !== $contact_email ) ) return self::redirect_group_result( 'Indica un indirizzo email di contatto valido.', true, $group_id );
 			try { $attendance_period = MI_Attendance_Report::submitted_period( $group_id, wp_unslash( $_POST ) ); }
 			catch ( InvalidArgumentException $e ) { return self::redirect_group_result( $e->getMessage(), true, $group_id ); }
 			if ( isset( $_POST['mi_group_links_present'] ) ) {
@@ -1309,10 +1370,18 @@ final class MI_Portal {
 		if ( 'delete_group' === $action ) {
 			$linked_events = get_posts( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private', 'mi_archived' ), 'numberposts' => 1, 'fields' => 'ids', 'meta_key' => '_mi_activity_id', 'meta_value' => $group_id ) );
 			if ( $linked_events ) return self::redirect_group_result( 'Il gruppo non può essere eliminato perché è assegnato ad almeno un evento.', true, $group_id );
-			try { $has_group_data = MI_Group_Contacts::purge_group( $group_id, false ); }
-			catch ( Throwable $error ) { return self::redirect_group_result( 'I contatti del gruppo non sono stati eliminati. Riprova.', true, $group_id ); }
+			$original_status = get_post_status( $group_id );
 			$trashed = wp_trash_post( $group_id );
 			if ( ! $trashed || is_wp_error( $trashed ) ) return self::redirect_group_result( 'Il gruppo non è stato spostato nel cestino.', true, $group_id );
+			try { $has_group_data = MI_Group_Contacts::purge_group( $group_id, false ); }
+			catch ( Throwable $error ) {
+				$restored = wp_untrash_post( $group_id );
+				if ( $restored && ! is_wp_error( $restored ) && $original_status && 'publish' !== get_post_status( $group_id ) ) {
+					$restored_status = wp_update_post( array( 'ID' => $group_id, 'post_status' => $original_status ), true );
+					if ( is_wp_error( $restored_status ) ) $restored = false;
+				}
+				return self::redirect_group_result( $restored && ! is_wp_error( $restored ) ? 'I contatti del gruppo non sono stati eliminati e il gruppo è stato ripristinato. Riprova.' : 'Eliminazione incompleta: il gruppo è nel cestino e i contatti sono ancora nel database. Ripristina il gruppo o riprova la pulizia.', true, $group_id );
+			}
 			if ( $has_group_data ) MI_Group_Contacts::sync_group( $group_id );
 			return self::redirect_group_result( 'Gruppo spostato nel cestino.' );
 		}
@@ -1330,7 +1399,7 @@ final class MI_Portal {
 			if ( is_wp_error( $link_result ) ) return self::redirect_group_result( $link_result->get_error_message(), true, $group_id );
 		}
 		if ( 'update_group' === $action ) {
-			$updated = wp_update_post( array( 'ID' => $group_id, 'post_title' => $title ), true );
+			$updated = wp_update_post( wp_slash( array( 'ID' => $group_id, 'post_title' => $title ) ), true );
 			if ( is_wp_error( $updated ) ) return self::redirect_group_result( 'Non è stato possibile aggiornare il gruppo.', true, $group_id );
 		}
 		$primary = sanitize_hex_color( wp_unslash( $_POST['group_primary_color'] ?? '' ) ) ?: '#151b38';
@@ -1344,7 +1413,7 @@ final class MI_Portal {
 		$email_style = MI_Modello_Email::logo_override( $email_style, $_POST['group_email_logo_mode'] ?? null, get_post_meta( $group_id, '_mi_email_style', true ) );
 		if ( ! empty( $_POST['group_email_colors_enabled'] ) ) $email_style = array_merge( $email_style, array( 'primary_color' => $_POST['group_email_primary_color'] ?? '', 'secondary_color' => $_POST['group_email_secondary_color'] ?? '' ) );
 		$email_style = MI_Modello_Email::sanitizza_stile( wp_unslash( $email_style ) );
-		if ( $email_style ) update_post_meta( $group_id, '_mi_email_style', $email_style ); else delete_post_meta( $group_id, '_mi_email_style' );
+		if ( $email_style ) update_post_meta( $group_id, '_mi_email_style', wp_slash( $email_style ) ); else delete_post_meta( $group_id, '_mi_email_style' );
 		$annual_attendance_report = isset( $_POST['mi_annual_attendance_report'] ) && '1' === wp_unslash( $_POST['mi_annual_attendance_report'] ) ? '1' : '0';
 		update_post_meta( $group_id, '_mi_primary_color', $primary );
 		update_post_meta( $group_id, '_mi_secondary_color', $secondary );
@@ -1399,6 +1468,8 @@ final class MI_Portal {
 		if ( ! is_ssl() ) return '<div class="mi-portal-notice mi-portal-error"><strong>Connessione sicura necessaria.</strong><p>Il portale non può essere usato finché HTTPS non è configurato correttamente.</p></div>';
 		if ( ! empty( $_GET['mi_group_unsubscribe_result'] ) ) return self::group_contact_unsubscribe_result_view();
 		if ( ! empty( $_GET['mi_group_unsubscribe'] ) ) return self::group_contact_unsubscribe_view();
+		if ( ! empty( $_GET['mi_group_reactivate_result'] ) ) return self::group_contact_reactivation_result_view();
+		if ( ! empty( $_GET['mi_group_reactivate'] ) ) return self::group_contact_reactivation_view();
 		if ( ! empty( $_GET['mi_cancel_demo'] ) ) return self::cancellation_demo_view();
 		if ( ! empty( $_GET['mi_status'] ) ) return self::public_status_view();
 		if ( ! empty( $_GET['mi_waitlist_offer'] ) ) return self::waitlist_offer_view();
@@ -1455,6 +1526,28 @@ final class MI_Portal {
 		return '<main class="mi-portal"><section class="mi-portal-notice mi-portal-' . esc_attr( $message[0] ) . '"><h1>' . esc_html( $message[1] ) . '</h1><p>' . esc_html( $message[2] ) . '</p></section></main>';
 	}
 
+	private static function group_contact_reactivation_view() {
+		$token = sanitize_text_field( wp_unslash( $_GET['mi_group_reactivate'] ?? '' ) );
+		$contact = MI_Group_Contacts::reactivation_preview( $token );
+		if ( ! $contact ) return '<main class="mi-portal"><section class="mi-portal-notice mi-portal-error"><h1>Link non valido o scaduto</h1><p>Non è stato possibile verificare la nuova scelta. Se hai appena effettuato una nuova iscrizione, controlla il link più recente ricevuto.</p></section></main>';
+		$nonce_action = 'mi_group_contact_reactivation_' . hash( 'sha256', $token );
+		ob_start(); ?>
+		<main class="mi-portal mi-public-status"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Preferenze di comunicazione</span><h1>Vuoi ricevere di nuovo informazioni?</h1><p>Confermando, attiverai la ricezione di inviti a eventi simili del gruppo <strong><?php echo esc_html( $contact['title'] ?: 'selezionato' ); ?></strong>. Questa conferma riguarda soltanto le comunicazioni del gruppo e non modifica la tua iscrizione all'evento.</p><form method="post"><input type="hidden" name="mi_portal_action" value="confirm_group_contact_reactivation"><input type="hidden" name="reactivation_token" value="<?php echo esc_attr( $token ); ?>"><?php wp_nonce_field( $nonce_action, 'mi_portal_nonce' ); ?><button class="mi-primary" type="submit">Conferma la nuova scelta</button></form><p class="mi-portal-muted">Il collegamento scade dopo 30 giorni. Se hai aperto la pagina per errore, puoi chiuderla senza confermare.</p></section></main>
+		<?php return ob_get_clean();
+	}
+
+	private static function group_contact_reactivation_result_view() {
+		$result = sanitize_key( wp_unslash( $_GET['mi_group_reactivate_result'] ?? '' ) );
+		$messages = array(
+			'confirmed' => array( 'success', 'Scelta confermata', 'Riceverai di nuovo informazioni su eventi simili del gruppo. Il foglio contatti è aggiornato.' ),
+			'confirmed_pending' => array( 'success', 'Scelta confermata', 'La nuova scelta è registrata nel database. L’aggiornamento del foglio contatti è in attesa e verrà ritentato automaticamente.' ),
+			'inactive' => array( 'success', 'Link non più attivo', 'La richiesta è già stata confermata, revocata o è scaduta.' ),
+			'error' => array( 'error', 'Richiesta non completata', 'Non è stato possibile confermare la nuova scelta. Riprova dal collegamento ricevuto più di recente.' ),
+		);
+		$message = $messages[ $result ] ?? $messages['error'];
+		return '<main class="mi-portal"><section class="mi-portal-notice mi-portal-' . esc_attr( $message[0] ) . '"><h1>' . esc_html( $message[1] ) . '</h1><p>' . esc_html( $message[2] ) . '</p></section></main>';
+	}
+
 	private static function public_status_view() {
 		$balance_view = 'balance' === ( $_GET['mi_status'] ?? '' );
 		$event_id = absint( $_GET['evento'] ?? 0 );
@@ -1501,6 +1594,7 @@ final class MI_Portal {
 				'together' => array( 'Attesa di due posti confermata', 'Entrambi restate in lista con la priorità originaria. Riceverete una nuova proposta quando saranno disponibili due posti compatibili.' ),
 				'declined' => array( 'Rinuncia registrata', 'I posti sono stati liberati e proposti alla richiesta successiva.' ),
 				'expired'  => array( 'Proposta scaduta', 'Il termine era trascorso e i posti sono stati proposti alla richiesta successiva.' ),
+				'travel_closed' => array( 'Passaggio da concordare', 'Il termine per cercare un passaggio è trascorso. Prima di accettare il posto, contatta la segreteria per concordare il trasferimento. La proposta non è stata modificata.' ),
 				'error'    => array( 'Scelta non registrata', 'Il collegamento non è valido, è scaduto oppure è già stato utilizzato.' ),
 			);
 			$message = $messages[ $result_code ] ?? $messages['error'];
@@ -1518,24 +1612,23 @@ final class MI_Portal {
 			<input type="hidden" name="mi_portal_action" value="waitlist_offer_decision">
 			<input type="hidden" name="registration_id" value="<?php echo esc_attr( $registration_id ); ?>">
 			<input type="hidden" name="offer_token" value="<?php echo esc_attr( $token ); ?>">
-			<?php wp_nonce_field( 'mi_waitlist_offer_' . $registration_id, 'mi_portal_nonce' ); ?>
 			<?php if ( $together ) : ?>
 			<p>Il posto disponibile passerà alla richiesta successiva. Entrambi conserverete la priorità originaria.</p>
-			<button class="mi-primary" name="decision" value="TOGETHER">Conferma l’attesa di 2 posti</button>
+			<div class="mi-booking-detail__actions"><button class="mi-primary" name="decision" value="TOGETHER">Conferma l'attesa di 2 posti</button><button class="mi-danger" name="decision" value="DECLINE" formnovalidate>Rinuncia alla proposta</button></div>
 			<?php else : ?>
 			<fieldset><legend>A chi assegnare il posto disponibile?</legend>
 			<?php foreach ( $offer['eligible_people'] as $person ) : ?>
 			<label><input type="radio" name="participant_id" value="<?php echo esc_attr( $person['id'] ); ?>" required> <?php echo esc_html( $person['first_name'] . ' ' . $person['last_name'] ); ?></label>
 			<?php endforeach; ?></fieldset>
 			<p>L’altra persona conserverà la priorità in lista d’attesa.</p>
-			<button class="mi-primary" name="decision" value="ACCEPT">Conferma il posto per la persona scelta</button>
+			<div class="mi-booking-detail__actions"><button class="mi-primary" name="decision" value="ACCEPT">Conferma il posto per la persona scelta</button><button class="mi-danger" name="decision" value="TOGETHER" formnovalidate>Attendi due posti insieme</button><button class="mi-danger" name="decision" value="DECLINE" formnovalidate>Rinuncia alla proposta</button></div>
 			<?php endif; ?>
 			<div role="status" data-mi-waitlist-progress></div></form></section></main>
 			<?php return ob_get_clean();
 		}
 		if ( is_wp_error( $offer ) ) return '<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Lista d’attesa</span><h1>Proposta non disponibile</h1><p>' . esc_html( $offer->get_error_message() ) . '</p></section></main>';
 		ob_start(); ?>
-		<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Posto disponibile</span><h1>Vuoi accettare il posto?</h1><p><strong><?php echo esc_html( $offer['buyer_first_name'] . ' ' . $offer['buyer_last_name'] ); ?></strong>, i posti richiesti per <strong><?php echo esc_html( $offer['event_title'] ); ?></strong> sono riservati fino a <strong><?php echo esc_html( $offer['expires_label'] ); ?></strong>.</p><p>Scegli ora. Se l’evento prevede un pagamento, riceverai istruzioni e scadenza soltanto dopo l’accettazione.</p><form method="post" data-mi-waitlist-decision><input type="hidden" name="mi_portal_action" value="waitlist_offer_decision"><input type="hidden" name="registration_id" value="<?php echo esc_attr( $registration_id ); ?>"><input type="hidden" name="offer_token" value="<?php echo esc_attr( $token ); ?>"><?php wp_nonce_field( 'mi_waitlist_offer_' . $registration_id, 'mi_portal_nonce' ); ?><div class="mi-booking-detail__actions"><button class="mi-primary" type="submit" name="decision" value="ACCEPT">Accetta il posto</button><button class="mi-danger" type="submit" name="decision" value="DECLINE">Rinuncia</button></div><div role="status" data-mi-waitlist-progress></div></form></section></main>
+			<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Posto disponibile</span><h1>Vuoi accettare il posto?</h1><p><strong><?php echo esc_html( $offer['buyer_first_name'] . ' ' . $offer['buyer_last_name'] ); ?></strong>, i posti richiesti per <strong><?php echo esc_html( $offer['event_title'] ); ?></strong> sono riservati fino a <strong><?php echo esc_html( $offer['expires_label'] ); ?></strong>.</p><p>Scegli ora. Se l’evento prevede un pagamento, riceverai istruzioni e scadenza soltanto dopo l’accettazione.</p><form method="post" data-mi-waitlist-decision><input type="hidden" name="mi_portal_action" value="waitlist_offer_decision"><input type="hidden" name="registration_id" value="<?php echo esc_attr( $registration_id ); ?>"><input type="hidden" name="offer_token" value="<?php echo esc_attr( $token ); ?>"><div class="mi-booking-detail__actions"><button class="mi-primary" type="submit" name="decision" value="ACCEPT">Accetta il posto</button><button class="mi-danger" type="submit" name="decision" value="DECLINE">Rinuncia</button></div><div role="status" data-mi-waitlist-progress></div></form></section></main>
 		<?php return ob_get_clean();
 	}
 
@@ -1565,7 +1658,6 @@ final class MI_Portal {
 				<input type="hidden" name="mi_portal_action" value="cancel_participant_public">
 				<input type="hidden" name="participant_id" value="<?php echo esc_attr( $participant_id ); ?>">
 				<input type="hidden" name="cancel_token" value="<?php echo esc_attr( $token ); ?>">
-				<?php wp_nonce_field( 'mi_cancel_participant_public_' . $participant_id, 'mi_portal_nonce' ); ?>
 				<button class="mi-danger" type="submit">Sì, annulla la partecipazione</button>
 			</form>
 		</section>
@@ -1675,7 +1767,7 @@ final class MI_Portal {
 	private static function accessible_events( $past = false ) {
 		$scope = MI_Access::event_ids();
 		if ( 'ALL' !== $scope && ! $scope ) return array();
-		$query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC', 'update_post_meta_cache' => true, 'update_post_term_cache' => false, 'no_found_rows' => true );
+		$query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private', 'mi_archived' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC', 'update_post_meta_cache' => true, 'update_post_term_cache' => false, 'no_found_rows' => true );
 		if ( 'ALL' !== $scope ) $query['post__in'] = $scope ?: array( 0 );
 		// La scheda Messaggi esegue questa lettura prima di apparire. I confronti
 		// OR/NOT EXISTS su postmeta generavano numerosi JOIN sullo stesso evento.
@@ -1688,10 +1780,17 @@ final class MI_Portal {
 	private static function driver_summary_preview( array $draft ) {
 		global $wpdb;
 		$event_id = (int) $draft['event_id'];
+		$event = MI_Registration_Service::public_event( $event_id, true );
+		if ( is_wp_error( $event ) ) throw new RuntimeException( 'Evento non disponibile.' );
 		$drivers = MI_Travel::driver_registrations( $event_id );
 		// Le bozze precedenti alla memorizzazione degli ordini includevano tutti i conducenti.
 		$orders = $draft['driver_orders'] ?? array_map( static function ( $people ) { return $people[0]['order_code']; }, array_values( $drivers ) );
-		if ( ! $orders || ! $drivers ) return '<p>Nessun conducente con posti offerti corrisponde alla selezione.</p>';
+		if ( ! $orders || ! $drivers ) {
+			$values = MI_Modello_Email::valori_ordine( $event, 'PROVA', 'Confermata', 1, 'Conducente dimostrativo', array( 'mode' => 'REGISTRATION_ONLY', 'total_cents' => 0, 'initial_due_cents' => 0, 'balance_cents' => 0, 'payment_methods' => array() ), array(), 'Conducente' );
+			$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, 'TRAVEL_DRIVER_SUMMARY', $draft['message'], '' );
+			$snapshot = MI_Travel::booking_cards( $snapshot, $event, 0, true, true, false );
+			return '<article class="mi-driver-summary-preview">' . $snapshot['html'] . '</article><p>Anteprima dimostrativa: i destinatari reali verranno riletti al momento dell’invio.</p>';
+		}
 		$placeholders = implode( ',', array_fill( 0, count( $orders ), '%s' ) );
 		$args = array_merge( array( $event_id ), array_values( $orders ) );
 		$registrations = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_first_name,buyer_last_name FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code IN ({$placeholders}) ORDER BY id LIMIT 1000", $args ), ARRAY_A );
@@ -1699,12 +1798,9 @@ final class MI_Portal {
 		$html = '';
 		foreach ( $registrations as $registration ) {
 			if ( ! isset( $drivers[(int) $registration['id']] ) ) continue;
-			$values = array(
-				'{{evento.titolo}}' => get_the_title( $event_id ),
-				'{{sottoscrittore.nome_completo}}' => trim( ( $registration['buyer_first_name'] ?? '' ) . ' ' . ( $registration['buyer_last_name'] ?? '' ) ),
-			);
+			$values = MI_Modello_Email::valori_ordine( $event, $registration['order_code'], 'Confermata', count( $drivers[(int) $registration['id']] ), trim( ( $registration['buyer_first_name'] ?? '' ) . ' ' . ( $registration['buyer_last_name'] ?? '' ) ), array( 'mode' => 'REGISTRATION_ONLY', 'total_cents' => 0, 'initial_due_cents' => 0, 'balance_cents' => 0, 'payment_methods' => array() ), array(), $registration['buyer_first_name'] ?? '' );
 			$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, 'TRAVEL_DRIVER_SUMMARY', $draft['message'], '' );
-			$snapshot = MI_Travel::booking_cards( $snapshot, array( 'id' => $event_id, 'travel' => MI_Travel::config( $event_id ) ), (int) $registration['id'], true, false, false );
+			$snapshot = MI_Travel::booking_cards( $snapshot, $event, (int) $registration['id'], true, false, false );
 			$html .= '<article class="mi-driver-summary-preview">' . $snapshot['html'] . '</article>';
 		}
 		return $html ?: '<p>Nessun conducente con posti offerti corrisponde alla selezione.</p>';
@@ -1847,9 +1943,9 @@ final class MI_Portal {
 		if ( ! self::can_manage_module_users() ) wp_die( 'Solo un amministratore o un Gestore iscrizioni può gestire gli operatori.', 403 );
 		$roles = self::operator_roles();
 		$groups = get_posts( array( 'post_type' => MI_Event_Post_Type::ACTIVITY_TYPE, 'post_status' => array( 'publish', 'draft' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
-		$all_events = get_posts( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
+		$all_events = get_posts( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private', 'mi_archived' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
 		$events = array_values( array_filter( $all_events, static function ( $event ) {
-			if ( get_post_meta( $event->ID, '_mi_event_cancelled_at', true ) || get_post_meta( $event->ID, '_mi_event_archived_at', true ) ) return false;
+			if ( 'mi_archived' === $event->post_status || get_post_meta( $event->ID, '_mi_event_cancelled_at', true ) || get_post_meta( $event->ID, '_mi_event_archived_at', true ) ) return false;
 			return ! self::event_dates_past( $event->ID );
 		} ) );
 		$group_names = wp_list_pluck( $groups, 'post_title', 'ID' );
@@ -1930,7 +2026,7 @@ final class MI_Portal {
 		global $wpdb;
 		$scope = MI_Access::event_ids();
 		if ( 'ALL' !== $scope && ! $scope ) { echo '<section class="mi-portal-empty"><div class="mi-portal-bubble">Na⁺</div><h2>C’è qualcuno qui…?</h2><p>Al momento non ti è stato assegnato nessun evento. Chiedi all’amministratore o al Gestore iscrizioni di associarti a un gruppo o a un evento.</p></section>'; return; }
-		$query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private' ), 'numberposts' => -1, 'orderby' => 'date', 'order' => 'DESC', 'update_post_term_cache' => false );
+		$query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private', 'mi_archived' ), 'numberposts' => -1, 'orderby' => 'date', 'order' => 'DESC', 'update_post_term_cache' => false );
 		if ( 'ALL' !== $scope ) $query['post__in'] = $scope;
 		$all_events = get_posts( $query );
 		if ( ! $all_events ) { echo '<section class="mi-portal-empty"><div class="mi-portal-bubble">Na⁺</div><h2>C’è qualcuno qui…?</h2><p>Non ci sono eventi visibili.</p></section>'; return; }
@@ -2268,7 +2364,7 @@ final class MI_Portal {
 		}
 		ob_start();
 		?><?php if ( $is_editing ) : ?><div class="mi-draft-resume"><div class="mi-portal-notice mi-portal-success"><strong><?php echo $is_draft ? 'Riprendi la creazione di' : 'Modifica'; ?> “<?php echo esc_html( $event->post_title ); ?>”</strong><p><?php echo $is_draft ? 'Completa o correggi i passaggi e salva nuovamente la stessa bozza.' : 'Stai aggiornando lo stesso evento. Il modulo e il foglio già collegati non saranno duplicati.'; ?></p></div><?php if ( $is_draft && 0 === $draft_registration_count ) : ?><form class="mi-draft-resume__delete" method="post" data-mi-confirm="Eliminare questa bozza? Sarà spostata nel cestino di WordPress."><input type="hidden" name="mi_portal_action" value="trash_event"><input type="hidden" name="event_id" value="<?php echo esc_attr( $existing_event_id ); ?>"><?php wp_nonce_field( 'mi_portal_manage_event_' . $existing_event_id, 'mi_portal_nonce' ); ?><button class="mi-danger" type="submit">Elimina questa bozza</button></form><?php endif; ?></div><?php endif; ?><form class="mi-event-wizard" method="post" enctype="multipart/form-data" data-mi-initial-step="<?php echo esc_attr( $draft_initial_step ); ?>" data-mi-back-url="<?php echo esc_url( $wizard_back_url ); ?>" data-mi-accommodation-management-mode="<?php echo esc_attr( $accommodation_management ); ?>" data-mi-operational-profile="<?php echo esc_attr( $value( '_mi_operational_profile', 'AUTOMATICO' ) ); ?>" data-mi-deposit-mode="<?php echo esc_attr( $deposit_mode_selected ); ?>" data-mi-deposit-fixed="<?php echo esc_attr( number_format( absint( $value( '_mi_deposit_fixed_cents', 0 ) ) / 100, 2, ',', '' ) ); ?>"><input type="hidden" name="mi_portal_action" value="create_event"><input type="hidden" name="event_id" value="<?php echo esc_attr( $is_editing ? $existing_event_id : 0 ); ?>"><?php wp_nonce_field( 'mi_portal_create_event', 'mi_portal_nonce' ); ?>
-		<section class="mi-wizard-step is-active"><span class="mi-portal-eyebrow">1 di 9</span><h2>Come si chiama?</h2><label>Titolo dell’evento<input name="title" required maxlength="180" value="<?php echo esc_attr( $is_editing ? $event->post_title : '' ); ?>" placeholder="Es. Pellegrinaggio ad Assisi"></label><label>Gruppo organizzatore<select name="activity_id"><option value="">Scegli un gruppo</option><?php foreach ( $activities as $activity ) : ?><option value="<?php echo esc_attr( $activity->ID ); ?>" <?php selected( $activity_id, $activity->ID ); ?>><?php echo esc_html( $activity->post_title ); ?></option><?php endforeach; ?></select></label><?php if ( self::can_manage_groups() ) : ?><p class="mi-portal-muted mi-wizard-group-link">Crea o modifica gruppo in: <a href="<?php echo esc_url( add_query_arg( 'mi_portal_view', 'groups', self::base_url() ) ); ?>" target="_blank" rel="noopener">Gruppi</a></p><?php endif; ?><?php if ( ! $is_editing ) : ?><label>Vuoi partire dalla configurazione di un evento precedente?<select name="copy_event_id" data-mi-copy-event><option value="">No, configuro liberamente il nuovo evento</option><?php foreach ( $models as $model ) : ?><option value="<?php echo esc_attr( $model->ID ); ?>" data-mi-max-per-order="<?php echo esc_attr( $model_booking_limits[ $model->ID ] ); ?>" <?php selected( $copy_from, $model->ID ); ?>><?php echo esc_html( $model->post_title . ( isset( $current_model_ids[ $model->ID ] ) ? ' — in corso' : ' — passato' ) ); ?></option><?php endforeach; ?></select></label><p class="mi-portal-muted">Dopo tutti gli eventi in corso sono proposti fino a 10 eventi passati. Vengono copiate solo impostazioni e domande, mai iscrizioni o dati personali.</p><?php endif; ?></section>
+		<section class="mi-wizard-step is-active"><span class="mi-portal-eyebrow">1 di 9</span><h2>Come si chiama?</h2><label>Titolo dell’evento<input name="title" required maxlength="180" value="<?php echo esc_attr( $is_editing ? $event->post_title : '' ); ?>" placeholder="Es. Pellegrinaggio ad Assisi"></label><label>Gruppo organizzatore<select name="activity_id" required><option value="">Scegli un gruppo</option><?php foreach ( $activities as $activity ) : ?><option value="<?php echo esc_attr( $activity->ID ); ?>" <?php selected( $activity_id, $activity->ID ); ?>><?php echo esc_html( $activity->post_title ); ?></option><?php endforeach; ?></select></label><?php if ( self::can_manage_groups() ) : ?><p class="mi-portal-muted mi-wizard-group-link">Crea o modifica gruppo in: <a href="<?php echo esc_url( add_query_arg( 'mi_portal_view', 'groups', self::base_url() ) ); ?>" target="_blank" rel="noopener">Gruppi</a></p><?php endif; ?><?php if ( ! $is_editing ) : ?><label>Vuoi partire dalla configurazione di un evento precedente?<select name="copy_event_id" data-mi-copy-event><option value="">No, configuro liberamente il nuovo evento</option><?php foreach ( $models as $model ) : ?><option value="<?php echo esc_attr( $model->ID ); ?>" data-mi-max-per-order="<?php echo esc_attr( $model_booking_limits[ $model->ID ] ); ?>" <?php selected( $copy_from, $model->ID ); ?>><?php echo esc_html( $model->post_title . ( isset( $current_model_ids[ $model->ID ] ) ? ' — in corso' : ' — passato' ) ); ?></option><?php endforeach; ?></select></label><p class="mi-portal-muted">Dopo tutti gli eventi in corso sono proposti fino a 10 eventi passati. Vengono copiate solo impostazioni e domande, mai iscrizioni o dati personali.</p><?php endif; ?></section>
 		<section class="mi-wizard-step"><span class="mi-portal-eyebrow">2 di 9</span><h2>Cosa devono sapere le persone?</h2><label>Luogo<input name="location" maxlength="180" value="<?php echo esc_attr( $value( '_mi_event_location' ) ); ?>" placeholder="Es. Basilica di Sant’Eugenio"></label><?php if ( class_exists( 'MI_Place_Links' ) ) MI_Place_Links::render_fields( $is_editing ? $existing_event_id : 0, true ); ?><label>Presentazione e informazioni<textarea name="description" rows="6" maxlength="1200" data-mi-max-lines="6" placeholder="Descrivi programma, orari, cosa portare e ogni informazione utile."><?php echo esc_textarea( $is_editing ? $event->post_content : '' ); ?></textarea><small>Massimo 6 righe.</small></label><div class="mi-description-format" role="group" aria-label="Formattazione della presentazione"><button type="button" data-mi-description-bold aria-label="Applica o togli il grassetto"><strong>B</strong></button><small>Seleziona il testo e premi B o Ctrl+B per applicare o togliere il grassetto. Senza selezione, il pulsante inserisce lo spazio per scriverlo.</small></div></section>
 		<section class="mi-wizard-step"><span class="mi-portal-eyebrow">3 di 9</span><h2>Immagine</h2><?php $current_cover = $is_editing ? get_the_post_thumbnail_url( $existing_event_id, 'medium_large' ) : ''; if ( $current_cover ) : ?><figure class="mi-wizard-current-cover"><img src="<?php echo esc_url( $current_cover ); ?>" alt=""><figcaption>Immagine attuale</figcaption></figure><?php endif; ?><label><?php echo $current_cover ? 'Sostituisci l’immagine in evidenza' : 'Immagine in evidenza'; ?> <small>(facoltativa)</small><input type="file" name="cover_image" accept="image/jpeg,image/png,image/webp" data-mi-max-bytes="2097152"></label><p class="mi-portal-muted">JPG, PNG o WebP, massimo 2 MB. Le fotografie grandi vengono ridotte automaticamente.</p><p class="mi-image-preparation" data-mi-image-status role="status" aria-live="polite"></p></section>
 		<section class="mi-wizard-step"><span class="mi-portal-eyebrow">4 di 9</span><h2>Date e posti</h2><div class="mi-wizard-grid"><label>Apertura iscrizioni<input type="text" inputmode="numeric" maxlength="16" pattern="\d{2}/\d{2}/\d{4} \d{2}:\d{2}" name="opens_at" value="<?php echo esc_attr( self::portal_date_input_value( $value( '_mi_registration_opens_at' ) ) ); ?>" placeholder="gg/mm/aaaa hh:mm" data-mi-opens><small>Facoltativa: se vuota, le iscrizioni aprono subito alla pubblicazione.</small></label><label>Chiusura iscrizioni<input type="text" inputmode="numeric" maxlength="16" pattern="\d{2}/\d{2}/\d{4} \d{2}:\d{2}" name="closes_at" value="<?php echo esc_attr( self::portal_date_input_value( '1' === $value( '_mi_registration_closes_auto' ) ? '' : $value( '_mi_registration_closes_at' ) ) ); ?>" placeholder="gg/mm/aaaa hh:mm" data-mi-closes><small>Facoltativa: se vuota, le iscrizioni chiudono 30 minuti prima dell’inizio dell’evento.</small></label><label>Data e ora di inizio<input type="text" inputmode="numeric" maxlength="16" pattern="\d{2}/\d{2}/\d{4} \d{2}:\d{2}" name="starts_at" value="<?php echo esc_attr( self::portal_date_input_value( $value( '_mi_event_starts_at' ) ) ); ?>" placeholder="gg/mm/aaaa hh:mm" data-mi-starts required></label><label>Data e ora di conclusione (facoltativa)<input type="text" inputmode="numeric" maxlength="16" pattern="\d{2}/\d{2}/\d{4} \d{2}:\d{2}" name="ends_at" value="<?php echo esc_attr( self::portal_date_input_value( $value( '_mi_event_ends_at' ) ) ); ?>" placeholder="gg/mm/aaaa hh:mm" data-mi-ends></label><label>Posti disponibili<input type="number" min="1" max="10000" name="capacity" value="<?php echo esc_attr( max( 1, absint( $value( '_mi_capacity', 30 ) ) ) ); ?>" required></label></div><p class="mi-portal-muted">Formato: gg/mm/aaaa hh:mm</p><input type="hidden" name="availability_count_visible" value="0"><label class="mi-check"><input type="checkbox" name="availability_count_visible" value="1" <?php checked( '0' !== (string) $value( '_mi_availability_count_visible', '1' ) ); ?>> Mostra nel modulo di iscrizione il numero dei posti disponibili</label><fieldset class="mi-booking-limit" data-mi-booking-limit><legend>Quante persone può comprendere una prenotazione?</legend><label class="mi-check"><input type="radio" name="booking_limit_mode" value="ONE" <?php checked( ! $multiple_per_order ); ?>> Ogni persona si iscrive separatamente</label><label class="mi-check"><input type="radio" name="booking_limit_mode" value="MULTIPLE" <?php checked( $multiple_per_order ); ?>> Più persone nella stessa prenotazione</label><label data-mi-booking-limit-value>Fino a quante persone?<input type="number" name="max_per_order" min="2" max="20" value="<?php echo esc_attr( max( 2, $max_per_order ) ); ?>" required></label></fieldset><label class="mi-check"><input type="checkbox" name="waitlist_enabled" value="1" data-mi-waitlist <?php checked( '1', $value( '_mi_waitlist_enabled' ) ); ?>> Attiva la lista d’attesa per partecipare all’evento quando i posti sono esauriti</label><label data-mi-waitlist-capacity>Capienza massima della lista d’attesa<input type="number" name="waitlist_capacity" min="1" max="10000" value="<?php echo esc_attr( min( 10000, max( 1, absint( $value( '_mi_waitlist_capacity', 20 ) ) ) ) ); ?>" required> <small>persone. Valore predefinito: 20. Quando è piena, non è possibile aggiungere altre richieste.</small></label><p class="mi-portal-muted" data-mi-travel-waitlist-notice hidden>Questa lista riguarda i posti all’evento. L’attesa di un passaggio in auto è gestita separatamente.</p><label data-mi-waitlist-offer>Tempo per accettare un posto liberato all’evento<input type="number" name="waitlist_offer_hours" min="1" max="168" value="<?php echo esc_attr( min( 168, max( 1, absint( $value( '_mi_waitlist_offer_hours', 48 ) ) ) ) ); ?>" required> <small>ore. La proposta scade dopo queste ore o alla scadenza comune, se precedente; se la scadenza comune è già passata non vengono inviate nuove proposte. Il valore consigliato è 48.</small></label><label class="mi-check" data-mi-waitlist-offer><input type="checkbox" name="waitlist_fast" value="1" <?php checked( '1', $value( '_mi_waitlist_fast' ) ); ?>> Coda rapida negli ultimi giorni</label><p class="mi-portal-muted" data-mi-waitlist-offer>A una settimana dall’evento, il tempo per accettare un posto si dimezza. Negli ultimi 3 giorni si dimezza di nuovo. Le scadenze delle email già inviate non cambiano.</p></section>
@@ -2305,7 +2401,7 @@ final class MI_Portal {
 			<label class="mi-check"><input type="checkbox" name="marketing_enabled" value="1" <?php checked( '1', $value( '_mi_marketing_enabled' ) ); ?>> Chiedi al referente se desidera ricevere informazioni su eventi simili</label><p class="mi-portal-muted">Attivando la domanda, l’indirizzo email del referente sarà obbligatorio per le nuove iscrizioni. La scelta di ricevere gli inviti resta facoltativa.</p>
 		</section>
 		<section class="mi-wizard-step"><span class="mi-portal-eyebrow">8 di 9</span><h2>Servizi e quote (se presenti)</h2>			<div data-mi-bus-services hidden><label class="mi-check"><input type="checkbox" name="bus_enabled" value="1" data-mi-bus-enabled <?php checked( ! empty( $bus_routes ) || '1' === $value( '_mi_bus_assignment_enabled' ) ); ?>> Sono previsti trasferimenti organizzati (pullman)</label>
-			<div class="mi-bus-routes" data-mi-bus-routes><div class="mi-bus-routes__heading"><h3 class="mi-bus-title">Trasferimenti organizzati</h3><button type="button" class="mi-secondary" data-mi-add-bus-route>Aggiungi tratta</button></div><p class="mi-portal-muted">Indica le tratte tra cui potranno scegliere i partecipanti, per esempio RM-FCO o RM-Assisi. Puoi aggiungere tratte e quote anche dopo l’apertura delle iscrizioni.</p><div data-mi-bus-routes-list><?php foreach ( $bus_routes as $route ) : ?><div class="mi-bus-route"><input type="hidden" name="bus_route_id[]" value="<?php echo esc_attr( $route['id'] ); ?>"><label>Descrizione (facoltativa)<input name="bus_route_code[]" maxlength="60" value="<?php echo esc_attr( $route['label'] ); ?>" placeholder="Es. RM-FCO"></label><label>Direzione<select name="bus_route_direction[]"><option value="">Automatica</option><option value="outbound" <?php selected( $route['direction'], 'outbound' ); ?>>Andata</option><option value="return" <?php selected( $route['direction'], 'return' ); ?>>Ritorno</option></select></label><label>Supplemento (€)<input name="bus_route_price[]" value="<?php echo esc_attr( $route['price'] ); ?>" inputmode="decimal" placeholder="Es. 25,00"></label><button type="button" class="mi-icon-button" data-mi-remove-bus-route aria-label="Rimuovi questa tratta">×</button></div><?php endforeach; ?></div><template data-mi-bus-route-template><div class="mi-bus-route"><input type="hidden" name="bus_route_id[]" value=""><label>Descrizione (facoltativa)<input name="bus_route_code[]" maxlength="60" placeholder="Es. RM-FCO"></label><label>Direzione<select name="bus_route_direction[]"><option value="">Automatica</option><option value="outbound">Andata</option><option value="return">Ritorno</option></select></label><label>Supplemento (€)<input name="bus_route_price[]" inputmode="decimal" placeholder="Es. 25,00"></label><button type="button" class="mi-icon-button" data-mi-remove-bus-route aria-label="Rimuovi questa tratta">×</button></div></template></div></div><label class="mi-check"><input type="checkbox" name="overnight" value="1" data-mi-overnight <?php checked( '1', $value( '_mi_overnight_enabled' ) ); ?>> È previsto il pernottamento</label><div data-mi-accommodations hidden><h3>Tipi di alloggio</h3><?php foreach ( array( 'SINGOLA' => 'Singola', 'DOPPIA_SEPARATI' => 'Doppia con letti separati', 'DOPPIA_MATRIMONIALE' => 'Doppia matrimoniale', 'TRIPLA' => 'Tripla', 'MULTIPLA' => 'Multipla' ) as $code => $label ) : ?><div class="mi-accommodation-fee"><label class="mi-check"><input type="checkbox" name="accommodations[]" value="<?php echo esc_attr( $code ); ?>" data-mi-accommodation <?php checked( in_array( $code, $accommodations_selected, true ) ); ?>> <?php echo esc_html( $label ); ?></label><?php $accommodation_option = (array) ( $options[ 'alloggio-' . strtolower( str_replace( '_', '-', $code ) ) ] ?? array() ); ?><label>Quota (€)<input name="accommodation_price[<?php echo esc_attr( $code ); ?>]" value="<?php echo esc_attr( ! empty( $accommodation_option ) ? number_format( absint( $accommodation_option['price_cents'] ?? 0 ) / 100, 2, ',', '' ) : '' ); ?>" inputmode="decimal" placeholder="Es. 80,00" <?php disabled( ! in_array( $code, $accommodations_selected, true ) ); ?>></label></div><?php endforeach; ?></div><label class="mi-check"><input type="checkbox" data-mi-accessory-enabled <?php checked( (bool) array_intersect( array_keys( $options ), array( 'colazione', 'assicurazione-disdetta', 'assicurazione-sanitaria', 'pranzo', 'rimborso-spese' ) ) ); ?>> Sono previste quote accessorie per partecipante</label><div data-mi-accessory-details><h3>Quote accessorie per partecipante</h3><p class="mi-portal-muted">Sono indipendenti dal pernottamento. Lascia una voce non selezionata se non è prevista.</p><?php foreach ( array( 'colazione' => 'Colazione', 'assicurazione-disdetta' => 'Assicurazione disdetta', 'assicurazione-sanitaria' => 'Assicurazione sanitaria', 'pranzo' => 'Pranzo', 'rimborso-spese' => 'Rimborso spese generico' ) as $service_code => $service_label ) : $service = (array) ( $options[ $service_code ] ?? array() ); ?><div class="mi-service-fee"><label class="mi-check"><input type="checkbox" name="service_enabled[<?php echo esc_attr( $service_code ); ?>]" value="1" data-mi-service-fee <?php checked( ! empty( $service ) ); ?>> <?php echo esc_html( $service_label ); ?></label><label>Quota (€)<input name="service_price[<?php echo esc_attr( $service_code ); ?>]" value="<?php echo esc_attr( ! empty( $service ) ? number_format( absint( $service['price_cents'] ?? 0 ) / 100, 2, ',', '' ) : '' ); ?>" inputmode="decimal" placeholder="Es. 25,00" <?php disabled( empty( $service ) ); ?>></label></div><?php endforeach; ?></div><?php MI_Extra_Services::render( $options ); ?><label>Come sono determinate le quote?<select name="pricing_mode" data-mi-pricing aria-describedby="mi-pricing-help"><option value="ZERO" <?php selected( $pricing_mode_selected, 'ZERO' ); ?>>Iscrizione senza quote nel modulo</option><option value="FIXED" <?php selected( $pricing_mode_selected, 'FIXED' ); ?>>Quota uguale per tutti</option><option value="CALCULATED" <?php selected( $pricing_mode_selected, 'CALCULATED' ); ?>>Quote in base ai servizi scelti</option></select></label><p id="mi-pricing-help" class="mi-portal-muted"><?php echo esc_html( $pricing_help ); ?></p><label class="mi-participation-fee mi-fixed-fee" data-mi-fixed-price hidden>Quota per persona (€)<input name="fixed_price" data-mi-fixed-price-input value="<?php echo esc_attr( $fixed_price_value ); ?>" inputmode="decimal" placeholder="Es. 25,00"><small>La stessa quota si applica a ogni iscritto.</small></label><label class="mi-participation-fee" data-mi-participation-fee hidden>Quota di partecipazione per persona (€)<input name="participation_price" data-mi-participation-price value="<?php echo esc_attr( $participation_price_value ); ?>" inputmode="decimal" placeholder="Es. 25,00"><small>Si aggiunge alle quote dei servizi scelti e si applica a ogni iscritto. Lascia vuoto se non è prevista.</small></label><p class="mi-portal-muted" data-mi-bus-price-help></p><input type="hidden" name="balance_phone_settings_present" value="1"><label class="mi-check"><input type="checkbox" name="balance_phone_check" value="1" <?php checked( '1', $value( '_mi_balance_phone_check', '0' ) ); ?>> Richiedi le ultime 4 cifre del telefono per accedere alla pagina saldo</label><label>Modalità di pagamento richiesta<select name="economic_mode" data-mi-economic><option value="FULL_PAYMENT" <?php selected( $economic_mode_selected, 'FULL_PAYMENT' ); ?>>Unica soluzione</option><option value="DEPOSIT_BALANCE" <?php selected( $economic_mode_selected, 'DEPOSIT_BALANCE' ); ?>>Caparra e saldo</option></select></label><div data-mi-payment hidden><label data-mi-reopened-payment-setting hidden>Tempo per pagare dopo una rettifica<input type="number" name="reopened_payment_hours" min="1" max="168" value="<?php echo esc_attr( min( 168, max( 1, absint( $value( '_mi_reopened_payment_hours', 48 ) ) ) ) ); ?>"><small>Se la rettifica riapre un pagamento e la scadenza comune è trascorsa o troppo vicina, concede almeno queste ore; una scadenza futura più lontana resta valida. Senza scadenza comune non viene creato un nuovo termine. La lista d’attesa per partecipare all’evento ha il proprio termine.</small></label><label data-mi-deposit hidden>Percentuale caparra<input type="number" name="deposit_percentage" min="1" max="99" value="<?php echo esc_attr( min( 99, max( 1, absint( $value( '_mi_deposit_percentage', 30 ) ) ) ) ); ?>"></label><fieldset><legend>Metodi accettati</legend><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="BANK_TRANSFER" <?php checked( in_array( 'BANK_TRANSFER', $payment_methods_selected, true ) ); ?>> Bonifico</label><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="CARD" <?php checked( in_array( 'CARD', $payment_methods_selected, true ) ); ?>> Carta</label><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="CASH" <?php checked( in_array( 'CASH', $payment_methods_selected, true ) ); ?>> Contanti</label></fieldset></div></section>
+			<div class="mi-bus-routes" data-mi-bus-routes><div class="mi-bus-routes__heading"><h3 class="mi-bus-title">Trasferimenti organizzati</h3><button type="button" class="mi-secondary" data-mi-add-bus-route>Aggiungi tratta</button></div><p class="mi-portal-muted">Indica le tratte tra cui potranno scegliere i partecipanti, per esempio RM-FCO o RM-Assisi. Puoi aggiungere tratte e quote anche dopo l’apertura delle iscrizioni.</p><div data-mi-bus-routes-list><?php foreach ( $bus_routes as $route ) : ?><div class="mi-bus-route"><input type="hidden" name="bus_route_id[]" value="<?php echo esc_attr( $route['id'] ); ?>"><label>Descrizione (facoltativa)<input name="bus_route_code[]" maxlength="60" value="<?php echo esc_attr( $route['label'] ); ?>" placeholder="Es. RM-FCO"></label><label>Direzione<select name="bus_route_direction[]"><option value="">Automatica</option><option value="outbound" <?php selected( $route['direction'], 'outbound' ); ?>>Andata</option><option value="return" <?php selected( $route['direction'], 'return' ); ?>>Ritorno</option></select></label><label>Supplemento (€)<input name="bus_route_price[]" value="<?php echo esc_attr( $route['price'] ); ?>" inputmode="decimal" placeholder="Es. 25,00"></label><button type="button" class="mi-icon-button" data-mi-remove-bus-route aria-label="Rimuovi questa tratta">×</button></div><?php endforeach; ?></div><template data-mi-bus-route-template><div class="mi-bus-route"><input type="hidden" name="bus_route_id[]" value=""><label>Descrizione (facoltativa)<input name="bus_route_code[]" maxlength="60" placeholder="Es. RM-FCO"></label><label>Direzione<select name="bus_route_direction[]"><option value="">Automatica</option><option value="outbound">Andata</option><option value="return">Ritorno</option></select></label><label>Supplemento (€)<input name="bus_route_price[]" inputmode="decimal" placeholder="Es. 25,00"></label><button type="button" class="mi-icon-button" data-mi-remove-bus-route aria-label="Rimuovi questa tratta">×</button></div></template></div></div><label class="mi-check"><input type="checkbox" name="overnight" value="1" data-mi-overnight <?php checked( '1', $value( '_mi_overnight_enabled' ) ); ?>> È previsto il pernottamento</label><div data-mi-accommodations hidden><h3>Tipi di alloggio</h3><?php foreach ( array( 'SINGOLA' => 'Singola', 'DOPPIA_SEPARATI' => 'Doppia con letti separati', 'DOPPIA_MATRIMONIALE' => 'Doppia matrimoniale', 'TRIPLA' => 'Tripla', 'MULTIPLA' => 'Multipla' ) as $code => $label ) : ?><div class="mi-accommodation-fee"><label class="mi-check"><input type="checkbox" name="accommodations[]" value="<?php echo esc_attr( $code ); ?>" data-mi-accommodation <?php checked( in_array( $code, $accommodations_selected, true ) ); ?>> <?php echo esc_html( $label ); ?></label><?php $accommodation_option = (array) ( $options[ 'alloggio-' . strtolower( str_replace( '_', '-', $code ) ) ] ?? array() ); ?><label>Quota (€)<input name="accommodation_price[<?php echo esc_attr( $code ); ?>]" value="<?php echo esc_attr( ! empty( $accommodation_option ) ? number_format( absint( $accommodation_option['price_cents'] ?? 0 ) / 100, 2, ',', '' ) : '' ); ?>" inputmode="decimal" placeholder="Es. 80,00" <?php disabled( ! in_array( $code, $accommodations_selected, true ) ); ?>></label></div><?php endforeach; ?></div><label class="mi-check"><input type="checkbox" data-mi-accessory-enabled <?php checked( (bool) array_intersect( array_keys( $options ), array( 'colazione', 'assicurazione-disdetta', 'assicurazione-sanitaria', 'pranzo', 'rimborso-spese' ) ) ); ?>> Sono previste quote accessorie per partecipante</label><div data-mi-accessory-details><h3>Quote accessorie per partecipante</h3><p class="mi-portal-muted">Sono indipendenti dal pernottamento. Lascia una voce non selezionata se non è prevista.</p><?php foreach ( array( 'colazione' => 'Colazione', 'assicurazione-disdetta' => 'Assicurazione disdetta', 'assicurazione-sanitaria' => 'Assicurazione sanitaria', 'pranzo' => 'Pranzo', 'rimborso-spese' => 'Rimborso spese generico' ) as $service_code => $service_label ) : $service = (array) ( $options[ $service_code ] ?? array() ); ?><div class="mi-service-fee"><label class="mi-check"><input type="checkbox" name="service_enabled[<?php echo esc_attr( $service_code ); ?>]" value="1" data-mi-service-fee <?php checked( ! empty( $service ) ); ?>> <?php echo esc_html( $service_label ); ?></label><label>Quota (€)<input name="service_price[<?php echo esc_attr( $service_code ); ?>]" value="<?php echo esc_attr( ! empty( $service ) ? number_format( absint( $service['price_cents'] ?? 0 ) / 100, 2, ',', '' ) : '' ); ?>" inputmode="decimal" placeholder="Es. 25,00" <?php disabled( empty( $service ) ); ?>></label></div><?php endforeach; ?></div><?php MI_Extra_Services::render( $options ); ?><label>Come sono determinate le quote?<select name="pricing_mode" data-mi-pricing aria-describedby="mi-pricing-help"><option value="ZERO" <?php selected( $pricing_mode_selected, 'ZERO' ); ?>>Iscrizione senza quote nel modulo</option><option value="FIXED" <?php selected( $pricing_mode_selected, 'FIXED' ); ?>>Quota uguale per tutti</option><option value="CALCULATED" <?php selected( $pricing_mode_selected, 'CALCULATED' ); ?>>Quote in base ai servizi scelti</option></select></label><p id="mi-pricing-help" class="mi-portal-muted"><?php echo esc_html( $pricing_help ); ?></p><label class="mi-participation-fee mi-fixed-fee" data-mi-fixed-price hidden>Quota per persona (€)<input name="fixed_price" data-mi-fixed-price-input value="<?php echo esc_attr( $fixed_price_value ); ?>" inputmode="decimal" placeholder="Es. 25,00"><small>La stessa quota si applica a ogni iscritto.</small></label><label class="mi-participation-fee" data-mi-participation-fee hidden>Quota di partecipazione per persona (€)<input name="participation_price" data-mi-participation-price value="<?php echo esc_attr( $participation_price_value ); ?>" inputmode="decimal" placeholder="Es. 25,00"><small>Si aggiunge alle quote dei servizi scelti e si applica a ogni iscritto. Lascia vuoto se non è prevista.</small></label><p class="mi-portal-muted" data-mi-bus-price-help></p><input type="hidden" name="balance_phone_settings_present" value="1"><label class="mi-check"><input type="checkbox" name="balance_phone_check" value="1" <?php checked( '1', $value( '_mi_balance_phone_check', '0' ) ); ?>> Richiedi le ultime 4 cifre del telefono per accedere alla pagina saldo</label><label>Modalità di pagamento richiesta<select name="economic_mode" data-mi-economic><option value="FULL_PAYMENT" <?php selected( $economic_mode_selected, 'FULL_PAYMENT' ); ?>>Unica soluzione</option><option value="DEPOSIT_BALANCE" <?php selected( $economic_mode_selected, 'DEPOSIT_BALANCE' ); ?>>Caparra e saldo</option></select></label><div data-mi-payment><label data-mi-reopened-payment-setting hidden>Tempo per pagare dopo una rettifica<input type="number" name="reopened_payment_hours" min="1" max="168" value="<?php echo esc_attr( min( 168, max( 1, absint( $value( '_mi_reopened_payment_hours', 48 ) ) ) ) ); ?>"><small>Se la rettifica riapre un pagamento e la scadenza comune è trascorsa o troppo vicina, concede almeno queste ore; una scadenza futura più lontana resta valida. Senza scadenza comune non viene creato un nuovo termine. La lista d’attesa per partecipare all’evento ha il proprio termine.</small></label><div data-mi-deposit><label>Come calcolare la caparra<select name="deposit_mode"><option value="PERCENTAGE" <?php selected( $deposit_mode_selected, 'PERCENTAGE' ); ?>>Percentuale (%)</option><option value="FIXED" <?php selected( $deposit_mode_selected, 'FIXED' ); ?>>Importo fisso (€)</option></select></label><label data-mi-deposit-percentage>Percentuale caparra<input type="number" name="deposit_percentage" min="1" max="99" value="<?php echo esc_attr( min( 99, max( 1, absint( $value( '_mi_deposit_percentage', 30 ) ) ) ) ); ?>"> %</label><label data-mi-deposit-fixed>Importo fisso della caparra (€)<input type="number" name="deposit_fixed" min="0.01" step="0.01" value="<?php echo esc_attr( number_format( absint( $value( '_mi_deposit_fixed_cents', 0 ) ) / 100, 2, ',' ) ); ?>"> €</label></div><fieldset><legend>Metodi accettati</legend><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="BANK_TRANSFER" <?php checked( in_array( 'BANK_TRANSFER', $payment_methods_selected, true ) ); ?>> Bonifico</label><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="CARD" <?php checked( in_array( 'CARD', $payment_methods_selected, true ) ); ?>> Carta</label><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="CASH" <?php checked( in_array( 'CASH', $payment_methods_selected, true ) ); ?>> Contanti</label></fieldset></div></section>
 		<section class="mi-wizard-step"><span class="mi-portal-eyebrow">9 di 9</span><h2><?php echo $is_editing ? 'Controlla le modifiche' : 'Controlla e crea la bozza'; ?></h2><fieldset data-mi-link-choice><legend>Da quale link sarà raggiungibile l’evento?</legend><label class="mi-check"><input type="radio" name="event_link_mode" value="INDIVIDUAL" <?php checked( '' === (string) $value( '_mi_group_link' ) ); ?>> Da un link creato per questo evento</label><label class="mi-check"><input type="radio" name="event_link_mode" value="PERMANENT" <?php checked( '' !== (string) $value( '_mi_group_link' ) ); ?>> Da un link permanente per eventi che si ripetono</label><p class="mi-portal-muted">Per esempio, tutti gli incontri di uno stesso corso, accessibili sempre con lo stesso link.</p></fieldset><?php if ( class_exists( 'MI_Group_Links' ) ) MI_Group_Links::event_field( $activities, (string) $value( '_mi_group_link' ) ); ?><label data-mi-individual-link>Se vuoi, indica un nome abbreviato per il link dell’evento<input name="public_slug" maxlength="60" pattern="[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*" value="<?php echo esc_attr( $is_editing ? get_post_meta( $existing_event_id, '_mi_public_slug', true ) : '' ); ?>" placeholder="cammino27" autocomplete="off"><small>Per esempio: <?php echo esc_html( home_url( '/v/cammino27' ) ); ?>. Usa lettere senza accenti, numeri e trattini. Il nome deve essere libero. Lascia vuoto per mantenere il link attuale o usare quello automatico.</small></label><label class="mi-check"><input type="checkbox" name="event_qr_enabled" value="1" <?php checked( $value( '_mi_event_qr_enabled', '0' ), '1' ); ?>> Genera il QR per le iscrizioni</label><p class="mi-portal-muted">Potrai scaricarlo dopo la pubblicazione.</p><label>Pagina dopo l’iscrizione (facoltativa)<input type="url" name="completion_url" value="<?php echo esc_attr( $value( '_mi_completion_url' ) ); ?>" placeholder="https://…"><small>Lascia vuoto per tornare alla homepage. Dopo l’iscrizione, le persone saranno indirizzate a questa pagina.</small></label><details class="mi-confirmation-email"><summary>Vuoi personalizzare il testo dell’email di conferma iscrizione?</summary><div><p>Puoi modificare il messaggio che sarà preparato per chi si iscrive. In modalità ANTEPRIMA non viene inviata alcuna email.</p><label>Oggetto<input name="confirmation_email_subject" maxlength="180" value="<?php echo esc_attr( $email_settings['subject'] ); ?>" required></label><label>Testo dell’email<textarea name="confirmation_email_text" rows="12" maxlength="5000" required><?php echo esc_textarea( $email_settings['text'] ); ?></textarea></label><p class="mi-portal-muted" data-mi-email-free-placeholders hidden>Puoi usare: <code>{{sottoscrittore.nome_completo}}</code>, <code>{{sottoscrittore.nome}}</code>, <code>{{evento.titolo}}</code>, <code>{{evento.data}}</code>, <code>{{evento.luogo}}</code>, <code>{{ordine.codice}}</code> e <code>{{ordine.riepilogo}}</code>.</p><p class="mi-portal-muted" data-mi-email-paid-placeholders>Puoi usare: <code>{{sottoscrittore.nome_completo}}</code>, <code>{{sottoscrittore.nome}}</code>, <code>{{evento.titolo}}</code>, <code>{{evento.data}}</code>, <code>{{evento.luogo}}</code>, <code>{{ordine.codice}}</code>, <code>{{ordine.riepilogo}}</code>, <code>{{ordine.riepilogo_economico}}</code>, <code>{{pagamento.istruzioni}}</code>, <code>{{pagamento.scadenza}}</code> e <code>{{pagamento.causale}}</code>.</p><div class="mi-confirmation-email__preview"><strong data-mi-confirmation-subject></strong><pre data-mi-confirmation-text></pre></div></div></details><div class="mi-wizard-review" data-mi-review></div><?php if ( $is_editing ) : ?><p class="mi-action-progress" role="status" aria-live="polite" hidden>Salvataggio in corso. Al termine sarai riportato alla pagina Gestisci eventi.</p><button class="mi-primary" type="submit">Salva modifiche</button><?php else : ?><p>Nulla sarà pubblicato automaticamente e non partirà alcuna email. Dopo il salvataggio passerai alla schermata “Attiva l’evento”.</p><button class="mi-primary" type="submit">Crea la bozza e vai ad Attiva l’evento</button><?php endif; ?></section>
 		<div class="mi-wizard-actions"><button type="button" class="mi-secondary" data-mi-back disabled>Indietro</button><button type="button" class="mi-primary" data-mi-next>Continua</button></div></form><?php
 		$wizard_markup = ob_get_clean();

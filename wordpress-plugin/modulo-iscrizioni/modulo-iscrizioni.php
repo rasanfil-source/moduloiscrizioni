@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.33
+ * Version: 3.28.35
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -11,7 +11,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.33' );
+define( 'MI_VERSION', '3.28.35' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -77,15 +77,25 @@ register_activation_hook( __FILE__, array( 'MI_Activator', 'activate' ) );
 register_deactivation_hook( __FILE__, array( 'MI_Activator', 'deactivate' ) );
 
 add_action( 'mi_promote_available_places', static function ( $event_id ) {
+	$event_id = absint( $event_id );
 	try {
 		$lease = MI_Event_Deletion::enter( $event_id );
-		if ( is_wp_error( $lease ) ) {
-			if ( 'mi_event_busy' !== $lease->get_error_code() ) return;
-			throw new RuntimeException( 'Evento occupato.' );
-		}
+		if ( is_wp_error( $lease ) ) throw new RuntimeException( $lease->get_error_message() );
 		MI_Registration_Service::promote_available_places( $event_id );
+		delete_option( 'mi_promote_failures_' . $event_id );
+		delete_option( 'mi_promote_last_error_' . $event_id );
 	} catch ( Throwable $error ) {
-		wp_schedule_single_event( time() + 60, 'mi_promote_available_places', array( $event_id ) );
+		$attempts = absint( get_option( 'mi_promote_failures_' . $event_id, 0 ) ) + 1;
+		update_option( 'mi_promote_failures_' . $event_id, $attempts, false );
+		update_option( 'mi_promote_last_error_' . $event_id, sanitize_text_field( $error->getMessage() ), false );
+		$delays = array( MINUTE_IN_SECONDS, 5 * MINUTE_IN_SECONDS, 15 * MINUTE_IN_SECONDS, HOUR_IN_SECONDS, 6 * HOUR_IN_SECONDS );
+		if ( isset( $delays[ $attempts - 1 ] ) ) {
+			wp_schedule_single_event( time() + $delays[ $attempts - 1 ], 'mi_promote_available_places', array( $event_id ) );
+		} else {
+			error_log( 'MODULO ISCRIZIONI: promozione lista d’attesa interrotta dopo i tentativi previsti per l’evento ' . $event_id . ': ' . $error->getMessage() );
+		}
+	} finally {
+		MI_Event_Deletion::release( $event_id );
 	}
 } );
 MI_Plugin::instance()->boot();

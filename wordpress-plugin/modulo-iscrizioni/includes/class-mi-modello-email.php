@@ -524,8 +524,15 @@ final class MI_Modello_Email {
 
 	/** Evidenzia la durata effettiva, anche se limitata dalla scadenza comune. */
 	public static function avviso_coda_rapida( $snapshot, $hours ) {
-		$hours_label = str_replace( '.', ',', (string) max( 0.01, round( $hours, 2 ) ) );
-		$urgent = 'Hai solo ' . $hours_label . ' ore per poter accettare il posto.';
+		$seconds = max( 60, (int) round( (float) $hours * HOUR_IN_SECONDS ) );
+		if ( $seconds < HOUR_IN_SECONDS ) {
+			$duration = max( 1, (int) ceil( $seconds / MINUTE_IN_SECONDS ) ) . ' minuti';
+		} else {
+			$hours_value = round( $seconds / HOUR_IN_SECONDS, 1 );
+			$hours_label = str_replace( '.', ',', (string) $hours_value );
+			$duration = $hours_label . ( 1.0 === $hours_value ? ' ora' : ' ore' );
+		}
+		$urgent = 'La proposta resta valida ancora per ' . $duration . '. Rispondi entro l’orario indicato.';
 		$snapshot['html'] = '<p style="color:#b91c1c"><strong>' . esc_html( $urgent ) . '</strong></p>' . $snapshot['html'];
 		$snapshot['testo'] = $urgent . "\n\n" . $snapshot['testo'];
 		return $snapshot;
@@ -598,7 +605,7 @@ final class MI_Modello_Email {
 	public static function default_communication_message( $template_type ) {
 		$defaults = array(
 			'TRAVEL_DRIVER_SUMMARY' => 'Grazie per i posti messi a disposizione in auto per {{evento.titolo}}. Di seguito il riepilogo delle persone che viaggeranno con ogni conducente. Per eventuali variazioni è possibile consultare la scheda di viaggio.',
-			'SIMILAR_EVENTS_INVITE' => "Buongiorno,\n\nin fase di prenotazione per {{evento.titolo}} è stato espresso il desiderio di ricevere notizie su eventi simili. Ci fa quindi piacere segnalare [nuova iniziativa o rassegna].\n\nIl prossimo appuntamento sarà [giorno e data] alle ore [ora], presso [luogo], con [titolo o breve descrizione].\n\nA presto!",
+			'SIMILAR_EVENTS_INVITE' => "Buongiorno,\n\nha scelto di ricevere informazioni su eventi simili. Ci fa quindi piacere segnalare [nuova iniziativa o rassegna].\n\nIl prossimo appuntamento sarà [giorno e data] alle ore [ora], presso [luogo], con [titolo o breve descrizione].\n\nA presto!",
 			'PRE_DEPARTURE_REMINDER' => 'L’evento si avvicina. Si raccomanda di leggere con attenzione le indicazioni aggiornate riportate di seguito. Per chiarimenti è possibile contattare l’organizzazione.',
 			'PARTICIPATION_CANCELLATION_REMINDER' => "I posti disponibili per l’iniziativa stanno per esaurirsi.\n\nSe qualcuno non potrà partecipare, si chiede cortesemente di **annullare la relativa iscrizione** tramite il **collegamento personale riportato qui sotto**. Sarà così possibile offrire il posto a chi è in lista d’attesa.\n\nGrazie per la collaborazione.",
 			'BALANCE_REMINDER' => 'Per l’iscrizione a {{evento.titolo}} resta da versare il saldo di {{pagamento.saldo}}. Il pagamento deve essere effettuato entro {{pagamento.scadenza}}, indicando questa causale: {{pagamento.causale}}. Per consultare il riepilogo e le modalità di pagamento, è possibile utilizzare il collegamento personale riportato di seguito. Grazie per la collaborazione.',
@@ -608,7 +615,7 @@ final class MI_Modello_Email {
 	}
 
 	public static function default_communication_help( $template_type ) {
-		if ( 'TRAVEL_DRIVER_SUMMARY' === $template_type ) return 'Destinato solo alle prenotazioni con conducenti che offrono posti. Il riepilogo di accompagnatori, passeggeri confermati e proposte in attesa è aggiunto automaticamente dai dati del viaggio. Il testo introduttivo è modificabile; la prova usa dati dimostrativi.';
+		if ( 'TRAVEL_DRIVER_SUMMARY' === $template_type ) return 'Destinato ai referenti delle prenotazioni con conducenti attivi. Il riepilogo di accompagnatori, passeggeri confermati e proposte in attesa è aggiunto automaticamente. Segnaposto disponibili: {{evento.titolo}}, {{evento.data}}, {{evento.luogo}}, {{attivita.nome}}, {{ordine.codice}}, {{ordine.stato}}, {{ordine.partecipanti}}, {{ordine.riepilogo}}, {{ordine.riepilogo_economico}}, {{ordine.totale}}, {{sottoscrittore.nome_completo}}, {{sottoscrittore.nome}}, {{pagamento.importo_dovuto}}, {{pagamento.saldo}}, {{pagamento.metodi}}, {{pagamento.istruzioni}}, {{pagamento.scadenza}}, {{pagamento.causale}}, {{legale.privacy_url}}. La prova usa dati dimostrativi.';
 		if ( 'SIMILAR_EVENTS_INVITE' === $template_type ) return 'Completa i dettagli tra parentesi quadre. Il nome dell’evento selezionato sostituisce {{evento.titolo}}. Per una locandina online puoi aggiungere [Consulta la locandina](https://…).';
 		if ( 'BALANCE_REMINDER' === strtoupper( (string) $template_type ) ) return 'Il saldo, la scadenza e la causale vengono compilati per ciascun destinatario. Puoi modificare il testo e conservare i segnaposto {{evento.titolo}}, {{pagamento.saldo}}, {{pagamento.scadenza}} e {{pagamento.causale}}. Il pulsante di riepilogo viene aggiunto automaticamente.';
 		if ( 'PARTICIPATION_CANCELLATION_REMINDER' === strtoupper( (string) $template_type ) ) return 'Il testo è modificabile. I collegamenti personali per annullare le singole partecipazioni vengono aggiunti automaticamente nell’invio operativo.';
@@ -658,11 +665,11 @@ final class MI_Modello_Email {
 			}, (array) $participant_management ) ) );
 			$snapshot['status_url'] = '';
 		} elseif ( 'TRAVEL_DRIVER_SUMMARY' === $template_type ) {
-			$clean_message = self::renderizza( trim( $message ) ?: self::default_communication_message( $template_type ), $values );
+			$clean_message = self::renderizza( self::uniforma_testo_comunicazione( trim( $message ) ?: self::default_communication_message( $template_type ) ), $values );
 			$snapshot['oggetto'] = 'Riepilogo dei passaggi condivisi — ' . $event_title;
 			$snapshot['titolo'] = 'Riepilogo dei passaggi condivisi';
 			$snapshot['preheader'] = 'Accompagnatori, passeggeri e partenza per il viaggio in auto.';
-			$snapshot['html'] = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p>' . self::formatta_comunicazione( $clean_message );
+			$snapshot['html'] = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p><div>' . self::formatta_comunicazione( $clean_message ) . '</div>';
 			$snapshot['testo'] = 'Buongiorno ' . $buyer_name . ".\n\n" . $clean_message;
 			$snapshot['status_url'] = '';
 		} elseif ( 'SIMILAR_EVENTS_INVITE' === $template_type ) {
@@ -782,6 +789,11 @@ final class MI_Modello_Email {
 		$subject = 'Iscrizione annullata — ' . $event_title;
 		$body = '<p>Buongiorno ' . esc_html( $buyer_name ) . '.</p><p>Si comunica che l’iscrizione a <strong>' . esc_html( $event_title ) . '</strong> è stata annullata dalla segreteria.</p>';
 		$text = "Buongiorno {$buyer_name}.\n\nSi comunica che l’iscrizione a {$event_title} è stata annullata dalla segreteria.";
+		if ( class_exists( 'MI_Travel' ) && ! empty( MI_Travel::config( $event_id )['enabled'] ) ) {
+			$travel_note = 'Eventuali richieste, proposte e assegnazioni di passaggi collegate alla prenotazione sono state aggiornate insieme all’annullamento. I posti liberati possono essere riassegnati.';
+			$body .= '<p>' . esc_html( $travel_note ) . '</p>';
+			$text .= "\n\n" . $travel_note;
+		}
 		$snapshot = self::crea_istantanea_istituzionale( $event_id, $subject, 'La segreteria ha annullato l’iscrizione.', $body, $text, array(), true );
 		$snapshot['identita_email']['indirizzo_risposte'] = $contact;
 		$style = self::stile_risolto( $event_id );
@@ -848,7 +860,7 @@ final class MI_Modello_Email {
 	}
 
 	/** Avvisa la segreteria quando una persona annulla autonomamente la propria partecipazione. */
-	public static function crea_istantanea_annullamento_partecipazione_segreteria( $event_id, $participant_name, $order_code, $actor = '', $driver_name = '', array $lost_passengers = array(), $travel = array() ) {
+	public static function crea_istantanea_annullamento_partecipazione_segreteria( $event_id, $participant_name, $order_code, $actor = '', $driver_name = '', array $lost_passengers = array(), $travel = array(), $payment_expected = false ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$order_code = sanitize_text_field( (string) $order_code );
@@ -861,12 +873,15 @@ final class MI_Modello_Email {
 		$text = "È stata annullata l’iscrizione di {$participant_name}{$join}{$event_phrase}.";
 		foreach ( $lost_passengers as $person ) {
 			$line = trim( $person['first_name'] . ' ' . $person['last_name'] ) . ' ha perso il passaggio con ' . $participant_name . '. ';
-			if ( 'OFFERED' === ( $person['previous'] ?? '' ) ) $line = trim( $person['first_name'] . ' ' . $person['last_name'] ) . ': la proposta con ' . $participant_name . ' è stata ritirata. ';
-			if ( 'COMPANION' === ( $person['previous'] ?? '' ) ) $line = trim( $person['first_name'] . ' ' . $person['last_name'] ) . ' viaggiava come accompagnatore di ' . $participant_name . '. Il trasferimento risulta ora autonomo. ';
-			if ( 'OFFERED' === $person['state'] ) $line .= 'È già disponibile una nuova proposta, in attesa di risposta.';
-			elseif ( 'WAITING' === $person['state'] && empty( $person['decision_deadline_at'] ) ) $line .= 'È ancora in attesa di un altro passaggio.';
-			elseif ( 'WAITING' === $person['state'] ) $line .= 'Il tempo per una nuova proposta è terminato. Si attende la scelta sul viaggio autonomo.';
-			else $line .= 'Non risultano nuove proposte di passaggio.';
+			if ( 'COMPANION' === ( $person['previous'] ?? '' ) ) {
+				$line = trim( $person['first_name'] . ' ' . $person['last_name'] ) . ' viaggiava come accompagnatore di ' . $participant_name . '. Il trasferimento risulta ora autonomo.';
+			} else {
+				if ( 'OFFERED' === ( $person['previous'] ?? '' ) ) $line = trim( $person['first_name'] . ' ' . $person['last_name'] ) . ': la proposta con ' . $participant_name . ' è stata ritirata. ';
+				if ( 'OFFERED' === $person['state'] ) $line .= 'È già disponibile una nuova proposta, in attesa di risposta.';
+				elseif ( 'WAITING' === $person['state'] && empty( $person['decision_deadline_at'] ) ) $line .= 'È ancora in attesa di un altro passaggio.';
+				elseif ( 'WAITING' === $person['state'] ) $line .= 'Il tempo per una nuova proposta è terminato. Si attende la scelta sul viaggio autonomo.';
+				else $line .= 'Non risultano nuove proposte di passaggio.';
+			}
 			$body .= '<p>' . esc_html( $line ) . '</p>';
 			$text .= "\n\n" . $line;
 		}
@@ -876,7 +891,8 @@ final class MI_Modello_Email {
 			$text .= "\n\nSi è liberato un posto nell’auto di {$driver_name}.";
 		}
 		if ( 'TRAVEL_DEADLINE' === $actor ) {
-			$reason = 'Cancellazione automatica. ' . self::motivo_scadenza_passaggio( $travel ) . ' Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.';
+			$reason = 'Cancellazione automatica. ' . self::motivo_scadenza_passaggio( $travel );
+			if ( $payment_expected ) $reason .= ' Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.';
 			$body .= '<p>' . esc_html( $reason ) . '</p>';
 			$text .= "\n\n" . $reason;
 		}
@@ -998,6 +1014,7 @@ final class MI_Modello_Email {
 		// Applichiamo direttamente l'elenco consentito per le email: un passaggio tramite
 		// wp_kses_post() eliminerebbe gli attributi prima che possano essere autorizzati qui.
 		$allowed['table'] = array_merge( $allowed['table'] ?? array(), array( 'role' => true, 'width' => true, 'cellpadding' => true, 'cellspacing' => true, 'border' => true, 'bgcolor' => true, 'style' => true ) );
+		$allowed['div'] = array_merge( $allowed['div'] ?? array(), array( 'hidden' => true ) );
 		$allowed['td'] = array_merge( $allowed['td'] ?? array(), array( 'role' => true, 'width' => true, 'align' => true, 'valign' => true, 'bgcolor' => true, 'style' => true ) );
 		$allowed['tr'] = array_merge( $allowed['tr'] ?? array(), array( 'role' => true, 'bgcolor' => true, 'style' => true ) );
 		return wp_kses( (string) $html, $allowed );
@@ -1065,7 +1082,7 @@ final class MI_Modello_Email {
 		$communication_title = sanitize_text_field( (string) ( $istantanea['titolo'] ?? $istantanea['oggetto'] ?? $title ) );
 		$suffix = ' — ' . $title;
 		if ( $title && substr( $communication_title, -strlen( $suffix ) ) === $suffix ) $communication_title = substr( $communication_title, 0, -strlen( $suffix ) );
-		$preheader = ! empty( $istantanea['preheader'] ) ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $istantanea['preheader'] ) . '</div>' : '';
+		$preheader = ! empty( $istantanea['preheader'] ) ? '<div hidden style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $istantanea['preheader'] ) . '</div>' : '';
 		$travel_confirmation = ! empty( $istantanea['travel_confirmation_buttons'] ) || ! empty( $istantanea['travel_driver_confirmation'] );
 		$event_button_style = 'display:inline-block;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;padding:12px 19px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:22px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;';
 		$management_button_style = $event_button_style;
@@ -1182,14 +1199,14 @@ final class MI_Modello_Email {
 		}
 		if ( $actions ) $actions = '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:14px;"><tr>' . $actions . '</tr></table>';
 		if ( 2 === count( $travel_links ) && self::ha_azione_pagina_evento( $snapshot ) ) {
-			$actions = self::affianca_pulsanti_email( $travel_links[0], $travel_links[1] );
+			$actions .= self::affianca_pulsanti_email( $travel_links[0], $travel_links[1] );
 		} else {
 			foreach ( $travel_links as $link ) $actions .= '<div style="margin-top:12px;">' . $link . '</div>';
 		}
 		
 		$preheader = sanitize_text_field( (string) ( $snapshot['preheader'] ?? '' ) );
 		return '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . esc_html( $title ) . '</title></head><body style="margin:0;padding:0;background:#F3F4F6;">'
-			. ( $preheader ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $preheader ) . '</div>' : '' )
+			. ( $preheader ? '<div hidden style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $preheader ) . '</div>' : '' )
 			. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#F3F4F6;"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#FFFFFF;border:1px solid #D1D5DB;border-radius:10px;overflow:hidden;"><tr><td bgcolor="#E5E7EB" style="padding:22px 24px;border-bottom:1px solid #D1D5DB;"><div style="font-family:Arial,Helvetica,sans-serif;color:#374151;font-size:12px;line-height:1.4;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;">Segreteria parrocchiale · Avviso interno</div>' . ( $event ? '<div style="font-family:Arial,Helvetica,sans-serif;color:#4B5563;font-size:14px;line-height:1.5;margin-top:7px;">Evento: ' . esc_html( $event ) . '</div>' : '' ) . '<h1 style="font-family:Arial,Helvetica,sans-serif;color:#111827;font-family:Georgia,serif;font-size:30px;line-height:1.18;margin:7px 0 0;font-weight:400;">' . esc_html( $title ) . '</h1>' . '</td></tr>' . '<tr><td style="padding:24px;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:17px;line-height:1.68;">' . $body . $actions . '</td></tr></table><div style="font-family:Arial,Helvetica,sans-serif;color:#6B7280;font-size:12px;line-height:1.6;margin-top:14px;text-align:center;">Parrocchia di S. Eugenio · Viale delle Belle Arti 10, Roma</div></td></tr></table></body></html>';
 	}
 
@@ -1437,20 +1454,14 @@ final class MI_Modello_Email {
 	/** Salva dalla procedura guidata soltanto oggetto e testo, conservando le altre impostazioni email. */
 	public static function salva_testo_portale( $event_id, $subject, $text ) {
 		$settings = self::impostazioni( $event_id );
-		$saved = get_post_meta( $event_id, '_mi_email_template', true );
-		$saved = is_array( $saved ) ? $saved : array();
-		$saved_text = self::ripara_interruzioni_testo( (string) ( $saved['text'] ?? '' ) );
-		$saved_html = (string) ( $saved['html'] ?? '' );
-		$generated_saved_html = self::uniforma_grafica_corpo( self::testo_email_in_html( $saved_text ) );
-		$html_is_custom = '' !== trim( $saved_html ) && $saved_html !== $generated_saved_html;
 		$settings['enabled'] = '1';
 		$settings['subject'] = self::pulisci_riga( wp_unslash( $subject ), 180 );
 		$settings['text'] = mb_substr( sanitize_textarea_field( wp_unslash( $text ) ), 0, 5000 );
 		$settings['text'] = self::ripara_interruzioni_testo( $settings['text'] );
 		if ( 'ZERO' === strtoupper( (string) get_post_meta( $event_id, '_mi_pricing_mode', true ) ) ) $settings['text'] = self::rimuovi_riferimenti_pagamento_gratuito( $settings['text'] );
-		// La procedura guidata espone solo oggetto e testo. Conserva l'HTML ricco configurato
-		// nell'editor; rigenera il corpo soltanto per i modelli gestiti dal wizard.
-		if ( ! $html_is_custom ) $settings['html'] = self::uniforma_grafica_corpo( self::testo_email_in_html( $settings['text'] ) );
+		// Nel wizard il testo è il corpo modificabile mostrato all'organizzatore.
+		// Rigenerare sempre l'HTML evita di spedire un corpo precedente rimasto nascosto.
+		$settings['html'] = self::uniforma_grafica_corpo( self::testo_email_in_html( $settings['text'] ) );
 		if ( ! $settings['subject'] || ! $settings['text'] ) return new WP_Error( 'mi_email_vuota', 'Oggetto e testo dell’email non possono essere vuoti.' );
 		$settings = self::aggiorna_segnaposto( $settings );
 		$unknown = self::trova_segnaposto_non_ammessi( $settings );

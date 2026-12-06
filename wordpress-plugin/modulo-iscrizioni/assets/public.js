@@ -10,10 +10,6 @@
     const config = JSON.parse(root.dataset.miConfig || '{}');
     const form = root.querySelector('.mi-registration__form');
     if (!form) return;
-    // Misura il tempo dalla reale inizializzazione nel browser. Il timestamp
-    // inserito nell'HTML può diventare vecchio se una cache serve la pagina.
-    const startedAt = performance.now();
-
     const participantsRoot = root.querySelector('[data-mi-participants]');
     const errorBox = root.querySelector('[data-mi-error]');
     const successBox = root.querySelector('[data-mi-success]');
@@ -361,7 +357,7 @@
 	  backButton.hidden = currentStep === 1;
 	  nextButton.hidden = currentStep === 3;
 	  submitButton.hidden = currentStep !== 3;
-      paymentInstructionsNote.hidden = currentStep !== 3 || isWaitlistSelection() || travelPending() || totalCents() <= 0 || !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(config.event.economic_mode);
+      paymentInstructionsNote.hidden = currentStep !== 3 || isWaitlistSelection() || travelPending() || totalCents() <= 0 || !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(config.event.economic_mode) || !String(buyerEmail?.value || '').trim();
       paymentInstructionsNote.textContent = `Nell’email di conferma ${totalQuantity() > 1 ? 'delle prenotazioni' : 'della prenotazione'} riceverai le istruzioni per il pagamento.`;
 	  nextButton.textContent = currentStep === 2 ? 'Vai alla conferma' : 'Continua';
 	  submitButton.textContent = isWaitlistSelection() ? 'Invia richiesta di lista d’attesa' : 'Invia iscrizione';
@@ -441,6 +437,29 @@
         freeRegistration.append(freeRegistrationText);
         if (pendingTravelNote) freeRegistration.append(document.createElement('br'), document.createTextNode(pendingTravelNote.trimStart()));
         summary.append(freeRegistration);
+        const options = config.event.options || [];
+        const details = document.createElement('ul');
+        participantValues.forEach((participant) => {
+          const ticketCode = participant.key.split(':')[0];
+          const ticket = (config.event.ticket_types || []).find((item) => item.code === ticketCode);
+          const selected = options.filter((option) => option.scope === 'TICKET').map((option) => {
+            const quantity = Number(participant.options?.[option.code]) || 0;
+            return quantity > 0 ? `${option.name}${quantity > 1 ? ` × ${quantity}` : ''}` : '';
+          }).filter(Boolean);
+          const item = document.createElement('li');
+          item.textContent = `${participant.firstName} ${participant.lastName}${ticket?.name ? ` — ${ticket.name}` : ''}${selected.length ? `: ${selected.join(', ')}` : ''}`;
+          details.append(item);
+        });
+        const orderChoices = options.filter((option) => option.scope === 'ORDER').map((option) => {
+          const quantity = Number(orderOptionSelection()[option.code]) || 0;
+          return quantity > 0 ? `${option.name}${quantity > 1 ? ` × ${quantity}` : ''}` : '';
+        }).filter(Boolean);
+        if (orderChoices.length) {
+          const item = document.createElement('li');
+          item.textContent = `Opzioni della prenotazione: ${orderChoices.join(', ')}`;
+          details.append(item);
+        }
+        if (details.childElementCount) summary.append(details);
         return;
       }
       const options = config.event.options || [];
@@ -907,7 +926,7 @@
       }
       content.append(name);
       label.append(input, content);
-      if (Number(option.price_cents) > 0) {
+      if (config.event.pricing_mode !== 'ZERO' && Number(option.price_cents) > 0) {
         const price = document.createElement('span');
         price.className = 'mi-registration__option-price';
         price.textContent = formatCurrency(option.price_cents);
@@ -1071,7 +1090,7 @@
       submitButton.textContent = 'Invio in corso…';
       const formData = new FormData(form);
       const payload = {
-        elapsed_seconds: Math.floor((performance.now() - startedAt) / 1000),
+        form_start_token: config.formStartToken || '',
         website: formData.get('website') || '',
         privacy_accepted: formData.get('privacyAccepted') === 'on',
 		waitlist_accepted: waitlistChoice.checked && !waitlistChoice.disabled,
@@ -1121,7 +1140,7 @@
 		  .filter(Boolean)
 		  .join(' ');
 		const successText = result.status === 'TRAVEL_PENDING'
-          ? 'Richiesta registrata: la partecipazione è subordinata al passaggio. Il posto all’evento è riservato fino al termine dei passaggi e non è richiesto alcun pagamento durante l’attesa. Riceverà per email il collegamento per gestire gli spostamenti.'
+		  ? `Richiesta registrata: la partecipazione è subordinata al passaggio. Il posto all’evento è riservato fino al termine dei passaggi e non è richiesto alcun pagamento durante l’attesa. Riceverai il collegamento per gestire gli spostamenti${confirmationEmail ? ` all’indirizzo ${confirmationEmail}` : ''}.`
           : result.status === 'WAITLISTED'
 		  ? `Richiesta inserita in lista d’attesa. Riceverai gli aggiornamenti alla casella: ${confirmationEmail}`
 		  : result.status === 'PENDING_PAYMENT'

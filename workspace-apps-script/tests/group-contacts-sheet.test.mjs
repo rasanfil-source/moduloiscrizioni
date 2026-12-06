@@ -51,6 +51,7 @@ function fixture({savedId = '', trashed = false, missing = false, accessDenied =
     LockService: {getScriptLock: () => ({waitLock() {}, releaseLock() {}})},
     PropertiesService: {getScriptProperties: () => ({getProperty: key => properties.get(key) || null, setProperty: (key, value) => properties.set(key, String(value)), deleteProperty: key => properties.delete(key)})},
     DriveApp: {getFileById: id => { const file = files.get(id); if (!file) throw new Error(accessDenied ? 'No item with the given ID could be found, or you do not have permission to access it.' : 'File not found'); return file; }},
+    metadatiFileDriveOperativo_: id => { const file = files.get(id); if (!file) throw new Error(accessDenied ? 'Permission denied' : 'File not found'); return {id: String(id), trashed: file.isTrashed()}; },
     SpreadsheetApp: {
       create: () => makeBook(),
       openById: id => { const book = books.get(id); if (!book) throw new Error('Spreadsheet not found'); return book; },
@@ -70,6 +71,7 @@ test('group sheet is renamed, moved, protected and filled from the WordPress sna
   const f = fixture();
   const result = f.context.sincronizzaContattiGruppo_({group_id: '42'});
   assert.equal(result.ok, true);
+  assert.equal(result.sheet_replaced, true);
   assert.equal(f.properties.get('MI_GROUP_CONTACT_SHEET_42'), 'sheet-1');
   assert.equal(f.books.get('sheet-1').sheet.name, 'Contatti');
   assert.equal(f.books.get('sheet-1').sheet.rows[1][2], 'persona@example.invalid');
@@ -85,6 +87,7 @@ test('a retry repairs a creation interrupted after saving the file id', () => {
   assert.ok(saved);
   const result = f.context.sincronizzaContattiGruppo_({group_id: '42'});
   assert.equal(result.sheet_id, saved);
+  assert.equal(result.sheet_replaced, false);
   assert.equal(f.counters.created, 1);
   assert.equal(f.books.get(saved).sheet.name, 'Contatti');
 });
@@ -93,6 +96,7 @@ test('trashed sheet is replaced, while missing or inaccessible ids fail closed w
   const trashed = fixture({savedId: 'old-sheet', trashed: true});
   const result = trashed.context.sincronizzaContattiGruppo_({group_id: '42', sheet_id: 'old-sheet'});
   assert.equal(result.sheet_id, 'sheet-1');
+  assert.equal(result.sheet_replaced, true);
   assert.equal(trashed.properties.get('MI_GROUP_CONTACT_SHEET_42'), 'sheet-1');
   assert.equal(trashed.books.get('sheet-1').sheet.name, 'Contatti');
 

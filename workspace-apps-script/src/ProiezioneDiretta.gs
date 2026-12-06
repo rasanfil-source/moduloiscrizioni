@@ -85,8 +85,11 @@ function apriFoglioEventoFirmato_(payload, create, title) {
   if(requested){
     // Un errore del servizio o dei permessi non dimostra che il file registrato sia assente.
     // Conserva il riferimento per evitare la creazione di copie senza collegamento.
-    const file=DriveApp.getFileById(requested);
-    if(file.isTrashed()){
+    const metadata=metadatiFileDriveOperativo_(requested);
+    if(!metadata){
+      if(!create)throw new Error('EVENT_SHEET_MISSING');
+      properties.deleteProperty(registryKey);requested='';
+    }else if(metadata.trashed===true){
       if(explicit||!create)throw new Error('EVENT_SHEET_MISSING');
       properties.deleteProperty(registryKey);requested='';
     }else book=SpreadsheetApp.openById(requested);
@@ -137,7 +140,13 @@ function aggiornaPagamentiDaProiezione_(book, projection, readOnly) {
   const oldCount=Math.max(0,sheet.getLastRow()-1),old=oldCount?sheet.getRange(2,1,oldCount,headers.length).getValues():[];
   if(!righeProiezioneUguali_(sheet.getRange(1,1,1,headers.length).getValues()[0],headers))sheet.getRange(1,1,1,headers.length).setValues([headers]).setFontWeight('bold');
   const blocks=blocchiRigheProiezione_(old,rows,2);
-  blocks.forEach(block=>{sheet.getRange(block.row,1,block.values.length,headers.length).setNumberFormat('@').setValues(block.values);sheet.getRange(block.row,5,block.values.length,1).setNumberFormat('#,##0.00');});
+  blocks.forEach(block=>{
+    const height=block.values.length;
+    sheet.getRange(block.row,1,height,4).setNumberFormat('@');
+    sheet.getRange(block.row,6,height,4).setNumberFormat('@');
+    sheet.getRange(block.row,5,height,1).setNumberFormat('#,##0.00');
+    sheet.getRange(block.row,1,height,headers.length).setValues(block.values);
+  });
   if(oldCount>rows.length)sheet.getRange(rows.length+2,1,oldCount-rows.length,headers.length).clearContent();
 }
 
@@ -149,7 +158,10 @@ function proiettaEventoDaWordPress_(payload) {
   // Recupero monotono: fuori dal lock Google, chiedi al registro autorevole
   // di superare il contatore rimasto nel progetto dopo un restore del database.
   const previousGeneration=JSON.parse(PropertiesService.getScriptProperties().getProperty('MI_DIRECT_GENERATION_'+eventId)||'null');
-  if(previousGeneration && Number(payload.projection_generation)<=Number(previousGeneration.generation) && (Number(payload.projection_generation)<Number(previousGeneration.generation)||String(payload.projection_hash)!==previousGeneration.hash)){
+  const incomingGeneration=String(payload.projection_generation||'');
+  if(incomingGeneration&&(!/^[1-9][0-9]{0,15}$/.test(incomingGeneration)||!Number.isSafeInteger(Number(incomingGeneration))))throw new Error('INVALID_PROJECTION_GENERATION');
+  if(previousGeneration&&!incomingGeneration)throw new Error('PROJECTION_GENERATION_REQUIRED');
+  if(previousGeneration && Number(incomingGeneration)<=Number(previousGeneration.generation) && (Number(incomingGeneration)<Number(previousGeneration.generation)||String(payload.projection_hash)!==previousGeneration.hash)){
     const advanced=inviaComandoWordPress_('ADVANCE_PROJECTION_GENERATION',{event_id:eventId,generation:previousGeneration.generation,fingerprint:String(payload.fingerprint||'')});
     if(!advanced||advanced.ok!==true)throw new Error('PROJECTION_RECOVERY_DEFERRED');
     return {ok:true,ready:false,busy:true,retry_after:3};

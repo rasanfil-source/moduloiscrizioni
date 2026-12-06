@@ -97,6 +97,7 @@ function driveFixture(){
     PropertiesService:{getScriptProperties:()=>({getProperty:key=>properties.get(key),setProperty:(key,value)=>properties.set(key,value),deleteProperty:key=>properties.delete(key)})},
     SpreadsheetApp:{DeveloperMetadataLocationType:{SHEET:'SHEET'},create:makeBook,openById:id=>{if(state.openFailure)throw Error('Sheets temporarily unavailable');return books.get(id);}},
     DriveApp:{getFileById(){if(state.driveFailure)throw Error('Drive temporarily unavailable');return {isTrashed:()=>state.trashed};}},
+    metadatiFileDriveOperativo_:id=>{if(state.driveFailure)throw Error('Drive temporarily unavailable');return {id:String(id),trashed:state.trashed};},
     spostaFoglioAccantoAlDatabase_(){}
   });
   vm.runInContext(fs.readFileSync(new URL('../src/ProiezioneDiretta.gs',import.meta.url),'utf8'),c);

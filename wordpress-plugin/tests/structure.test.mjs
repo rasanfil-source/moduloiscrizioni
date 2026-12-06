@@ -123,7 +123,8 @@ test('la pubblicazione mostra attesa ed esito vicino al comando senza duplicare 
   assert.match(portal, /event_outputs_panel\( \$selected \);\s*self::notice\(\);/);
   assert.doesNotMatch(portal, /self::event_outputs_panel\( \$event_id \);\s*\}\s*echo '<\/div>'/);
   assert.match(shortcode, /Iscrizioni<\/h2>/);
-  assert.match(shortcode, /<strong>Seleziona la quantità<\/strong>/);
+  assert.match(shortcode, /class="mi-registration__quantity"/);
+  assert.match(shortcode, /aria-label="Quantit/);
 });
 
 test('gli avvisi evento raggiungono segreteria, gruppo e operatore assegnato', async () => {
@@ -298,9 +299,12 @@ test('la pagina concentrata elimina gli asset Divi senza toccare le altre pagine
 test('il controllo temporale misura la sessione browser e il QR viene caricato solo quando serve', async () => {
   const script = await read('assets/public.js');
   const shortcode = await read('includes/class-mi-shortcode.php');
-  assert.match(script, /const startedAt = performance\.now\(\)/);
-  assert.match(script, /elapsed_seconds: Math.floor\(\(performance.now\(\) - startedAt\)/);
-  assert.doesNotMatch(script, /started_at: Math\.floor\(Date\.now\(\) \/ 1000\)/);
+  const service = await read('includes/class-mi-registration-service.php');
+  assert.match(shortcode, /formStartToken' => MI_Registration_Service::create_registration_start_token\( \$event_id \)/);
+  assert.match(script, /form_start_token: config\.formStartToken/);
+  assert.match(service, /hash_hmac\( 'sha256', 'mi_registration_start\|/);
+  assert.match(service, /valid_registration_start_token/);
+  assert.doesNotMatch(script, /elapsed_seconds|started_at/);
   assert.match(script, /ensureQrGenerator/);
   assert.match(script, /data-mi-qrcode-generator/);
   assert.match(script, /catch \(qrError\)/);
@@ -1013,7 +1017,9 @@ test('consenso futuro e approvazioni tecniche hanno il corretto livello di inter
 	assert.match(shortcode, /\$buyer_email_required \? 'required ' : ''/);
 	assert.match(service, /mi_marketing_email_required/);
 	assert.doesNotMatch(eventType, /name="mi_high_impact_approved"/);
-	assert.match(shortcode, /Desidero ricevere da .*event\['activity'\].*informazioni su eventi simili via email/);
+	assert.match(shortcode, /MI_Group_Contacts::consent_text\(\s*\$event\['activity'\]/);
+	assert.match(await read('includes/class-mi-group-contacts.php'), /public static function consent_text[\s\S]+Desidero ricevere da/);
+	assert.match(service, /\$snapshot\['consents'\]\['marketing'\]\['text'\][\s\S]+text_sha256[\s\S]+hash\( 'sha256', \$consent_text \)/);
 	assert.doesNotMatch(shortcode, /name="marketingAccepted" type="checkbox" required/);
 	assert.doesNotMatch(publicScript, /marketingText|Vuoi essere avvisato delle future iniziative/);
 });
@@ -1038,7 +1044,9 @@ test('i valori dei segnaposto email sono protetti in base al contesto', async ()
 
 test('l’idempotenza viene risolta prima dello stato evento e dei limiti anti abuso', async () => {
   const service = await read('includes/class-mi-registration-service.php');
-  const create = service.slice(service.indexOf('public static function create'), service.indexOf('public static function riepilogo_economico'));
+  const createStart = service.indexOf('public static function create(');
+  const createEnd = service.indexOf('\n\tpublic static function ', createStart + 1);
+  const create = service.slice(createStart, createEnd);
   assert.ok(create.indexOf('SELECT id, order_code, status') < create.indexOf('public_event( $event_id,'));
   assert.ok(create.indexOf("'replayed' => true") < create.indexOf('registration_time_state( $event )'));
   assert.ok(create.indexOf("'replayed' => true") < create.indexOf('set_transient'));
@@ -1053,7 +1061,8 @@ test('revisioni, snapshot e consensi sono immutabili e replicati', async () => {
   assert.match(service, /stable_json/);
   assert.match(service, /build_order_snapshot/);
 	assert.match(service, /true !== \( \$payload\['privacy_accepted'\]/);
-	assert.match(service, /strlen\( \$snapshot_json \) > 45000/);
+	assert.match(activator, /snapshot_json longtext/i);
+	assert.doesNotMatch(service, /strlen\( \$snapshot_json \) > 45000/);
   assert.match(service, /empty\( \$result\['complete'\] \)/);
 });
 
@@ -1489,7 +1498,7 @@ test('il portale apre rapidamente le schede e riduce il lavoro fuori schermo', a
   const css = await read('assets/portal.css');
   assert.match(portal, /HTTP_X_REQUESTED_WITH/);
   assert.match(portal, /\$is_detail_request/);
-  assert.match(portal, /self::booking_detail\( absint\( \$_GET\['mi_portal_booking'\] \) \)/);
+  assert.match(portal, /self::booking_detail\( \$registration_id \)/);
   assert.match(script, /const detailCache = miPanelCache\(/);
   assert.match(script, /detail\.cloneNode\(true\)/);
   assert.match(css, /content-visibility:auto/);
@@ -1576,7 +1585,7 @@ test('selezionare una bozza riprende il percorso guidato e conduce ad Attiva l�
   assert.match(portal, /'draft' === \$event->post_status[\s\S]*?'mi_portal_view' => 'create'/);
   assert.match(portal, /'mi_portal_draft' => \$event->ID/);
   assert.match(portal, /name="event_id"/);
-  assert.match(portal, /wp_update_post\( array\( 'ID' => \$existing_event_id/);
+  assert.match(portal, /wp_update_post\( wp_slash\( array\( 'ID' => \$existing_event_id/);
   assert.match(portal, /Riprendi la creazione/);
   assert.match(portal, /PROIETTA_EVENTO/);
   assert.match(portal, /_mi_operational_sheet_id/);
@@ -2640,4 +2649,38 @@ test('il restyling resta circoscritto alla Segreteria eventi e conserva le etich
   assert.match(management, /header\.classList\.add\('mi-sortable-heading'\)/);
   assert.doesNotMatch(managementStyle, /:has\(button\)/);
   assert.match(managementStyle, /body\.mi-management-printing \*/);
+});
+
+test('revoca, riattivazione e accodamento del consenso del gruppo sono espliciti e durevoli', async () => {
+  const contacts = await read('includes/class-mi-group-contacts.php');
+  const registration = await read('includes/class-mi-registration-service.php');
+  const portal = await read('includes/class-mi-portal.php');
+  const model = await read('includes/class-mi-modello-email.php');
+  const activator = await read('includes/class-mi-activator.php');
+  assert.match(contacts, /mi_group_contact_consent_queue/);
+  assert.match(contacts, /process_pending\(\s*\$registration\s*=\s*0/);
+  assert.match(registration, /MI_Group_Contacts::enqueue_registration\(\s*\$marketing_group_id,\s*\$registration_id/);
+  assert.match(registration, /MI_Group_Contacts::process_pending\(\s*\$registration_id/);
+  assert.match(contacts, /mi_group_contact_suppressions/);
+  assert.match(contacts, /hash_hmac\(\s*'sha256'/);
+  assert.match(contacts, /mi_group_contact_revocation_log/);
+  assert.match(contacts, /reactivation_token_for_registration/);
+  assert.match(contacts, /confirm_reactivation_by_token/);
+  assert.match(registration, /add_reactivation_link/);
+  assert.match(portal, /confirm_group_contact_reactivation/);
+  assert.match(portal, /mi_group_reactivate/);
+  assert.doesNotMatch(model, /in fase di prenotazione per \{\{evento\.titolo\}\}/);
+  assert.match(model, /ha scelto di ricevere informazioni su eventi simili/);
+  assert.match(activator, /const SCHEMA_REVISION = 15/);
+});
+
+test('gli inviti rispettano il contatto attivo e i limiti dei gestori', async () => {
+  const sender = await read('includes/class-mi-spedizione-email.php');
+  const portal = await read('includes/class-mi-portal.php');
+  const contacts = await read('includes/class-mi-group-contacts.php');
+  assert.match(sender, /EXISTS \(SELECT 1 FROM \{\$contacts\} active_consent/);
+  assert.match(sender, /lock_active_consent_deliveries/);
+  assert.match(portal, /'group' === \$recipient_source && ! self::can_manage_group_contacts\( \$group_id \)/);
+  assert.match(portal, /if \( ! is_email\( trim\( \(string\) \( \$row\['email'\]/);
+  assert.match(contacts, /GET_LOCK\(%s,0\).*mi_gc_sync/s);
 });

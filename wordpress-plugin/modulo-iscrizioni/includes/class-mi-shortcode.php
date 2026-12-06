@@ -18,9 +18,13 @@ final class MI_Shortcode {
 		add_filter( 'style_loader_tag', array( __CLASS__, 'filter_focused_divi_asset' ), PHP_INT_MAX, 4 );
 		add_filter( 'script_loader_tag', array( __CLASS__, 'filter_focused_divi_asset' ), PHP_INT_MAX, 3 );
 	}
+	private static $focused_preview = false;
+	private static function filters_divi_assets() {
+		return self::$focused_preview || absint( $_GET['mi_iscrizione'] ?? 0 ) || ( function_exists( 'is_page_template' ) && is_page_template( self::FOCUSED_TEMPLATE ) );
+	}
 
 	public static function dequeue_focused_divi_assets() {
-		if ( ! absint( $_GET['mi_iscrizione'] ?? 0 ) ) return;
+		if ( ! self::filters_divi_assets() ) return;
 		foreach ( array( wp_styles(), wp_scripts() ) as $registry ) {
 			foreach ( (array) $registry->queue as $handle ) {
 				$source = isset( $registry->registered[ $handle ] ) ? (string) $registry->registered[ $handle ]->src : '';
@@ -30,7 +34,7 @@ final class MI_Shortcode {
 	}
 
 	public static function filter_focused_divi_asset( $html, $handle = '', $source = '' ) {
-		if ( ! absint( $_GET['mi_iscrizione'] ?? 0 ) ) return $html;
+		if ( ! self::filters_divi_assets() ) return $html;
 		return self::is_divi_asset_url( $source ?: $html ) ? '' : $html;
 	}
 
@@ -66,19 +70,25 @@ final class MI_Shortcode {
 	}
 
 	public static function save_public_slug( $event_id, $slug ) {
-		if ( '' === $slug ) return true;
-		$key = 'mi_public_slug_' . $slug;
-		if ( ! add_option( $key, (int) $event_id, '', false ) && (int) get_option( $key ) !== (int) $event_id ) return new WP_Error( 'mi_slug_taken', 'Indirizzo non assegnato: il nome è già utilizzato.' );
-		update_post_meta( $event_id, '_mi_public_slug', $slug );
-		update_post_meta( $event_id, '_mi_registration_url', self::url_iscrizione( $event_id ) );
+		$event_id = absint( $event_id );
+		$slug = strtolower( trim( (string) $slug ) );
+		$old_slug = (string) get_post_meta( $event_id, '_mi_public_slug', true );
+		if ( '' !== $slug ) {
+			$key = 'mi_public_slug_' . $slug;
+			if ( ! add_option( $key, $event_id, '', false ) && (int) get_option( $key ) !== $event_id ) return new WP_Error( 'mi_slug_taken', 'Indirizzo non assegnato: il nome è già utilizzato.' );
+		}
+		if ( $old_slug && $old_slug !== $slug && (int) get_option( 'mi_public_slug_' . $old_slug ) === $event_id ) delete_option( 'mi_public_slug_' . $old_slug );
+		if ( $slug ) update_post_meta( $event_id, '_mi_public_slug', $slug );
+		else delete_post_meta( $event_id, '_mi_public_slug' );
+		update_post_meta( $event_id, '_mi_registration_url', $slug ? home_url( '/v/' . $slug ) : add_query_arg( 'mi_iscrizione', $event_id, home_url( '/' ) ) );
 		return true;
 	}
 
 	public static function mostra_pagina_iscrizione_pubblica() {
 		$path = wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH );
 		$base = rtrim( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ), '/' );
-		if ( preg_match( '#^' . preg_quote( $base, '#' ) . '/v/([a-z0-9-]{1,60})/?$#D', (string) $path, $match ) ) {
-			$owner = absint( get_option( 'mi_public_slug_' . $match[1] ) );
+		if ( preg_match( '#^' . preg_quote( $base, '#' ) . '/v/([a-z0-9-]{1,60})/?$#Di', (string) $path, $match ) ) {
+			$owner = absint( get_option( 'mi_public_slug_' . strtolower( $match[1] ) ) );
 			if ( $owner ) $_GET['mi_iscrizione'] = $owner;
 		}
 		$event_id = absint( $_GET['mi_iscrizione'] ?? 0 );
@@ -146,7 +156,7 @@ final class MI_Shortcode {
 		self::$rendered++;
 		$instance_id = 'mi-registration-' . self::$rendered . '-' . $event_id;
 		self::enqueue_assets();
-		$config = array( 'event' => $event, 'state' => $is_preview ? 'OPEN' : MI_Registration_Service::registration_state( $event ), 'preview' => $is_preview, 'endpoint' => esc_url_raw( rest_url( MI_REST_Controller::NAMESPACE . '/events/' . $event_id . '/registrations' ) ), 'instanceId' => $instance_id, 'homeUrl' => esc_url_raw( home_url( '/' ) ), 'privacyUrl' => $event['privacy_url'], 'qrScriptUrl' => esc_url_raw( MI_PLUGIN_URL . 'assets/qrcode-generator-2.0.4.js?ver=2.0.4' ) );
+		$config = array( 'event' => $event, 'state' => $is_preview ? 'OPEN' : MI_Registration_Service::registration_state( $event ), 'preview' => $is_preview, 'endpoint' => esc_url_raw( rest_url( MI_REST_Controller::NAMESPACE . '/events/' . $event_id . '/registrations' ) ), 'instanceId' => $instance_id, 'homeUrl' => esc_url_raw( home_url( '/' ) ), 'privacyUrl' => $event['privacy_url'], 'formStartToken' => MI_Registration_Service::create_registration_start_token( $event_id ), 'qrScriptUrl' => esc_url_raw( MI_PLUGIN_URL . 'assets/qrcode-generator-2.0.4.js?ver=2.0.4' ) );
 		$formatted_date = self::formatted_event_date( $event['event_starts_at'] );
 		$formatted_opens = self::formatted_event_date( $event['opens_at'] );
 		$formatted_closes = self::formatted_event_date( $event['closes_at'] );
@@ -168,12 +178,12 @@ final class MI_Shortcode {
 			<form class="mi-registration__form" novalidate>
 				<section class="mi-registration__step" data-mi-step="1" aria-labelledby="<?php echo esc_attr( $instance_id ); ?>-step-1"><h2 id="<?php echo esc_attr( $instance_id ); ?>-step-1" tabindex="-1">Iscrizioni</h2>
 					<div class="mi-registration__tickets"><?php foreach ( $event['ticket_types'] as $ticket ) : ?><?php $type_availability = $event['availability']['ticket_types'][ $ticket['code'] ] ?? array(); $type_remaining = $type_availability['remaining'] ?? null; $maximum = ( $event['waitlist_enabled'] || null === $type_remaining ) ? $ticket['max_per_order'] : min( $ticket['max_per_order'], $type_remaining ); if ( $maximum <= 0 ) continue; ?><?php /* Ogni contatore selezionabile parte da una iscrizione per semplificare la compilazione. */ ?>
-					<?php if ( count( $event['ticket_types'] ) === 1 && (int) $ticket['max_per_order'] === 1 ) : ?><div class="mi-registration__ticket"><strong>Iscrizione per una persona</strong><input type="hidden" max="1" value="1" data-mi-ticket="<?php echo esc_attr( $ticket['code'] ); ?>"></div><?php else : ?><label class="mi-registration__ticket"><span><strong>Seleziona la quantità</strong></span><span class="mi-registration__quantity"><input type="number" min="0" max="<?php echo esc_attr( $maximum ); ?>" value="1" data-mi-ticket="<?php echo esc_attr( $ticket['code'] ); ?>" aria-label="Quantità <?php echo esc_attr( $ticket['name'] ); ?>"></span></label><?php endif; ?><?php endforeach; ?></div>
-					<?php $order_options = array_values( array_filter( $event['options'], static function ( $option ) { return 'ORDER' === ( $option['scope'] ?? '' ); } ) ); if ( $order_options ) : ?><fieldset class="mi-registration__options"><legend>Opzioni per l’ordine</legend><?php foreach ( $order_options as $option ) : ?><label><span><?php echo esc_html( $option['name'] ); ?><?php if ( in_array( $event['pricing_mode'], array( 'FIXED', 'CALCULATED' ), true ) && (int) $option['price_cents'] > 0 ) : ?> · <?php echo esc_html( number_format_i18n( $option['price_cents'] / 100, 2 ) ); ?> €<?php endif; ?></span><input type="number" min="0" max="<?php echo esc_attr( $option['max_quantity'] ); ?>" value="0" data-mi-order-option="<?php echo esc_attr( $option['code'] ); ?>"></label><?php endforeach; ?></fieldset><?php endif; ?>
+					<?php if ( count( $event['ticket_types'] ) === 1 && (int) $ticket['max_per_order'] === 1 ) : ?><div class="mi-registration__ticket"><strong><?php echo esc_html( $ticket['name'] ); ?></strong><?php if ( 'ZERO' !== $event['pricing_mode'] && (int) $ticket['price_cents'] > 0 ) : ?><small>Quota: <?php echo esc_html( number_format_i18n( $ticket['price_cents'] / 100, 2 ) ); ?> € a persona</small><?php endif; ?><input type="hidden" max="1" value="1" data-mi-ticket="<?php echo esc_attr( $ticket['code'] ); ?>"></div><?php else : ?><label class="mi-registration__ticket"><span><strong><?php echo esc_html( $ticket['name'] ); ?></strong><?php if ( 'ZERO' !== $event['pricing_mode'] && (int) $ticket['price_cents'] > 0 ) : ?><small>Quota: <?php echo esc_html( number_format_i18n( $ticket['price_cents'] / 100, 2 ) ); ?> € a persona</small><?php endif; ?></span><span class="mi-registration__quantity"><input type="number" min="0" max="<?php echo esc_attr( $maximum ); ?>" value="<?php echo count( $event['ticket_types'] ) > 1 ? '0' : '1'; ?>" data-mi-ticket="<?php echo esc_attr( $ticket['code'] ); ?>" aria-label="Quantità <?php echo esc_attr( $ticket['name'] ); ?>"></span></label><?php endif; ?><?php endforeach; ?></div>
+					<?php $order_options = array_values( array_filter( $event['options'], static function ( $option ) { return 'ORDER' === ( $option['scope'] ?? '' ); } ) ); if ( $order_options ) : ?><fieldset class="mi-registration__options"><legend>Opzioni per l'ordine</legend><?php foreach ( $order_options as $option ) : ?><label><span><?php echo esc_html( $option['name'] ); ?><?php if ( 'ZERO' !== $event['pricing_mode'] && (int) $option['price_cents'] > 0 ) : ?> · <?php echo esc_html( number_format_i18n( $option['price_cents'] / 100, 2 ) ); ?> €<?php endif; ?></span><input type="number" min="0" max="<?php echo esc_attr( $option['max_quantity'] ); ?>" value="0" data-mi-order-option="<?php echo esc_attr( $option['code'] ); ?>"></label><?php endforeach; ?></fieldset><?php endif; ?>
 				</section>
 				<?php $waitlist_email_required = $event['availability']['full'] && $event['waitlist_enabled']; $buyer_email_required = $waitlist_email_required || ! empty( $event['marketing_enabled'] ); ?>
 				<section class="mi-registration__step" data-mi-step="2" aria-labelledby="<?php echo esc_attr( $instance_id ); ?>-step-2" hidden><h2 id="<?php echo esc_attr( $instance_id ); ?>-step-2" tabindex="-1">Informazioni di contatto</h2><div class="mi-registration__grid mi-registration__contact"><label>Nome *<input name="buyerFirstName" maxlength="80" autocomplete="given-name" required></label><label>Cognome *<input name="buyerLastName" maxlength="80" autocomplete="family-name" required></label><label>Indirizzo email<?php echo $buyer_email_required ? ' *' : ''; ?><input name="buyerEmail" type="email" maxlength="254" <?php echo $buyer_email_required ? 'required ' : ''; ?>autocomplete="email"><?php if ( ! empty( $event['marketing_enabled'] ) ) : ?><small class="mi-registration__field-help">Necessaria per il referente di questo evento; la scelta di ricevere informazioni su eventi simili resta facoltativa.</small><?php elseif ( $waitlist_email_required ) : ?><small class="mi-registration__field-help">Necessaria per ricevere la proposta quando si libera un posto.</small><?php endif; ?></label><label>Telefono cellulare *<input name="buyerPhone" type="tel" maxlength="32" autocomplete="tel" placeholder="+39 …" required><small class="mi-registration__field-help">Inserire il prefisso internazionale, per esempio +39.</small></label></div><h3 data-mi-participants-heading>Prenotazione</h3><div class="mi-registration__participants" data-mi-participants></div></section>
-				<section class="mi-registration__step" data-mi-step="3" aria-labelledby="<?php echo esc_attr( $instance_id ); ?>-step-3" hidden><h2 id="<?php echo esc_attr( $instance_id ); ?>-step-3" tabindex="-1">Conferma</h2><div class="mi-registration__honeypot" aria-hidden="true"><label>Lascia vuoto <input name="website" tabindex="-1" autocomplete="off"></label></div><label class="mi-registration__consent"><input name="privacyAccepted" type="checkbox" required> <span>Ho letto l’<?php if ( $config['privacyUrl'] ) : ?><a href="<?php echo esc_url( $config['privacyUrl'] ); ?>" target="_blank" rel="noopener noreferrer">informativa privacy</a><?php else : ?>informativa privacy<?php endif; ?></span></label><?php if ( $event['marketing_enabled'] ) : ?><label class="mi-registration__consent"><input name="marketingAccepted" type="checkbox"> <span>Desidero ricevere da <?php echo esc_html( $event['activity'] ?: 'questo gruppo' ); ?> informazioni su eventi simili via email. Posso chiedere al gruppo di revocare il consenso.</span></label><?php endif; ?></section>
+				<section class="mi-registration__step" data-mi-step="3" aria-labelledby="<?php echo esc_attr( $instance_id ); ?>-step-3" hidden><h2 id="<?php echo esc_attr( $instance_id ); ?>-step-3" tabindex="-1">Conferma</h2><div class="mi-registration__honeypot" aria-hidden="true"><label>Lascia vuoto <input name="website" tabindex="-1" autocomplete="off"></label></div><label class="mi-registration__consent"><input name="privacyAccepted" type="checkbox" required> <span>Ho letto l'<?php if ( $config['privacyUrl'] ) : ?><a href="<?php echo esc_url( $config['privacyUrl'] ); ?>" target="_blank" rel="noopener noreferrer">informativa privacy</a><?php else : ?>informativa privacy<?php endif; ?></span></label><?php if ( $event['marketing_enabled'] ) : ?><label class="mi-registration__consent"><input name="marketingAccepted" type="checkbox"> <span><?php echo esc_html( MI_Group_Contacts::consent_text( $event['activity'] ?? '' ) ); ?></span></label><?php endif; ?></section>
 				<p class="mi-registration__error" data-mi-error role="alert" tabindex="-1" hidden></p>
 				<div class="mi-registration__action-bar"><div aria-live="polite"><small>Selezione</small><strong data-mi-sticky-summary>Nessuna iscrizione</strong></div><div class="mi-registration__actions"><button class="mi-registration__back" type="button" data-mi-back hidden>Indietro</button><button class="mi-registration__next" type="button" data-mi-next>Continua</button><button class="mi-registration__submit" type="submit" hidden>Invia iscrizione</button></div></div>
 			</form><div class="mi-registration__success" data-mi-success role="status" tabindex="-1" hidden></div><?php endif; ?>
@@ -195,6 +205,7 @@ final class MI_Shortcode {
 			set_current_screen( 'mi_event_preview' );
 		}
 		show_admin_bar( false );
+		self::$focused_preview = true;
 		$content = self::render( array( 'event' => $event_id, 'anteprima' => 1 ) );
 		nocache_headers();
 		self::render_focused_document( $content );

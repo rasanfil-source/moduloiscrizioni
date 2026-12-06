@@ -105,6 +105,23 @@ function manutenzioneRicevuteEmail() {
 }
 
 /** Coda WordPress firmata. Registra l'intento prima dell'invio per consentire la verifica degli esiti incerti. */
+function inviaEmailConfermaStandardDaWordPress_(payload) {
+  const sender=statoCanaleEmail_();
+  if(!sender.ok)return sender;
+  const requested=String(payload&&payload.indirizzo_mittente||sender.sender).trim().toLowerCase();
+  if(requested!==String(sender.sender||'').trim().toLowerCase())return {ok:false,error:'INVALID_SENDER_EMAIL'};
+  return inviaEmailConfermaDaWordPress_(payload,{sender:sender,senderPolicy:'DEFAULT'});
+}
+
+/** L'azione esplicita accetta soltanto un alias diverso dal mittente predefinito. */
+function inviaEmailConfermaMittenteDaWordPress_(payload) {
+  const sender=statoCanaleEmail_();
+  if(!sender.ok)return sender;
+  const requested=String(payload&&payload.indirizzo_mittente||'').trim().toLowerCase();
+  if(!requested||requested===String(sender.sender||'').trim().toLowerCase())return {ok:false,error:'INVALID_SENDER_EMAIL'};
+  return inviaEmailConfermaDaWordPress_(payload,{sender:sender,senderPolicy:'EXPLICIT'});
+}
+
 function inviaEmailConfermaDaWordPress_(payload, context) {
   context=context||{};
   context.transportStarted=false;
@@ -129,6 +146,8 @@ function eseguiConsegnaEmail_(payload, context) {
   if (senderName.length > 120 || /[\r\n\x00]/.test(senderName)) return { ok: false, error: 'INVALID_SENDER_NAME' };
   const requestedSender = String(p.indirizzo_mittente || sender.sender).trim().toLowerCase();
   if (requestedSender.length > 254 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(requestedSender)) return { ok: false, error: 'INVALID_SENDER_EMAIL' };
+  if (context.senderPolicy === 'DEFAULT' && requestedSender !== String(sender.sender || '').trim().toLowerCase()) return { ok: false, error: 'INVALID_SENDER_EMAIL' };
+  if (context.senderPolicy === 'EXPLICIT' && requestedSender === String(sender.sender || '').trim().toLowerCase()) return { ok: false, error: 'INVALID_SENDER_EMAIL' };
   if (!lock.tryLock(1000)) return { ok: false, error: 'EMAIL_BUSY' };
   try {
     const key='MI_EMAIL_DELIVERY_'+p.delivery_key;

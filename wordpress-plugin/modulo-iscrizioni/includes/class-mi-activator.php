@@ -3,7 +3,7 @@
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Activator {
-	const SCHEMA_REVISION = 14;
+	const SCHEMA_REVISION = 15;
 	public static function activate() {
 		self::upgrade_schema( true );
 		self::ensure_schedule();
@@ -18,6 +18,7 @@ final class MI_Activator {
 		wp_unschedule_hook( 'mi_web_push_registration' );
 		wp_unschedule_hook( 'mi_riprova_notifica_pubblicazione' );
 		wp_unschedule_hook( 'mi_expire_registrations' );
+		wp_unschedule_hook( 'mi_promote_available_places' );
 		wp_unschedule_hook( 'mi_pulisci_bozze_cestinate' );
 		wp_unschedule_hook( 'mi_organizza_fogli_evento' );
 		// Rimuove anche le occorrenze che hanno l'ID evento negli argomenti.

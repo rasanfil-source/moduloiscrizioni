@@ -95,21 +95,22 @@ final class MI_Payment_People {
 	}
 	/** Totali operativi delle sole persone attive. I crediti individuali non compensano i debiti altrui. */
 	public static function summary( array $position ) {
-		$totals_known = ! empty( $position['quotes_known'] ) && ! empty( $position['payments_known'] );
-		$deposits_known = $totals_known && false !== ( $position['deposits_known'] ?? true );
-		$summary = array( 'known' => $totals_known && $deposits_known, 'totals_known' => $totals_known, 'deposits_known' => $deposits_known, 'people_count' => count( $position['people'] ?? array() ), 'active_count' => 0, 'total' => 0, 'paid' => 0, 'balance' => 0, 'credit' => 0, 'deposit_due' => $deposits_known ? 0 : null, 'deposit_missing' => $deposits_known ? 0 : null );
+		$quotes_known = ! empty( $position['quotes_known'] );
+		$payments_known = ! empty( $position['payments_known'] );
+		$totals_known = $quotes_known && $payments_known;
+		$deposits_known = $quotes_known && false !== ( $position['deposits_known'] ?? true );
+		$summary = array( 'known' => $totals_known && $deposits_known, 'quotes_known' => $quotes_known, 'payments_known' => $payments_known, 'totals_known' => $totals_known, 'deposits_known' => $deposits_known, 'people_count' => count( $position['people'] ?? array() ), 'active_count' => 0, 'quoted_total' => 0, 'total' => 0, 'paid' => 0, 'balance' => 0, 'credit' => 0, 'deposit_due' => $deposits_known ? 0 : null, 'deposit_missing' => $deposits_known && $payments_known ? 0 : null );
 		foreach ( $position['people'] as $person ) {
 			if ( empty( $person['active'] ) ) continue;
 			$summary['active_count']++;
+			if ( $quotes_known ) $summary['quoted_total'] += max( 0, (int) $person['total'] );
+			if ( $deposits_known ) $summary['deposit_due'] += max( 0, (int) $person['deposit'] );
 			if ( ! $totals_known ) continue;
 			$summary['total'] += max( 0, (int) $person['total'] );
 			$summary['paid'] += (int) $person['paid'];
 			$summary['balance'] += max( 0, (int) $person['balance'] );
 			$summary['credit'] += max( 0, (int) $person['credit'] );
-			if ( $deposits_known ) {
-				$summary['deposit_due'] += max( 0, (int) $person['deposit'] );
-				$summary['deposit_missing'] += max( 0, (int) $person['deposit_missing'] );
-			}
+			if ( $deposits_known ) $summary['deposit_missing'] += max( 0, (int) $person['deposit_missing'] );
 		}
 		$summary['paid'] = max( 0, $summary['paid'] );
 		return $summary;

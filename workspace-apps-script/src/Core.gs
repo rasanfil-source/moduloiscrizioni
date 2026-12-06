@@ -14,6 +14,23 @@ function neutralizzaFormula_(value, maxLength) {
   return /^[=+\-@]/.test(text) ? "'" + text : text;
 }
 
+/** Distingue un file eliminato da un errore temporaneo di Drive o Sheets. */
+function metadatiFileDriveOperativo_(fileId) {
+  const id = String(fileId || '');
+  if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) throw new Error('INVALID_DRIVE_FILE_ID');
+  const response = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?fields=id%2Cname%2CmimeType%2Ctrashed', {
+    method: 'get',
+    headers: {Authorization: 'Bearer ' + ScriptApp.getOAuthToken()},
+    muteHttpExceptions: true
+  });
+  const status = response.getResponseCode();
+  if (404 === status) return null;
+  if (200 !== status) throw new Error('DRIVE_FILE_CHECK_FAILED_' + status);
+  const metadata = JSON.parse(response.getContentText());
+  if (!metadata || metadata.id !== id) throw new Error('DRIVE_FILE_CHECK_MISMATCH');
+  return metadata;
+}
+
 // Una risposta del modulo è testo libero: conserva paragrafi e spazi interni.
 function testoCellaOperativa_(value) {
   const text=String(value??'').replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,' ').trim();

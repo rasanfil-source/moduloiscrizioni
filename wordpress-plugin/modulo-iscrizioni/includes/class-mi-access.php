@@ -15,6 +15,10 @@ final class MI_Access {
 		add_action( 'edit_user_profile_update', array( __CLASS__, 'save_profile_scope' ) );
 		add_filter( 'login_redirect', array( __CLASS__, 'login_redirect' ), 10, 3 );
 		add_filter( 'wp_authenticate_user', array( __CLASS__, 'block_suspended_user' ), 10, 2 );
+		add_filter( 'determine_current_user', array( __CLASS__, 'block_suspended_session' ), 99 );
+		add_action( 'updated_user_meta', array( __CLASS__, 'invalidate_suspended_sessions' ), 10, 4 );
+		add_action( 'added_user_meta', array( __CLASS__, 'invalidate_suspended_sessions' ), 10, 4 );
+		add_action( 'set_user_role', array( __CLASS__, 'invalidate_user_sessions' ), 10, 3 );
 		add_action( 'admin_menu', array( __CLASS__, 'trim_delegate_menu' ), 999 );
 		add_filter( 'map_meta_cap', array( __CLASS__, 'map_event_meta_cap' ), 10, 4 );
 	}
@@ -36,6 +40,23 @@ final class MI_Access {
 			return new WP_Error( 'mi_access_suspended', 'Accesso alla Segreteria eventi sospeso. Contatta un amministratore.' );
 		}
 		return $user;
+	}
+
+	/** Le sessioni già aperte devono rispettare subito la sospensione dell'account. */
+	public static function block_suspended_session( $user_id ) {
+		$user_id = absint( $user_id );
+		if ( ! $user_id || ! get_user_meta( $user_id, '_mi_access_suspended', true ) ) return $user_id;
+		if ( ! headers_sent() ) wp_clear_auth_cookie();
+		return 0;
+	}
+
+	public static function invalidate_suspended_sessions( $meta_id, $user_id, $meta_key, $meta_value ) {
+		if ( '_mi_access_suspended' === $meta_key ) self::invalidate_user_sessions( $user_id );
+	}
+
+	public static function invalidate_user_sessions( $user_id ) {
+		$user_id = absint( $user_id );
+		if ( $user_id && class_exists( 'WP_Session_Tokens' ) ) WP_Session_Tokens::get_instance( $user_id )->destroy_all();
 	}
 
 	public static function is_suspended( $user_id = 0 ) {

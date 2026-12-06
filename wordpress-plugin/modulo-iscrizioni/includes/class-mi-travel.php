@@ -366,6 +366,12 @@ class MI_Travel {
 		foreach ( $rows as $row ) if ( (int) $row['driver_id'] === (int) $driver['participant_id'] && self::admitted( $row ) && ( 'ASSIGNED' === $row['state'] || ( 'OFFERED' === $row['state'] && strtotime( $row['offer_expires_at'] . ' UTC' ) > time() ) ) ) ++$used;
 		return max( 0, (int) $driver['seats'] - $used );
 	}
+	/** Posti effettivamente liberi dopo la riconciliazione, da usare sotto il lock evento. */
+	public static function available_seats_locked( $event_id, $driver_id ) {
+		$rows = self::rows( absint( $event_id ), true );
+		$driver = array_column( $rows, null, 'participant_id' )[ absint( $driver_id ) ] ?? null;
+		return $driver && self::driver_bookable( $driver ) ? self::free_seats( $driver, $rows ) : 0;
+	}
 	protected static function seat_counts( array $rows ) {
 		$used = array();
 		foreach ( $rows as $row ) if ( ! empty( $row['driver_id'] ) && self::admitted( $row ) && ( 'ASSIGNED' === $row['state'] || ( 'OFFERED' === $row['state'] && strtotime( $row['offer_expires_at'] . ' UTC' ) > time() ) ) ) $used[$row['driver_id']] = ( $used[$row['driver_id']] ?? 0 ) + 1;

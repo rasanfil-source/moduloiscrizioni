@@ -11,25 +11,31 @@ function sincronizzaContattiGruppo_(payload) {
     const key = 'MI_GROUP_CONTACT_SHEET_' + group;
     let saved = properties.getProperty(key) || '';
     const requested = saved || String(payload.sheet_id || '');
+    let sheetReplaced = false;
     if (saved && payload.sheet_id && saved !== payload.sheet_id) {
       let oldFileMissing = false;
-      try { oldFileMissing = DriveApp.getFileById(String(payload.sheet_id)).isTrashed(); }
+      try {
+        const oldMetadata = metadatiFileDriveOperativo_(String(payload.sheet_id));
+        oldFileMissing = !oldMetadata || oldMetadata.trashed === true;
+      }
       catch (error) { throw new Error('Foglio di gruppo non verificabile su Drive. ID conservato; controlla accessi e cestino, poi riprova.'); }
       if (!oldFileMissing) throw new Error('Foglio di gruppo non coerente.');
+      sheetReplaced = true;
     }
     let id = requested;
     if (id) {
-      let file = null;
-      try { file = DriveApp.getFileById(id); }
+      let metadata = null;
+      try { metadata = metadatiFileDriveOperativo_(id); }
       catch (error) { throw new Error('Foglio di gruppo non verificabile su Drive. ID conservato; controlla accessi e cestino, poi riprova.'); }
-      if (!file || file.isTrashed()) {
+      if (!metadata || metadata.trashed === true) {
+        sheetReplaced = true;
         if (saved === id) properties.deleteProperty(key);
         saved = '';
         id = '';
       }
     }
     const book = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.create('Contatti eventi simili · ' + (data.title || group));
-    if (!id) properties.setProperty(key, book.getId());
+    if (!id) { properties.setProperty(key, book.getId()); sheetReplaced = true; }
     spostaFoglioAccantoAlDatabase_(book.getId());
     const sheet = book.getSheetByName('Contatti') || book.getSheets()[0];
     if (!sheet) throw new Error('Scheda contatti non disponibile.');
@@ -44,6 +50,6 @@ function sincronizzaContattiGruppo_(payload) {
     sheet.setFrozenRows(1);
     proteggiProiezione_(sheet);
     SpreadsheetApp.flush();
-    return {ok:true, sheet_id:book.getId()};
+    return {ok:true, sheet_id:book.getId(), sheet_replaced:sheetReplaced};
   } finally { lock.releaseLock(); }
 }
