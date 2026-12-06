@@ -1873,7 +1873,6 @@ final class MI_Registration_Service {
 			return 'ACCEPT' === $decision ? 'ACCEPTED' : ( 'DECLINE' === $decision ? 'DECLINED' : 'EXPIRED' );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
-			if ( ! empty( $GLOBALS['mi_test_capture_waitlist_error'] ) ) $GLOBALS['mi_test_waitlist_error'] = $error->getMessage();
 			return new WP_Error( 'mi_waitlist_offer_failed', 'Non è stato possibile registrare la scelta. Riprova tra poco.' );
 		}
 	}
@@ -1978,14 +1977,15 @@ final class MI_Registration_Service {
 		if ( ! $registration || $wpdb->last_error ) throw new RuntimeException( 'Prenotazione separata non disponibile.' );
 		$original = json_decode( (string) $registration['snapshot_json'], true );
 		if ( ! is_array( $original ) || ! is_array( $original['event'] ?? null ) ) throw new RuntimeException( 'Istantanea della prenotazione separata non valida.' );
-		$people = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code,ticket_index,first_name,last_name,extra_json,options_json FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $registration_id ), ARRAY_A );
+		$people = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code,ticket_index,first_name,last_name,extra_json,options_json,status FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d ORDER BY id FOR UPDATE", $registration_id ), ARRAY_A );
 		$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code,ticket_type_name,quantity,unit_price_cents FROM {$wpdb->prefix}mi_registration_items WHERE registration_id=%d ORDER BY id FOR UPDATE", $registration_id ), ARRAY_A );
-		if ( $wpdb->last_error || ! is_array( $people ) || ! is_array( $items ) || ! $people || ! $items ) throw new RuntimeException( 'Partecipanti o quote della prenotazione separata non disponibili.' );
+		$active_people = array_values( array_filter( (array) $people, static function ( $person ) { return 'ACTIVE' === ( $person['status'] ?? '' ); } ) );
+		if ( $wpdb->last_error || ! is_array( $people ) || ! is_array( $items ) || ! $active_people || ! $items ) throw new RuntimeException( 'Partecipanti o quote della prenotazione separata non disponibili.' );
 		$participant_snapshot = array_map( static function ( $person ) {
 			$fields = json_decode( (string) $person['extra_json'], true );
 			$options = json_decode( (string) $person['options_json'], true );
 			return array( 'ticket_type_code' => $person['ticket_type_code'], 'ticket_index' => (int) $person['ticket_index'], 'first_name' => $person['first_name'], 'last_name' => $person['last_name'], 'fields' => is_array( $fields ) ? $fields : array(), 'options' => is_array( $options ) ? $options : array() );
-		}, $people );
+		}, $active_people );
 		$selection_items = array_values( array_filter( array_map( static function ( $item ) {
 			return array( 'code' => $item['ticket_type_code'], 'name' => $item['ticket_type_name'], 'quantity' => (int) $item['quantity'], 'unit_price_cents' => (int) $item['unit_price_cents'] );
 		}, $items ), static function ( $item ) { return $item['quantity'] > 0; } ) );
