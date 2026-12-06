@@ -22,6 +22,7 @@ class DatabaseAdapter {
  function query($sql){$r=$this->db->query($sql);$this->last_error=$this->db->error;return $r===false?false:($r===true?$this->db->affected_rows:$r);}
  function get_row($sql,$mode){$r=$this->query($sql);return $r instanceof mysqli_result?$r->fetch_assoc():null;}
  function get_results($sql,$mode){$r=$this->query($sql);return $r instanceof mysqli_result?$r->fetch_all(MYSQLI_ASSOC):[];}
+ function get_col($sql){$r=$this->query($sql);if(!($r instanceof mysqli_result))return[];$values=[];while($row=$r->fetch_row())$values[]=$row[0];return$values;}
  function get_var($sql){$r=$this->get_row($sql,ARRAY_A);return $r?reset($r):null;}
  function insert($table,$data){$vals=array_map(fn($v)=>$v===null?'NULL':"'".$this->db->real_escape_string((string)$v)."'",array_values($data));$r=$this->query('INSERT INTO '.$table.' (`'.implode('`,`',array_keys($data)).'`) VALUES ('.implode(',',$vals).')');$this->insert_id=$this->db->insert_id;return $r;}
  function update($table,$data,$where){$set=[];foreach($data as $k=>$v)$set[]="`$k`=".($v===null?'NULL':"'".$this->db->real_escape_string((string)$v)."'");return $this->query('UPDATE '.$table.' SET '.implode(',',$set).' WHERE id='.(int)$where['id']);}

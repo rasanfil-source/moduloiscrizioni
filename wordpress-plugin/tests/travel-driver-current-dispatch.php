@@ -6,7 +6,11 @@ define('HOUR_IN_SECONDS',3600);
 function get_post_status($id){return 'publish';}
 function wp_json_encode($value,$flags=0){return json_encode($value,$flags);}
 function get_post_meta($id,$key,$single=true) {
-    return $key==='_mi_travel' ? ['enabled'=>true,'deadline'=>'2099-12-10T18:00'] : '2099-12-13T10:00';
+    return match($key) {
+        '_mi_travel' => ['enabled'=>true,'deadline'=>'2099-12-10T18:00'],
+        '_mi_event_starts_at' => '2099-12-13T10:00',
+        default => '',
+    };
 }
 function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function wp_date($format,$time=null,$zone=null){return (new DateTimeImmutable('@'.($time??time())))->setTimezone($zone??wp_timezone())->format($format);}
