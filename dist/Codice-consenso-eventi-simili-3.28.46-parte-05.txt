@@ -1,3 +1,4 @@
+==============================================================================
 5. API e sincronizzazione Google Workspace
 ==============================================================================
 
@@ -313,16 +314,17 @@ function sincronizzaContattiGruppo_(payload) {
     let id = '';
     let book = null;
     const forceRecreate = payload.force_recreate === true;
+    let repairOperationKey = '';
     if (forceRecreate) {
       const repairToken = String(payload.repair_token || '');
       if (!/^[A-Za-z0-9]{32,64}$/.test(repairToken)) throw new Error('Operazione di ripristino non valida.');
-      const operationKey = 'MI_GROUP_CONTACT_REPAIR_' + group + '_' + repairToken;
-      id = properties.getProperty(operationKey) || '';
+      repairOperationKey = 'MI_GROUP_CONTACT_REPAIR_' + group + '_' + repairToken;
+      id = properties.getProperty(repairOperationKey) || '';
       if (id) {
         try {
           const repairMetadata = metadatiFileDriveOperativo_(id);
           if (!repairMetadata || repairMetadata.trashed === true) id = '';
-        } catch (error) { id = ''; }
+        } catch (error) { throw new Error('Foglio di ripristino non verificabile su Drive. ID conservato; riprova.'); }
       }
       if (!id) {
         id = saved || String(payload.sheet_id || '');
@@ -330,7 +332,7 @@ function sincronizzaContattiGruppo_(payload) {
           try {
             const currentMetadata = metadatiFileDriveOperativo_(id);
             if (!currentMetadata || currentMetadata.trashed === true) id = '';
-          } catch (error) { id = ''; }
+          } catch (error) { throw new Error('Foglio di gruppo non verificabile su Drive. ID conservato; riprova.'); }
         }
       }
       if (id) book = SpreadsheetApp.openById(id);
@@ -339,7 +341,7 @@ function sincronizzaContattiGruppo_(payload) {
         id = book.getId();
       }
       // Salva subito l'ID: i retry, anche con una nuova richiesta del portale, riusano il foglio anche se la proiezione si interrompe.
-      properties.setProperty(operationKey, id);
+      properties.setProperty(repairOperationKey, id);
       properties.setProperty(key, id);
       sheetReplaced = true;
     } else {
@@ -359,7 +361,8 @@ function sincronizzaContattiGruppo_(payload) {
         let metadata = null;
         try { metadata = metadatiFileDriveOperativo_(id); }
         catch (error) { throw new Error('Foglio di gruppo non verificabile su Drive. ID conservato; controlla accessi e cestino, poi riprova.'); }
-        if (!metadata || metadata.trashed === true) {
+        if (!metadata) throw new Error('Foglio di gruppo non trovato su Drive. ID conservato; usa il ripristino esplicito prima di ricrearlo.');
+        if (metadata.trashed === true) {
           sheetReplaced = true;
           if (saved === id) properties.deleteProperty(key);
           saved = '';
@@ -384,8 +387,8 @@ function sincronizzaContattiGruppo_(payload) {
     proteggiProiezione_(sheet);
     SpreadsheetApp.flush();
     properties.setProperty(key, book.getId());
+    if (repairOperationKey) properties.deleteProperty(repairOperationKey);
     return {ok:true, sheet_id:book.getId(), sheet_replaced:sheetReplaced};
   } finally { lock.releaseLock(); }
 }
 
-==============================================================================

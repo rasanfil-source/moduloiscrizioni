@@ -2666,12 +2666,39 @@ test('revoca, riattivazione e accodamento del consenso del gruppo sono espliciti
   assert.match(contacts, /mi_group_contact_revocation_log/);
   assert.match(contacts, /reactivation_token_for_registration/);
   assert.match(contacts, /confirm_reactivation_by_token/);
-  assert.match(registration, /add_reactivation_link/);
+  assert.match(contacts, /add_reactivation_link/);
+  assert.doesNotMatch(registration, /add_reactivation_link/);
   assert.match(portal, /confirm_group_contact_reactivation/);
   assert.match(portal, /mi_group_reactivate/);
   assert.doesNotMatch(model, /in fase di prenotazione per \{\{evento\.titolo\}\}/);
   assert.match(model, /ha scelto di ricevere informazioni su eventi simili/);
   assert.match(activator, /const SCHEMA_REVISION = 16/);
+});
+
+test('consenso riattivabile, ripristino foglio e limiti concorrenti rispettano i confini di stato', async () => {
+  const registration = await read('includes/class-mi-registration-service.php');
+  const contacts = await read('includes/class-mi-group-contacts.php');
+  const eventType = await read('includes/class-mi-event-post-type.php');
+  const portal = await read('includes/class-mi-portal.php');
+  const model = await read('includes/class-mi-modello-email.php');
+  const createStart = registration.indexOf('public static function create(');
+  const createEnd = registration.indexOf('\n\tprivate static function consume_registration_rate_limit', createStart);
+  const create = registration.slice(createStart, createEnd);
+  const limiterStart = registration.indexOf('private static function consume_registration_rate_limit');
+  const limiterEnd = registration.indexOf('\n\tpublic static function riepilogo_economico', limiterStart);
+  const limiter = registration.slice(limiterStart, limiterEnd);
+  assert.ok(createStart >= 0 && createEnd > createStart);
+  assert.doesNotMatch(create, /reactivation_token_for_registration|add_reactivation_link/);
+  assert.match(create, /MI_Group_Contacts::process_pending\(\s*\$registration_id/);
+  assert.match(create, /stile_risolto\(\s*\$event_id\s*\)[\s\S]*START TRANSACTION/);
+  assert.match(create, /COMMIT[\s\S]*finally[\s\S]*RELEASE_LOCK/);
+  assert.match(limiter, /\$held_locks\[\]\s*=\s*\$lock_name/);
+  assert.match(contacts, /WHERE \(synced<revision OR repair_token<>''\) AND group_id>%d/);
+  assert.match(contacts, /WHERE synced<revision OR repair_token<>'' ORDER BY group_id/);
+  assert.match(eventType, /current_event_group_access[\s\S]*group_id === \$activity_id[\s\S]*selected\( \$activity_id, \$activity->ID \)/);
+  assert.match(portal, /! empty\( \$result\['busy'\] \)[\s\S]*mi_workspace_busy/);
+  assert.match(model, /database_transaction_active\(\) \) return \$url/);
+  assert.match(model, /SELECT @@session\.in_transaction/);
 });
 
 test('gli inviti rispettano il contatto attivo e i limiti dei gestori', async () => {

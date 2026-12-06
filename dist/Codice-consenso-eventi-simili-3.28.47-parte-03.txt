@@ -1,3 +1,4 @@
+==============================================================================
 3. Bootstrap, schema e configurazione evento
 ==============================================================================
 
@@ -6,7 +7,7 @@
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.41
+ * Version: 3.28.47
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -15,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.41' );
+define( 'MI_VERSION', '3.28.47' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -380,9 +381,9 @@ final class MI_Activator {
 			actor_label varchar(120) NULL,
 			detail_json longtext NULL,
 			created_at datetime NOT NULL,
+			source_cancellation_id bigint(20) unsigned NULL,
 			PRIMARY KEY  (id),
 			KEY registration_id (registration_id),
-			source_cancellation_id bigint(20) unsigned NULL,
 			UNIQUE KEY cancellation_seat (source_cancellation_id),
 			KEY reg_type (registration_id,event_type),
 			KEY type_actor (event_type,actor_label)
@@ -656,6 +657,14 @@ final class MI_Event_Post_Type {
 		return $data;
 	}
 
+	/** Un gestore assegnato può mantenere il gruppo dell'evento che gli è stato assegnato. */
+	private static function can_access_submission_activity( $post_id, $activity_id ) {
+		if ( MI_Access::can_access_activity( $activity_id ) ) return true;
+		$user = wp_get_current_user();
+		$current_activity_id = absint( get_post_meta( absint( $post_id ), '_mi_activity_id', true ) );
+		return $post_id && $current_activity_id === absint( $activity_id ) && in_array( 'mi_assigned_event_manager', (array) ( $user->roles ?? array() ), true ) && MI_Access::can_access_event( absint( $post_id ) );
+	}
+
 	/** Convalida senza scrivere metadati, riutilizzata dal filtro pre-salvataggio e da save_post. */
 	private static function validate_event_submission( $post_id ) {
 		if ( ! MI_Amount::valid_event_prices( $_POST ) ) return new WP_Error( 'mi_event_prices_invalid', "Metadati dell'evento non salvati: correggi gli importi vuoti o non validi. Tutte le impostazioni precedenti sono state conservate." );
@@ -667,7 +676,7 @@ final class MI_Event_Post_Type {
 		if ( 'DEPOSIT_BALANCE' === $economic_mode && 'PERCENTAGE' === $deposit_mode && ( $deposit_percentage < 1 || $deposit_percentage > 99 ) ) return new WP_Error( 'mi_event_deposit_invalid', 'Evento non salvato: indica una percentuale di caparra compresa tra 1 e 99.' );
 		if ( 'ZERO' !== $pricing_mode && in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && ! $payment_methods ) return new WP_Error( 'mi_event_payment_method_missing', 'Evento non salvato: se è richiesto un pagamento, seleziona almeno un metodo accettato.' );
 		$activity_id = absint( $_POST['mi_activity_id'] ?? 0 ) ?: absint( get_post_meta( $post_id, '_mi_activity_id', true ) );
-		if ( ! $activity_id || self::ACTIVITY_TYPE !== get_post_type( $activity_id ) || ! MI_Access::can_access_activity( $activity_id ) ) return new WP_Error( 'mi_event_activity_invalid', 'Evento non salvato: scegli un gruppo valido e accessibile.' );
+		if ( ! $activity_id || self::ACTIVITY_TYPE !== get_post_type( $activity_id ) || ! self::can_access_submission_activity( $post_id, $activity_id ) ) return new WP_Error( 'mi_event_activity_invalid', 'Evento non salvato: scegli un gruppo valido e accessibile.' );
 		$event_starts_at = sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? get_post_meta( $post_id, '_mi_event_starts_at', true ) ) );
 		$opens_at = sanitize_text_field( wp_unslash( $_POST['mi_registration_opens_at'] ?? get_post_meta( $post_id, '_mi_registration_opens_at', true ) ) );
 		$closes_at = sanitize_text_field( wp_unslash( $_POST['mi_registration_closes_at'] ?? get_post_meta( $post_id, '_mi_registration_closes_at', true ) ) );
@@ -695,7 +704,6 @@ final class MI_Event_Post_Type {
 
 	/** Solo i nuovi eventi adottano le colonne: il salvataggio di un evento esistente non le attiva. */
 	public static function initialize_registration_timestamps( $post_id, $post, $update ) {
-		if ( isset( self::$invalid_submission_errors[(int) $post_id] ) || isset( self::$invalid_submission_errors['new'] ) ) return;
 		if ( ! $update && self::EVENT_TYPE === $post->post_type ) add_post_meta( $post_id, '_mi_registration_timestamps', '1', true );
 	}
 
@@ -823,8 +831,12 @@ final class MI_Event_Post_Type {
 		$reopened_payment_visible = $service_pricing_saved && in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
 		$activities = get_posts( array( 'post_type' => self::GROUP_TYPE, 'post_status' => array( 'publish', 'draft' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
 		if ( class_exists( 'MI_Access' ) && 'ALL' !== MI_Access::activity_ids() ) {
-			$scope = MI_Access::activity_ids();
-			$activities = array_values( array_filter( $activities, static function ( $activity ) use ( $scope ) { return in_array( $activity->ID, $scope, true ); } ) );
+			$scope = array_map( 'absint', (array) MI_Access::activity_ids() );
+			$current_event_group_access = MI_Access::can_access_event( $post->ID );
+			$activities = array_values( array_filter( $activities, static function ( $activity ) use ( $scope, $activity_id, $current_event_group_access ) {
+				$group_id = absint( $activity->ID );
+				return in_array( $group_id, $scope, true ) || ( $current_event_group_access && $group_id === $activity_id );
+			} ) );
 		}
 		?>
 		<div class="mi-admin-grid">
@@ -1007,7 +1019,7 @@ final class MI_Event_Post_Type {
 		$activity_id = isset( $_POST['mi_activity_id'] ) ? absint( $_POST['mi_activity_id'] ) : 0;
 		$current_activity_id = absint( get_post_meta( $post_id, '_mi_activity_id', true ) );
 		if ( ! $activity_id ) $activity_id = $current_activity_id;
-		if ( ! $activity_id || self::ACTIVITY_TYPE !== get_post_type( $activity_id ) || ! MI_Access::can_access_activity( $activity_id ) ) {
+		if ( ! $activity_id || self::ACTIVITY_TYPE !== get_post_type( $activity_id ) || ! self::can_access_submission_activity( $post_id, $activity_id ) ) {
 			self::reject_save( $post_id );
 			set_transient( 'mi_publication_error_' . get_current_user_id(), 'Evento non salvato: scegli un gruppo valido e accessibile.', MINUTE_IN_SECONDS );
 			return;
@@ -1257,4 +1269,3 @@ final class MI_Event_Post_Type {
 	}
 }
 
-==============================================================================

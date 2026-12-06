@@ -270,7 +270,7 @@ final class MI_Group_Contacts {
 		if ( ! $initial ) return array( 'status' => 'inactive', 'sheet_synced' => false );
 		$group = absint( $initial['group_id'] ); $registration_id = absint( $initial['registration_id'] );
 		$lock_name = 'mi_gc_reactivate_' . substr( hash( 'sha256', $wpdb->prefix . ':' . $token_hash ), 0, 40 );
-		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,5)', $lock_name ) ) ) throw new RuntimeException( 'Conferma gi� in corso. Riprova tra poco.' );
+		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,5)', $lock_name ) ) ) throw new RuntimeException( 'Conferma già in corso. Riprova tra poco.' );
 		$confirmed = false;
 		try {
 			self::checked( $wpdb->query( 'START TRANSACTION' ) );
@@ -557,11 +557,11 @@ final class MI_Group_Contacts {
 			return;
 		}
 		$cursor = absint( get_option( 'mi_group_contacts_sync_cursor', 0 ) );
-		$group_id = $wpdb->get_var( $wpdb->prepare( "SELECT group_id FROM {$table} WHERE synced<revision AND group_id>%d ORDER BY group_id LIMIT 1", $cursor ) );
+		$group_id = $wpdb->get_var( $wpdb->prepare( "SELECT group_id FROM {$table} WHERE (synced<revision OR repair_token<>'') AND group_id>%d ORDER BY group_id LIMIT 1", $cursor ) );
 		if ( $wpdb->last_error ) return;
 		if ( ! $group_id ) {
 			if ( $cursor ) update_option( 'mi_group_contacts_sync_cursor', 0, false );
-			$group_id = $wpdb->get_var( "SELECT group_id FROM {$table} WHERE synced<revision ORDER BY group_id LIMIT 1" );
+			$group_id = $wpdb->get_var( "SELECT group_id FROM {$table} WHERE synced<revision OR repair_token<>'' ORDER BY group_id LIMIT 1" );
 		}
 		if ( $group_id ) {
 			update_option( 'mi_group_contacts_sync_cursor', absint( $group_id ), false );

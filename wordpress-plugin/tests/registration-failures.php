@@ -15,16 +15,27 @@ function wp_salt($scheme='auth'){return 'synthetic-registration-test-only-'.$sch
 function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function current_time(...$args){return gmdate('Y-m-d H:i:s');}
 function get_the_title($id){return 'Evento sintetico';}
+function get_option($key,$default=false){return $GLOBALS['test_options'][$key]??$default;}
+function update_option($key,$value,$autoload=false){$GLOBALS['test_options'][$key]=$value;return true;}
 function esc_html($v){return htmlspecialchars($v,ENT_QUOTES,'UTF-8');}
 function get_post_status($id){return 'publish';}
-function get_post($id){return (object)['post_type'=>'event','post_status'=>'publish'];}
+function get_post($id){return (object)['post_type'=>((int)$id===9?'activity':'event'),'post_status'=>'publish'];}
+function get_post_type($id){return (int)$id===9?'activity':'event';}
 function wp_list_pluck($rows,$key){return array_column($rows,$key);}
-function get_post_meta($id,$key,...$args){if($key==='_mi_event_starts_at')return $GLOBALS['event_start_test']??'';return $key==='_mi_event_cancellation_job'&&!empty($GLOBALS['cancellation_pending'])?['recipients'=>[]]:'';}
+function get_post_meta($id,$key,...$args){if($key==='_mi_event_starts_at')return $GLOBALS['event_start_test']??'';if($key==='_mi_activity_id')return $GLOBALS['test_activity_id']??'';return $key==='_mi_event_cancellation_job'&&!empty($GLOBALS['cancellation_pending'])?['recipients'=>[]]:'';}
 function wp_next_scheduled(...$args){return false;}
 function get_transient($key){return 0;}
 function set_transient(...$args){return true;}
 function wp_schedule_single_event(...$args){if($GLOBALS['fail_schedule'])throw new RuntimeException('cron unavailable');}
-class MI_Event_Post_Type {const EVENT_TYPE='event';}
+class MI_Event_Post_Type {const EVENT_TYPE='event';const GROUP_TYPE='activity';}
+class MI_Group_Contacts {
+ static $token_creations=0;
+ static function consent_text($activity){return 'Consenso per '.$activity;}
+ static function enqueue_registration(...$args){return true;}
+ static function process_pending(...$args){return 0;}
+ static function reactivation_token_for_registration(...$args){if(empty($GLOBALS['test_marketing_suppressed']))return '';self::$token_creations++;return str_repeat('r',64);}
+ static function add_reactivation_link($snapshot,$token){$url='https://example.invalid/?mi_group_reactivate='.$token;$snapshot['html']=($snapshot['html']??'').$url;$snapshot['testo']=($snapshot['testo']??'').$url;return $snapshot;}
+}
 class MI_Travel {
  static function local_timestamp($start){return strtotime($start);}
  static function config($id){return ['enabled'=>false,'instructions'=>'','price_mode'=>'FIXED','price_cents'=>0,'deadline'=>''];}
@@ -45,6 +56,7 @@ class MI_Field_Schema {
 }
 class MI_Portal {static function participant_cancel_url(...$args){return 'https://example.invalid/cancel';}}
 class MI_Modello_Email {
+ static function stile_risolto(...$args){return [];}
  static function valori_ordine(...$args){return [];}
  static function crea_istantanea(...$args){return [];}
  static function crea_istantanea_lista_attesa(...$args){return [];}
@@ -55,7 +67,8 @@ class MI_Modello_Email {
  static function crea_istantanea_istituzionale(...$args){return [];}
 }
 class MI_Spedizione_Email {
- static function stato_nuova_email($v){return 'PENDING';}
+ static $new_status='PENDING';
+ static function stato_nuova_email($v){return self::$new_status;}
  static function destinatario_evento($id){return 'test@example.invalid';}
  static function email_da_spedire($v){return $v==='PENDING';}
  static function pianifica_spedizione(){if($GLOBALS['fail_schedule'])throw new RuntimeException('mail cron unavailable');}
@@ -64,11 +77,12 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-payment-people.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-registration-service.php';
 
 class FaultDatabase {
- public $prefix='wp_', $last_error='', $insert_id=0, $failure='', $commits=0, $writes=0, $registration=null, $snapshot=null;
+ public $prefix='wp_', $last_error='', $insert_id=0, $failure='', $commits=0, $writes=0, $registration=null, $snapshot=null, $outboxRows=[], $lockEvents=[];
  public $eventConfirmed=0, $typeConfirmed=0, $waitlisted=2;
  function prepare($sql,...$args){foreach($args as $v)$sql=preg_replace('/%[ds]/',is_int($v)?(string)$v:"'".$v."'",$sql,1);return $sql;}
  function query($sql){
   $this->last_error='';
+  if(in_array($sql,['START TRANSACTION','COMMIT','ROLLBACK'],true))$this->lockEvents[]=$sql;
   if($sql===$this->failure){$this->last_error='injected';return false;}
   if($sql==='START TRANSACTION')$this->snapshot=[$this->registration,$this->writes];
   elseif($sql==='ROLLBACK'&&$this->snapshot!==null){[$this->registration,$this->writes]=$this->snapshot;$this->snapshot=null;}
@@ -110,12 +124,13 @@ class FaultDatabase {
  }
  function get_var($sql){
   $this->last_error='';
-  if(str_contains($sql,'GET_LOCK')||str_contains($sql,'RELEASE_LOCK'))return 1;
+  if(str_contains($sql,'GET_LOCK')){$this->lockEvents[]='GET_LOCK';return 1;}
+  if(str_contains($sql,'RELEASE_LOCK')){$this->lockEvents[]='RELEASE_LOCK';return 1;}
   if(str_contains($sql,'COUNT(*)')){if($this->failure==='people_count'){$this->last_error='injected';return null;}return 1;}
   return 42;
  }
  function get_col($sql){$this->last_error='';return [];}
- function insert($table,$data,...$args){if($table==='wp_mi_email_outbox'&&strlen($data['template_type'])>40)return false;if($this->failure==='outbox'&&$table==='wp_mi_email_outbox')return false;$this->writes++;$this->insert_id++;
+ function insert($table,$data,...$args){if($table==='wp_mi_email_outbox'&&strlen($data['template_type'])>40)return false;if($this->failure==='outbox'&&$table==='wp_mi_email_outbox')return false;$this->writes++;$this->insert_id++;if($table==='wp_mi_email_outbox')$this->outboxRows[]=$data;
   if($table==='wp_mi_registrations')$this->registration=$data+['id'=>$this->insert_id,'workspace_status'=>'PENDING'];return 1;
  }
  function delete($table,$where,...$args){$this->last_error='';return 1;}
@@ -237,6 +252,8 @@ foreach([null,false,'true',true] as $consent){
  $result=MI_Registration_Service::create(42,$request,'public-waitlist-choice-01');
  if($consent===true){
   check_case(!is_wp_error($result)&&$result['status']==='WAITLISTED'&&$wpdb->commits===1,'explicit public acceptance creates whole group in waitlist');
+  $commit_at=array_search('COMMIT',$wpdb->lockEvents,true);$first_release=array_search('RELEASE_LOCK',$wpdb->lockEvents,true);
+  check_case(2===count(array_filter($wpdb->lockEvents,static function($event){return $event==='GET_LOCK';}))&&$commit_at!==false&&$first_release>$commit_at&&2===count(array_filter($wpdb->lockEvents,static function($event){return $event==='RELEASE_LOCK';})),'rate-limit locks remain held through commit and release afterward');
   check_case(json_decode($wpdb->registration['snapshot_json'],true)['waitlist_accepted']===true,'waitlist acceptance recorded in snapshot');
   $writes=$wpdb->writes;$retry=$request;unset($retry['waitlist_accepted']);
   $replay=MI_Registration_Service::create(42,$retry,'public-waitlist-choice-01');
@@ -281,4 +298,14 @@ foreach ([300,900,3600] as $seconds) {
  check_case(MI_Rate_Window::key($base,$seconds,10*$seconds) === MI_Rate_Window::key($base,$seconds,11*$seconds-1)
   && MI_Rate_Window::key($base,$seconds,11*$seconds-1) !== MI_Rate_Window::key($base,$seconds,11*$seconds),'nuova finestra dopo traffico continuo, durata '.$seconds);
 }
+$event['marketing_enabled']=true;$event['marketing_consent_id']='marketing-42';$event['activity_id']=9;$event['activity']='Gruppo sintetico';$GLOBALS['test_activity_id']=9;
+$marketing_payload=$payload;$marketing_payload['marketing_accepted']=true;$GLOBALS['test_marketing_suppressed']=true;
+foreach(['PROVA','ANTEPRIMA'] as $mode){
+ $wpdb=new FaultDatabase();MI_Group_Contacts::$token_creations=0;MI_Spedizione_Email::$new_status=$mode;
+ $result=MI_Registration_Service::create(42,$marketing_payload,'suppressed-reactivation-'.$mode,false,'TEST',true);
+ $confirmation=null;foreach($wpdb->outboxRows as $row)if($row['template_type']==='REGISTRATION_CONFIRMATION')$confirmation=$row;
+	$safe=!is_wp_error($result)&&MI_Group_Contacts::$token_creations===0&&$confirmation&&$confirmation['status']===$mode&&!str_contains($confirmation['payload_json'],'mi_group_reactivate');
+	check_case($safe,'nessun token personale in email '.$mode.' per contatto soppresso');
+}
+MI_Spedizione_Email::$new_status='PENDING';unset($GLOBALS['test_marketing_suppressed']);
 exit($failures?1:0);

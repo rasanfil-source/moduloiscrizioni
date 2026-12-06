@@ -92,6 +92,9 @@ final class MI_Modello_Email {
 		if ( ! $url || preg_match( '/\.svg(?:\?|$)/i', $url ) || ! function_exists( 'wp_get_image_editor' ) || ! function_exists( 'wp_upload_dir' ) ) return $url;
 		static $resolved = array();
 		if ( isset( $resolved[ $url ] ) ) return $resolved[ $url ];
+		// Non scaricare immagini, scrivere file temporanei o aggiornare transient
+		// mentre una transazione applicativa tiene bloccate le righe dell'evento.
+		if ( self::database_transaction_active() ) return $url;
 		$source = '';
 		$temporary = '';
 		$attachment = function_exists( 'attachment_url_to_postid' ) ? attachment_url_to_postid( $url ) : 0;
@@ -145,6 +148,13 @@ final class MI_Modello_Email {
 			return $resolved[ $url ] = $optimized;
 		} catch ( Throwable $error ) { return $resolved[ $url ] = $url; }
 		finally { if ( $temporary && is_file( $temporary ) ) wp_delete_file( $temporary ); }
+	}
+	private static function database_transaction_active() {
+		global $wpdb;
+		if ( ! isset( $wpdb ) || ! is_object( $wpdb ) || ! method_exists( $wpdb, 'get_var' ) ) return true;
+		$state = $wpdb->get_var( 'SELECT @@session.in_transaction' );
+		// Se il server non espone lo stato, evita comunque operazioni remote nel dubbio.
+		return null === $state || '' === $state || in_array( strtolower( (string) $state ), array( '1', 'on', 'yes' ), true );
 	}
 
 	public static function avvia() {

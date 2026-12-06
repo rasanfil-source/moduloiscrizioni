@@ -1,3 +1,4 @@
+==============================================================================
 4. Rubrica dei contatti per gruppo
 ==============================================================================
 
@@ -220,12 +221,38 @@ final class MI_Group_Contacts {
 		$table = $wpdb->prefix . 'mi_email_outbox';
 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,payload_json FROM {$table} WHERE registration_id=%d AND template_type='REGISTRATION_CONFIRMATION' AND status='PENDING' ORDER BY id DESC LIMIT 1 FOR UPDATE", absint( $registration ) ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile aggiornare la conferma di iscrizione.' );
-		if ( ! $row ) return false;
+		if ( $row ) {
+			$payload = json_decode( (string) $row['payload_json'], true );
+			if ( ! is_array( $payload ) || ! is_array( $payload['email_preview'] ?? null ) ) throw new RuntimeException( 'Conferma di iscrizione non leggibile.' );
+			$payload['email_preview'] = self::add_reactivation_link( $payload['email_preview'], $token );
+			$json = wp_json_encode( $payload );
+			if ( false === $json || 1 !== (int) $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET payload_json=%s WHERE id=%d AND status='PENDING'", $json, absint( $row['id'] ) ) ) ) throw new RuntimeException( 'Collegamento di riconferma non salvato nella conferma email.' );
+			return true;
+		}
+
+		// La conferma può essere già partita prima del completamento della coda consenso.
+		// In modalità operativa invia allora un messaggio separato; PROVA/ANTEPRIMA
+		// non devono esporre un token personale a un destinatario di test.
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT recipient,payload_json,status FROM {$table} WHERE registration_id=%d AND template_type='REGISTRATION_CONFIRMATION' ORDER BY id DESC LIMIT 1 FOR UPDATE", absint( $registration ) ), ARRAY_A );
+		if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile verificare la conferma di iscrizione.' );
+		if ( ! $row || ! is_email( (string) $row['recipient'] ) ) return false;
 		$payload = json_decode( (string) $row['payload_json'], true );
-		if ( ! is_array( $payload ) || ! is_array( $payload['email_preview'] ?? null ) ) throw new RuntimeException( 'Conferma di iscrizione non leggibile.' );
-		$payload['email_preview'] = self::add_reactivation_link( $payload['email_preview'], $token );
-		$json = wp_json_encode( $payload );
-		if ( false === $json || 1 !== (int) $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET payload_json=%s WHERE id=%d AND status='PENDING'", $json, absint( $row['id'] ) ) ) ) throw new RuntimeException( 'Collegamento di riconferma non salvato nella conferma email.' );
+		if ( ! is_array( $payload ) ) throw new RuntimeException( 'Conferma di iscrizione non leggibile.' );
+		$event_id = absint( $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", absint( $registration ) ) ) );
+		if ( $wpdb->last_error || ! $event_id ) throw new RuntimeException( 'Evento della conferma non disponibile.' );
+		$group = self::reactivation_preview( $token );
+		$group_title = sanitize_text_field( (string) ( $group['title'] ?? 'il gruppo' ) );
+		$url = MI_Portal::group_contact_reactivation_url( $token );
+		$subject = 'Conferma gli inviti a eventi simili';
+		$body_html = '<p>Buongiorno.</p><p>Hai scelto di ricevere di nuovo informazioni sugli eventi simili del gruppo <strong>' . esc_html( $group_title ) . '</strong>.</p><p><a href="' . esc_url( $url ) . '">Conferma la tua scelta</a></p>';
+		$body_text = 'Hai scelto di ricevere di nuovo informazioni sugli eventi simili del gruppo ' . $group_title . ".\n\nConferma la tua scelta: " . $url;
+		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, 'Conferma la nuova scelta per gli inviti futuri.', $body_html, $body_text, array(), true );
+		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
+		if ( 'PENDING' !== $status ) return false;
+		$new_payload = wp_json_encode( array( 'event_id' => $event_id, 'event_title' => sanitize_text_field( (string) ( $payload['event_title'] ?? get_the_title( $event_id ) ) ), 'status' => 'REACTIVATION_REQUIRED', 'email_preview' => $snapshot ) );
+		$origin = hash( 'sha256', 'group-contact-reactivation|' . absint( $registration ) . '|' . hash( 'sha256', (string) $token ) );
+		if ( false === $new_payload || false === $wpdb->insert( $table, array( 'registration_id' => absint( $registration ), 'recipient' => sanitize_email( (string) $row['recipient'] ), 'template_type' => 'GROUP_CONTACT_REACTIVATION', 'origin_key' => $origin, 'payload_json' => $new_payload, 'status' => $status, 'created_at' => current_time( 'mysql', true ) ), array( '%d', '%s', '%s', '%s', '%s', '%s', '%s' ) ) ) throw new RuntimeException( 'Email per riattivare il consenso non accodata.' );
+		MI_Spedizione_Email::pianifica_spedizione();
 		return true;
 	}
 
@@ -616,6 +643,9 @@ final class MI_Group_Contacts {
 		$table = $wpdb->prefix . 'mi_contact_groups';
 		$group = $wpdb->get_row( $wpdb->prepare( "SELECT group_id,revision,synced,sheet_id,repair_token,repair_completed_token FROM {$table} WHERE group_id=%d", $group_id ), ARRAY_A );
 		if ( $wpdb->last_error || ! $group ) { error_log( 'MI_GROUP_CONTACT_SYNC_STATE_UNAVAILABLE' ); return false; }
+		// Se un ripristino precedente è fallito, riusa la sua chiave idempotente:
+		// il lock di gruppo garantisce che non sia ancora in esecuzione.
+		if ( ! $repair_token && $group['repair_token'] ) $repair_token = (string) $group['repair_token'];
 		if ( $repair_token && hash_equals( (string) $group['repair_completed_token'], $repair_token ) ) return true;
 		if ( $repair_token ) {
 			if ( $group['repair_token'] && ! hash_equals( (string) $group['repair_token'], $repair_token ) ) return false;
@@ -678,4 +708,3 @@ final class MI_Group_Contacts {
 	}
 }
 
-==============================================================================

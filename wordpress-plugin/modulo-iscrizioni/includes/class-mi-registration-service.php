@@ -488,6 +488,13 @@ final class MI_Registration_Service {
 			return new WP_Error( 'mi_total_limit', 'Il totale dell’iscrizione supera il limite di 1.000.000 €. Riduci le quantità o contatta la segreteria.', array( 'status' => 400 ) );
 		}
 
+		$rate_limit_locks = array();
+		// La preparazione del banner può scaricare un'immagine remota: anticipala
+		// alla promozione lista d'attesa e alla transazione dell'iscrizione.
+		if ( class_exists( 'MI_Modello_Email' ) ) {
+			try { MI_Modello_Email::stile_risolto( $event_id ); }
+			catch ( Throwable $error ) { error_log( 'MI_EMAIL_STYLE_PREWARM_FAILED' ); }
+		}
 		if ( ! empty( $event['waitlist_enabled'] ) ) {
 			try {
 				// Una nuova iscrizione usa i posti rimasti prima di offrire un posto parziale a una coppia in attesa.
@@ -583,7 +590,7 @@ final class MI_Registration_Service {
 			// Consuma il limite solo dopo aver verificato capienza e lista d'attesa:
 			// un conflitto di posti non deve impedire un successivo tentativo valido.
 			if ( ! $allow_unpublished && ! $trusted_operator ) {
-				$rate_limit = self::consume_registration_rate_limit( $event_id, $buyer['email'] ?: $buyer['phone'] );
+				$rate_limit = self::consume_registration_rate_limit( $event_id, $buyer['email'] ?: $buyer['phone'], $rate_limit_locks );
 				if ( is_wp_error( $rate_limit ) ) { $wpdb->query( 'ROLLBACK' ); return $rate_limit; }
 			}
 			$order_code = self::generate_order_code( $event_id, $event['title'] );
@@ -591,7 +598,6 @@ final class MI_Registration_Service {
 			$revision = (array) ( $event['revision'] ?? array() );
 			$accepted_at = current_time( 'mysql', true );
 			$marketing_group_id = 0;
-			$marketing_reactivation_token = '';
 			$snapshot = self::build_order_snapshot( $event, $selection, $participants, $order_options, $buyer, $economic_summary, $status, $accepted_at, $marketing_accepted, $special_requests );
 			$snapshot['request_hash'] = self::registration_request_hash( $payload );
 			if ( 'WAITLISTED' === $status ) $snapshot['waitlist_accepted'] = true === ( $payload['waitlist_accepted'] ?? false );
@@ -656,8 +662,6 @@ final class MI_Registration_Service {
 			$registration_id = (int) $wpdb->insert_id;
 			if ( $marketing_accepted ) {
 				MI_Group_Contacts::enqueue_registration( $marketing_group_id, $registration_id, $event['title'], $accepted_at );
-				try { $marketing_reactivation_token = MI_Group_Contacts::reactivation_token_for_registration( $marketing_group_id, $registration_id, $buyer ); }
-				catch ( Throwable $error ) { error_log( 'MI_GROUP_CONTACT_REACTIVATION_TOKEN_FAILED' ); }
 			}
 			foreach ( $selection['items'] as $item ) {
 				if ( false === $wpdb->insert( $items_table, array( 'registration_id' => $registration_id, 'ticket_type_code' => $item['code'], 'ticket_type_name' => $item['name'], 'quantity' => $item['quantity'], 'unit_price_cents' => $item['unit_price_cents'] ), array( '%d', '%s', '%s', '%d', '%d' ) ) ) {
@@ -720,7 +724,6 @@ final class MI_Registration_Service {
 			}
 			if ( 'TRAVEL_PENDING' === $status ) $email_snapshot = MI_Travel::pending_email( $event_id, $participant_management, $order_code, $economic_summary );
 			if ( 'WAITLISTED' !== $status && class_exists( 'MI_Travel' ) ) $email_snapshot = MI_Travel::booking_cards( $email_snapshot, $event, $registration_id );
-			if ( $marketing_reactivation_token ) $email_snapshot = MI_Group_Contacts::add_reactivation_link( $email_snapshot, $marketing_reactivation_token );
 			// L'email può essere facoltativa: nessun invio partecipante da pianificare.
 			$email_status = '';
 			if ( $buyer['email'] ) {
@@ -739,6 +742,8 @@ final class MI_Registration_Service {
 				throw new RuntimeException( 'Notifica alla segreteria non salvata.' );
 			}
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
+			foreach ( array_reverse( $rate_limit_locks ) as $rate_limit_lock ) $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $rate_limit_lock ) );
+			$rate_limit_locks = array();
 			if ( $marketing_accepted ) {
 				try { MI_Group_Contacts::process_pending( $registration_id, 1 ); }
 				catch ( Throwable $error ) { error_log( 'MI_GROUP_CONTACT_QUEUE_DEFERRED' ); }
@@ -758,6 +763,8 @@ final class MI_Registration_Service {
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( $error instanceof InvalidArgumentException ? 'mi_registration_conflict' : 'mi_storage_error', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Non è stato possibile completare l’iscrizione.', array( 'status' => $error instanceof InvalidArgumentException ? 409 : 500 ) );
+		} finally {
+			foreach ( array_reverse( $rate_limit_locks ) as $rate_limit_lock ) $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $rate_limit_lock ) );
 		}
 	}
 
@@ -816,8 +823,9 @@ final class MI_Registration_Service {
 		return false;
 	}
 
-	private static function consume_registration_rate_limit( $event_id, $email ) {
+	private static function consume_registration_rate_limit( $event_id, $email, &$held_locks = null ) {
 		global $wpdb;
+		if ( ! is_array( $held_locks ) ) $held_locks = array();
 		$identities = array(
 			array( 'ip|' . self::client_ip(), 60 ),
 			array( 'email|' . strtolower( (string) $email ), 12 ),
@@ -829,13 +837,13 @@ final class MI_Registration_Service {
 			$lock_name = 'mi_rate_' . substr( $hash, 0, 48 );
 			$locked = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock_name ) );
 			if ( 1 !== $locked ) return new WP_Error( 'mi_rate_busy', 'Servizio momentaneamente occupato. Riprova.', array( 'status' => 503 ) );
-			try {
-				$attempts = absint( get_transient( $transient_key ) );
-				if ( $attempts >= (int) $identity[1] ) return new WP_Error( 'mi_rate_limited', 'Troppi tentativi. Riprova più tardi.', array( 'status' => 429 ) );
-				set_transient( $transient_key, $attempts + 1, HOUR_IN_SECONDS );
-			} finally {
-				$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
-			}
+			// Il transient può essere scritto nella stessa transazione della prenotazione.
+			// Mantieni il lock fino al commit/rollback, altrimenti una seconda richiesta
+			// può leggere il valore precedente prima che la prima transazione sia visibile.
+			$held_locks[] = $lock_name;
+			$attempts = absint( get_transient( $transient_key ) );
+			if ( $attempts >= (int) $identity[1] ) return new WP_Error( 'mi_rate_limited', 'Troppi tentativi. Riprova più tardi.', array( 'status' => 429 ) );
+			set_transient( $transient_key, $attempts + 1, HOUR_IN_SECONDS );
 		}
 		return true;
 	}

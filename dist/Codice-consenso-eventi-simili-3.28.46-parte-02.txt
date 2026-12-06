@@ -1,3 +1,4 @@
+==============================================================================
 2. Registrazione e foglio evento
 ==============================================================================
 
@@ -719,12 +720,12 @@ final class MI_Registration_Service {
 			$email_snapshot = 'WAITLISTED' === $status
 				? MI_Modello_Email::crea_istantanea_lista_attesa( $event_id, $email_values )
 				: MI_Modello_Email::crea_istantanea( $event_id, $email_values );
-			if ( $marketing_reactivation_token ) $email_snapshot = MI_Group_Contacts::add_reactivation_link( $email_snapshot, $marketing_reactivation_token );
 			if ( in_array( $status, array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $economic_summary['mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && (int) $economic_summary['total_cents'] > 0 ) {
 				$email_snapshot['status_url'] = MI_Portal::status_url( $registration_id, $order_code, $buyer['email'] );
 			}
 			if ( 'TRAVEL_PENDING' === $status ) $email_snapshot = MI_Travel::pending_email( $event_id, $participant_management, $order_code, $economic_summary );
 			if ( 'WAITLISTED' !== $status && class_exists( 'MI_Travel' ) ) $email_snapshot = MI_Travel::booking_cards( $email_snapshot, $event, $registration_id );
+			if ( $marketing_reactivation_token ) $email_snapshot = MI_Group_Contacts::add_reactivation_link( $email_snapshot, $marketing_reactivation_token );
 			// L'email può essere facoltativa: nessun invio partecipante da pianificare.
 			$email_status = '';
 			if ( $buyer['email'] ) {
@@ -1214,7 +1215,6 @@ final class MI_Registration_Service {
 		$registration_id = (int) $row['id'];
 		$snapshot = MI_Modello_Email::crea_istantanea_annullamento_iscrizione_iscritto( (int) $row['event_id'], trim( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ), $row['order_code'] );
 		$travel_note = class_exists( 'MI_Travel' ) && ! empty( MI_Travel::config( (int) $row['event_id'] )['enabled'] ) ? 'Eventuali richieste, proposte e assegnazioni di passaggi collegate alla prenotazione sono state aggiornate insieme all’annullamento. I posti liberati possono essere riassegnati.' : '';
-		if ( $travel_note ) { $snapshot['html'] .= '<p>' . esc_html( $travel_note ) . '</p>'; $snapshot['testo'] .= "\n\n" . $travel_note; }
 		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
 		$payload = wp_json_encode( array( 'event_title' => get_the_title( (int) $row['event_id'] ), 'order_code' => $row['order_code'], 'status' => 'CANCELLED', 'email_preview' => $snapshot ) );
 		if ( is_email( $row['buyer_email'] ) ) {
@@ -1349,7 +1349,8 @@ final class MI_Registration_Service {
 				$registration_update['waitlist_offer_token_hash'] = null;
 				$registration_update['waitlist_offer_expires_at'] = null;
 				$registration_update['expires_at'] = null;
-				$formats = array_merge( $formats, array( '%s', '%s', '%s', '%s', '%s' ) );
+				$registration_update['payment_deadline_at'] = null;
+				$formats = array_merge( $formats, array( '%s', '%s', '%s', '%s', '%s', '%s' ) );
 			} elseif ( in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && is_array( $payment_coverage_before ) ) {
 				$position_before = $payment_coverage_before['position'] ?? array();
 				$people_before = (array) ( $position_before['people'] ?? array() );
@@ -1384,7 +1385,7 @@ final class MI_Registration_Service {
 				if ( $financial_review_required ) $registration_update['workspace_last_error'] = 'payment_expiry_review_required';
 			}
 			}
-			if ( in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
+			if ( 0 < $remaining && in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
 				$coverage = self::payment_coverage( array_merge( $registration, $registration_update ) );
 				$position = $coverage['position'] ?? array();
 				$known = ! $financial_review_required && ! empty( $position['quotes_known'] ) && ! empty( $position['payments_known'] );
@@ -2794,4 +2795,3 @@ function verificaGenerazioneProiezione_(eventId,payload) {
   if(!stored||generation!==stored.generation)props.setProperty(key,JSON.stringify({generation:generation,hash:hash}));
 }
 
-==============================================================================

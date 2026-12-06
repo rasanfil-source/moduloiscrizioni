@@ -273,9 +273,9 @@ final class MI_Activator {
 			actor_label varchar(120) NULL,
 			detail_json longtext NULL,
 			created_at datetime NOT NULL,
+			source_cancellation_id bigint(20) unsigned NULL,
 			PRIMARY KEY  (id),
 			KEY registration_id (registration_id),
-			source_cancellation_id bigint(20) unsigned NULL,
 			UNIQUE KEY cancellation_seat (source_cancellation_id),
 			KEY reg_type (registration_id,event_type),
 			KEY type_actor (event_type,actor_label)

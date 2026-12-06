@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$releaseVersion = '3.28.41'
+$releaseVersion = '3.28.46'
 $releaseRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $releaseSource = Join-Path $releaseRoot 'wordpress-plugin/modulo-iscrizioni'
 $releaseDist = Join-Path $releaseRoot 'dist'
@@ -45,7 +45,9 @@ $targets = @(
 $codeTextTarget = Join-Path $releaseDist "modulo-iscrizioni-$releaseVersion-pubblico-codice.txt"
 $consentCodeTarget = Join-Path $releaseDist "Codice-consenso-eventi-simili-$releaseVersion.txt"
 $auditPromptTarget = Join-Path $releaseDist "Prompt-audit-consenso-eventi-simili-$releaseVersion.txt"
-foreach ($artifact in @($codeTextTarget, $consentCodeTarget, $auditPromptTarget)) {
+$partsArchiveTarget = Join-Path $releaseDist "Codice-consenso-eventi-simili-$releaseVersion-TXT-8-parti.zip"
+$partTargets = @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-$releaseVersion-parte-{0:D2}.txt" -f $_) })
+foreach ($artifact in @($codeTextTarget, $consentCodeTarget, $auditPromptTarget, $partsArchiveTarget) + $partTargets) {
  if (Test-Path -LiteralPath $artifact) { throw "Esportazione gia esistente: $artifact" }
 }
 foreach ($target in $targets) {
@@ -131,6 +133,26 @@ for ($index = 0; $index -lt $sections.Count; $index++) {
 $cleanBundle = ($bundle.ToString() -split "`r?`n" | ForEach-Object { $_.TrimEnd() }) -join "`n"
 [IO.File]::WriteAllText($consentCodeTarget, $cleanBundle.TrimEnd() + "`n", [Text.UTF8Encoding]::new($false))
 
+# Divide il testo integrale seguendo le otto sezioni e verifica che la ricomposizione sia identica.
+$bundleText = [IO.File]::ReadAllText($consentCodeTarget, [Text.Encoding]::UTF8)
+$sectionStarts = [regex]::Matches($bundleText, '(?m)^={78}\r?\n\d+\. ')
+if ($sectionStarts.Count -ne 8) { throw 'Il codice integrale non contiene esattamente otto sezioni.' }
+$partContents = [System.Collections.Generic.List[string]]::new()
+for ($index = 0; $index -lt 8; $index++) {
+ $start = if ($index -eq 0) { 0 } else { $sectionStarts[$index].Index }
+ $end = if ($index -lt 7) { $sectionStarts[$index + 1].Index } else { $bundleText.Length }
+ $partContents.Add($bundleText.Substring($start, $end - $start))
+ [IO.File]::WriteAllText($partTargets[$index], $partContents[$index], [Text.UTF8Encoding]::new($false))
+}
+if (($partContents -join '') -cne $bundleText) { throw 'Le otto parti non ricompongono il testo integrale.' }
+$partsArchive = [IO.Compression.ZipFile]::Open($partsArchiveTarget, [IO.Compression.ZipArchiveMode]::Create)
+try {
+ foreach ($part in $partTargets) { [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($partsArchive, $part, [IO.Path]::GetFileName($part), [IO.Compression.CompressionLevel]::Optimal) | Out-Null }
+} finally { $partsArchive.Dispose() }
+$partsCheck = [IO.Compression.ZipFile]::OpenRead($partsArchiveTarget)
+try { if ($partsCheck.Entries.Count -ne 8) { throw 'Il pacchetto del testo non contiene otto parti.' } }
+finally { $partsCheck.Dispose() }
+
 $auditPrompt = @'
 Esegui un audit indipendente e in sola lettura della scelta di ricevere informazioni su eventi futuri in MODULI AUTONOMO. Non modificare codice, non usare dati reali e non inviare email.
 
@@ -142,7 +164,7 @@ Verifica che amministratore e Gestore iscrizioni possano intervenire e che il Ge
 '@
 [IO.File]::WriteAllText($auditPromptTarget, $auditPrompt.Trim() + "`n", [Text.UTF8Encoding]::new($false))
 
-# Conserva gli ultimi cinque rilasci effettivamente distribuiti: 3.28.36, 3.28.38, 3.28.39, 3.28.40 e 3.28.41.
+# Conserva gli ultimi cinque rilasci effettivamente distribuiti: 3.28.42, 3.28.43, 3.28.44, 3.28.45 e 3.28.46.
 # 3.28.37 resta assegnata ma non è stata confezionata; non sostituisce un rilascio distribuito nella finestra.
 $obsoleteFiles = @(
  (Join-Path $releaseDist 'modulo-iscrizioni-3.28.33.zip'),
@@ -189,8 +211,59 @@ $obsoleteFiles = @(
  (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.35.gs'),
  (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.35.gs.sha256'),
  (Join-Path $releaseRoot 'tools/package-3.28.35.ps1'),
- (Join-Path $releaseRoot 'docs/rilascio-3.28.35.md'), (Join-Path $releaseRoot 'docs/rilascio-3.28.27.md')
+ (Join-Path $releaseRoot 'docs/rilascio-3.28.35.md'), (Join-Path $releaseDist 'modulo-iscrizioni-3.28.36.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.36.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.36-pubblico.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.36-pubblico.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.36-pubblico-codice.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.36.txt'),
+ (Join-Path $releaseDist 'Prompt-audit-consenso-eventi-simili-3.28.36.txt'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.36.gs'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.36.gs.sha256'),
+ (Join-Path $releaseRoot 'tools/package-3.28.36.ps1'),
+ (Join-Path $releaseRoot 'docs/rilascio-3.28.36.md'), (Join-Path $releaseRoot 'docs/rilascio-3.28.27.md'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.38.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.38.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.38-pubblico.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.38-pubblico.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.38-pubblico-codice.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.38.txt'),
+ (Join-Path $releaseDist 'Prompt-audit-consenso-eventi-simili-3.28.38.txt'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.38.gs'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.38.gs.sha256'),
+ (Join-Path $releaseRoot 'tools/package-3.28.38.ps1'),
+ (Join-Path $releaseRoot 'docs/rilascio-3.28.38.md'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.41.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.41.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.41-pubblico.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.41-pubblico.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.41-pubblico-codice.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.41.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.41-TXT-8-parti.zip'),
+ (Join-Path $releaseDist 'Prompt-audit-consenso-eventi-simili-3.28.41.txt'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.41.gs'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.41.gs.sha256'),
+ (Join-Path $releaseRoot 'tools/package-3.28.41.ps1'),
+ (Join-Path $releaseRoot 'docs/rilascio-3.28.41.md')
 )
+$obsoleteFiles += @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-3.28.41-parte-{0:D2}.txt" -f $_) })
+foreach ($obsoleteVersion in @('3.28.24', '3.28.25', '3.28.28', '3.28.29')) {
+ $obsoleteFiles += @(
+  (Join-Path $releaseDist "modulo-iscrizioni-$obsoleteVersion.zip"),
+  (Join-Path $releaseDist "modulo-iscrizioni-$obsoleteVersion.zip.sha256"),
+  (Join-Path $releaseDist "modulo-iscrizioni-$obsoleteVersion-pubblico.zip"),
+  (Join-Path $releaseDist "modulo-iscrizioni-$obsoleteVersion-pubblico.zip.sha256"),
+  (Join-Path $releaseDist "modulo-iscrizioni-$obsoleteVersion-pubblico-codice.txt"),
+  (Join-Path $releaseDist "Codice-consenso-eventi-simili-$obsoleteVersion.txt"),
+  (Join-Path $releaseDist "Codice-consenso-eventi-simili-$obsoleteVersion-TXT-8-parti.zip"),
+  (Join-Path $releaseDist "Prompt-audit-consenso-eventi-simili-$obsoleteVersion.txt"),
+  (Join-Path $releaseDist "Codice-Workspace-Progetto-$obsoleteVersion.gs"),
+  (Join-Path $releaseDist "Codice-Workspace-Progetto-$obsoleteVersion.gs.sha256"),
+  (Join-Path $releaseRoot "tools/package-$obsoleteVersion.ps1"),
+  (Join-Path $releaseRoot "docs/rilascio-$obsoleteVersion.md")
+ )
+ $obsoleteFiles += @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-$obsoleteVersion-parte-{0:D2}.txt" -f $_) })
+}
 foreach ($obsolete in $obsoleteFiles) {
  if (Test-Path -LiteralPath $obsolete -PathType Leaf) {
   $resolved = (Resolve-Path -LiteralPath $obsolete).Path
@@ -200,3 +273,5 @@ foreach ($obsolete in $obsoleteFiles) {
 }
 
 Write-Output "Verificati $($previousArchives.Count) archivi precedenti: tutti invariati."
+
+

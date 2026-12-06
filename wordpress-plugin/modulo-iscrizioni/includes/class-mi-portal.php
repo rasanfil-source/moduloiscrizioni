@@ -660,6 +660,7 @@ final class MI_Portal {
 		catch ( Throwable $error ) { return new WP_Error( 'mi_proiezione_evento', $error->getMessage() ); }
 		$result = MI_Workspace_Client::request( 'PROIETTA_EVENTO', $request['payload'] );
 		if ( is_wp_error( $result ) ) return $result;
+		if ( ! empty( $result['busy'] ) ) return new WP_Error( 'mi_workspace_busy', 'La proiezione Google è occupata. Il tentativo verrà ripreso tra poco.', array( 'status' => 503, 'retry_after' => max( 1, min( 60, absint( $result['retry_after'] ?? 3 ) ) ) ) );
 		$sheet_id = sanitize_text_field( (string) ( $result['id_foglio'] ?? '' ) );
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id ); if ( is_wp_error( $lease ) ) return $lease; }
 		$sheet_url = esc_url_raw( (string) ( $result['url_foglio'] ?? '' ) );

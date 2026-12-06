@@ -231,8 +231,12 @@ final class MI_Event_Post_Type {
 		$reopened_payment_visible = $service_pricing_saved && in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
 		$activities = get_posts( array( 'post_type' => self::GROUP_TYPE, 'post_status' => array( 'publish', 'draft' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
 		if ( class_exists( 'MI_Access' ) && 'ALL' !== MI_Access::activity_ids() ) {
-			$scope = MI_Access::activity_ids();
-			$activities = array_values( array_filter( $activities, static function ( $activity ) use ( $scope ) { return in_array( $activity->ID, $scope, true ); } ) );
+			$scope = array_map( 'absint', (array) MI_Access::activity_ids() );
+			$current_event_group_access = MI_Access::can_access_event( $post->ID );
+			$activities = array_values( array_filter( $activities, static function ( $activity ) use ( $scope, $activity_id, $current_event_group_access ) {
+				$group_id = absint( $activity->ID );
+				return in_array( $group_id, $scope, true ) || ( $current_event_group_access && $group_id === $activity_id );
+			} ) );
 		}
 		?>
 		<div class="mi-admin-grid">

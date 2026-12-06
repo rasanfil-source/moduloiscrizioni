@@ -61,7 +61,8 @@ function sincronizzaContattiGruppo_(payload) {
         let metadata = null;
         try { metadata = metadatiFileDriveOperativo_(id); }
         catch (error) { throw new Error('Foglio di gruppo non verificabile su Drive. ID conservato; controlla accessi e cestino, poi riprova.'); }
-        if (!metadata || metadata.trashed === true) {
+        if (!metadata) throw new Error('Foglio di gruppo non trovato su Drive. ID conservato; usa il ripristino esplicito prima di ricrearlo.');
+        if (metadata.trashed === true) {
           sheetReplaced = true;
           if (saved === id) properties.deleteProperty(key);
           saved = '';
