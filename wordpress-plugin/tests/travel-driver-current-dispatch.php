@@ -3,6 +3,8 @@
 ob_start(); require __DIR__.'/email-queue-fairness.php'; ob_end_clean();
 define('DAY_IN_SECONDS',86400);
 define('HOUR_IN_SECONDS',3600);
+function get_post_status($id){return 'publish';}
+function wp_json_encode($value,$flags=0){return json_encode($value,$flags);}
 function get_post_meta($id,$key,$single=true) {
     return $key==='_mi_travel' ? ['enabled'=>true,'deadline'=>'2099-12-10T18:00'] : '2099-12-13T10:00';
 }
