@@ -248,7 +248,7 @@ final class MI_Portal {
 		}
 		if ( in_array( $action, array( 'add_communication_type', 'delete_communication_type' ), true ) ) return self::handle_communication_type_action( $action );
 		if ( in_array( $action, array( 'create_operator', 'update_operator' ), true ) ) return self::handle_operator_action( $action );
-		if ( in_array( $action, array( 'create_group', 'update_group', 'delete_group', 'revoke_contact' ), true ) ) return self::handle_group_action( $action );
+		if ( in_array( $action, array( 'create_group', 'update_group', 'delete_group', 'revoke_contact', 'repair_group_contact_sheet' ), true ) ) return self::handle_group_action( $action );
 		if ( 'create_event' !== $action ) return;
 		$existing_event_id = absint( $_POST['event_id'] ?? $_POST['draft_event_id'] ?? 0 );
 		$required_capability = $existing_event_id ? 'mi_manage_events' : 'mi_create_events';
@@ -1336,9 +1336,15 @@ final class MI_Portal {
 		check_admin_referer( 'mi_portal_manage_groups', 'mi_portal_nonce' );
 		$group_id = absint( $_POST['group_id'] ?? 0 );
 		if ( 'create_group' === $action ) $group_id = 0;
-		if ( 'revoke_contact' === $action ) {
+		if ( in_array( $action, array( 'revoke_contact', 'repair_group_contact_sheet' ), true ) ) {
 			if ( ! $group_id || MI_Event_Post_Type::GROUP_TYPE !== get_post_type( $group_id ) ) wp_die( 'Gruppo non valido.', 404 );
-			if ( ! self::can_manage_group_contacts( $group_id ) ) wp_die( 'Non puoi revocare contatti di questo gruppo.', 403 );
+			if ( ! self::can_manage_group_contacts( $group_id ) ) wp_die( 'Non puoi amministrare i contatti di questo gruppo.', 403 );
+			if ( 'repair_group_contact_sheet' === $action ) {
+				$repair_token = sanitize_text_field( wp_unslash( $_POST['repair_token'] ?? '' ) );
+				try { $repaired = MI_Group_Contacts::sync_group( $group_id, $repair_token ); }
+				catch ( Throwable $error ) { $repaired = false; }
+				return self::redirect_group_result( $repaired ? 'Foglio contatti del gruppo ricreato.' : 'Ripristino del foglio non riuscito o ancora in attesa. Riprova con il comando mostrato nella pagina.', ! $repaired, $group_id );
+			}
 			try { $removed = MI_Group_Contacts::revoke( $group_id, absint( $_POST['contact_id'] ?? 0 ) ); }
 			catch ( Throwable $error ) { return self::redirect_group_result( 'Revoca non riuscita. Riprova.', true, $group_id ); }
 			return self::redirect_group_result( $removed ? 'Consenso revocato per questo gruppo.' : 'Numero contatto non presente nel gruppo.', ! $removed, $group_id );

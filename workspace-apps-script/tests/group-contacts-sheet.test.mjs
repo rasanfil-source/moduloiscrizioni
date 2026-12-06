@@ -107,3 +107,27 @@ test('trashed sheet is replaced, while missing or inaccessible ids fail closed w
     assert.equal(f.counters.created, 0);
   }
 });
+
+test('explicit repair replaces a permanently missing sheet and reuses the same file on retry', () => {
+  const f = fixture({savedId: 'missing-sheet', missing: true, failRename: true});
+  const payload = {group_id: '42', sheet_id: 'missing-sheet', force_recreate: true, repair_token: 'a'.repeat(48)};
+  assert.throws(() => f.context.sincronizzaContattiGruppo_(payload), /injected rename interruption/);
+  const operationKey = 'MI_GROUP_CONTACT_REPAIR_42_' + payload.repair_token;
+  const recoveredId = f.properties.get(operationKey);
+  assert.ok(recoveredId);
+  assert.equal(f.properties.get('MI_GROUP_CONTACT_SHEET_42'), recoveredId);
+
+  const result = f.context.sincronizzaContattiGruppo_(payload);
+  assert.equal(result.sheet_id, recoveredId);
+  assert.equal(result.sheet_replaced, true);
+  assert.equal(f.counters.created, 1);
+  assert.equal(f.properties.get('MI_GROUP_CONTACT_SHEET_42'), recoveredId);
+
+  const repeated = f.context.sincronizzaContattiGruppo_(payload);
+  assert.equal(repeated.sheet_id, recoveredId);
+  assert.equal(f.counters.created, 1);
+
+  const secondRequest = f.context.sincronizzaContattiGruppo_({...payload, repair_token: 'b'.repeat(48)});
+  assert.equal(secondRequest.sheet_id, recoveredId);
+  assert.equal(f.counters.created, 1);
+});

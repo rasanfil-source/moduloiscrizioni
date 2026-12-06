@@ -2671,7 +2671,7 @@ test('revoca, riattivazione e accodamento del consenso del gruppo sono espliciti
   assert.match(portal, /mi_group_reactivate/);
   assert.doesNotMatch(model, /in fase di prenotazione per \{\{evento\.titolo\}\}/);
   assert.match(model, /ha scelto di ricevere informazioni su eventi simili/);
-  assert.match(activator, /const SCHEMA_REVISION = 15/);
+  assert.match(activator, /const SCHEMA_REVISION = 16/);
 });
 
 test('gli inviti rispettano il contatto attivo e i limiti dei gestori', async () => {
