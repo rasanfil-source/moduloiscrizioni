@@ -597,9 +597,9 @@ $replay=MI_Registration_Service::create(154,$choicePayload,$choiceKey);
 check_travel(!is_wp_error($replay)&&$replay['replayed']&&(int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_registrations WHERE event_id=154')===1,'Accepted choice retry duplicated registration');
 $singlePayload=$choicePayload;$singlePayload['tickets']['standard']=1;array_pop($singlePayload['participants']);unset($singlePayload['waitlist_accepted']);
 $singleResult=MI_Registration_Service::create(154,$singlePayload,bin2hex(random_bytes(16)));
-check_travel(!is_wp_error($singleResult)&&$singleResult['status']==='CONFIRMED','Single person cannot use remaining seat');
+check_travel(!is_wp_error($singleResult)&&$singleResult['status']==='CONFIRMED','Single person cannot use remaining seat: '.(is_wp_error($singleResult)?$singleResult->code.': '.$singleResult->message:(string)($singleResult['status']??'unknown')));
 $lateResult=MI_Registration_Service::create(154,$singlePayload,bin2hex(random_bytes(16)));
-check_travel(is_wp_error($lateResult)&&$lateResult->code==='mi_waitlist_confirmation_required'&&$lateResult->data['availability']['remaining']===0,'Taken last seat did not request fresh choice');
+check_travel(is_wp_error($lateResult)&&$lateResult->code==='mi_waitlist_confirmation_required'&&$lateResult->data['availability']['remaining']===0,'Taken last seat did not request fresh choice: '.(is_wp_error($lateResult)?$lateResult->code.': '.$lateResult->message:(string)($lateResult['status']??'unknown')));
 echo "PASS public waitlist choice on InnoDB: rollback, no mail, explicit whole group, counters, replay, remaining seat and changed capacity.\n";
 
 $soloId=(int)$wpdb->get_var("SELECT id FROM wp_mi_registrations WHERE event_id=154 AND status='CONFIRMED'");
