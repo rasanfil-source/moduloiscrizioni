@@ -363,7 +363,18 @@ final class MI_Group_Contacts {
 			'event_title' => $title,
 			'accepted_at' => $date,
 		);
-		self::checked( $existing ? $wpdb->update( $table, $data, array( 'id' => $existing['id'] ) ) : $wpdb->insert( $table, $data ) );
+		if ( $existing ) {
+			self::checked( $wpdb->update( $table, $data, array( 'id' => $existing['id'] ) ) );
+		} else {
+			// Una lettura ripetibile può non vedere un consenso inserito da una
+			// transazione concorrente prima del lock sul gruppo. L'indice univoco
+			// resta l'arbitro finale: aggiorna quel record senza fallire o duplicarlo.
+			$insert = $wpdb->query( $wpdb->prepare(
+				"INSERT INTO {$table} (group_id,identity_hash,name,email,phone,event_title,accepted_at) VALUES (%d,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE name=VALUES(name),email=VALUES(email),phone=VALUES(phone),event_title=VALUES(event_title),accepted_at=VALUES(accepted_at)",
+				$data['group_id'], $data['identity_hash'], $data['name'], $data['email'], $data['phone'], $data['event_title'], $data['accepted_at']
+			) );
+			self::checked( $insert );
+		}
 		return true;
 	}
 
