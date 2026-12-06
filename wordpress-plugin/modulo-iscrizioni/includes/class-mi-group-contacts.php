@@ -330,15 +330,15 @@ final class MI_Group_Contacts {
 		if ( self::is_suppressed( $group, $suppression_hash, true ) ) return 'suppressed';
 		$table = $wpdb->prefix . 'mi_group_contacts';
 		$identity = hash( 'sha256', $email ? 'email:' . $email : 'tel:' . $phone );
-		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $table WHERE group_id=%d AND identity_hash=%s", $group, $identity ), ARRAY_A );
+		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $table WHERE group_id=%d AND identity_hash=%s FOR UPDATE", $group, $identity ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Lettura contatto non riuscita.' );
 		$matches = array();
 		$phone_only_matches = array();
 		if ( $phone ) {
-			$matches = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $table WHERE group_id=%d AND phone=%s ORDER BY id LIMIT 2", $group, $phone ), ARRAY_A );
+			$matches = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $table WHERE group_id=%d AND phone=%s ORDER BY id LIMIT 2 FOR UPDATE", $group, $phone ), ARRAY_A );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Lettura telefono non riuscita.' );
 			if ( $email ) {
-				$phone_only_matches = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $table WHERE group_id=%d AND phone=%s AND email='' ORDER BY id LIMIT 2", $group, $phone ), ARRAY_A );
+				$phone_only_matches = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $table WHERE group_id=%d AND phone=%s AND email='' ORDER BY id LIMIT 2 FOR UPDATE", $group, $phone ), ARRAY_A );
 				if ( $wpdb->last_error ) throw new RuntimeException( 'Lettura del contatto telefonico non riuscita.' );
 			}
 		}

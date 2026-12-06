@@ -1375,6 +1375,7 @@ final class MI_Registration_Service {
 				$financial_review_required = ( 'DEPOSIT_BALANCE' === $registration['economic_mode'] && empty( $position_before['deposits_known'] ) ) || empty( $position_before['payments_known'] );
 				if ( $financial_review_required ) $registration_update['workspace_last_error'] = 'payment_expiry_review_required';
 			}
+			}
 			if ( in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
 				$coverage = self::payment_coverage( array_merge( $registration, $registration_update ) );
 				$position = $coverage['position'] ?? array();

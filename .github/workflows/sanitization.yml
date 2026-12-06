@@ -21,6 +21,8 @@ jobs:
           php-version: '8.3'
           extensions: mbstring, openssl
           coverage: none
+      - name: Lint PHP sources
+        run: find wordpress-plugin -type f -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Install build and test dependencies
         run: npm ci --prefix tools/asset-build
       - name: Verify Workspace and WordPress behavior
