@@ -238,7 +238,7 @@ function ride_key($eventId,$id){$availability=MI_Travel::availability(['id'=>$ev
 function travel_link_token($id){parse_str(parse_url(MI_Travel::url($id),PHP_URL_QUERY),$args);return $args['travel_token'];}
 function get_current_user_id(){return 71;}
 function release_choice($row){return ['offer_revision'=>$row['offer_revision'],'driver_id'=>$row['driver_id'],'offer_expires_at'=>(string)$row['offer_expires_at'],'expected_state'=>$row['state'],'confirm_release'=>'1'];}
-function travel_row($order){global $wpdb;return $wpdb->get_row($wpdb->prepare('SELECT t.* FROM wp_mi_travel t JOIN wp_mi_registrations r ON r.id=t.registration_id WHERE r.order_code=%s',$order['order_code']));}
+function travel_row($order){global $wpdb;return $wpdb->get_row($wpdb->prepare('SELECT t.*,p.first_name,p.last_name,r.buyer_first_name,r.buyer_last_name,r.buyer_email,r.buyer_phone FROM wp_mi_travel t JOIN wp_mi_registrations r ON r.id=t.registration_id JOIN wp_mi_participants p ON p.id=t.participant_id WHERE r.order_code=%s',$order['order_code']));}
 
 // Quote storiche dei cancellati conservate, con importi di ammissione calcolati sui soli attivi.
 $historyEvent=array_replace($event,['id'=>162,'travel'=>['enabled'=>false],'capacity'=>1,'waitlist_capacity'=>5,'pricing_mode'=>'FIXED','fixed_price_cents'=>2000,'economic_mode'=>'FULL_PAYMENT','payment_deadline_at'=>$deadline,'options'=>[['code'=>'common','name'=>'Servizio comune','scope'=>'ORDER','price_cents'=>1000,'max_quantity'=>1]],'ticket_types'=>[['code'=>'standard','name'=>'Partecipazione','price_cents'=>2000,'max_per_order'=>20,'capacity'=>0]]]);
