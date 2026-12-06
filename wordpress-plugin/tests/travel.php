@@ -810,9 +810,9 @@ $lateNoticePayload=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_jso
 $lateNotice=$lateNoticePayload['email_preview']??[];
 $expiryLabel=(new ReflectionMethod('MI_Travel','travel_date'))->invoke(null,strtotime($lateOffer['offer_expires_at'].' UTC'));
 $expectedOfferText='il passaggio entro il '.$expiryLabel;
-$expectedOfferHtml='<strong>Può accettare o rifiutare il passaggio entro il '.$expiryLabel.'</strong>';
+$expectedOfferHtml='<strong>Può accettare o rifiutare il passaggio entro il '.$expiryLabel.'.</strong>';
 $offerText=(string)($lateNotice['testo']??'');$offerHtml=(string)($lateNotice['html']??'');
-check_travel(str_contains($offerText,$expectedOfferText)&&str_contains($offerHtml,$expectedOfferHtml),'Offer deadline missing or not emphasized: expected='.$expiryLabel.'; testo='.$offerText.'; html='.$offerHtml);
+check_travel(str_contains($offerText,$expectedOfferText)&&str_contains($offerHtml,$expectedOfferHtml),'Offer deadline missing or not emphasized: '.$expiryLabel);
 $savedExpiry=$lateOffer['offer_expires_at'];$GLOBALS['meta'][260]['_mi_event_starts_at']=wp_date('Y-m-d\TH:i',time()+5*86400);MI_Travel::tick(260);
 check_travel(travel_row($latePassenger)['offer_expires_at']===$savedExpiry,'Existing offer expiry changed after timing threshold change');
 $GLOBALS['meta'][260]['_mi_event_starts_at']=$event['event_starts_at'];$GLOBALS['meta'][260]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()+11*3600);
