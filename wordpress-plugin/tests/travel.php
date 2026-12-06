@@ -580,7 +580,8 @@ echo "PASS audit regressions: waitlist payment term after travel, optional ride 
 $choiceEvent=array_replace($event,['id'=>154,'capacity'=>1,'travel'=>['enabled'=>false],'waitlist_capacity'=>5,'pricing_mode'=>'ZERO','economic_mode'=>'REGISTRATION_ONLY']);
 $wpdb->insert('wp_mi_event_revisions',['event_id'=>154,'revision_number'=>1,'config_hash'=>str_repeat('c',64),'config_json'=>json_encode($choiceEvent),'created_at'=>gmdate('Y-m-d H:i:s')]);
 $GLOBALS['meta'][154]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_capacity'=>1,'_mi_waitlist_enabled'=>'1'];
-$choicePayload=['buyer'=>['first_name'=>'Ada','last_name'=>'Test','email'=>'ada@example.invalid','phone'=>'+390000000000'],'tickets'=>['standard'=>2],'participants'=>[$person,array_replace($person,['ticket_index'=>2,'first_name'=>'Luca'])],'privacy_accepted'=>true,'started_at'=>time()-5];
+$choiceStartToken=MI_Registration_Service::create_registration_start_token(154);usleep(2100000);
+$choicePayload=['buyer'=>['first_name'=>'Ada','last_name'=>'Test','email'=>'ada@example.invalid','phone'=>'+390000000000'],'tickets'=>['standard'=>2],'participants'=>[$person,array_replace($person,['ticket_index'=>2,'first_name'=>'Luca'])],'privacy_accepted'=>true,'form_start_token'=>$choiceStartToken];
 $choiceKey=bin2hex(random_bytes(16));
 $beforeMail=(int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_email_outbox');
 $choiceResult=MI_Registration_Service::create(154,$choicePayload,$choiceKey);
