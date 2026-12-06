@@ -490,7 +490,8 @@ final class MI_Registration_Service {
 
 		if ( ! empty( $event['waitlist_enabled'] ) ) {
 			try {
-				self::promote_available_places( $event_id, true );
+				// Una nuova iscrizione usa i posti rimasti prima di offrire un posto parziale a una coppia in attesa.
+				self::promote_available_places( $event_id, false );
 			} catch ( Throwable $error ) {
 				return new WP_Error( 'mi_waitlist_promotion_retry', 'La lista d’attesa è in aggiornamento. Riprova tra poco; la richiesta non è stata registrata.', array( 'status' => 503 ) );
 			}
