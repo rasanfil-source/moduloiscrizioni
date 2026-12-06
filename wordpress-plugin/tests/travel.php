@@ -36,6 +36,7 @@ function update_post_meta($id,$key,$value){$GLOBALS['meta'][$id][$key]=$value;re
 function get_option($key,$default=null){return $GLOBALS["travelOptions"][$key]??$default;}
 function add_option($key,$value,...$args){if(isset($GLOBALS["travelOptions"][$key]))return false;$GLOBALS["travelOptions"][$key]=$value;return true;}
 function update_option(...$args){return true;}
+function delete_option($key){$GLOBALS['deletedOptions'][]=$key;unset($GLOBALS['travelOptions'][$key]);return true;}
 function set_transient(...$args){return true;}
 function get_transient(...$args){return 0;}
 function wp_next_scheduled(...$args){return false;}
