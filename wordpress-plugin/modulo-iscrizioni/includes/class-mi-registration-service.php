@@ -1943,7 +1943,8 @@ final class MI_Registration_Service {
 			if ( false === $wpdb->update( $items_table, array( 'quantity' => $remaining_quantity ), array( 'id' => (int) $parent_item['id'] ) ) ) throw new RuntimeException( 'Quantità della posizione residua non aggiornata.' );
 		}
 		if ( 1 !== $wpdb->update( $participants, array( 'registration_id' => $child['id'], 'ticket_index' => 1 ), array( 'id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Partecipazione individuale non trasferita.' );
-		if ( 1 !== $wpdb->update( $participants, array( 'ticket_index' => 1 ), array( 'id' => $remaining_id, 'registration_id' => $parent_id, 'status' => 'ACTIVE' ) ) ) throw new RuntimeException( 'Indice partecipante residuo non aggiornato.' );
+		// Il partecipante può essere già al primo posto; in tal caso MySQL segnala zero righe modificate.
+		if ( false === $wpdb->update( $participants, array( 'ticket_index' => 1 ), array( 'id' => $remaining_id, 'registration_id' => $parent_id, 'status' => 'ACTIVE' ) ) ) throw new RuntimeException( 'Indice partecipante residuo non aggiornato.' );
 		if ( false === $wpdb->update( $wpdb->prefix . 'mi_travel', array( 'registration_id' => $child['id'] ), array( 'participant_id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Passaggio non aggiornato.' );
 		// Le quote degli annullati restano sul documento originario. Redistribuisce il
 		// costo comune tra le righe rimaste e compensa le differenze con rettifiche.
