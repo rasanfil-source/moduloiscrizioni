@@ -247,7 +247,9 @@ $makeHistoryPayload=static function($count,$waitlisted=false)use($person){$peopl
 $historySeat=MI_Registration_Service::create(162,$makeHistoryPayload(1),bin2hex(random_bytes(16)));
 $historyPayload=$makeHistoryPayload(3,true);$historyPayload['order_options']=['common'=>1];
 $historyGroup=MI_Registration_Service::create(162,$historyPayload,bin2hex(random_bytes(16)));
-check_travel(!is_wp_error($historySeat)&&$historySeat['status']==='PENDING_PAYMENT'&&!is_wp_error($historyGroup)&&$historyGroup['status']==='WAITLISTED','Invalid historical quote fixture');
+$historySeatStatus=is_wp_error($historySeat)?$historySeat->get_error_message():($historySeat['status']??'missing');
+$historyGroupStatus=is_wp_error($historyGroup)?$historyGroup->get_error_message():($historyGroup['status']??'missing');
+check_travel($historySeatStatus==='PENDING_PAYMENT'&&$historyGroupStatus==='WAITLISTED','Invalid historical quote fixture: seat='.$historySeatStatus.', group='.$historyGroupStatus);
 $historyParentId=(int)$wpdb->get_var($wpdb->prepare('SELECT id FROM wp_mi_registrations WHERE order_code=%s',$historyGroup['order_code']));
 $historyCancelledId=(int)$wpdb->get_var($wpdb->prepare('SELECT id FROM wp_mi_participants WHERE registration_id=%d ORDER BY id LIMIT 1',$historyParentId));
 check_travel(MI_Registration_Service::cancel_participant($historyCancelledId,'TEST')==='CANCELLED','Could not preserve a cancelled participant in the waiting group');

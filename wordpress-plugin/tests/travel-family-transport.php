@@ -3,6 +3,9 @@ if (($argv[1]??'')!=='dispatch') return;
 ob_start(); require __DIR__.'/email-queue-fairness.php'; ob_end_clean();
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-travel.php';
 function get_post_meta($id,$key,$single=true){return '';}
+function get_post_status($id){return 'publish';}
+function wp_timezone(){return new DateTimeZone('Europe/Rome');}
+function wp_json_encode($value,$flags=0){return json_encode($value,$flags);}
 class FamilyQueueDatabase extends AuditQueueDatabase {
     public $people;
     function get_results($sql,$format) {
