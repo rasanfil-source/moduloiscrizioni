@@ -32,6 +32,7 @@ function add_query_arg($args,$url=null,$base=null){return is_array($args)?$url.'
 function wp_safe_redirect($url){parse_str(parse_url($url,PHP_URL_QUERY),$query);throw new TransportRejected($query['mi_portal_message']??$url);}
 class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';}
 class MI_Access {static function can_access_event(...$args){return true;}static function can_access_activity(...$args){return true;}static function is_suspended(...$args){return false;}}
+class MI_Event_Deletion {static function enter(...$args){return true;}static function release(...$args){}}
 class MI_Extra_Services {static function parse($raw){return [];}}
 class MI_Shortcode {static function validate_public_slug(...$args){return '';}static function save_public_slug(...$args){return true;}}
 class MI_Field_Schema {
