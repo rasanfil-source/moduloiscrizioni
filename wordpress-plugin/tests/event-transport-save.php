@@ -10,6 +10,7 @@ function sanitize_key($v){return preg_replace('/[^a-z0-9_-]/','',strtolower((str
 function sanitize_text_field($v){return trim(strip_tags((string)$v));}
 function sanitize_textarea_field($v){return sanitize_text_field($v);}
 function wp_unslash($v){return $v;}
+function wp_slash($v){return is_array($v)?array_map('wp_slash',$v):(is_string($v)?addslashes($v):$v);}
 function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function current_time($format){return (new DateTimeImmutable('now',wp_timezone()))->format($format);}
 function wp_date($format,$timestamp=null,$zone=null){return (new DateTimeImmutable('@'.($timestamp??time())))->setTimezone($zone??wp_timezone())->format($format);}

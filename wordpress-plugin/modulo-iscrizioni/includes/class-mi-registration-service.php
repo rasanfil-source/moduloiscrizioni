@@ -1873,6 +1873,7 @@ final class MI_Registration_Service {
 			return 'ACCEPT' === $decision ? 'ACCEPTED' : ( 'DECLINE' === $decision ? 'DECLINED' : 'EXPIRED' );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
+			if ( ! empty( $GLOBALS['mi_test_capture_waitlist_error'] ) ) $GLOBALS['mi_test_waitlist_error'] = $error->getMessage();
 			return new WP_Error( 'mi_waitlist_offer_failed', 'Non è stato possibile registrare la scelta. Riprova tra poco.' );
 		}
 	}
