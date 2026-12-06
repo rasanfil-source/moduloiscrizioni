@@ -3,6 +3,7 @@
 define('ABSPATH', __DIR__);
 define('DAY_IN_SECONDS', 86400);
 define('HOUR_IN_SECONDS', 3600);
+define('MINUTE_IN_SECONDS', 60);
 function absint($value) { return abs((int) $value); }
 function wp_timezone() { return new DateTimeZone('Europe/Rome'); }
 require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-registration-service.php';
@@ -23,10 +24,11 @@ check_fast(MI_Registration_Service::waitlist_offer_hours($event, $start-86400)==
 $event['waitlist_fast']=true;
 $event['event_starts_at']='data non valida';
 check_fast(MI_Registration_Service::waitlist_offer_hours($event, $start-86400)===1, 'Data non valida');
-foreach ([[24,'24'],[12,'12'],[0.25,'0,25'],[2.5,'2,5']] as [$hours,$label]) {
+foreach ([[24,'24 ore'],[12,'12 ore'],[0.25,'15 minuti'],[2.5,'2,5 ore']] as [$hours,$duration]) {
     $mail = MI_Modello_Email::avviso_coda_rapida(['html'=>'<p>Data esatta e collegamento</p>', 'testo'=>'Data esatta e collegamento', 'action_url'=>'https://example.invalid'], $hours);
     check_fast(str_contains($mail['html'], 'color:#b91c1c'), 'Colore rosso assente');
-    foreach (['html','testo'] as $format) check_fast(str_contains($mail[$format], 'Hai solo '.$label.' ore per poter accettare il posto.') && str_contains($mail[$format], 'Data esatta e collegamento'), 'Avviso o scadenza assenti');
+    $notice='La proposta resta valida ancora per '.$duration.'. Rispondi entro l’orario indicato.';
+    foreach (['html','testo'] as $format) check_fast(str_contains($mail[$format], $notice) && str_contains($mail[$format], 'Data esatta e collegamento'), 'Avviso o scadenza assenti per '.$duration);
     check_fast($mail['action_url']==='https://example.invalid', 'Collegamento alterato');
 }
 echo "PASS: coda rapida, soglie esatte, frazioni, disattivazione, data assente e email rossa HTML/testo.\n";
