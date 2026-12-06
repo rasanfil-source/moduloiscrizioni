@@ -10,7 +10,7 @@ function wp_unslash($v){return $v;}function wp_verify_nonce(...$v){return true;}
 function wp_is_post_autosave($id){return false;}function wp_is_post_revision($id){return false;}
 function current_user_can(...$v){return true;}function get_current_user_id(){return 1;}
 function get_privacy_policy_url(){return 'https://example.invalid/privacy';}
-function get_post_type($id){return MI_Event_Post_Type::ACTIVITY_TYPE;}
+function get_post_type($id){return (int)$id===42?MI_Event_Post_Type::EVENT_TYPE:MI_Event_Post_Type::ACTIVITY_TYPE;}
 function get_post_meta($id,$key,$single=true){return $GLOBALS['meta'][$id][$key]??'';}
 function update_post_meta($id,$key,$v){$GLOBALS['meta'][$id][$key]=$v;}
 function delete_post_meta($id,$key){unset($GLOBALS['meta'][$id][$key]);}
