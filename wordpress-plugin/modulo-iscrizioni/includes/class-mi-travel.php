@@ -838,7 +838,7 @@ class MI_Travel {
 			}
 			return;
 		}
-		self::check( $wpdb->insert( $wpdb->prefix . 'mi_email_outbox', array( 'registration_id' => $row['registration_id'], 'recipient' => $recipient, 'template_type' => 'TRAVEL_UPDATE', 'payload_json' => wp_json_encode( array( 'email_preview' => $snapshot ) ), 'status' => $status, 'created_at' => current_time( 'mysql', true ) ) ) );
+		self::check( $wpdb->insert( $wpdb->prefix . 'mi_email_outbox', array( 'registration_id' => $row['registration_id'], 'recipient' => $recipient, 'template_type' => 'TRAVEL_UPDATE', 'payload_json' => wp_json_encode( array( 'email_preview' => $snapshot, 'travel_update_schema_version' => 2 ) ), 'status' => $status, 'created_at' => current_time( 'mysql', true ) ) ) );
 	}
 	private static function notify_ride_request_locked( $event_id, $id, $requested_origin, $pause_reason, $withdrawn_driver_id = 0 ) {
 		$rows = self::rows( $event_id, true );

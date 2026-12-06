@@ -40,6 +40,14 @@ $snapshot = $wpdb->payloads[1]['email_preview'];
 expect($snapshot['oggetto'] === 'Domenica al cineforum' && $snapshot['titolo'] === 'Invito eventi simili', 'Oggetto o titolo invito errato');
 foreach (array('testo','html') as $format) expect(str_contains($snapshot[$format], 'è stato espresso') && str_contains($snapshot[$format], 'Evento sintetico') && !str_contains($snapshot[$format], 'allegat'), 'Invito non impersonale o incompleto');
 expect($snapshot['status_url'] === '' && $snapshot['evento']['url'] === '', 'Invito con link alla vecchia prenotazione');
+$GLOBALS['email_meta'][42]['_mi_activity_id'] = 42;
+$wpdb = new class extends AuditReminderDatabase {
+    function get_results($sql, ...$args) { $this->last_select = $sql; return array(); }
+};
+$direct_invite = prepare_recipient_audit('SIMILAR_EVENTS_INVITE', array('message'=>'', 'subject'=>'Domenica al cineforum', 'group_id'=>42, 'invite_from_event'=>true));
+expect(!is_wp_error($direct_invite) && $direct_invite['count'] === 0 && str_contains($wpdb->last_select, "r.status IN ('CONFIRMED','PENDING_PAYMENT')") && !str_contains($wpdb->last_select, 'WAITLISTED') && !str_contains($wpdb->last_select, 'WAITLIST_OFFERED'), 'Invito diretto include iscritti in lista d’attesa non selezionabili dal portale');
+$wpdb = new RecipientAuditDatabase();
+$wpdb->recipient = 'persona@example.invalid';
 $GLOBALS['email_test_options']['mi_custom_communication_types'] = array('CUSTOM_CINEFORUM'=>'Invito esteso a tutti');
 foreach (array(false, true) as $test_only) {
     $result = prepare_recipient_audit('CUSTOM_CINEFORUM', array('subject'=>'Domenica al cineforum', 'test_only'=>$test_only, 'test_recipient'=>'test@example.invalid'));

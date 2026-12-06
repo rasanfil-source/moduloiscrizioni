@@ -813,7 +813,7 @@ final class MI_Modello_Email {
 		}
 		return 'Entro il termine non è stato assegnato il passaggio richiesto.';
 	}
-	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true, $assigned_ride = false, $seat_url = '', $first_name = '', $travel = array() ) {
+	public static function crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $participant_name, $actor = '', $other_participants = 0, $buyer_name = '', $payment_expected = true, $assigned_ride = false, $seat_url = '', $first_name = '', $travel = array(), $payment_allocation_unknown = false ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$buyer_name = trim( sanitize_text_field( (string) $buyer_name ) );
@@ -828,6 +828,14 @@ final class MI_Modello_Email {
 			$body .= '<p>' . esc_html( $ride_note ) . '</p>';
 			$text .= "\n\n" . $ride_note;
 		}
+		$travel_withdrawal_note = '';
+		if ( 'DRIVER' === ( $travel['mode'] ?? '' ) && (int) ( $travel['seats'] ?? 0 ) > 0 ) $travel_withdrawal_note = 'L’offerta di posti in auto è stata ritirata insieme alla partecipazione.';
+		elseif ( 'NEED' === ( $travel['mode'] ?? '' ) && 'OFFERED' === ( $travel['state'] ?? '' ) ) $travel_withdrawal_note = 'La proposta di passaggio ancora pendente è stata ritirata insieme alla partecipazione.';
+		elseif ( 'NEED' === ( $travel['mode'] ?? '' ) && ! empty( $travel['required_ride'] ) && ! $assigned_ride ) $travel_withdrawal_note = 'La richiesta di passaggio è stata ritirata insieme alla partecipazione.';
+		if ( $travel_withdrawal_note ) {
+			$body .= '<p>' . esc_html( $travel_withdrawal_note ) . '</p>';
+			$text .= "\n\n" . $travel_withdrawal_note;
+		}
 		if ( '' !== $buyer_name ) {
 			$greeting = 'Buongiorno ' . $buyer_name . ',';
 			$body = '<p>' . esc_html( $greeting ) . '</p>' . $body;
@@ -840,7 +848,8 @@ final class MI_Modello_Email {
 		}
 		if ( 'TRAVEL_DEADLINE' === $actor ) {
 			$reason = 'L’annullamento è avvenuto automaticamente. ' . self::motivo_scadenza_passaggio( $travel );
-			if ( $payment_expected ) $reason .= ' Le quote già versate non vengono rimborsate automaticamente: per verificare un eventuale rimborso, è possibile contattare la segreteria.';
+			if ( $payment_expected ) $reason .= ' Per questa partecipazione risultano importi versati; gli eventuali rimborsi non vengono eseguiti automaticamente. Per verificarli, è possibile contattare la segreteria.';
+			elseif ( $payment_allocation_unknown ) $reason .= ' La prenotazione contiene importi versati non attribuiti con certezza a questa partecipazione; per una verifica, è possibile contattare la segreteria.';
 			$body .= '<p>' . esc_html( $reason ) . '</p>';
 			$text .= "\n\n" . $reason;
 		}
@@ -860,7 +869,7 @@ final class MI_Modello_Email {
 	}
 
 	/** Avvisa la segreteria quando una persona annulla autonomamente la propria partecipazione. */
-	public static function crea_istantanea_annullamento_partecipazione_segreteria( $event_id, $participant_name, $order_code, $actor = '', $driver_name = '', array $lost_passengers = array(), $travel = array(), $payment_expected = false ) {
+	public static function crea_istantanea_annullamento_partecipazione_segreteria( $event_id, $participant_name, $order_code, $actor = '', $driver_name = '', array $lost_passengers = array(), $travel = array(), $payment_expected = false, $payment_allocation_unknown = false ) {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$participant_name = sanitize_text_field( (string) $participant_name );
 		$order_code = sanitize_text_field( (string) $order_code );
@@ -892,7 +901,8 @@ final class MI_Modello_Email {
 		}
 		if ( 'TRAVEL_DEADLINE' === $actor ) {
 			$reason = 'Cancellazione automatica. ' . self::motivo_scadenza_passaggio( $travel );
-			if ( $payment_expected ) $reason .= ' Verificare eventuali importi già versati e gestire manualmente gli eventuali rimborsi.';
+			if ( $payment_expected ) $reason .= ' Per questa partecipazione risultano importi versati; verificare gli eventuali rimborsi.';
+			elseif ( $payment_allocation_unknown ) $reason .= ' La prenotazione contiene importi versati non attribuiti con certezza a questa partecipazione; verificarli prima di gestire eventuali rimborsi.';
 			$body .= '<p>' . esc_html( $reason ) . '</p>';
 			$text .= "\n\n" . $reason;
 		}

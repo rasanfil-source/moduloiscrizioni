@@ -715,12 +715,12 @@ final class MI_Registration_Service {
 			$email_snapshot = 'WAITLISTED' === $status
 				? MI_Modello_Email::crea_istantanea_lista_attesa( $event_id, $email_values )
 				: MI_Modello_Email::crea_istantanea( $event_id, $email_values );
-			if ( $marketing_reactivation_token ) $email_snapshot = MI_Group_Contacts::add_reactivation_link( $email_snapshot, $marketing_reactivation_token );
 			if ( in_array( $status, array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $economic_summary['mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && (int) $economic_summary['total_cents'] > 0 ) {
 				$email_snapshot['status_url'] = MI_Portal::status_url( $registration_id, $order_code, $buyer['email'] );
 			}
 			if ( 'TRAVEL_PENDING' === $status ) $email_snapshot = MI_Travel::pending_email( $event_id, $participant_management, $order_code, $economic_summary );
 			if ( 'WAITLISTED' !== $status && class_exists( 'MI_Travel' ) ) $email_snapshot = MI_Travel::booking_cards( $email_snapshot, $event, $registration_id );
+			if ( $marketing_reactivation_token ) $email_snapshot = MI_Group_Contacts::add_reactivation_link( $email_snapshot, $marketing_reactivation_token );
 			// L'email può essere facoltativa: nessun invio partecipante da pianificare.
 			$email_status = '';
 			if ( $buyer['email'] ) {
@@ -1210,7 +1210,6 @@ final class MI_Registration_Service {
 		$registration_id = (int) $row['id'];
 		$snapshot = MI_Modello_Email::crea_istantanea_annullamento_iscrizione_iscritto( (int) $row['event_id'], trim( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ), $row['order_code'] );
 		$travel_note = class_exists( 'MI_Travel' ) && ! empty( MI_Travel::config( (int) $row['event_id'] )['enabled'] ) ? 'Eventuali richieste, proposte e assegnazioni di passaggi collegate alla prenotazione sono state aggiornate insieme all’annullamento. I posti liberati possono essere riassegnati.' : '';
-		if ( $travel_note ) { $snapshot['html'] .= '<p>' . esc_html( $travel_note ) . '</p>'; $snapshot['testo'] .= "\n\n" . $travel_note; }
 		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
 		$payload = wp_json_encode( array( 'event_title' => get_the_title( (int) $row['event_id'] ), 'order_code' => $row['order_code'], 'status' => 'CANCELLED', 'email_preview' => $snapshot ) );
 		if ( is_email( $row['buyer_email'] ) ) {
@@ -1286,6 +1285,11 @@ final class MI_Registration_Service {
 			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id=%d FOR UPDATE", $participant['registration_id'] ), ARRAY_A );
 			if ( ! $registration || (int) $registration['event_id'] !== $event_id_for_lock || ! in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) || $registration['capacity_released_at'] ) throw new RuntimeException( 'Partecipazione non annullabile.' );
 			$event_id = (int) $registration['event_id'];
+			$travel = array();
+			if ( class_exists( 'MI_Travel' ) ) {
+				$travel = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d FOR UPDATE", $participant_id ), ARRAY_A );
+				if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passaggio non disponibile.' );
+			}
 			$payment_coverage_before = null;
 			if ( in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $payment_coverage_before = self::payment_coverage( $registration );
 			$expired_after_start = false;
@@ -1297,8 +1301,6 @@ final class MI_Registration_Service {
 				}
 			}
 			if ( 'TRAVEL_DEADLINE' === $actor_label ) {
-				$travel = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d FOR UPDATE", $participant_id ), ARRAY_A );
-				if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passaggio non disponibile.' );
 				if ( 'OFFERED' === ( $travel['state'] ?? '' ) && ! empty( $travel['offer_expires_at'] ) && strtotime( $travel['offer_expires_at'] . ' UTC' ) > time() ) { $wpdb->query( 'ROLLBACK' ); return 'SKIPPED'; }
 				$config = MI_Travel::config( $event_id );
 				$deadline = MI_Travel::local_timestamp( $config['deadline'] );
@@ -1342,7 +1344,8 @@ final class MI_Registration_Service {
 				$registration_update['waitlist_offer_token_hash'] = null;
 				$registration_update['waitlist_offer_expires_at'] = null;
 				$registration_update['expires_at'] = null;
-				$formats = array_merge( $formats, array( '%s', '%s', '%s', '%s', '%s' ) );
+				$registration_update['payment_deadline_at'] = null;
+				$formats = array_merge( $formats, array( '%s', '%s', '%s', '%s', '%s', '%s' ) );
 			} elseif ( in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && is_array( $payment_coverage_before ) ) {
 				$position_before = $payment_coverage_before['position'] ?? array();
 				$people_before = (array) ( $position_before['people'] ?? array() );
@@ -1377,7 +1380,7 @@ final class MI_Registration_Service {
 				if ( $financial_review_required ) $registration_update['workspace_last_error'] = 'payment_expiry_review_required';
 			}
 			}
-			if ( in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
+			if ( 0 < $remaining && in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
 				$coverage = self::payment_coverage( array_merge( $registration, $registration_update ) );
 				$position = $coverage['position'] ?? array();
 				$known = ! $financial_review_required && ! empty( $position['quotes_known'] ) && ! empty( $position['payments_known'] );
@@ -1425,8 +1428,18 @@ final class MI_Registration_Service {
 						if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica delle nuove assegnazioni non disponibile.' );
 					}
 				}
-			$payment_expected = (int) ( $registration_update['total_cents'] ?? $registration['total_cents'] ?? 0 ) > 0 && in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
-			$secretariat_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria( $event_id, trim( $participant['first_name'] . ' ' . $participant['last_name'] ), $registration['order_code'], $actor_label, $driver_name, $lost_passengers, $travel ?? array(), $payment_expected );
+			$payment_expected = false;
+			$payment_allocation_unknown = false;
+			if ( is_array( $payment_coverage_before ) ) {
+				$position_before = (array) ( $payment_coverage_before['position'] ?? array() );
+				foreach ( (array) ( $position_before['people'] ?? array() ) as $person_position ) {
+					if ( (int) ( $person_position['id'] ?? 0 ) !== $participant_id ) continue;
+					$payment_expected = (int) ( $person_position['paid'] ?? 0 ) > 0;
+					$payment_allocation_unknown = ! $payment_expected && empty( $position_before['payments_known'] ) && (int) ( $payment_coverage_before['paid'] ?? 0 ) > 0;
+					break;
+				}
+			}
+			$secretariat_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria( $event_id, trim( $participant['first_name'] . ' ' . $participant['last_name'] ), $registration['order_code'], $actor_label, $driver_name, $lost_passengers, $travel, $payment_expected, $payment_allocation_unknown );
 				$secretariat_email_status = MI_Spedizione_Email::stato_nuova_email( $secretariat_snapshot );
 				$secretariat_payload = wp_json_encode( array( 'event_title' => get_the_title( $event_id ), 'order_code' => $registration['order_code'], 'status' => 'CANCELLED', 'participant_id' => $participant_id, 'cancellation_actor' => $actor_label, 'email_preview' => $secretariat_snapshot ) );
 				if ( false === $secretariat_payload || false === $wpdb->insert( $outbox, array( 'registration_id' => $registration['id'], 'recipient' => $secretariat_recipient, 'template_type' => 'PARTICIPANT_CANCEL_SECRETARIAT', 'payload_json' => $secretariat_payload, 'status' => $secretariat_email_status, 'created_at' => $now ), array( '%d', '%s', '%s', '%s', '%s', '%s' ) ) ) throw new RuntimeException( 'Notifica di annullamento alla segreteria non salvata.' );
@@ -1450,7 +1463,7 @@ final class MI_Registration_Service {
 				$name = trim( $participant['first_name'] . ' ' . $participant['last_name'] );
 				$addressee = 'personal' === $role ? $name : trim( ( $registration['buyer_first_name'] ?? '' ) . ' ' . ( $registration['buyer_last_name'] ?? '' ) );
 				$seat_url = 'reference' === $role && $seat_driver ? add_query_arg( 'mi_cancellation_seat', $cancellation_id, MI_Travel::url( $seat_driver ) ) : '';
-				$participant_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $name, $actor_label, $other_participants, $addressee, $payment_expected, $assigned_ride, $seat_url, $participant['first_name'], $travel ?? array() );
+				$participant_snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( $event_id, $name, $actor_label, $other_participants, $addressee, $payment_expected, $assigned_ride, $seat_url, $participant['first_name'], $travel, $payment_allocation_unknown );
 				if ( $lost_passengers ) {
 					$note = 'Le assegnazioni di viaggio sono state aggiornate. Eventuali comunicazioni saranno inviate direttamente alle persone interessate.';
 					$participant_snapshot['html'] = ( $participant_snapshot['html'] ?? '' ) . '<p>' . esc_html( $note ) . '</p>';

@@ -14,6 +14,8 @@ final class MI_Group_Contacts {
 			revision bigint unsigned NOT NULL DEFAULT 0,
 			synced bigint unsigned NOT NULL DEFAULT 0,
 			sheet_id varchar(120) NOT NULL DEFAULT '',
+			repair_token varchar(64) NOT NULL DEFAULT '',
+			repair_completed_token varchar(64) NOT NULL DEFAULT '',
 			PRIMARY KEY  (group_id)
 		) ENGINE=InnoDB {$charset};" );
 		dbDelta( "CREATE TABLE {$wpdb->prefix}mi_group_contacts (
@@ -214,12 +216,38 @@ final class MI_Group_Contacts {
 		$table = $wpdb->prefix . 'mi_email_outbox';
 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,payload_json FROM {$table} WHERE registration_id=%d AND template_type='REGISTRATION_CONFIRMATION' AND status='PENDING' ORDER BY id DESC LIMIT 1 FOR UPDATE", absint( $registration ) ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile aggiornare la conferma di iscrizione.' );
-		if ( ! $row ) return false;
+		if ( $row ) {
+			$payload = json_decode( (string) $row['payload_json'], true );
+			if ( ! is_array( $payload ) || ! is_array( $payload['email_preview'] ?? null ) ) throw new RuntimeException( 'Conferma di iscrizione non leggibile.' );
+			$payload['email_preview'] = self::add_reactivation_link( $payload['email_preview'], $token );
+			$json = wp_json_encode( $payload );
+			if ( false === $json || 1 !== (int) $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET payload_json=%s WHERE id=%d AND status='PENDING'", $json, absint( $row['id'] ) ) ) ) throw new RuntimeException( 'Collegamento di riconferma non salvato nella conferma email.' );
+			return true;
+		}
+
+		// La conferma può essere già partita prima del completamento della coda consenso.
+		// In modalità operativa invia allora un messaggio separato; PROVA/ANTEPRIMA
+		// non devono esporre un token personale a un destinatario di test.
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT recipient,payload_json,status FROM {$table} WHERE registration_id=%d AND template_type='REGISTRATION_CONFIRMATION' ORDER BY id DESC LIMIT 1 FOR UPDATE", absint( $registration ) ), ARRAY_A );
+		if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile verificare la conferma di iscrizione.' );
+		if ( ! $row || ! is_email( (string) $row['recipient'] ) ) return false;
 		$payload = json_decode( (string) $row['payload_json'], true );
-		if ( ! is_array( $payload ) || ! is_array( $payload['email_preview'] ?? null ) ) throw new RuntimeException( 'Conferma di iscrizione non leggibile.' );
-		$payload['email_preview'] = self::add_reactivation_link( $payload['email_preview'], $token );
-		$json = wp_json_encode( $payload );
-		if ( false === $json || 1 !== (int) $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET payload_json=%s WHERE id=%d AND status='PENDING'", $json, absint( $row['id'] ) ) ) ) throw new RuntimeException( 'Collegamento di riconferma non salvato nella conferma email.' );
+		if ( ! is_array( $payload ) ) throw new RuntimeException( 'Conferma di iscrizione non leggibile.' );
+		$event_id = absint( $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", absint( $registration ) ) ) );
+		if ( $wpdb->last_error || ! $event_id ) throw new RuntimeException( 'Evento della conferma non disponibile.' );
+		$group = self::reactivation_preview( $token );
+		$group_title = sanitize_text_field( (string) ( $group['title'] ?? 'il gruppo' ) );
+		$url = MI_Portal::group_contact_reactivation_url( $token );
+		$subject = 'Conferma gli inviti a eventi simili';
+		$body_html = '<p>Buongiorno.</p><p>Hai scelto di ricevere di nuovo informazioni sugli eventi simili del gruppo <strong>' . esc_html( $group_title ) . '</strong>.</p><p><a href="' . esc_url( $url ) . '">Conferma la tua scelta</a></p>';
+		$body_text = 'Hai scelto di ricevere di nuovo informazioni sugli eventi simili del gruppo ' . $group_title . ".\n\nConferma la tua scelta: " . $url;
+		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, 'Conferma la nuova scelta per gli inviti futuri.', $body_html, $body_text, array(), true );
+		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
+		if ( 'PENDING' !== $status ) return false;
+		$new_payload = wp_json_encode( array( 'event_id' => $event_id, 'event_title' => sanitize_text_field( (string) ( $payload['event_title'] ?? get_the_title( $event_id ) ) ), 'status' => 'REACTIVATION_REQUIRED', 'email_preview' => $snapshot ) );
+		$origin = hash( 'sha256', 'group-contact-reactivation|' . absint( $registration ) . '|' . hash( 'sha256', (string) $token ) );
+		if ( false === $new_payload || false === $wpdb->insert( $table, array( 'registration_id' => absint( $registration ), 'recipient' => sanitize_email( (string) $row['recipient'] ), 'template_type' => 'GROUP_CONTACT_REACTIVATION', 'origin_key' => $origin, 'payload_json' => $new_payload, 'status' => $status, 'created_at' => current_time( 'mysql', true ) ), array( '%d', '%s', '%s', '%s', '%s', '%s', '%s' ) ) ) throw new RuntimeException( 'Email per riattivare il consenso non accodata.' );
+		MI_Spedizione_Email::pianifica_spedizione();
 		return true;
 	}
 
@@ -598,25 +626,50 @@ final class MI_Group_Contacts {
 		return $sync ? self::sync_group( $group_id ) : true;
 	}
 
-	public static function sync_group( $group_id ) {
+	public static function sync_group( $group_id, $repair_token = '' ) {
 		global $wpdb;
 		$group_id = absint( $group_id );
 		if ( ! $group_id ) return false;
+		$repair_token = (string) $repair_token;
+		if ( $repair_token && ! preg_match( '/^[A-Za-z0-9]{32,64}$/D', $repair_token ) ) return false;
 		$lock_name = 'mi_gc_sync_' . substr( hash( 'sha256', $wpdb->prefix . ':' . $group_id ), 0, 40 );
 		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,0)', $lock_name ) ) ) return false;
 		try {
 		$table = $wpdb->prefix . 'mi_contact_groups';
-		$group = $wpdb->get_row( $wpdb->prepare( "SELECT group_id,revision,synced,sheet_id FROM {$table} WHERE group_id=%d", $group_id ), ARRAY_A );
+		$group = $wpdb->get_row( $wpdb->prepare( "SELECT group_id,revision,synced,sheet_id,repair_token,repair_completed_token FROM {$table} WHERE group_id=%d", $group_id ), ARRAY_A );
 		if ( $wpdb->last_error || ! $group ) { error_log( 'MI_GROUP_CONTACT_SYNC_STATE_UNAVAILABLE' ); return false; }
-		if ( (int) $group['synced'] >= (int) $group['revision'] && preg_match( '/^[A-Za-z0-9_-]{20,120}$/D', (string) $group['sheet_id'] ) ) return true;
+		// Se un ripristino precedente è fallito, riusa la sua chiave idempotente:
+		// il lock di gruppo garantisce che non sia ancora in esecuzione.
+		if ( ! $repair_token && $group['repair_token'] ) $repair_token = (string) $group['repair_token'];
+		if ( $repair_token && hash_equals( (string) $group['repair_completed_token'], $repair_token ) ) return true;
+		if ( $repair_token ) {
+			if ( $group['repair_token'] && ! hash_equals( (string) $group['repair_token'], $repair_token ) ) return false;
+			if ( ! $group['repair_token'] ) {
+				$claimed = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET repair_token=%s WHERE group_id=%d AND repair_token=''", $repair_token, $group_id ) );
+				if ( false === $claimed ) { error_log( 'MI_GROUP_CONTACT_REPAIR_CLAIM_FAILED' ); return false; }
+				$group = $wpdb->get_row( $wpdb->prepare( "SELECT group_id,revision,synced,sheet_id,repair_token,repair_completed_token FROM {$table} WHERE group_id=%d", $group_id ), ARRAY_A );
+				if ( ! $group || ! hash_equals( (string) $group['repair_token'], $repair_token ) ) return false;
+			}
+		} elseif ( $group['repair_token'] ) {
+			return false;
+		}
+		if ( ! $repair_token && (int) $group['synced'] >= (int) $group['revision'] && preg_match( '/^[A-Za-z0-9_-]{20,120}$/D', (string) $group['sheet_id'] ) ) return true;
 		$sync_payload = array( 'group_id' => absint( $group['group_id'] ), 'revision' => absint( $group['revision'] ), 'sheet_id' => (string) $group['sheet_id'] );
+		if ( $repair_token ) { $sync_payload['force_recreate'] = true; $sync_payload['repair_token'] = $repair_token; }
 		try { $result = MI_Workspace_Client::request( 'SYNC_GROUP_CONTACTS', $sync_payload ); }
 		catch ( Throwable $error ) { error_log( 'MI_GROUP_CONTACT_SYNC_REMOTE_FAILURE' ); return false; }
 		if ( is_wp_error( $result ) ) { error_log( 'MI_GROUP_CONTACT_SYNC_REMOTE_ERROR_' . sanitize_key( $result->get_error_code() ) ); return false; }
 		if ( ! preg_match( '/^[A-Za-z0-9_-]{20,120}$/D', $result['sheet_id'] ?? '' ) ) { error_log( 'MI_GROUP_CONTACT_SYNC_INVALID_SHEET_ID' ); return false; }
 		if ( $group['sheet_id'] && $result['sheet_id'] !== $group['sheet_id'] && empty( $result['sheet_replaced'] ) ) { error_log( 'MI_GROUP_CONTACT_SYNC_SHEET_ID_MISMATCH' ); return false; }
-		$updated = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET synced=GREATEST(synced,%d),sheet_id=%s WHERE group_id=%d", $group['revision'], $result['sheet_id'], $group['group_id'] ) );
+		if ( $repair_token && empty( $result['sheet_replaced'] ) ) { error_log( 'MI_GROUP_CONTACT_REPAIR_NOT_REPLACED' ); return false; }
+		$updated = $repair_token
+			? $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET synced=GREATEST(synced,%d),sheet_id=%s,repair_completed_token=%s,repair_token='' WHERE group_id=%d AND repair_token=%s", $group['revision'], $result['sheet_id'], $repair_token, $group['group_id'], $repair_token ) )
+			: $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET synced=GREATEST(synced,%d),sheet_id=%s WHERE group_id=%d", $group['revision'], $result['sheet_id'], $group['group_id'] ) );
 		if ( false === $updated ) { error_log( 'MI_GROUP_CONTACT_SYNC_SAVE_FAILED' ); return false; }
+		if ( $repair_token && 0 === $updated ) {
+			$completed = $wpdb->get_var( $wpdb->prepare( "SELECT repair_completed_token FROM {$table} WHERE group_id=%d", $group_id ) );
+			if ( ! is_string( $completed ) || ! hash_equals( $completed, $repair_token ) ) return false;
+		}
 		$latest = $wpdb->get_row( $wpdb->prepare( "SELECT revision,synced FROM {$table} WHERE group_id=%d", $group_id ), ARRAY_A );
 		$complete = $latest && (int) $latest['synced'] >= (int) $latest['revision'];
 		if ( ! $complete ) error_log( 'MI_GROUP_CONTACT_SYNC_REVISION_PENDING' );
@@ -634,7 +687,13 @@ final class MI_Group_Contacts {
 		?>
 		<details><summary>Contatti del gruppo per eventi simili</summary>
 		<?php if ( $state['sheet_id'] ) : ?><p><a href="<?php echo esc_url( 'https://docs.google.com/spreadsheets/d/' . $state['sheet_id'] . '/edit' ); ?>">Apri il foglio contatti del gruppo</a></p><?php endif; ?>
-		<?php if ( $state['revision'] !== $state['synced'] ) : ?><p>Aggiornamento del foglio in attesa.</p><?php endif; ?>
+		<?php if ( $state['repair_token'] ) : ?><p>Ripristino del foglio in attesa. Usa il comando qui sotto per completarlo.</p><?php elseif ( $state['revision'] !== $state['synced'] ) : ?><p>Aggiornamento del foglio in attesa.</p><?php endif; ?>
+		<p>Se il foglio è stato eliminato o non è più accessibile, puoi ricreare la proiezione dai contatti conservati nel database.</p>
+		<form method="post" data-mi-confirm="Ricreare il foglio contatti del gruppo? Il contenuto sarà ricostruito dal database.">
+		<input type="hidden" name="mi_portal_action" value="repair_group_contact_sheet"><input type="hidden" name="group_id" value="<?php echo esc_attr( $group ); ?>">
+		<input type="hidden" name="repair_token" value="<?php echo esc_attr( $state['repair_token'] ?: wp_generate_password( 48, false, false ) ); ?>">
+		<?php wp_nonce_field( 'mi_portal_manage_groups', 'mi_portal_nonce' ); ?>
+		<button type="submit">Ricrea il foglio contatti del gruppo</button></form>
 		<?php if ( $contacts ) : ?><form method="post" data-mi-confirm="Revocare il consenso di questo contatto per il gruppo?">
 		<input type="hidden" name="mi_portal_action" value="revoke_contact"><input type="hidden" name="group_id" value="<?php echo esc_attr( $group ); ?>">
 		<?php wp_nonce_field( 'mi_portal_manage_groups', 'mi_portal_nonce' ); ?>

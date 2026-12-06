@@ -50,27 +50,45 @@
   const reset = form.querySelector('[data-mi-communication-reset]');
   if (!select || !field || !help || !reset) return;
   const audience = form.querySelector('[name="future_only"]');
-  const defaultAudienceLabel = audience?.options[0]?.textContent;
+  const audienceHelp = form.querySelector('[data-mi-audience-help]');
+  const defaultAudienceLabel = 'Senza filtro di consenso';
+  const consentAudience = audience?.querySelector('option[value="1"]');
   const groupAudience = audience?.querySelector('option[value="group"]');
   const subject = form.querySelector('[data-mi-communication-subject]');
   const subjectField = subject?.querySelector('input');
   const subjects = new Map([[select.value, subjectField?.value || '']]);
   let subjectType = select.value;
-  let optionalAudience = audience && ['0', '1'].includes(audience.value) ? audience.value : '0';
+  const audienceChoices = new Map();
+  audienceChoices.set(select.value, select.value === 'SIMILAR_EVENTS_INVITE' ? (audience?.value === 'group' ? 'group' : '1') : (audience && ['0', '1'].includes(audience.value) ? audience.value : '0'));
+  let audienceType = select.value;
   const syncAudience = () => {
+    const nextType = select.value;
     const invite = select.value === 'SIMILAR_EVENTS_INVITE';
     const drivers = select.value === 'TRAVEL_DRIVER_SUMMARY';
     if (audience) {
-      if (!audience.disabled && ['0', '1'].includes(audience.value)) optionalAudience = audience.value;
-      const selectedGroup = invite && audience.value === 'group';
-      audience.value = drivers ? '0' : (invite ? (selectedGroup ? 'group' : '1') : optionalAudience);
+      if (audienceType !== nextType) {
+        if (!audience.disabled) audienceChoices.set(audienceType, audience.value);
+        audienceType = nextType;
+        const savedAudience = audienceChoices.get(nextType);
+        audience.value = drivers ? '0' : (invite ? (savedAudience === 'group' ? 'group' : '1') : (['0', '1'].includes(savedAudience) ? savedAudience : '0'));
+      } else if (drivers) audience.value = '0';
+      else if (invite) audience.value = 'group' === audience.value ? 'group' : '1';
       audience.disabled = drivers;
       if (audience.options[0]) audience.options[0].disabled = invite;
+      if (consentAudience) consentAudience.textContent = invite ? 'Interessati tra gli iscritti a questo evento' : 'Prenotazioni con consenso a inviti futuri';
       if (groupAudience) {
+        groupAudience.textContent = 'Tutti gli interessati del gruppo';
         groupAudience.hidden = !invite;
         groupAudience.disabled = !invite;
       }
-      audience.options[0].textContent = drivers ? 'Solo chi offre posti in auto' : defaultAudienceLabel;
+      audience.options[0].textContent = drivers ? 'Solo conducenti con posti offerti' : (invite ? 'Senza filtro (non disponibile per inviti)' : defaultAudienceLabel);
+    }
+    if (audienceHelp) {
+      if (drivers) audienceHelp.textContent = 'Solo conducenti con posti offerti.';
+      else if (invite && audience.value === 'group') audienceHelp.textContent = 'Consenso attivo; include anche i non iscritti a questo evento.';
+      else if (invite) audienceHelp.textContent = 'Consenso attivo tra gli iscritti a questo evento.';
+      else if (audience.value === '1') audienceHelp.textContent = 'Solo prenotazioni con consenso attivo agli inviti.';
+      else audienceHelp.textContent = 'Il consenso agli inviti futuri non limita i destinatari.';
     }
     if (subjectField) {
       subjects.set(subjectType, subjectField.value);
@@ -80,6 +98,10 @@
     }
   };
   syncAudience();
+  audience?.addEventListener('change', () => {
+    if (!audience.disabled) audienceChoices.set(select.value, audience.value);
+    syncAudience();
+  });
   select.addEventListener('change', syncAudience);
   const drafts = new Map();
   let activeType = select.value;

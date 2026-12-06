@@ -1,9 +1,0 @@
-Esegui un audit indipendente del consenso per ricevere inviti a eventi simili in MODULI AUTONOMO, senza modificare il codice né inviare messaggi o toccare dati reali.
-
-Verifica che la scelta sia raccolta solo nelle nuove iscrizioni agli eventi configurati, resti facoltativa e sia registrata nel foglio evento come scelta storica. Quando la domanda è attiva, l’email del referente/primo iscritto deve essere richiesta nel modulo e dal backend; l’email non deve diventare obbligatoria per tutti i partecipanti.
-
-Controlla concorrenza, retry e deduplicazione della rubrica autorevole per gruppo: email normalizzata, altrimenti cellulare normalizzato, nessun contatto senza recapito, nessuna fusione ambigua e un solo record per la stessa persona. Verifica che lo sheet di gruppo sia una proiezione aggiornata e protetta; una cancellazione o un errore permessi non deve cancellare l’identificativo o creare fogli duplicati.
-
-Segui un invito dalla preparazione della coda all’invio reale. Prova doppie selezioni, iscrizioni ripetute con la stessa email, inviti già in coda e revoche concorrenti. Il link email deve mostrare la conferma in GET; soltanto la conferma esplicita può revocare, eliminare il contatto per quel gruppo e aggiornare lo sheet. Dopo la revoca nessun invito ancora da spedire deve partire.
-
-Verifica permessi di amministratore, Gestore iscrizioni, Gestore gruppo assegnato e Gestore evento; gruppi cestinati, dati incompleti, recapiti invalidi, test email, anteprime, errori Workspace e migrazioni sulle installazioni esistenti. Esegui i test pertinenti e segnala difetti dimostrati separandoli dai rischi teorici. Per ogni rilievo indica file, scenario, impatto e prova; concludi con una matrice requisito/test/esito.

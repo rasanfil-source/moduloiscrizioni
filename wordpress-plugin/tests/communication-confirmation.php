@@ -126,7 +126,7 @@ $transients['mi_comm_7_testtoken']=array_merge($draft,['template_type'=>'SIMILAR
 $_GET=['mi_comm_edit'=>'testtoken'];ob_start();$view->invoke(null);$form=ob_get_clean();
 preg_match('/<select name="future_only">(.*?)<\/select>/s',$form,$audienceSelect);
 preg_match_all('/<option value="(?:0|1|group)"[^>]*selected="selected"/',$audienceSelect[1]??'',$selectedAudiences);
-if(count($selectedAudiences[0])!==1||!preg_match('/<option value="0"[^>]*disabled/',$audienceSelect[1]??'')||!str_contains($form,'Avvisabili del gruppo per eventi simili'))throw new Exception('Destinatari invito non hanno un’unica scelta o l’opzione ordinaria è ancora attiva');
+if(count($selectedAudiences[0])!==1||!preg_match('/<option value="0"[^>]*disabled/',$audienceSelect[1]??'')||!str_contains($form,'Senza filtro (non disponibile per inviti)')||!str_contains($form,'Tutti gli interessati del gruppo'))throw new Exception('Destinatari invito non hanno un’unica scelta o le opzioni non sono chiare');
 $transients['mi_comm_7_testtoken']=array_merge($draft,['template_type'=>'SIMILAR_EVENTS_INVITE','recipient_source'=>'event','future_only'=>true,'message'=>'Invito di prova','event_id'=>1]);
 $_GET=['mi_comm_preview'=>'testtoken'];ob_start();$view->invoke(null);$preview=ob_get_clean();
 if(!str_contains($preview,'collegamento personale per revocare il consenso'))throw new Exception('Anteprima invito omette la nota automatica di revoca');
