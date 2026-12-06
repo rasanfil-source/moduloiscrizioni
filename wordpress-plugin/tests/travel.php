@@ -311,7 +311,7 @@ check_travel(abs(strtotime($firstRow['offer_expires_at'].' UTC')-time()-86400)<8
 $earlyNotice=$pendingSnapshot;
 $expiryLabel=(new ReflectionMethod('MI_Travel','travel_date'))->invoke(null,strtotime($firstRow['offer_expires_at'].' UTC'));
 $offerContent=(new ReflectionMethod(MI_Travel::class,'offer_message'))->invoke(null,$firstRow,$driverRow);
-check_travel(str_contains($earlyNotice['testo'],'il passaggio entro il '.$expiryLabel)&&str_contains($earlyNotice['html'],'<strong>Può accettare o rifiutare il passaggio entro il '.$expiryLabel.'</strong>'),'Offer deadline missing from the registration confirmation');
+check_travel(str_contains($earlyNotice['testo'],'il passaggio entro il '.$expiryLabel)&&str_contains($earlyNotice['html'],'<strong>Può accettare o rifiutare il passaggio entro il '.$expiryLabel.'.</strong>'),'Offer deadline missing from the registration confirmation');
 check_travel(str_contains($offerContent[0],'il passaggio entro il '.$expiryLabel)&&str_contains($offerContent[1],'<strong>Può accettare o rifiutare il passaggio entro il '.$expiryLabel.'</strong>'),'Generated offer message deadline missing or not emphasized');
 $greetedPerson=$wpdb->get_row($wpdb->prepare('SELECT first_name,last_name FROM wp_mi_participants WHERE id=%d',$firstRow['participant_id']));
 check_travel(str_starts_with($offerContent[0],'Buongiorno Ada Esempio,') && str_contains($offerContent[0],'Per '.$greetedPerson['first_name'].' '.$greetedPerson['last_name'].' è disponibile'),'Proposal must address the buyer and identify the passenger');
