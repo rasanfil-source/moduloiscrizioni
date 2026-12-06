@@ -1,7 +1,7 @@
 <?php
 function get_post_status($id){return $GLOBALS['audit_status']??'publish';}
 function get_post($id){return (object)['post_status'=>get_post_status($id),'post_title'=>'Titolo precedente','post_content'=>'Contenuto precedente','post_excerpt'=>'Estratto precedente'];}
-function wp_slash($value){return addslashes($value);}
+function wp_slash($value){return is_array($value)?array_map('wp_slash',$value):addslashes($value);}
 require __DIR__.'/audit-confirmed-admin.php';
 $GLOBALS['meta'][42]['_mi_capacity']=50;
 $_POST=['mi_event_nonce'=>'synthetic','mi_activity_id'=>5,'mi_capacity'=>77,'mi_registration_closes_at'=>'2099-01-01T10:00','mi_pricing_mode'=>'CALCULATED','mi_economic_mode'=>'PRICE_ONLY','mi_ticket_code'=>['standard'],'mi_ticket_name'=>['Standard'],'mi_ticket_price'=>['100'],'mi_option_code'=>['pranzo'],'mi_option_name'=>['Pranzo'],'mi_option_scope'=>['TICKET'],'mi_option_price'=>[''],'mi_option_max'=>[1]];
