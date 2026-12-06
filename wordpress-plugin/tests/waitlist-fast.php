@@ -2,6 +2,7 @@
 // Solo dati sintetici: nessun database o invio.
 define('ABSPATH', __DIR__);
 define('DAY_IN_SECONDS', 86400);
+define('HOUR_IN_SECONDS', 3600);
 function absint($value) { return abs((int) $value); }
 function wp_timezone() { return new DateTimeZone('Europe/Rome'); }
 require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-registration-service.php';
