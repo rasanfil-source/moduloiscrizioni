@@ -111,6 +111,8 @@ if ( 1 !== $duplicate_count ) {
 }
 gc_check( 3 === (int) $wpdb->get_var( "SELECT revision FROM {$group_table} WHERE group_id=506" ), 'Concurrent duplicate signups did not increment the group revision.' );
 
+// Non lasciare una connessione MySQL aperta ereditabile dai figli forkati.
+$wpdb->db->close();
 $children = array();
 for ( $worker = 0; $worker < 3; $worker++ ) {
 	$pid = pcntl_fork();
@@ -127,6 +129,9 @@ for ( $worker = 0; $worker < 3; $worker++ ) {
 	$children[] = $pid;
 }
 foreach ( $children as $pid ) { pcntl_waitpid( $pid, $status ); gc_check( pcntl_wifexited( $status ) && 0 === pcntl_wexitstatus( $status ), 'Concurrent first consent for different new groups deadlocked.' ); }
+$wpdb = new DatabaseAdapter();
+$wpdb->db->select_db( 'mi_ledger_test' );
+$wpdb->prefix = $prefix;
 gc_check( 3 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$contact_table} WHERE group_id BETWEEN 600 AND 602" ), 'Different new groups did not each retain a contact.' );
 
 MI_Group_Contacts::record( 502, array( 'first_name' => 'Mario', 'last_name' => 'Rossi', 'email' => 'mario@example.invalid', 'phone' => '+39 333 0000000' ), 'Evento', gmdate( 'Y-m-d H:i:s' ) );

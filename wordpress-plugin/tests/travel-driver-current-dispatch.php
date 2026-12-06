@@ -70,7 +70,10 @@ $wpdb->people[2]['extra_json']=json_encode(['email'=>'anna-ora@example.invalid',
 $wpdb->people[3]['driver_id']=12;
 $wpdb->people[4]['person_status']='CANCELLED';
 MI_Spedizione_Email::spedisci_coda();
-driver_expect(count(MI_Workspace_Client::$messages)===2,'Non è partita una email per ciascuna delle due prenotazioni distinte');
+if(count(MI_Workspace_Client::$messages)!==2) {
+    $dispatch_state=array_map(static fn($row)=>['id'=>$row['id'],'status'=>$row['status'],'last_error'=>$row['last_error']??''],$wpdb->rows);
+    throw new RuntimeException('Invii autista attesi: 2; ottenuti: '.count(MI_Workspace_Client::$messages).'; coda: '.json_encode($dispatch_state));
+}
 foreach(MI_Workspace_Client::$messages as $message) {
     driver_expect($message['oggetto']==='Equipaggio aggiornato','Oggetto personalizzato perso alla spedizione');
     foreach(['html','testo'] as $format) {
