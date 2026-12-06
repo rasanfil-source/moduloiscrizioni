@@ -56,7 +56,7 @@ function transport_save($mode,$enabled=true,$overrides=[], $tickets=[]){
  $start=(new DateTimeImmutable('+4 days',wp_timezone()))->format('d/m/Y H:i');
  $close=(new DateTimeImmutable('+3 days',wp_timezone()))->format('d/m/Y H:i');
  $_SERVER['REQUEST_METHOD']='POST';
- $_POST=array_replace(['mi_portal_action'=>'create_event','event_id'=>42,'activity_id'=>12,'title'=>'Prova trasporti','starts_at'=>$start,'closes_at'=>$close,'pricing_mode'=>$mode,'fixed_price'=>'40','transport_settings_present'=>'1','bus_enabled'=>$enabled?'1':'','bus_route_code'=>['Roma'],'bus_route_id'=>['pullman-roma'],'bus_route_price'=>['15,00'],'bus_assignment_enabled'=>'1'], $overrides);
+ $_POST=array_replace(['mi_portal_action'=>'create_event','event_id'=>42,'activity_id'=>12,'title'=>'Prova trasporti','starts_at'=>$start,'closes_at'=>$close,'pricing_mode'=>$mode,'fixed_price'=>'40','payment_methods'=>['CASH'],'transport_settings_present'=>'1','bus_enabled'=>$enabled?'1':'','bus_route_code'=>['Roma'],'bus_route_id'=>['pullman-roma'],'bus_route_price'=>['15,00'],'bus_assignment_enabled'=>'1'], $overrides);
  if(isset($overrides['event_link_mode']))$GLOBALS['transport_meta']['_mi_group_links']=['corso'=>['enabled'=>true,'label'=>'Corso']];
  try {MI_Portal::handle_actions();throw new RuntimeException('Salvataggio non intercettato');}catch(TransportSaved $done){}
  return array_column($GLOBALS['transport_meta']['_mi_options'],null,'code');

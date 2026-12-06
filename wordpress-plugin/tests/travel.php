@@ -258,10 +258,8 @@ $historyOffer=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations W
 check_travel($historyOffer['status']==='WAITLIST_OFFERED'&&$historyOffer['waitlist_partial_type']==='standard','Historical participant blocked a partial offer');
 $historyToken=bin2hex(random_bytes(32));$wpdb->update('wp_mi_registrations',['waitlist_offer_token_hash'=>hash('sha256',$historyToken)],['id'=>$historyParentId]);
 $historyEligible=$wpdb->get_col($wpdb->prepare("SELECT id FROM wp_mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id",$historyParentId));
-$GLOBALS['mi_test_capture_waitlist_error']=true;
 $historyAcceptance=MI_Registration_Service::respond_waitlist_offer($historyParentId,$historyToken,'ACCEPT',false,(int)($historyEligible[1]??0));
-unset($GLOBALS['mi_test_capture_waitlist_error']);
-check_travel(count($historyEligible)===2&&$historyAcceptance==='ACCEPTED','Partial offer failed with historical participant: '.(is_wp_error($historyAcceptance)?$historyAcceptance->code.' '.$historyAcceptance->get_error_message().' ['.($GLOBALS['mi_test_waitlist_error']??'no captured exception').']':var_export($historyAcceptance,true)));
+check_travel(count($historyEligible)===2&&$historyAcceptance==='ACCEPTED','Partial offer failed with historical participant: '.(is_wp_error($historyAcceptance)?$historyAcceptance->code.' '.$historyAcceptance->get_error_message():var_export($historyAcceptance,true)));
 $historyParent=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$historyParentId));
 $historyPosition=MI_Payment_People::read($historyParent,[]);
 $activeHistory=array_values(array_filter($historyPosition['people'],static fn($p)=>!empty($p['active'])));

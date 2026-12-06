@@ -1873,7 +1873,6 @@ final class MI_Registration_Service {
 			return 'ACCEPT' === $decision ? 'ACCEPTED' : ( 'DECLINE' === $decision ? 'DECLINED' : 'EXPIRED' );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
-			if ( ! empty( $GLOBALS['mi_test_capture_waitlist_error'] ) ) $GLOBALS['mi_test_waitlist_error'] = $error->getMessage();
 			return new WP_Error( 'mi_waitlist_offer_failed', 'Non è stato possibile registrare la scelta. Riprova tra poco.' );
 		}
 	}
@@ -1932,8 +1931,17 @@ final class MI_Registration_Service {
 		$child_ticket['quantity'] = 1;
 		$child_ticket['registration_id'] = $child['id'];
 		if ( false === $wpdb->insert( $items_table, $child_ticket ) ) throw new RuntimeException( 'Quota individuale non creata.' );
-		$changed = (int) $ticket['quantity'] === 1 ? $wpdb->delete( $items_table, array( 'id' => $ticket['id'] ) ) : $wpdb->update( $items_table, array( 'quantity' => (int) $ticket['quantity'] - 1 ), array( 'id' => $ticket['id'] ) );
-		if ( 1 !== $changed || 1 !== $wpdb->update( $participants, array( 'registration_id' => $child['id'], 'ticket_index' => 1 ), array( 'id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Partecipazione individuale non trasferita.' );
+		$parent_active_by_type = array();
+		foreach ( $people as $person ) {
+			if ( (int) $person['id'] === $participant_id || 'ACTIVE' !== $person['status'] ) continue;
+			$type = (string) $person['ticket_type_code'];
+			$parent_active_by_type[$type] = (int) ( $parent_active_by_type[$type] ?? 0 ) + 1;
+		}
+		foreach ( $items as $parent_item ) {
+			$remaining_quantity = (int) ( $parent_active_by_type[$parent_item['ticket_type_code']] ?? 0 );
+			if ( false === $wpdb->update( $items_table, array( 'quantity' => $remaining_quantity ), array( 'id' => (int) $parent_item['id'] ) ) ) throw new RuntimeException( 'Quantità della posizione residua non aggiornata.' );
+		}
+		if ( 1 !== $wpdb->update( $participants, array( 'registration_id' => $child['id'], 'ticket_index' => 1 ), array( 'id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Partecipazione individuale non trasferita.' );
 		if ( 1 !== $wpdb->update( $participants, array( 'ticket_index' => 1 ), array( 'id' => $remaining_id, 'registration_id' => $parent_id, 'status' => 'ACTIVE' ) ) ) throw new RuntimeException( 'Indice partecipante residuo non aggiornato.' );
 		if ( false === $wpdb->update( $wpdb->prefix . 'mi_travel', array( 'registration_id' => $child['id'] ), array( 'participant_id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Passaggio non aggiornato.' );
 		// Le quote degli annullati restano sul documento originario. Redistribuisce il
@@ -1977,9 +1985,9 @@ final class MI_Registration_Service {
 			$options = json_decode( (string) $person['options_json'], true );
 			return array( 'ticket_type_code' => $person['ticket_type_code'], 'ticket_index' => (int) $person['ticket_index'], 'first_name' => $person['first_name'], 'last_name' => $person['last_name'], 'fields' => is_array( $fields ) ? $fields : array(), 'options' => is_array( $options ) ? $options : array() );
 		}, $people );
-		$selection_items = array_map( static function ( $item ) {
+		$selection_items = array_values( array_filter( array_map( static function ( $item ) {
 			return array( 'code' => $item['ticket_type_code'], 'name' => $item['ticket_type_name'], 'quantity' => (int) $item['quantity'], 'unit_price_cents' => (int) $item['unit_price_cents'] );
-		}, $items );
+		}, $items ), static function ( $item ) { return $item['quantity'] > 0; } ) );
 		$quantity = array_sum( array_column( $selection_items, 'quantity' ) );
 		if ( $quantity !== count( $participant_snapshot ) ) throw new RuntimeException( 'Quantità e partecipanti della prenotazione separata non coincidono.' );
 		$totals = MI_Payment_People::quote_totals( $registration, $people, $items );
