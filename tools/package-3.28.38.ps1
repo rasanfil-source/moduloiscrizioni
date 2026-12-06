@@ -142,7 +142,8 @@ Verifica che amministratore e Gestore iscrizioni possano intervenire e che il Ge
 '@
 [IO.File]::WriteAllText($auditPromptTarget, $auditPrompt.Trim() + "`n", [Text.UTF8Encoding]::new($false))
 
-# Conserva gli ultimi cinque rilasci distribuiti: elimina gli artefatti e le note 3.28.32 e precedenti usciti dalla finestra.
+# Conserva gli ultimi cinque rilasci effettivamente distribuiti: 3.28.32, 3.28.33, 3.28.35, 3.28.36 e 3.28.38.
+# 3.28.37 resta assegnata ma non è stata confezionata; non sostituisce un rilascio distribuito nella finestra.
 $obsoleteFiles = @(
  (Join-Path $releaseDist 'modulo-iscrizioni-3.28.29.zip'),
  (Join-Path $releaseDist 'modulo-iscrizioni-3.28.29.zip.sha256'),
@@ -155,17 +156,6 @@ $obsoleteFiles = @(
  (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.29.gs.sha256'),
  (Join-Path $releaseRoot 'tools/package-3.28.29.ps1'),
  (Join-Path $releaseRoot 'docs/rilascio-3.28.29.md'),
- (Join-Path $releaseDist 'modulo-iscrizioni-3.28.32.zip'),
- (Join-Path $releaseDist 'modulo-iscrizioni-3.28.32.zip.sha256'),
- (Join-Path $releaseDist 'modulo-iscrizioni-3.28.32-pubblico.zip'),
- (Join-Path $releaseDist 'modulo-iscrizioni-3.28.32-pubblico.zip.sha256'),
- (Join-Path $releaseDist 'modulo-iscrizioni-3.28.32-pubblico-codice.txt'),
- (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.32.txt'),
- (Join-Path $releaseDist 'Prompt-audit-consenso-eventi-simili-3.28.32.txt'),
- (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.32.gs'),
- (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.32.gs.sha256'),
- (Join-Path $releaseRoot 'tools/package-3.28.32.ps1'),
- (Join-Path $releaseRoot 'docs/rilascio-3.28.32.md'),
  (Join-Path $releaseRoot 'docs/rilascio-3.28.26.md'),
  (Join-Path $releaseRoot 'docs/rilascio-3.28.27.md')
 )

@@ -1,7 +1,0 @@
-Conduci un audit indipendente dell'implementazione 3.28.29 del consenso per ricevere informazioni su eventi simili. Esamina sorgenti WordPress, Apps Script, configurazione, database, flussi email e test; non modificare il codice.
-
-Verifica che il consenso sia richiesto solo nelle nuove iscrizioni agli eventi configurati, che le righe storiche restino invariate e che la scelta positiva rimanga distinta da quella negativa. Quando la domanda è attiva, verifica che l'email del referente/primo iscritto sia obbligatoria nell'interfaccia e nel backend anche aggirando il browser, mentre l'adesione agli inviti resta facoltativa e l'email non venga richiesta per ogni partecipante.
-
-Esamina deduplicazione per gruppo con email normalizzata e fallback al cellulare, inserimenti simultanei, retry, transazioni, revoche e ri-consensi; sincronizzazioni Sheets concorrenti o incomplete; limiti del Gestore gruppo ai soli gruppi assegnati; ambito dei destinatari, anteprima, coda e revoca prima di un invio o retry. Controlla email non valide/assenti, eventi incompleti, migrazione, dati storici, privacy e autorizzazioni.
-
-Per ogni rilievo indica severità, percorso e punto preciso, scenario riproducibile, impatto e prova/test mancante. Separa difetti dimostrati dai rischi teorici, elenca gli aspetti non verificabili e concludi con una matrice requisito-implementazione-test-esito.
