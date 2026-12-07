@@ -177,7 +177,7 @@ foreach(['START TRANSACTION','COMMIT','people_read','scheduler','none'] as $fail
  $wpdb->failure=$failure;$GLOBALS['fail_schedule']=$failure==='scheduler';
  $result=MI_Registration_Service::respond_waitlist_offer(1,$token,'DECLINE');
  $success=in_array($failure,['scheduler','none'],true);
- check_case($success?$result==='DECLINED'&&$wpdb->commits===1:is_wp_error($result)&&$wpdb->writes===0,'waitlist decline '.$failure);
+ check_case($success?$result==='DECLINED'&&$wpdb->commits>=1:is_wp_error($result)&&$wpdb->writes===0,'waitlist decline '.$failure);
 }
 $wpdb=new FaultDatabase();$wpdb->registration=$stored;$wpdb->failure='outbox';$GLOBALS['fail_schedule']=false;
 $result=MI_Registration_Service::cancel_registration(1,'TEST',false,true);

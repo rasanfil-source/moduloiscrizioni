@@ -348,7 +348,8 @@ foreach ($withdrawalRows as $notice) {
 $firstRow=travel_row($first);$status=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$firstRow['registration_id']));check_travel($firstRow['state']==='WAITING'&&$status['status']==='TRAVEL_PENDING'&&(int)$status['initial_due_cents']===0,'Driver withdrawal did not suspend conditional booking');
 $newDriver=create_travel_booking($driverChoice,4);$firstRow=travel_row($first);check_travel($firstRow['state']==='OFFERED','Waiter was not matched after driver withdrawal');
 $wpdb->update('wp_mi_travel',['offer_expires_at'=>gmdate('Y-m-d H:i:s',time()-1)],['participant_id'=>$firstRow['participant_id']]);MI_Travel::maintain(42);
-check_travel(travel_row($first)['state']==='EXPIRED'&&travel_row($second)['state']==='OFFERED','Expired offer did not release seat to next waiter');
+check_travel(travel_row($first)['state']==='WAITING','Expired offer must keep the original request in the queue');
+check_travel(travel_row($second)['state']==='OFFERED','Expired offer did not advance to the next waiting request');
 $response=MI_Travel::availability(['id'=>42]);check_travel($response instanceof WP_REST_Response&&count($response->data['rides'])===0,'Reserved seat exposed as available');
 $booked=(int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_registrations');
 $bad=MI_Registration_Service::create(42,['buyer'=>['first_name'=>'Test','last_name'=>'Esempio','email'=>'test@example.invalid','phone'=>'+390000000000'],'tickets'=>['standard'=>1],'participants'=>[array_merge($person,['travel'=>['mode'=>'NEED','fallback'=>'ANYWAY','driver_id'=>travel_row($newDriver)['participant_id'],'price_cents'=>1200]])],'privacy_accepted'=>true],bin2hex(random_bytes(16)),false,'TEST',true);
