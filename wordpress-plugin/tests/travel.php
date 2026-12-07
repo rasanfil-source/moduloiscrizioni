@@ -147,14 +147,11 @@ foreach ([11,12,10,11,10,10] as $expected) {
 check_travel($nextDriver->invoke(null, $cars, $occupied) === null, 'A full car received a new proposal');
 $expiredMessage = new ReflectionMethod('MI_Travel','offer_followup_message');
 $testDeadline = MI_Travel::local_timestamp('2026-12-05T07:30');
-foreach ([[120,48,24],[24,18,12],[24,8,0],[84,36,24]] as [$hoursToEventAfterDeadline,$hoursLeft,$cutoffHours]) {
+foreach ([[120,48],[24,18],[24,8],[84,36]] as [$hoursToEventAfterDeadline,$hoursLeft]) {
  $message = $expiredMessage->invoke(null,['first_name'=>'Ada','last_name'=>'Esempio','event_id'=>42,'required_ride'=>1],$testDeadline,$testDeadline+$hoursToEventAfterDeadline*3600,$testDeadline-$hoursLeft*3600);
  check_travel(str_contains($message,'Il termine delle assegnazioni è il '.wp_date('j F Y',$testDeadline).' alle ore 07:30') && str_contains($message,'sarà annullata automaticamente'),'Final assignment deadline or cancellation missing');
- check_travel(str_contains($message,'«Rientri in lista d’attesa auto»') === ($cutoffHours>0),'Wrong rejoin action after expiry');
- if ($cutoffHours) {
-  $cutoff=$testDeadline-$cutoffHours*3600;
-  check_travel(str_contains($message,'chiusura del '.wp_date('j F Y',$cutoff).' alle ore '.wp_date('H:i',$cutoff)),'Wrong rejoin deadline after expiry');
- }
+ check_travel(str_contains($message,'La sua richiesta resta disponibile per successivi posti compatibili') && !str_contains($message,'Rientri in lista d’attesa auto'),'Decline or timeout must keep the request queued without asking the passenger to rejoin');
+ if (8 === $hoursLeft) check_travel(str_contains($message,'Il termine per nuove proposte è scaduto.'),'Expired proposal window was not communicated');
 }
 if(!getenv('MI_TRAVEL_TEST_PORT'))exit;
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
