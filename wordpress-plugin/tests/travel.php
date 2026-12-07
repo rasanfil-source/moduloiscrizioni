@@ -864,7 +864,12 @@ $togetherBooking=MI_Registration_Service::create(270,$togetherPayload,bin2hex(ra
 check_travel(!is_wp_error($togetherBooking),'Together booking failed');
 $togetherRow=travel_row($togetherBooking);
 $togetherRows=$wpdb->get_results($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE registration_id=%d ORDER BY participant_id',$togetherRow['registration_id']));
-check_travel(count($togetherRows)===2&&$togetherRows[0]['state']==='OFFERED'&&$togetherRows[1]['state']==='OFFERED'&&(int)$togetherRows[0]['driver_id']===(int)travel_row($bigCar)['participant_id']&&$togetherRows[0]['driver_id']===$togetherRows[1]['driver_id'],'Booking must stay together in the larger car instead of splitting across empty cars');
+check_travel(count($togetherRows)===2&&$togetherRows[0]['state']==='OFFERED'&&$togetherRows[1]['state']==='WAITING'&&(int)$togetherRows[0]['driver_id']===(int)travel_row($bigCar)['participant_id']&&empty($togetherRows[1]['driver_id']),'First group member was not offered the larger car while preserving sequential priority');
+$firstTogetherId=(int)$togetherRows[0]['participant_id'];
+$firstTogetherAccepted=MI_Travel::decide($firstTogetherId,travel_link_token($firstTogetherId),'accept',(int)$togetherRows[0]['driver_id'],$togetherRows[0]['offer_expires_at'],0,['offer_revision'=>$togetherRows[0]['offer_revision']]);
+check_travel(true===$firstTogetherAccepted,'First group member could not accept the larger-car proposal');
+$togetherRows=$wpdb->get_results($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE registration_id=%d ORDER BY participant_id',$togetherRow['registration_id']));
+check_travel(count($togetherRows)===2&&$togetherRows[0]['state']==='ASSIGNED'&&$togetherRows[1]['state']==='OFFERED'&&(int)$togetherRows[0]['driver_id']===(int)travel_row($bigCar)['participant_id']&&$togetherRows[0]['driver_id']===$togetherRows[1]['driver_id'],'Next group member was not offered a seat in the same car after acceptance');
 $singleAfter=create_travel_booking($needChoice,272,270);
 check_travel(travel_row($singleAfter)['driver_id']===travel_row($smallCar)['participant_id'],'Independent booking must retain ordinary car distribution');
 $chooseBookingDriver=new ReflectionMethod(MI_Travel::class,'next_booking_driver');
