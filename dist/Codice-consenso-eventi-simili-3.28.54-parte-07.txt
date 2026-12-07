@@ -373,7 +373,7 @@ final class MI_Spedizione_Email {
 					$economic = $test_only
 						? array( 'mode' => 'DEPOSIT_BALANCE', 'total_cents' => 25000, 'initial_due_cents' => 5000, 'balance_cents' => 20000, 'payment_methods' => array( 'BANK_TRANSFER' ) )
 						: array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $position['effective_total'], 'initial_due_cents' => $initial_due, 'balance_cents' => $balance, 'payment_methods' => json_decode( (string) $registration['payment_methods_json'], true ) ?: array() );
-					$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto' );
+					$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'WAITLIST_CLOSED' => 'Lista d’attesa chiusa' );
 					if ( 'DEPOSIT_REMINDER' === $template_type && ! $test_only ) $economic['initial_due_cents'] = $deposit_missing;
 					$participant_count = (int) $position['individual_people_count'] > 0 ? (int) $position['individual_active_count'] : (int) $registration['total_qty'];
 					// La scadenza della prenotazione è UTC e può differire da quella generale.

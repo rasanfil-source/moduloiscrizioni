@@ -2395,9 +2395,9 @@ final class MI_Portal {
 		<section class="mi-wizard-step" data-mi-transport-step>
 			<span class="mi-portal-eyebrow">5 di 9</span><h2>Come ci si organizza per arrivare</h2>
 			<input type="hidden" name="transport_settings_present" value="1">
-			<p>Come si organizzano i partecipanti per arrivare?</p>
 			
-			<label class="mi-check"><input type="checkbox" data-mi-transport-none > Ognuno si organizza per conto proprio</label>
+			
+			
 			<?php if ( class_exists( 'MI_Travel' ) ) MI_Travel::render_config( $configuration_id, ! $is_editing ); ?>
 
 

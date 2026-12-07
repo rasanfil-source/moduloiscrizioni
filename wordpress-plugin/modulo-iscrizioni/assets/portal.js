@@ -246,9 +246,13 @@ document.addEventListener('DOMContentLoaded', () => {
 		const bookingLimit = multipleBooking ? value('max_per_order') : '1';
         const review = form.querySelector('[data-mi-review]');
 		if (review) {
-		  const transports = [form.querySelector('[name="travel_enabled"]')?.checked ? 'Passaggi condivisi in auto' : ''].filter(Boolean);
+		  const transports = [];
+		  if (form.elements.namedItem('travel_enabled')?.checked) transports.push('Passaggi condivisi in auto');
+		  const busChoice = form.querySelector('[data-mi-bus-enabled]');
+		  if (busChoice?.checked && !busChoice.disabled) transports.push('Trasferimenti organizzati in pullman');
 		  const category = form.querySelector('[data-mi-event-group-link]');
-		  const lines = [value('title'), `Inizio: ${value('starts_at')}`, `Chiusura iscrizioni: ${effectiveClosingText()}`, `Posti all’evento: ${value('capacity')}`, `Massimo per prenotazione: ${bookingLimit}`, `Come ci si organizza per arrivare: ${transports.join(' e ') || 'Ognuno si organizza per conto proprio'}`, `Lista d’attesa per partecipare all’evento: ${form.querySelector('[data-mi-waitlist]')?.checked ? 'attiva' : 'non attiva'}`];
+		  const lines = [value('title'), `Inizio: ${value('starts_at')}`, `Chiusura iscrizioni: ${effectiveClosingText()}`, `Posti all’evento: ${value('capacity')}`, `Massimo per prenotazione: ${bookingLimit}`, `Lista d’attesa per partecipare all’evento: ${form.querySelector('[data-mi-waitlist]')?.checked ? 'attiva' : 'non attiva'}`];
+		  if (transports.length) lines.splice(5, 0, 'Come ci si organizza per arrivare: ' + transports.join(' e '));
 		  const pricingChoice = form.querySelector('[data-mi-pricing]');
 		  if (pricingChoice) lines.push(`Quote: ${pricingChoice.selectedOptions[0].textContent.trim()}`);
 		  if (pricingChoice?.value === 'CALCULATED' && form.querySelector('[data-mi-bus-enabled]')?.checked) lines.push('Pullman: si applicano i supplementi delle tratte scelte.');
@@ -407,7 +411,6 @@ document.addEventListener('DOMContentLoaded', () => {
 	const busRouteTemplate = form.querySelector('[data-mi-bus-route-template]');
 	const busEnabled = form.querySelector('[data-mi-bus-enabled]');
 	const travelEnabled = form.querySelector('[name="travel_enabled"]');
-	const transportNone = form.querySelector('[data-mi-transport-none]');
 	const updateBusRoutes = () => {
 	  const active = pricing?.value === 'CALCULATED';
 	  const extra = form.querySelector('[data-mi-extra-services]');
@@ -448,15 +451,9 @@ document.addEventListener('DOMContentLoaded', () => {
 	    if (deadline) deadline.required = enabled;
 	  }
 	  form.querySelectorAll('[data-mi-travel-waitlist-notice]').forEach(note => { note.hidden = !enabled; });
-	  const requiresTransportChoice=!enabled&&!busEnabled?.checked;
-	  if (transportNone) { transportNone.checked=requiresTransportChoice; transportNone.required=requiresTransportChoice; }
 	  if (busEnabled?.checked && !busRoutesList?.children.length) addBusRoute();
 	  updateBusRoutes();
 	};
-	transportNone?.addEventListener('change', () => {
-	  if (transportNone.checked) { if (travelEnabled) travelEnabled.checked = false; }
-	  updateTransport();
-	});
 	busEnabled?.addEventListener('change', updateTransport);
 	travelEnabled?.addEventListener('change', updateTransport);
 	form.querySelector('[name="travel_price_mode"]')?.addEventListener('change', updateTransport);

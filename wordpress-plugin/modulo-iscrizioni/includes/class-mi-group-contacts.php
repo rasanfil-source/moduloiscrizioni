@@ -4,7 +4,7 @@ defined( 'ABSPATH' ) || exit;
 final class MI_Group_Contacts {
 	public static function consent_text( $group_name ) {
 		$group_name = sanitize_text_field( (string) $group_name );
-		return 'Desidero ricevere da ' . ( $group_name ?: 'questo gruppo' ) . ' informazioni su eventi simili via email. Posso chiedere al gruppo di revocare il consenso.';
+		return 'Desidero ricevere da ' . ( $group_name ?: 'questo gruppo' ) . ' informazioni su eventi simili via email (il consenso è revocabile)';
 	}
 
 	public static function install( $charset ) {

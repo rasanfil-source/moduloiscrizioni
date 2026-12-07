@@ -553,7 +553,37 @@ final class MI_Modello_Email {
 		return $snapshot;
 	}
 
-	/** Proposta parziale per una coppia. I collegamenti aprono la conferma pubblica. */
+	/** Proposta a una persona di una prenotazione multipla. */
+	public static function crea_offerta_parziale( $event_id, $values, $offer_url, $expires_label, $person_name, $requested_qty ) {
+		$mail = self::crea_istantanea_offerta_lista_attesa( $event_id, $values, $offer_url, $expires_label );
+		$title = sanitize_text_field( $values['{{evento.titolo}}'] ?? get_the_title( $event_id ) );
+		$name = sanitize_text_field( $values['{{sottoscrittore.nome_completo}}'] ?? '' );
+		$person_name = sanitize_text_field( $person_name );
+		$requested_qty = max( 2, absint( $requested_qty ) );
+		$mail['oggetto'] = 'Un posto disponibile per la prenotazione a ' . $title;
+		$mail['preheader'] = 'Puoi accettare per ' . $person_name . ' o rifiutare restando in lista entro ' . $expires_label . '.';
+		$paragraphs = array(
+			"Buongiorno {$name}.",
+			"Per {$title} possiamo offrirti un posto per {$person_name}, nell’ambito della prenotazione di {$requested_qty} persone.",
+			'Puoi accettare il posto per questa persona oppure rifiutare la proposta e restare in lista in attesa di una disponibilità sufficiente per le persone ancora in attesa della prenotazione.',
+			"Se rifiuti o non rispondi entro {$expires_label}, la richiesta non viene cancellata: la proposta passerà, una persona alla volta, agli altri componenti della stessa prenotazione. Dopo averli considerati tutti, i posti liberi potranno essere proposti ad altri in lista d’attesa. Le persone della tua prenotazione ancora in attesa conserveranno la priorità per una disponibilità sufficiente.",
+		);
+		$html = ''; $text = array();
+		foreach ( $paragraphs as $index => $paragraph ) {
+			$html .= '<p>' . esc_html( $paragraph ) . '</p>';
+			$text[] = $paragraph;
+			if ( 1 === $index ) {
+				$html .= '<p>' . self::pulsante_email( 'Esamina la proposta', $offer_url ) . '</p>';
+				$text[] = 'Esamina la proposta: ' . $offer_url;
+			}
+		}
+		$mail['html'] = $html;
+		$mail['testo'] = implode( "\n\n", $text );
+		unset( $mail['inline_action'], $mail['action_url'], $mail['action_label'] );
+		return $mail;
+	}
+
+	/** Proposta parziale legacy per una coppia; i collegamenti restano validi. */
 	public static function crea_offerta_un_posto_per_due( $event_id, $values, $offer_url, $expires_label ) {
 		$mail = self::crea_istantanea_offerta_lista_attesa( $event_id, $values, $offer_url, $expires_label );
 		$title = sanitize_text_field( $values['{{evento.titolo}}'] ?? get_the_title( $event_id ) );

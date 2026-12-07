@@ -1,4 +1,4 @@
-Codice completo - consenso a ricevere inviti a eventi simili - versione 3.28.49
+Codice completo - consenso a ricevere inviti a eventi simili - versione 3.28.54
 Sorgenti integrali aggiornati per i percorsi indicati nelle otto sezioni.
 
 ==============================================================================
@@ -1726,8 +1726,8 @@ final class MI_Shortcode {
   },
   "portal-management.js": {
     "file": "min/portal-management.js",
-    "source": "c47f7c92072d46a2924c08e35ed5725df650de0fd427c565d3efb9012a7fb1d7",
-    "hash": "1cb36d6e27c23cd9700496e428119964101f38ee18f8c4d075babce344559ffc"
+    "source": "56cff7b3a59fa4e7dc50f8dd6a37083ecaedb04ac79d3acb6bc93064ed0cba97",
+    "hash": "c791a293b41c05a5b30f3f01ab690dd69d013ad8520a641df85d865e01f6cb70"
   },
   "portal-payments.css": {
     "file": "min/portal-payments.css",
@@ -1761,8 +1761,8 @@ final class MI_Shortcode {
   },
   "portal.js": {
     "file": "min/portal.js",
-    "source": "798848955eb09db538efa50a4bac6c213a5b7befc814514be46f4f96d3db58d8",
-    "hash": "606435ba81dc717d15266578e78e7edf01a63210580b5d85ca3c7897183bb182"
+    "source": "bea76f5620d8d1e662b768a96f915bc7785bc177e600376a9e60533bb2cd2f32",
+    "hash": "59590f60cf4d810d3d73b0c7b560a18f895e447f5ae8ca4ae211c2807be47488"
   },
   "public-balance.css": {
     "file": "min/public-balance.css",
@@ -1955,6 +1955,7 @@ final class MI_Registration_Service {
 		if ( $increased ) {
 			delete_option( 'mi_promote_failures_' . $event_id );
 			delete_option( 'mi_promote_last_error_' . $event_id );
+			update_option( 'mi_promote_reset_partial_attempts_' . $event_id, 1, false );
 			if ( ! wp_next_scheduled( 'mi_promote_available_places', array( $event_id ) ) ) wp_schedule_single_event( time(), 'mi_promote_available_places', array( $event_id ) );
 		}
 	}
@@ -2305,8 +2306,9 @@ final class MI_Registration_Service {
 		}
 		if ( ! empty( $event['waitlist_enabled'] ) ) {
 			try {
-				// Una nuova iscrizione usa i posti rimasti prima di offrire un posto parziale a una coppia in attesa.
-				self::promote_available_places( $event_id, false );
+				// La lista esistente ha precedenza: prima di accogliere nuovi iscritti
+				// si offre la disponibilità ai componenti non ancora considerati.
+				self::promote_available_places( $event_id, true );
 			} catch ( Throwable $error ) {
 				return new WP_Error( 'mi_waitlist_promotion_retry', 'La lista d’attesa è in aggiornamento. Riprova tra poco; la richiesta non è stata registrata.', array( 'status' => 503 ) );
 			}
@@ -2344,7 +2346,9 @@ final class MI_Registration_Service {
 				$ticket_counts[ $ticket_code ] = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$ticket_counters_table} WHERE event_id = %d AND ticket_type_code = %s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A );
 				if ( $wpdb->last_error || ! $ticket_counts[ $ticket_code ] ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			}
-			$remaining = max( 0, (int) $event['capacity'] - (int) $counter['confirmed_count'] );
+			$partial_priority_pending = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$registrations_table} WHERE event_id=%d AND status='WAITLIST_OFFERED' AND waitlist_partial_type IS NOT NULL AND capacity_released_at IS NULL LIMIT 1 FOR UPDATE", $event_id ) );
+			if ( $wpdb->last_error ) throw new RuntimeException( 'Priorità della lista d’attesa non disponibile.' );
+			$remaining = $partial_priority_pending ? 0 : max( 0, (int) $event['capacity'] - (int) $counter['confirmed_count'] );
 			$waitlist_remaining = max( 0, (int) ( $event['waitlist_capacity'] ?? 20 ) - (int) $counter['waitlisted_count'] );
 			$availability = (array) ( $event['availability'] ?? array() );
 			$availability['remaining'] = $remaining;
@@ -2357,7 +2361,7 @@ final class MI_Registration_Service {
 				$availability['ticket_types'][$item['code']]['remaining'] = $type_capacity ? max( 0, $type_capacity - (int) $ticket_counts[$item['code']]['confirmed_count'] ) : null;
 			}
 			$capacity_error_data = array( 'status' => 409, 'availability' => $availability, 'waitlist_enabled' => (bool) $event['waitlist_enabled'] );
-			$type_capacity_available = true;
+			$type_capacity_available = ! $partial_priority_pending;
 			foreach ( $selection['items'] as $item ) {
 				$type_capacity = absint( $item['capacity'] ?? 0 );
 				if ( $type_capacity && (int) ( $ticket_counts[ $item['code'] ]['confirmed_count'] ?? 0 ) + (int) $item['quantity'] > $type_capacity ) {
@@ -2918,6 +2922,129 @@ final class MI_Registration_Service {
 			finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( MI_Event_Deletion::registration_event( $registration_id ) ); }
 		}
 		update_option( 'mi_payment_expiry_cursor', count( $ids ) === 50 ? (int) end( $ids ) : 0, false );
+		self::process_waitlist_deadlines();
+	}
+
+	/** Invia il promemoria a T-8h e chiude le posizioni rimaste all’inizio evento. */
+	private static function process_waitlist_deadlines() {
+		global $wpdb;
+		$events = $wpdb->get_col( "SELECT DISTINCT event_id FROM {$wpdb->prefix}mi_registrations WHERE status IN ('WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL ORDER BY event_id" );
+		if ( $wpdb->last_error ) return;
+		foreach ( (array) $events as $event_id ) {
+			$event_id = absint( $event_id );
+			$start = self::event_start_timestamp( $event_id );
+			if ( ! $start ) continue;
+			if ( $start <= time() ) self::process_waitlist_deadline_batch( $event_id, true, 200 );
+			elseif ( $start - time() <= 8 * HOUR_IN_SECONDS ) self::process_waitlist_deadline_batch( $event_id, false, 200 );
+		}
+	}
+
+	/** Elabora una porzione sotto lock; il timestamp di promemoria rende l’invio idempotente. */
+	private static function process_waitlist_deadline_batch( $event_id, $close, $limit = 200 ) {
+		global $wpdb;
+		$event_id = absint( $event_id );
+		if ( ! $event_id || get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return;
+		$lease = class_exists( 'MI_Event_Deletion' ) ? MI_Event_Deletion::enter( $event_id ) : true;
+		if ( is_wp_error( $lease ) ) return;
+		$registrations = $wpdb->prefix . 'mi_registrations';
+		$participants = $wpdb->prefix . 'mi_participants';
+		$outbox = $wpdb->prefix . 'mi_email_outbox';
+		$now = current_time( 'mysql', true );
+		$start_utc = '';
+		$changed_ids = array();
+		$queued = false;
+		try {
+			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione lista d’attesa non disponibile.' );
+			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $event_id );
+			$start = self::event_start_timestamp( $event_id );
+			if ( ! $start || ( $close && $start > time() ) || ( ! $close && ( $start <= time() || $start - time() > 8 * HOUR_IN_SECONDS ) ) ) {
+				$wpdb->query( 'ROLLBACK' );
+				return;
+			}
+			$start_utc = gmdate( 'Y-m-d H:i:s', $start );
+			if ( $close ) {
+				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE event_id=%d AND status IN ('WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL ORDER BY id LIMIT %d FOR UPDATE", $event_id, $limit ), ARRAY_A );
+			} else {
+				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE event_id=%d AND status='WAITLISTED' AND capacity_released_at IS NULL AND buyer_email<>'' AND (waitlist_reminder_for_start_at IS NULL OR waitlist_reminder_for_start_at<>%s) ORDER BY id LIMIT %d FOR UPDATE", $event_id, $start_utc, $limit ), ARRAY_A );
+			}
+			if ( $wpdb->last_error ) throw new RuntimeException( 'Posizioni in lista d’attesa non disponibili.' );
+			if ( ! $rows ) { $wpdb->query( 'COMMIT' ); return; }
+			$event = self::public_event( $event_id, 'publish' !== get_post_status( $event_id ) );
+			if ( is_wp_error( $event ) ) throw new RuntimeException( 'Evento non disponibile.' );
+			if ( $close ) {
+				$counters = $wpdb->prefix . 'mi_event_counters';
+				$ticket_counters = $wpdb->prefix . 'mi_ticket_counters';
+				$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count,waitlisted_count FROM {$counters} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A );
+				if ( $wpdb->last_error || ! $counter ) throw new RuntimeException( 'Contatore evento non disponibile.' );
+				$wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code FROM {$ticket_counters} WHERE event_id=%d ORDER BY ticket_type_code FOR UPDATE", $event_id ), ARRAY_A );
+				if ( $wpdb->last_error ) throw new RuntimeException( 'Contatori tipologia non disponibili.' );
+				$confirmed_release = 0;
+				$waitlisted_release = 0;
+				$type_release = array();
+				foreach ( $rows as $row ) {
+					$people = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $row['id'] ), ARRAY_A );
+					if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti in lista non disponibili.' );
+					$partial_type = 'WAITLIST_OFFERED' === $row['status'] ? (string) ( $row['waitlist_partial_type'] ?? '' ) : '';
+					$partial_reserved = 0;
+					if ( $partial_type ) {
+						foreach ( $people as $person ) if ( $person['ticket_type_code'] === $partial_type && ( empty( $row['waitlist_partial_participant_id'] ) || (int) $row['waitlist_partial_participant_id'] === (int) $person['id'] ) ) { $partial_reserved = (int) $person['id']; break; }
+					}
+					foreach ( $people as $person ) {
+						$type = (string) $person['ticket_type_code'];
+						if ( ! isset( $type_release[$type] ) ) $type_release[$type] = array( 'confirmed' => 0, 'waitlisted' => 0 );
+						if ( 'WAITLISTED' === $row['status'] ) {
+							++$waitlisted_release;
+							++$type_release[$type]['waitlisted'];
+						} elseif ( $partial_reserved && (int) $person['id'] === $partial_reserved ) {
+							++$confirmed_release;
+							++$type_release[$type]['confirmed'];
+						} elseif ( $partial_type ) {
+							++$waitlisted_release;
+							++$type_release[$type]['waitlisted'];
+						} else {
+							++$confirmed_release;
+							++$type_release[$type]['confirmed'];
+						}
+					}
+					self::close_registration_participants_locked( (int) $row['id'], 'WAITLIST_CLOSED', 'SYSTEM_CRON', $now );
+					$updated = $wpdb->update( $registrations, array( 'status' => 'WAITLIST_CLOSED', 'total_qty' => 0, 'capacity_released_at' => $now, 'waitlist_partial_type' => null, 'waitlist_partial_participant_id' => null, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'waitlist_closed_at_start' ), array( 'id' => (int) $row['id'], 'status' => $row['status'] ), array( '%s', '%d', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s' ), array( '%d', '%s' ) );
+					if ( 1 !== $updated || ! self::append_registration_event( (int) $row['id'], 'WAITLIST_POSITION_CLOSED', $row['status'], 'WAITLIST_CLOSED', 'SYSTEM_CRON', array( 'event_started_at' => $start_utc ) ) ) throw new RuntimeException( 'Chiusura della posizione non registrata.' );
+					self::mark_workspace_changed_locked( (int) $row['id'] );
+					$subject = 'Lista d’attesa chiusa – ' . $event['title'];
+					$message = 'L’evento è iniziato e non si è liberata una disponibilità sufficiente per la tua prenotazione. La posizione in lista d’attesa è stata chiusa. Ci dispiace di non averti potuto accogliere questa volta.';
+					$html = '<p>' . esc_html( $message ) . '</p>';
+					$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, '', $html, $message, array(), true );
+					$payload = wp_json_encode( array( 'event_id' => $event_id, 'order_code' => $row['order_code'], 'email_preview' => $snapshot ) );
+					if ( false === $payload || false === $wpdb->insert( $outbox, array( 'registration_id' => $row['id'], 'recipient' => $row['buyer_email'], 'template_type' => 'WAITLIST_FINAL', 'payload_json' => $payload, 'status' => MI_Spedizione_Email::stato_nuova_email( $snapshot ), 'created_at' => $now ) ) ) throw new RuntimeException( 'Avviso di chiusura lista non accodato.' );
+					$changed_ids[] = (int) $row['id'];
+					$queued = true;
+				}
+				if ( $confirmed_release || $waitlisted_release ) {
+					if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET confirmed_count=IF(confirmed_count>=%d,confirmed_count-%d,0),waitlisted_count=IF(waitlisted_count>=%d,waitlisted_count-%d,0),updated_at=%s WHERE event_id=%d", $confirmed_release, $confirmed_release, $waitlisted_release, $waitlisted_release, $now, $event_id ) ) ) throw new RuntimeException( 'Contatori evento non aggiornati.' );
+					foreach ( $type_release as $type => $counts ) if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=IF(confirmed_count>=%d,confirmed_count-%d,0),waitlisted_count=IF(waitlisted_count>=%d,waitlisted_count-%d,0),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $counts['confirmed'], $counts['confirmed'], $counts['waitlisted'], $counts['waitlisted'], $now, $event_id, $type ) ) ) throw new RuntimeException( 'Contatori tipologia non aggiornati.' );
+				}
+				if ( class_exists( 'MI_Travel' ) ) MI_Travel::maintain_locked( $event_id );
+			} else {
+				foreach ( $rows as $row ) {
+					$subject = 'Aggiornamento lista d’attesa – ' . $event['title'];
+					$message = 'Ci dispiace, ma al momento non si sono liberati abbastanza posti per la tua prenotazione. Mancano circa otto ore all’inizio dell’evento: salvo cambiamenti dell’ultimo momento, è improbabile che si liberi in tempo una disponibilità sufficiente. La tua posizione resta attiva fino all’inizio; se si liberano posti compatibili, potremmo ancora contattarti.';
+					$html = '<p>' . esc_html( $message ) . '</p>';
+					$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, '', $html, $message, array(), true );
+					$payload = wp_json_encode( array( 'event_id' => $event_id, 'order_code' => $row['order_code'], 'email_preview' => $snapshot ) );
+					if ( false === $payload || false === $wpdb->insert( $outbox, array( 'registration_id' => $row['id'], 'recipient' => $row['buyer_email'], 'template_type' => 'WAITLIST_EIGHT_HOUR', 'payload_json' => $payload, 'status' => MI_Spedizione_Email::stato_nuova_email( $snapshot ), 'created_at' => $now ) ) ) throw new RuntimeException( 'Promemoria lista d’attesa non accodato.' );
+					if ( false === $wpdb->update( $registrations, array( 'waitlist_reminder_for_start_at' => $start_utc ), array( 'id' => (int) $row['id'], 'status' => 'WAITLISTED' ), array( '%s' ), array( '%d', '%s' ) ) ) throw new RuntimeException( 'Promemoria lista d’attesa non registrato.' );
+					$queued = true;
+				}
+			}
+			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Aggiornamento lista d’attesa non confermato.' );
+		} catch ( Throwable $error ) {
+			$wpdb->query( 'ROLLBACK' );
+			error_log( 'MI_WAITLIST_DEADLINE_FAILED event=' . $event_id . ' close=' . ( $close ? '1' : '0' ) );
+		} finally {
+			if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
+		}
+		foreach ( $changed_ids as $id ) self::accoda_sincronizzazione_workspace( $id, 'PENDING' );
+		if ( $queued ) self::schedule_email_safely();
 	}
 
 	/** Restituisce i movimenti del registro MySQL senza importazioni da Google. */
@@ -2968,11 +3095,11 @@ final class MI_Registration_Service {
 		$deposit_missing = $individual['deposit_missing'];
 		$managed = in_array( $registration['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
 		$collectible = $managed && in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true );
-		$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'CANCELLED' => 'Annullata', 'EXPIRED' => 'Scaduta per mancato pagamento' );
+		$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'WAITLIST_CLOSED' => 'Lista d’attesa chiusa', 'CANCELLED' => 'Annullata', 'EXPIRED' => 'Scaduta per mancato pagamento' );
 		if ( 'TRAVEL_PENDING' === $registration['status'] ) $payment_label = 'Nessun pagamento richiesto durante l’attesa del passaggio';
 		elseif ( 'WAITLISTED' === $registration['status'] ) $payment_label = 'Nessun pagamento richiesto durante la lista d’attesa';
 		elseif ( 'WAITLIST_OFFERED' === $registration['status'] ) $payment_label = 'Nessun pagamento richiesto prima dell’accettazione';
-		elseif ( in_array( $registration['status'], array( 'CANCELLED', 'EXPIRED' ), true ) ) $payment_label = 'Prenotazione chiusa: contatta l’organizzazione per eventuali rimborsi';
+		elseif ( in_array( $registration['status'], array( 'CANCELLED', 'EXPIRED', 'WAITLIST_CLOSED' ), true ) ) $payment_label = 'Prenotazione chiusa: contatta l’organizzazione per eventuali rimborsi';
 		elseif ( ! $managed ) $payment_label = 'Pagamento non gestito da questo portale';
 		elseif ( 0 === $total ) $payment_label = 'Nessun pagamento previsto';
 		elseif ( 0 === $balance ) $payment_label = 'Saldo completato';
@@ -3411,7 +3538,7 @@ final class MI_Registration_Service {
 	/** Chiude le persone ancora attive e invalida tutti i relativi collegamenti di cancellazione. */
 	private static function close_registration_participants_locked( $registration_id, $target_status, $actor_label = 'SYSTEM', $now = '' ) {
 		global $wpdb;
-		if ( ! in_array( $target_status, array( 'CANCELLED', 'EXPIRED' ), true ) ) throw new InvalidArgumentException( 'Stato partecipante non valido.' );
+		if ( ! in_array( $target_status, array( 'CANCELLED', 'EXPIRED', 'WAITLIST_CLOSED' ), true ) ) throw new InvalidArgumentException( 'Stato partecipante non valido.' );
 		$participants = $wpdb->prefix . 'mi_participants';
 		$now = $now ?: current_time( 'mysql', true );
 		$actor_label = substr( sanitize_text_field( (string) $actor_label ), 0, 120 );
@@ -3545,7 +3672,7 @@ final class MI_Registration_Service {
 		$registration_id = absint( $registration_id );
 		$token = (string) $token;
 		if ( ! $registration_id || ! preg_match( '/^[a-f0-9]{64}$/', $token ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido.' );
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,status,economic_mode,buyer_first_name,buyer_last_name,waitlist_partial_type,waitlist_offer_token_hash,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,status,economic_mode,buyer_first_name,buyer_last_name,total_qty,waitlist_partial_type,waitlist_partial_participant_id,waitlist_offer_token_hash,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ), ARRAY_A );
 		if ( ! $row || empty( $row['waitlist_offer_token_hash'] ) || ! hash_equals( (string) $row['waitlist_offer_token_hash'], hash( 'sha256', $token ) ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido o non più utilizzabile.' );
 		if ( 'WAITLIST_OFFERED' !== $row['status'] ) return new WP_Error( 'mi_waitlist_offer_closed', 'Questa proposta è già stata conclusa.' );
 		$expires = strtotime( (string) $row['waitlist_offer_expires_at'] . ' UTC' );
@@ -3558,8 +3685,13 @@ final class MI_Registration_Service {
 		if ( ! $expires || $expires <= time() ) return new WP_Error( 'mi_waitlist_offer_expired', 'Il tempo per rispondere è scaduto.' );
 		unset( $row['waitlist_offer_token_hash'] );
 		if ( ! empty( $row['waitlist_partial_type'] ) ) {
-			$row['eligible_people'] = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' AND ticket_type_code=%s ORDER BY id", $registration_id, $row['waitlist_partial_type'] ), ARRAY_A );
-			if ( $wpdb->last_error ) return new WP_Error( 'mi_waitlist_read', 'Impossibile leggere i partecipanti.' );
+			if ( ! empty( $row['waitlist_partial_participant_id'] ) ) {
+				$row['eligible_person'] = $wpdb->get_row( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d AND status='ACTIVE' AND ticket_type_code=%s", $row['waitlist_partial_participant_id'], $registration_id, $row['waitlist_partial_type'] ), ARRAY_A );
+				if ( $wpdb->last_error || ! $row['eligible_person'] ) return new WP_Error( 'mi_waitlist_read', 'La persona a cui è destinata la proposta non è disponibile.' );
+			} else {
+				$row['eligible_people'] = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' AND ticket_type_code=%s ORDER BY id", $registration_id, $row['waitlist_partial_type'] ), ARRAY_A );
+				if ( $wpdb->last_error ) return new WP_Error( 'mi_waitlist_read', 'Impossibile leggere i partecipanti.' );
+			}
 		}
 		$row['event_title'] = get_the_title( (int) $row['event_id'] );
 		$row['expires_label'] = wp_date( 'j F Y, \\o\\r\\e H:i', $expires, wp_timezone() );
@@ -3604,21 +3736,27 @@ final class MI_Registration_Service {
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti non disponibili.' );
 			$active_qty = array_sum( array_map( 'intval', wp_list_pluck( $items, 'quantity' ) ) );
 			$partial_type = $row['waitlist_partial_type'] ?? null;
+			$partial_offer = (bool) $partial_type;
+			$offered_participant_id = absint( $row['waitlist_partial_participant_id'] ?? 0 );
 			if ( 'TOGETHER' === $decision && ! $partial_type ) throw new RuntimeException( 'Proposta non parziale.' );
 			$waiting_parent = 0;
 			$promote_after_commit = false;
 			if ( $partial_type && 'ACCEPT' === $decision ) {
 				$waiting_parent = $registration_id;
-				$row = self::split_waitlist_pair_locked( $row, $participant_id, $now );
+				if ( $offered_participant_id && $participant_id && $offered_participant_id !== absint( $participant_id ) ) throw new RuntimeException( 'La persona selezionata non corrisponde alla proposta.' );
+				$participant_id = $offered_participant_id ?: absint( $participant_id );
+				$row = self::split_waitlist_participant_locked( $row, $participant_id, $now );
 				$registration_id = (int) $row['id'];
 				$items = array( array( 'ticket_type_code' => $partial_type, 'quantity' => 1 ) );
 				$active_qty = 1;
+				$promote_after_commit = true;
 				$partial_type = null;
 			}
 			if ( $partial_type ) {
-				// Un posto è riservato, il secondo è ancora conteggiato in attesa.
-				$keep_group = 'TOGETHER' === $decision;
-				$waiting_delta = $keep_group ? 1 : -( $active_qty - 1 );
+				// Rifiuto e timeout restituiscono il singolo posto alla lista, senza
+				// cancellare la prenotazione; la promozione proverà il componente seguente.
+				$keep_group = true;
+				$waiting_delta = 1;
 				if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET confirmed_count=confirmed_count-1,waitlisted_count=waitlisted_count+%d,updated_at=%s WHERE event_id=%d AND confirmed_count>=1 AND waitlisted_count>=%d", $waiting_delta, $now, $event_id, max( 0, -$waiting_delta ) ) ) ) throw new RuntimeException( 'Contatore della proposta non aggiornato.' );
 				foreach ( $items as $item ) {
 					$reserved = $item['ticket_type_code'] === $partial_type ? 1 : 0;
@@ -3626,9 +3764,8 @@ final class MI_Registration_Service {
 					if ( ! $reserved && ! $delta ) continue;
 					if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=confirmed_count-%d,waitlisted_count=waitlisted_count+%d,updated_at=%s WHERE event_id=%d AND ticket_type_code=%s AND confirmed_count>=%d AND waitlisted_count>=%d", $reserved, $delta, $now, $event_id, $item['ticket_type_code'], $reserved, max( 0, -$delta ) ) ) ) throw new RuntimeException( 'Tipologia della proposta non aggiornata.' );
 				}
-				$target = $keep_group ? 'WAITLISTED' : ( 'EXPIRE' === $decision ? 'EXPIRED' : 'CANCELLED' );
-				if ( ! $keep_group ) self::close_registration_participants_locked( $registration_id, $target, $system_expiry ? 'SYSTEM_CRON' : 'PUBLIC_LINK', $now );
-				$changes = array( 'status' => $target, 'total_qty' => $keep_group ? $active_qty : 0, 'waitlist_together' => (int) $keep_group, 'waitlist_partial_type' => null, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'capacity_released_at' => $keep_group ? null : $now );
+				$target = 'WAITLISTED';
+				$changes = array( 'status' => $target, 'total_qty' => $active_qty, 'waitlist_together' => 'TOGETHER' === $decision ? 1 : (int) $row['waitlist_together'], 'waitlist_partial_type' => null, 'waitlist_partial_participant_id' => null, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'capacity_released_at' => null );
 				if ( 1 !== $wpdb->update( $registrations, $changes, array( 'id' => $registration_id, 'status' => 'WAITLIST_OFFERED' ) ) ) throw new RuntimeException( 'Scelta della coppia non salvata.' );
 				if ( ! self::append_registration_event( $registration_id, 'WAITLIST_' . $decision, 'WAITLIST_OFFERED', $target, $system_expiry ? 'SYSTEM_CRON' : 'PUBLIC_LINK' ) ) throw new RuntimeException( 'Scelta non registrata nello storico.' );
 				self::mark_workspace_changed_locked( $registration_id );
@@ -3698,9 +3835,11 @@ final class MI_Registration_Service {
 			self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
 			if ( $waiting_parent ) self::accoda_sincronizzazione_workspace( $waiting_parent, 'PENDING' );
 			self::schedule_email_safely();
-			if ( $promote_after_commit ) self::promote_waitlisted_after_commit( $event_id );
+			if ( $promote_after_commit ) self::promote_waitlisted_after_commit( $event_id, ! $partial_offer );
 			if ( 'TOGETHER' === $decision ) return 'TOGETHER';
-			return 'ACCEPT' === $decision ? 'ACCEPTED' : ( 'DECLINE' === $decision ? 'DECLINED' : 'EXPIRED' );
+			if ( 'ACCEPT' === $decision ) return 'ACCEPTED';
+			if ( $row['waitlist_partial_type'] ?? false ) return 'DECLINE' === $decision ? 'PARTIAL_DECLINED' : ( 'EXPIRE' === $decision ? 'PARTIAL_EXPIRED' : 'PARTIAL_DECLINED' );
+			return 'DECLINE' === $decision ? 'DECLINED' : 'EXPIRED';
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( 'mi_waitlist_offer_failed', 'Non è stato possibile registrare la scelta. Riprova tra poco.' );
@@ -3718,7 +3857,7 @@ final class MI_Registration_Service {
 		$registration = array_replace( $registration, $changes );
 	}
 
-	private static function split_waitlist_pair_locked( $row, $participant_id, $now ) {
+	private static function split_waitlist_participant_locked( $row, $participant_id, $now ) {
 		global $wpdb;
 		$registrations = $wpdb->prefix . 'mi_registrations';
 		$participants = $wpdb->prefix . 'mi_participants';
@@ -3727,7 +3866,7 @@ final class MI_Registration_Service {
 		$people = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$participants} WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
 		$active = array_values( array_filter( $people, static function ( $person ) { return 'ACTIVE' === $person['status']; } ) );
 		$by_id = array_column( $active, null, 'id' );
-		if ( 2 !== count( $active ) || ! isset( $by_id[$participant_id] ) || $by_id[$participant_id]['ticket_type_code'] !== $row['waitlist_partial_type'] ) throw new RuntimeException( 'Partecipante non compatibile con la proposta.' );
+		if ( count( $active ) < 2 || ! isset( $by_id[$participant_id] ) || $by_id[$participant_id]['ticket_type_code'] !== $row['waitlist_partial_type'] ) throw new RuntimeException( 'Partecipante non compatibile con la proposta.' );
 		$items = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$items_table} WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Quote della coppia non disponibili.' );
 		$by_type = array_column( $items, null, 'ticket_type_code' );
@@ -3737,7 +3876,6 @@ final class MI_Registration_Service {
 		if ( array_sum( $totals ) !== (int) $row['total_cents'] ) throw new RuntimeException( 'Quote della prenotazione incoerenti.' );
 		$shares = MI_Payment_People::common_shares( $row, $people );
 		$adjustments = json_decode( $row['quote_adjustments_json'] ?? '{}', true ) ?: array();
-		$remaining_id = (int) ( (int) $active[0]['id'] === $participant_id ? $active[1]['id'] : $active[0]['id'] );
 		// I servizi di prenotazione restano una sola volta sul documento originario.
 		// Due rettifiche opposte mantengono la quota concordata per ciascuna persona.
 		$share = $shares[$participant_id];
@@ -3751,6 +3889,12 @@ final class MI_Registration_Service {
 		$child['common_allocations_json'] = null;
 		$child['quote_adjustments_json'] = wp_json_encode( array( $participant_id => $share + ( $adjustments[$participant_id] ?? 0 ) ) );
 		$child['waitlist_partial_type'] = null;
+		$child['waitlist_partial_participant_id'] = null;
+		$child['waitlist_partial_attempts_json'] = null;
+		$child['waitlist_offer_token_hash'] = null;
+		$child['waitlist_offer_expires_at'] = null;
+		$child['expires_at'] = null;
+		$child['capacity_released_at'] = null;
 		$child['workspace_revision'] = 0;
 		$child['workspace_status'] = 'PENDING';
 		$child['created_at'] = $now;
@@ -3772,8 +3916,6 @@ final class MI_Registration_Service {
 			if ( false === $wpdb->update( $items_table, array( 'quantity' => $remaining_quantity ), array( 'id' => (int) $parent_item['id'] ) ) ) throw new RuntimeException( 'Quantità della posizione residua non aggiornata.' );
 		}
 		if ( 1 !== $wpdb->update( $participants, array( 'registration_id' => $child['id'], 'ticket_index' => 1 ), array( 'id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Partecipazione individuale non trasferita.' );
-		// Il partecipante può essere già al primo posto; in tal caso MySQL segnala zero righe modificate.
-		if ( false === $wpdb->update( $participants, array( 'ticket_index' => 1 ), array( 'id' => $remaining_id, 'registration_id' => $parent_id, 'status' => 'ACTIVE' ) ) ) throw new RuntimeException( 'Indice partecipante residuo non aggiornato.' );
 		if ( false === $wpdb->update( $wpdb->prefix . 'mi_travel', array( 'registration_id' => $child['id'] ), array( 'participant_id' => $participant_id, 'registration_id' => $parent_id ) ) ) throw new RuntimeException( 'Passaggio non aggiornato.' );
 		// Le quote degli annullati restano sul documento originario. Redistribuisce il
 		// costo comune tra le righe rimaste e compensa le differenze con rettifiche.
@@ -3787,9 +3929,10 @@ final class MI_Registration_Service {
 			$parent_adjustments[$id] = (int) ( $adjustments[$id] ?? 0 ) + (int) ( $shares[$id] ?? 0 ) - (int) ( $parent_shares[$id] ?? 0 );
 		}
 		$parent_active_qty = count( array_filter( $parent_people, static function ( $person ) { return 'ACTIVE' === ( $person['status'] ?? '' ); } ) );
+		if ( $parent_active_qty < 1 ) throw new RuntimeException( 'La prenotazione residua non contiene partecipanti attivi.' );
 		$parent = array(
 			'status' => 'WAITLISTED', 'total_qty' => $parent_active_qty, 'total_cents' => array_sum( array_diff_key( $totals, array( $participant_id => true ) ) ),
-			'initial_due_cents' => 0, 'balance_cents' => 0, 'waitlist_partial_type' => null, 'waitlist_offer_token_hash' => null,
+			'initial_due_cents' => 0, 'balance_cents' => 0, 'waitlist_partial_type' => null, 'waitlist_partial_participant_id' => null, 'waitlist_offer_token_hash' => null,
 			'waitlist_offer_expires_at' => null, 'expires_at' => null, 'common_allocations_json' => wp_json_encode( $parent_shares ),
 			'quote_adjustments_json' => wp_json_encode( $parent_adjustments ),
 		);
@@ -3889,7 +4032,7 @@ final class MI_Registration_Service {
 		update_option( 'mi_waitlist_expiry_cursor', count( $offers ) === 200 ? (int) end( $offers )['id'] : 0, false );
 	}
 
-	public static function promote_available_places( $event_id, $allow_partial = true ) {
+	public static function promote_available_places( $event_id, $allow_partial = true, $reset_partial_attempts = false ) {
 		global $wpdb;
 		$waiting = $wpdb->get_var( $wpdb->prepare( "SELECT waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id=%d", $event_id ) );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Lista di attesa non disponibile.' );
@@ -3897,8 +4040,8 @@ final class MI_Registration_Service {
 		if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
 		try {
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $event_id );
-			$promoted = self::promote_waitlisted_locked( $event_id, current_time( 'mysql', true ), $allow_partial );
-			if ( false === $wpdb->query( $promoted ? 'COMMIT' : 'ROLLBACK' ) ) throw new RuntimeException( 'Proposte non confermate.' );
+			$promoted = self::promote_waitlisted_locked( $event_id, current_time( 'mysql', true ), $allow_partial, $reset_partial_attempts );
+			if ( false === $wpdb->query( $promoted || $reset_partial_attempts ? 'COMMIT' : 'ROLLBACK' ) ) throw new RuntimeException( 'Proposte non confermate.' );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
 			throw $error;
@@ -3908,11 +4051,15 @@ final class MI_Registration_Service {
 	}
 
 	/** Una promozione fallita non annulla una cancellazione o una scadenza già confermata. */
-	private static function promote_waitlisted_after_commit( $event_id ) {
+	private static function promote_waitlisted_after_commit( $event_id, $reset_partial_attempts = true ) {
 		$event_id = absint( $event_id );
 		if ( ! $event_id ) return;
+		$reset_option = 'mi_promote_reset_partial_attempts_' . $event_id;
+		if ( $reset_partial_attempts ) update_option( $reset_option, 1, false );
+		$reset_partial_attempts = $reset_partial_attempts || (bool) get_option( $reset_option, false );
 		try {
-			self::promote_available_places( $event_id );
+			self::promote_available_places( $event_id, true, $reset_partial_attempts );
+			delete_option( $reset_option );
 			delete_option( 'mi_promote_failures_' . $event_id );
 			delete_option( 'mi_promote_last_error_' . $event_id );
 		} catch ( Throwable $error ) {
@@ -3932,7 +4079,7 @@ final class MI_Registration_Service {
 		return $start ? MI_Travel::local_timestamp( $start ) : null;
 	}
 
-	private static function promote_waitlisted_locked( $event_id, $now, $allow_partial = true ) {
+	private static function promote_waitlisted_locked( $event_id, $now, $allow_partial = true, $reset_partial_attempts = false ) {
 		if ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return array();
 		global $wpdb;
 		$registrations = $wpdb->prefix . 'mi_registrations';
@@ -3952,12 +4099,13 @@ final class MI_Registration_Service {
 		$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$counters} WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Contatore evento non disponibile.' );
 		if ( ! $counter ) return array();
+		if ( $reset_partial_attempts && false === $wpdb->query( $wpdb->prepare( "UPDATE {$registrations} SET waitlist_partial_attempts_json=NULL WHERE event_id=%d AND status='WAITLISTED' AND waitlist_partial_attempts_json IS NOT NULL", $event_id ) ) ) throw new RuntimeException( 'Nuova tornata della lista d’attesa non registrata.' );
 		$type_limits = array();
 		foreach ( $event['ticket_types'] as $ticket ) $type_limits[ $ticket['code'] ] = absint( $ticket['capacity'] ?? 0 );
 		$type_counts = array();
 		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, confirmed_count, waitlisted_count FROM {$ticket_counters} WHERE event_id = %d ORDER BY ticket_type_code FOR UPDATE", $event_id ), ARRAY_A ) as $row ) $type_counts[ $row['ticket_type_code'] ] = $row;
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Contatori tipologia non disponibili.' );
-		$candidates = $wpdb->get_results( $wpdb->prepare( "SELECT id, total_qty, total_cents, buyer_first_name, buyer_last_name, buyer_email, order_code, waitlist_together FROM {$registrations} WHERE event_id = %d AND status = 'WAITLISTED' AND buyer_email <> '' AND capacity_released_at IS NULL ORDER BY created_at, id FOR UPDATE", $event_id ), ARRAY_A );
+		$candidates = $wpdb->get_results( $wpdb->prepare( "SELECT id, total_qty, total_cents, buyer_first_name, buyer_last_name, buyer_email, order_code, waitlist_together, waitlist_partial_attempts_json FROM {$registrations} WHERE event_id = %d AND status = 'WAITLISTED' AND buyer_email <> '' AND capacity_released_at IS NULL ORDER BY created_at, id FOR UPDATE", $event_id ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Lista d’attesa non disponibile.' );
 		$promoted = array();
 		foreach ( $candidates as $candidate ) {
@@ -3976,9 +4124,24 @@ final class MI_Registration_Service {
 				if ( $limit && $current + (int) $item['quantity'] > $limit ) $fits = false;
 			}
 			$partial_type = null;
+			$partial_participant_id = 0;
+			$requested_qty = $active_qty;
+			$partial_attempts = json_decode( (string) ( $candidate['waitlist_partial_attempts_json'] ?? '' ), true );
+			$partial_attempts = array_values( array_unique( array_map( 'absint', is_array( $partial_attempts ) ? $partial_attempts : array() ) ) );
 			if ( ! $fits ) {
-				if ( ! $allow_partial || 2 !== $active_qty || ! empty( $candidate['waitlist_together'] ) || ! $available_types ) continue;
-				$partial_type = $available_types[0];
+				if ( ! $allow_partial || $active_qty < 2 || ! empty( $candidate['waitlist_together'] ) || ! $available_types ) continue;
+				$offerable_types = array_fill_keys( $available_types, true );
+				$people = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name,ticket_type_code FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $candidate['id'] ), ARRAY_A );
+				if ( $wpdb->last_error ) throw new RuntimeException( 'Persone della prenotazione in attesa non disponibili.' );
+				foreach ( $people as $person ) {
+					if ( isset( $offerable_types[ $person['ticket_type_code'] ] ) && ! in_array( (int) $person['id'], $partial_attempts, true ) ) {
+						$partial_type = (string) $person['ticket_type_code'];
+						$partial_participant_id = (int) $person['id'];
+						$partial_attempts[] = $partial_participant_id;
+						break;
+					}
+				}
+				if ( ! $partial_participant_id ) continue;
 				$active_qty = 1;
 				$items = array( array( 'ticket_type_code' => $partial_type, 'quantity' => 1 ) );
 			}
@@ -3991,9 +4154,10 @@ final class MI_Registration_Service {
 			if ( null !== $common_deadline_timestamp ) $offer_expires_timestamp = min( $offer_expires_timestamp, $common_deadline_timestamp );
 			if ( $offer_expires_timestamp <= $base->getTimestamp() ) continue;
 			$offer_expires = gmdate( 'Y-m-d H:i:s', $offer_expires_timestamp );
-			$updated_offer = $wpdb->update( $registrations, array( 'status' => 'WAITLIST_OFFERED', 'waitlist_offer_token_hash' => hash( 'sha256', $offer_token ), 'waitlist_offered_at' => $now, 'waitlist_offer_expires_at' => $offer_expires, 'expires_at' => $offer_expires, 'payment_deadline_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'waitlist_offer_created' ), array( 'id' => $candidate['id'], 'status' => 'WAITLISTED' ), array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' ), array( '%d', '%s' ) );
+			$offer_changes = array( 'status' => 'WAITLIST_OFFERED', 'waitlist_offer_token_hash' => hash( 'sha256', $offer_token ), 'waitlist_offered_at' => $now, 'waitlist_offer_expires_at' => $offer_expires, 'expires_at' => $offer_expires, 'payment_deadline_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'waitlist_offer_created', 'waitlist_partial_type' => $partial_type, 'waitlist_partial_participant_id' => $partial_participant_id ?: null );
+			if ( $partial_participant_id ) $offer_changes['waitlist_partial_attempts_json'] = wp_json_encode( $partial_attempts );
+			$updated_offer = $wpdb->update( $registrations, $offer_changes, array( 'id' => $candidate['id'], 'status' => 'WAITLISTED' ) );
 			if ( 1 !== $updated_offer ) throw new RuntimeException( 'Proposta lista d’attesa non salvata.' );
-			if ( $partial_type && false === $wpdb->update( $registrations, array( 'waitlist_partial_type' => $partial_type ), array( 'id' => $candidate['id'] ) ) ) throw new RuntimeException( 'Riserva del posto singolo non salvata.' );
 			self::mark_workspace_changed_locked( (int) $candidate['id'] );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET waitlisted_count = IF(waitlisted_count >= %d, waitlisted_count - %d, 0), confirmed_count = confirmed_count + %d, updated_at = %s WHERE event_id = %d", $active_qty, $active_qty, $active_qty, $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
 			$counter['confirmed_count'] += $active_qty;
@@ -4017,8 +4181,10 @@ final class MI_Registration_Service {
 			$expires_timestamp = DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', $offer_expires, new DateTimeZone( 'UTC' ) )->getTimestamp();
 			$expires_label = wp_date( 'j F Y, \\o\\r\\e H:i', $expires_timestamp, wp_timezone() );
 			$expires_label = self::waitlist_deadline_label( $expires_label, ( $expires_timestamp - $base->getTimestamp() ) / HOUR_IN_SECONDS );
+			$partial_person = null;
+			if ( $partial_participant_id ) foreach ( $people as $person ) if ( (int) $person['id'] === $partial_participant_id ) { $partial_person = $person; break; }
 			$email_snapshot = $partial_type
-				? MI_Modello_Email::crea_offerta_un_posto_per_due( $event_id, $email_values, $offer_url, $expires_label )
+				? MI_Modello_Email::crea_offerta_parziale( $event_id, $email_values, $offer_url, $expires_label, $partial_person ? trim( $partial_person['first_name'] . ' ' . $partial_person['last_name'] ) : '', $requested_qty )
 				: MI_Modello_Email::crea_istantanea_offerta_lista_attesa( $event_id, $email_values, $offer_url, $expires_label );
 			$effective_offer_hours = ( $offer_expires_timestamp - $base->getTimestamp() ) / HOUR_IN_SECONDS;
 			$configured_offer_hours = min( 168, max( 1, absint( $event['waitlist_offer_hours'] ?? 48 ) ) );
@@ -4030,6 +4196,9 @@ final class MI_Registration_Service {
 			$payload_json = wp_json_encode( array( 'event_title' => $event['title'], 'order_code' => $candidate['order_code'], 'status' => 'WAITLIST_OFFERED', 'email_preview' => $email_snapshot ) );
 			if ( false === $payload_json || false === $wpdb->insert( $outbox, array( 'registration_id' => $candidate['id'], 'recipient' => $candidate['buyer_email'], 'template_type' => 'WAITLIST_OFFER', 'payload_json' => $payload_json, 'status' => $email_status, 'created_at' => $now ), array( '%d', '%s', '%s', '%s', '%s', '%s' ) ) ) throw new RuntimeException( 'Email proposta non accodata.' );
 			$promoted[] = (int) $candidate['id'];
+			// Una sola proposta parziale per tornata: alla risposta o alla scadenza
+			// si proverà il componente seguente prima di passare ad altri in lista.
+			if ( $partial_participant_id ) break;
 		}
 		return $promoted;
 	}
@@ -4635,7 +4804,7 @@ function verificaGenerazioneProiezione_(eventId,payload) {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.49
+ * Version: 3.28.54
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -4644,7 +4813,7 @@ function verificaGenerazioneProiezione_(eventId,payload) {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.49' );
+define( 'MI_VERSION', '3.28.54' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -4714,7 +4883,9 @@ add_action( 'mi_promote_available_places', static function ( $event_id ) {
 	try {
 		$lease = MI_Event_Deletion::enter( $event_id );
 		if ( is_wp_error( $lease ) ) throw new RuntimeException( $lease->get_error_message() );
-		MI_Registration_Service::promote_available_places( $event_id );
+		$reset_partial_attempts = (bool) get_option( 'mi_promote_reset_partial_attempts_' . $event_id, false );
+		MI_Registration_Service::promote_available_places( $event_id, true, $reset_partial_attempts );
+		if ( $reset_partial_attempts ) delete_option( 'mi_promote_reset_partial_attempts_' . $event_id );
 		delete_option( 'mi_promote_failures_' . $event_id );
 		delete_option( 'mi_promote_last_error_' . $event_id );
 	} catch ( Throwable $error ) {
@@ -4739,7 +4910,7 @@ MI_Plugin::instance()->boot();
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Activator {
-	const SCHEMA_REVISION = 16;
+	const SCHEMA_REVISION = 17;
 	public static function activate() {
 		self::upgrade_schema( true );
 		self::ensure_schedule();
@@ -4909,9 +5080,12 @@ final class MI_Activator {
 			payment_deadline_at datetime NULL,
 			waitlist_offer_token_hash char(64) NULL,
 			waitlist_partial_type varchar(80) NULL,
+			waitlist_partial_participant_id bigint(20) unsigned NULL,
+			waitlist_partial_attempts_json longtext NULL,
 			waitlist_together tinyint unsigned NOT NULL DEFAULT 0,
 			waitlist_offered_at datetime NULL,
 			waitlist_offer_expires_at datetime NULL,
+			waitlist_reminder_for_start_at datetime NULL,
 			capacity_released_at datetime NULL,
 			created_at datetime NOT NULL,
 			PRIMARY KEY  (id),
@@ -5114,9 +5288,11 @@ final class MI_Activator {
 
 		self::backfill_ticket_counters( $ticket_counters, $registrations, $items );
 		// Completa la migrazione degli indici prima di registrare lo schema come aggiornato.
+		$registration_columns = $wpdb->get_col( "SHOW COLUMNS FROM {$registrations}" );
 		$nonce_primary = $wpdb->get_row( "SHOW INDEX FROM {$nonce_table} WHERE Key_name='PRIMARY'", ARRAY_A );
 		$seat_index = $wpdb->get_results( "SHOW INDEX FROM {$registration_events} WHERE Key_name='cancellation_seat'", ARRAY_A );
-		return count( (array) $seat_index ) === 1 && 'source_cancellation_id' === $seat_index[0]['Column_name'] && 0 === (int) $seat_index[0]['Non_unique'] && self::repair_audit_index( $registration_events ) && 'nonce_hash' === ( $nonce_primary['Column_name'] ?? '' );
+		$required_registration_columns = array( 'waitlist_partial_type', 'waitlist_partial_participant_id', 'waitlist_partial_attempts_json', 'waitlist_reminder_for_start_at' );
+		return ! $wpdb->last_error && ! array_diff( $required_registration_columns, (array) $registration_columns ) && count( (array) $seat_index ) === 1 && 'source_cancellation_id' === $seat_index[0]['Column_name'] && 0 === (int) $seat_index[0]['Non_unique'] && self::repair_audit_index( $registration_events ) && 'nonce_hash' === ( $nonce_primary['Column_name'] ?? '' );
 	}
 
 	/** dbDelta non sostituisce un indice omonimo con colonne differenti. */
@@ -5141,14 +5317,30 @@ final class MI_Activator {
 	private static function backfill_ticket_counters( $ticket_counters, $registrations, $items ) {
 		global $wpdb;
 		$now = current_time( 'mysql', true );
+		$participants = $wpdb->prefix . 'mi_participants';
 		$wpdb->query(
 			$wpdb->prepare(
 				"INSERT INTO {$ticket_counters} (event_id, ticket_type_code, confirmed_count, waitlisted_count, updated_at)
-				 SELECT r.event_id, i.ticket_type_code,
-				 SUM(CASE WHEN r.status IN ('CONFIRMED','PENDING_PAYMENT','WAITLIST_OFFERED','TRAVEL_PENDING') AND r.capacity_released_at IS NULL THEN i.quantity ELSE 0 END),
-				 SUM(CASE WHEN r.status = 'WAITLISTED' AND r.capacity_released_at IS NULL THEN i.quantity ELSE 0 END), %s
-				 FROM {$items} i INNER JOIN {$registrations} r ON r.id = i.registration_id
-				 GROUP BY r.event_id, i.ticket_type_code
+				 SELECT r.event_id, p.ticket_type_code,
+				 SUM(CASE WHEN r.capacity_released_at IS NULL AND (
+					 r.status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING') OR
+					 (r.status = 'WAITLIST_OFFERED' AND (r.waitlist_partial_type IS NULL OR
+					  p.id = COALESCE(r.waitlist_partial_participant_id, (
+						 SELECT MIN(p2.id) FROM {$participants} p2
+						 WHERE p2.registration_id = r.id AND p2.status = 'ACTIVE' AND p2.ticket_type_code = r.waitlist_partial_type
+					  ), 0)))
+				 ) THEN 1 ELSE 0 END),
+				 SUM(CASE WHEN r.capacity_released_at IS NULL AND (
+					 r.status = 'WAITLISTED' OR
+					 (r.status = 'WAITLIST_OFFERED' AND r.waitlist_partial_type IS NOT NULL AND
+					  p.id <> COALESCE(r.waitlist_partial_participant_id, (
+						 SELECT MIN(p2.id) FROM {$participants} p2
+						 WHERE p2.registration_id = r.id AND p2.status = 'ACTIVE' AND p2.ticket_type_code = r.waitlist_partial_type
+					  ), 0))
+				 ) THEN 1 ELSE 0 END), %s
+				 FROM {$participants} p INNER JOIN {$registrations} r ON r.id = p.registration_id
+				 WHERE p.status = 'ACTIVE'
+				 GROUP BY r.event_id, p.ticket_type_code
 				 ON DUPLICATE KEY UPDATE event_id={$ticket_counters}.event_id",
 				$now
 			)
@@ -5265,12 +5457,13 @@ final class MI_Event_Post_Type {
 	}
 
 	/** Blocca la scrittura parziale del post prima che save_post validi i metadati. */
-	public static function guard_invalid_event_submission( $data, $postarr, $unsanitized_postarr, $update, $post_before ) {
+	public static function guard_invalid_event_submission( $data, $postarr, $unsanitized_postarr, $update, $post_before = null ) {
 		if ( self::EVENT_TYPE !== ( $data['post_type'] ?? '' ) || ! isset( $_POST['mi_event_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) return $data;
 		$post_id = absint( $postarr['ID'] ?? 0 );
 		if ( ( $post_id && ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) ) || ( ! $post_id && ! current_user_can( 'edit_posts' ) ) ) return $data;
 		$validation = self::validate_event_submission( $post_id );
 		if ( ! is_wp_error( $validation ) ) return $data;
+		if ( $update && ! is_object( $post_before ) && $post_id ) $post_before = get_post( $post_id );
 		self::$invalid_submission_errors[ $post_id ?: 'new' ] = $validation->get_error_message();
 		if ( $update && is_object( $post_before ) ) {
 			$previous = (array) $post_before;
@@ -5908,7 +6101,7 @@ defined( 'ABSPATH' ) || exit;
 final class MI_Group_Contacts {
 	public static function consent_text( $group_name ) {
 		$group_name = sanitize_text_field( (string) $group_name );
-		return 'Desidero ricevere da ' . ( $group_name ?: 'questo gruppo' ) . ' informazioni su eventi simili via email. Posso chiedere al gruppo di revocare il consenso.';
+		return 'Desidero ricevere da ' . ( $group_name ?: 'questo gruppo' ) . ' informazioni su eventi simili via email (il consenso è revocabile)';
 	}
 
 	public static function install( $charset ) {
@@ -7495,7 +7688,7 @@ final class MI_Portal {
 			if ( is_wp_error( $route_price ) || $route_price < 0 ) continue;
 			$known_bus_routes[ $route_code ] = true;
 			$direction = sanitize_key( $bus_directions[$index] ?? '' );
-			$service_options[] = array( 'code' => $route_code, 'direction' => in_array( $direction, array( 'outbound', 'return' ), true ) ? $direction : '', 'name' => 'Pullman' === $route_label ? 'Pullman' : 'Pullman - ' . $route_label, 'scope' => 'TICKET', 'price_cents' => $route_price, 'max_quantity' => 1, 'category' => 'pullman' );
+			$service_options[] = array( 'code' => $route_code, 'direction' => in_array( $direction, array( 'outbound', 'round_trip', 'return' ), true ) ? $direction : '', 'name' => 'Pullman' === $route_label ? 'Pullman' : 'Pullman - ' . $route_label, 'scope' => 'TICKET', 'price_cents' => $route_price, 'max_quantity' => 1, 'category' => 'pullman' );
 		}
 		$accommodation_labels = array( 'SINGOLA' => 'Singola', 'DOPPIA_SEPARATI' => 'Doppia con letti separati', 'DOPPIA_MATRIMONIALE' => 'Doppia matrimoniale', 'TRIPLA' => 'Tripla', 'MULTIPLA' => 'Multipla' );
 		$accommodation_options = array();
@@ -8608,8 +8801,10 @@ final class MI_Portal {
 			$messages = array(
 				'accepted' => array( 'Posto accettato', 'La prenotazione è stata aggiornata. Riceverai un’email con la conferma e, se previsti, i dati per il pagamento.' ),
 				'together' => array( 'Attesa di due posti confermata', 'Entrambi restate in lista con la priorità originaria. Riceverete una nuova proposta quando saranno disponibili due posti compatibili.' ),
-				'declined' => array( 'Rinuncia registrata', 'I posti sono stati liberati e proposti alla richiesta successiva.' ),
-				'expired'  => array( 'Proposta scaduta', 'Il termine era trascorso e i posti sono stati proposti alla richiesta successiva.' ),
+				'declined' => array( 'Rinuncia registrata', 'La prenotazione è stata rimossa dalla lista d’attesa e il posto è stato liberato.' ),
+				'expired'  => array( 'Proposta scaduta', 'Il termine era trascorso e la prenotazione è stata rimossa dalla lista d’attesa.' ),
+				'partial_declined' => array( 'Proposta rifiutata', 'La prenotazione resta in lista. La proposta passerà al componente successivo della stessa prenotazione; dopo averli considerati tutti, i posti liberi potranno essere proposti ad altri in lista d’attesa.' ),
+				'partial_expired'  => array( 'Proposta scaduta', 'La prenotazione resta in lista. La proposta passerà al componente successivo della stessa prenotazione; dopo averli considerati tutti, i posti liberi potranno essere proposti ad altri in lista d’attesa.' ),
 				'travel_closed' => array( 'Passaggio da concordare', 'Il termine per cercare un passaggio è trascorso. Prima di accettare il posto, contatta la segreteria per concordare il trasferimento. La proposta non è stata modificata.' ),
 				'error'    => array( 'Scelta non registrata', 'Il collegamento non è valido, è scaduto oppure è già stato utilizzato.' ),
 			);
@@ -8618,10 +8813,16 @@ final class MI_Portal {
 		}
 		$token = sanitize_text_field( wp_unslash( $_GET['mi_waitlist_token'] ?? '' ) );
 		$offer = MI_Registration_Service::waitlist_offer_from_token( $registration_id, $token );
-		if ( ! is_wp_error( $offer ) && isset( $offer['eligible_people'] ) ) {
+		if ( ! is_wp_error( $offer ) && ( isset( $offer['eligible_person'] ) || isset( $offer['eligible_people'] ) ) ) {
 			$together = 'together' === sanitize_key( wp_unslash( $_GET['mi_offer_choice'] ?? '' ) );
 			ob_start(); ?>
 			<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login">
+			<?php if ( ! empty( $offer['eligible_person'] ) ) : $person = $offer['eligible_person']; ?>
+			<h1>Posto disponibile per <?php echo esc_html( $person['first_name'] . ' ' . $person['last_name'] ); ?></h1>
+			<p><?php echo esc_html( $offer['event_title'] . ' · Rispondi entro ' . $offer['expires_label'] ); ?></p>
+			<p>La proposta riguarda una persona della prenotazione. Se la rifiuti o non rispondi entro la scadenza, la prenotazione resterà in lista e l’offerta passerà agli altri componenti, uno alla volta. Dopo averli considerati tutti, i posti liberi potranno essere proposti ad altri in lista d’attesa.</p>
+			<form method="post" data-mi-waitlist-decision><input type="hidden" name="mi_portal_action" value="waitlist_offer_decision"><input type="hidden" name="registration_id" value="<?php echo esc_attr( $registration_id ); ?>"><input type="hidden" name="offer_token" value="<?php echo esc_attr( $token ); ?>"><div class="mi-booking-detail__actions"><button class="mi-primary" name="decision" value="ACCEPT">Accetta per questa persona</button><button class="mi-danger" name="decision" value="DECLINE" formnovalidate>Rifiuta e resta in lista</button></div><div role="status" data-mi-waitlist-progress></div></form>
+			<?php else : ?>
 			<h1><?php echo $together ? 'Attendi 2 posti insieme' : 'Scegli chi partecipa'; ?></h1>
 			<p><?php echo esc_html( $offer['event_title'] . ' · Rispondi entro ' . $offer['expires_label'] ); ?></p>
 			<form method="post" data-mi-waitlist-decision>
@@ -8639,7 +8840,9 @@ final class MI_Portal {
 			<p>L’altra persona conserverà la priorità in lista d’attesa.</p>
 			<div class="mi-booking-detail__actions"><button class="mi-primary" name="decision" value="ACCEPT">Conferma il posto per la persona scelta</button><button class="mi-danger" name="decision" value="TOGETHER" formnovalidate>Attendi due posti insieme</button><button class="mi-danger" name="decision" value="DECLINE" formnovalidate>Rinuncia alla proposta</button></div>
 			<?php endif; ?>
-			<div role="status" data-mi-waitlist-progress></div></form></section></main>
+			<div role="status" data-mi-waitlist-progress></div></form>
+			<?php endif; ?>
+			</section></main>
 			<?php return ob_get_clean();
 		}
 		if ( is_wp_error( $offer ) ) return '<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Lista d’attesa</span><h1>Proposta non disponibile</h1><p>' . esc_html( $offer->get_error_message() ) . '</p></section></main>';
@@ -9393,9 +9596,9 @@ final class MI_Portal {
 		<section class="mi-wizard-step" data-mi-transport-step>
 			<span class="mi-portal-eyebrow">5 di 9</span><h2>Come ci si organizza per arrivare</h2>
 			<input type="hidden" name="transport_settings_present" value="1">
-			<p>Come si organizzano i partecipanti per arrivare?</p>
 
-			<label class="mi-check"><input type="checkbox" data-mi-transport-none > Ognuno si organizza per conto proprio</label>
+
+
 			<?php if ( class_exists( 'MI_Travel' ) ) MI_Travel::render_config( $configuration_id, ! $is_editing ); ?>
 
 
@@ -9423,7 +9626,7 @@ final class MI_Portal {
 			<label class="mi-check"><input type="checkbox" name="marketing_enabled" value="1" <?php checked( '1', $value( '_mi_marketing_enabled' ) ); ?>> Chiedi al referente se desidera ricevere informazioni su eventi simili</label><p class="mi-portal-muted">Attivando la domanda, l’indirizzo email del referente sarà obbligatorio per le nuove iscrizioni. La scelta di ricevere gli inviti resta facoltativa.</p>
 		</section>
 		<section class="mi-wizard-step"><span class="mi-portal-eyebrow">8 di 9</span><h2>Servizi e quote (se presenti)</h2>			<div data-mi-bus-services hidden><label class="mi-check"><input type="checkbox" name="bus_enabled" value="1" data-mi-bus-enabled <?php checked( ! empty( $bus_routes ) || '1' === $value( '_mi_bus_assignment_enabled' ) ); ?>> Sono previsti trasferimenti organizzati (pullman)</label>
-			<div class="mi-bus-routes" data-mi-bus-routes><div class="mi-bus-routes__heading"><h3 class="mi-bus-title">Trasferimenti organizzati</h3><button type="button" class="mi-secondary" data-mi-add-bus-route>Aggiungi tratta</button></div><p class="mi-portal-muted">Indica le tratte tra cui potranno scegliere i partecipanti, per esempio RM-FCO o RM-Assisi. Puoi aggiungere tratte e quote anche dopo l’apertura delle iscrizioni.</p><div data-mi-bus-routes-list><?php foreach ( $bus_routes as $route ) : ?><div class="mi-bus-route"><input type="hidden" name="bus_route_id[]" value="<?php echo esc_attr( $route['id'] ); ?>"><label>Descrizione (facoltativa)<input name="bus_route_code[]" maxlength="60" value="<?php echo esc_attr( $route['label'] ); ?>" placeholder="Es. RM-FCO"></label><label>Direzione<select name="bus_route_direction[]"><option value="">Automatica</option><option value="outbound" <?php selected( $route['direction'], 'outbound' ); ?>>Andata</option><option value="return" <?php selected( $route['direction'], 'return' ); ?>>Ritorno</option></select></label><label>Supplemento (€)<input name="bus_route_price[]" value="<?php echo esc_attr( $route['price'] ); ?>" inputmode="decimal" placeholder="Es. 25,00"></label><button type="button" class="mi-icon-button" data-mi-remove-bus-route aria-label="Rimuovi questa tratta">×</button></div><?php endforeach; ?></div><template data-mi-bus-route-template><div class="mi-bus-route"><input type="hidden" name="bus_route_id[]" value=""><label>Descrizione (facoltativa)<input name="bus_route_code[]" maxlength="60" placeholder="Es. RM-FCO"></label><label>Direzione<select name="bus_route_direction[]"><option value="">Automatica</option><option value="outbound">Andata</option><option value="return">Ritorno</option></select></label><label>Supplemento (€)<input name="bus_route_price[]" inputmode="decimal" placeholder="Es. 25,00"></label><button type="button" class="mi-icon-button" data-mi-remove-bus-route aria-label="Rimuovi questa tratta">×</button></div></template></div></div><label class="mi-check"><input type="checkbox" name="overnight" value="1" data-mi-overnight <?php checked( '1', $value( '_mi_overnight_enabled' ) ); ?>> È previsto il pernottamento</label><div data-mi-accommodations hidden><h3>Tipi di alloggio</h3><?php foreach ( array( 'SINGOLA' => 'Singola', 'DOPPIA_SEPARATI' => 'Doppia con letti separati', 'DOPPIA_MATRIMONIALE' => 'Doppia matrimoniale', 'TRIPLA' => 'Tripla', 'MULTIPLA' => 'Multipla' ) as $code => $label ) : ?><div class="mi-accommodation-fee"><label class="mi-check"><input type="checkbox" name="accommodations[]" value="<?php echo esc_attr( $code ); ?>" data-mi-accommodation <?php checked( in_array( $code, $accommodations_selected, true ) ); ?>> <?php echo esc_html( $label ); ?></label><?php $accommodation_option = (array) ( $options[ 'alloggio-' . strtolower( str_replace( '_', '-', $code ) ) ] ?? array() ); ?><label>Quota (€)<input name="accommodation_price[<?php echo esc_attr( $code ); ?>]" value="<?php echo esc_attr( ! empty( $accommodation_option ) ? number_format( absint( $accommodation_option['price_cents'] ?? 0 ) / 100, 2, ',', '' ) : '' ); ?>" inputmode="decimal" placeholder="Es. 80,00" <?php disabled( ! in_array( $code, $accommodations_selected, true ) ); ?>></label></div><?php endforeach; ?></div><label class="mi-check"><input type="checkbox" data-mi-accessory-enabled <?php checked( (bool) array_intersect( array_keys( $options ), array( 'colazione', 'assicurazione-disdetta', 'assicurazione-sanitaria', 'pranzo', 'rimborso-spese' ) ) ); ?>> Sono previste quote accessorie per partecipante</label><div data-mi-accessory-details><h3>Quote accessorie per partecipante</h3><p class="mi-portal-muted">Sono indipendenti dal pernottamento. Lascia una voce non selezionata se non è prevista.</p><?php foreach ( array( 'colazione' => 'Colazione', 'assicurazione-disdetta' => 'Assicurazione disdetta', 'assicurazione-sanitaria' => 'Assicurazione sanitaria', 'pranzo' => 'Pranzo', 'rimborso-spese' => 'Rimborso spese generico' ) as $service_code => $service_label ) : $service = (array) ( $options[ $service_code ] ?? array() ); ?><div class="mi-service-fee"><label class="mi-check"><input type="checkbox" name="service_enabled[<?php echo esc_attr( $service_code ); ?>]" value="1" data-mi-service-fee <?php checked( ! empty( $service ) ); ?>> <?php echo esc_html( $service_label ); ?></label><label>Quota (€)<input name="service_price[<?php echo esc_attr( $service_code ); ?>]" value="<?php echo esc_attr( ! empty( $service ) ? number_format( absint( $service['price_cents'] ?? 0 ) / 100, 2, ',', '' ) : '' ); ?>" inputmode="decimal" placeholder="Es. 25,00" <?php disabled( empty( $service ) ); ?>></label></div><?php endforeach; ?></div><?php MI_Extra_Services::render( $options ); ?><label>Come sono determinate le quote?<select name="pricing_mode" data-mi-pricing aria-describedby="mi-pricing-help"><option value="ZERO" <?php selected( $pricing_mode_selected, 'ZERO' ); ?>>Iscrizione senza quote nel modulo</option><option value="FIXED" <?php selected( $pricing_mode_selected, 'FIXED' ); ?>>Quota uguale per tutti</option><option value="CALCULATED" <?php selected( $pricing_mode_selected, 'CALCULATED' ); ?>>Quote in base ai servizi scelti</option></select></label><p id="mi-pricing-help" class="mi-portal-muted"><?php echo esc_html( $pricing_help ); ?></p><label class="mi-participation-fee mi-fixed-fee" data-mi-fixed-price hidden>Quota per persona (€)<input name="fixed_price" data-mi-fixed-price-input value="<?php echo esc_attr( $fixed_price_value ); ?>" inputmode="decimal" placeholder="Es. 25,00"><small>La stessa quota si applica a ogni iscritto.</small></label><label class="mi-participation-fee" data-mi-participation-fee hidden>Quota di partecipazione per persona (€)<input name="participation_price" data-mi-participation-price value="<?php echo esc_attr( $participation_price_value ); ?>" inputmode="decimal" placeholder="Es. 25,00"><small>Si aggiunge alle quote dei servizi scelti e si applica a ogni iscritto. Lascia vuoto se non è prevista.</small></label><p class="mi-portal-muted" data-mi-bus-price-help></p><input type="hidden" name="balance_phone_settings_present" value="1"><label class="mi-check"><input type="checkbox" name="balance_phone_check" value="1" <?php checked( '1', $value( '_mi_balance_phone_check', '0' ) ); ?>> Richiedi le ultime 4 cifre del telefono per accedere alla pagina saldo</label><label>Modalità di pagamento richiesta<select name="economic_mode" data-mi-economic><option value="FULL_PAYMENT" <?php selected( $economic_mode_selected, 'FULL_PAYMENT' ); ?>>Unica soluzione</option><option value="DEPOSIT_BALANCE" <?php selected( $economic_mode_selected, 'DEPOSIT_BALANCE' ); ?>>Caparra e saldo</option></select></label><div data-mi-payment><label data-mi-reopened-payment-setting hidden>Tempo per pagare dopo una rettifica<input type="number" name="reopened_payment_hours" min="1" max="168" value="<?php echo esc_attr( min( 168, max( 1, absint( $value( '_mi_reopened_payment_hours', 48 ) ) ) ) ); ?>"><small>Se la rettifica riapre un pagamento e la scadenza comune è trascorsa o troppo vicina, concede almeno queste ore; una scadenza futura più lontana resta valida. Senza scadenza comune non viene creato un nuovo termine. La lista d’attesa per partecipare all’evento ha il proprio termine.</small></label><div data-mi-deposit><label>Come calcolare la caparra<select name="deposit_mode"><option value="PERCENTAGE" <?php selected( $deposit_mode_selected, 'PERCENTAGE' ); ?>>Percentuale (%)</option><option value="FIXED" <?php selected( $deposit_mode_selected, 'FIXED' ); ?>>Importo fisso (€)</option></select></label><label data-mi-deposit-percentage>Percentuale caparra<input type="number" name="deposit_percentage" min="1" max="99" value="<?php echo esc_attr( min( 99, max( 1, absint( $value( '_mi_deposit_percentage', 30 ) ) ) ) ); ?>"> %</label><label data-mi-deposit-fixed>Importo fisso della caparra (€)<input type="number" name="deposit_fixed" min="0.01" step="0.01" value="<?php echo esc_attr( number_format( absint( $value( '_mi_deposit_fixed_cents', 0 ) ) / 100, 2, '.', '' ) ); ?>"> €</label></div><fieldset><legend>Metodi accettati</legend><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="BANK_TRANSFER" <?php checked( in_array( 'BANK_TRANSFER', $payment_methods_selected, true ) ); ?>> Bonifico</label><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="CARD" <?php checked( in_array( 'CARD', $payment_methods_selected, true ) ); ?>> Carta</label><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="CASH" <?php checked( in_array( 'CASH', $payment_methods_selected, true ) ); ?>> Contanti</label></fieldset></div></section>
+			<div class="mi-bus-routes" data-mi-bus-routes><div class="mi-bus-routes__heading"><h3 class="mi-bus-title">Trasferimenti organizzati</h3><button type="button" class="mi-secondary" data-mi-add-bus-route>Aggiungi tratta</button></div><p class="mi-portal-muted">Indica le tratte tra cui potranno scegliere i partecipanti, per esempio RM-FCO o RM-Assisi. Puoi aggiungere tratte e quote anche dopo l’apertura delle iscrizioni.</p><div data-mi-bus-routes-list><?php foreach ( $bus_routes as $route ) : ?><div class="mi-bus-route"><input type="hidden" name="bus_route_id[]" value="<?php echo esc_attr( $route['id'] ); ?>"><label>Descrizione (facoltativa)<input name="bus_route_code[]" maxlength="60" value="<?php echo esc_attr( $route['label'] ); ?>" placeholder="Es. RM-FCO"></label><label>Direzione<select name="bus_route_direction[]"><option value="outbound" <?php selected( $route['direction'], 'outbound' ); ?>>Andata</option><option value="round_trip" <?php selected( in_array( $route['direction'], array( '', 'round_trip' ), true ) ); ?>>A/R</option><option value="return" <?php selected( $route['direction'], 'return' ); ?>>Ritorno</option></select></label><label>Costo (€)<input name="bus_route_price[]" value="<?php echo esc_attr( $route['price'] ); ?>" inputmode="decimal" placeholder="Es. 25,00"></label><button type="button" class="mi-icon-button" data-mi-remove-bus-route aria-label="Rimuovi questa tratta">×</button></div><?php endforeach; ?></div><template data-mi-bus-route-template><div class="mi-bus-route"><input type="hidden" name="bus_route_id[]" value=""><label>Descrizione (facoltativa)<input name="bus_route_code[]" maxlength="60" placeholder="Es. RM-FCO"></label><label>Direzione<select name="bus_route_direction[]"><option value="outbound">Andata</option><option value="round_trip" selected>A/R</option><option value="return">Ritorno</option></select></label><label>Costo (€)<input name="bus_route_price[]" inputmode="decimal" placeholder="Es. 25,00"></label><button type="button" class="mi-icon-button" data-mi-remove-bus-route aria-label="Rimuovi questa tratta">×</button></div></template></div></div><label class="mi-check"><input type="checkbox" name="overnight" value="1" data-mi-overnight <?php checked( '1', $value( '_mi_overnight_enabled' ) ); ?>> È previsto il pernottamento</label><div data-mi-accommodations hidden><h3>Tipi di alloggio</h3><?php foreach ( array( 'SINGOLA' => 'Singola', 'DOPPIA_SEPARATI' => 'Doppia con letti separati', 'DOPPIA_MATRIMONIALE' => 'Doppia matrimoniale', 'TRIPLA' => 'Tripla', 'MULTIPLA' => 'Multipla' ) as $code => $label ) : ?><div class="mi-accommodation-fee"><label class="mi-check"><input type="checkbox" name="accommodations[]" value="<?php echo esc_attr( $code ); ?>" data-mi-accommodation <?php checked( in_array( $code, $accommodations_selected, true ) ); ?>> <?php echo esc_html( $label ); ?></label><?php $accommodation_option = (array) ( $options[ 'alloggio-' . strtolower( str_replace( '_', '-', $code ) ) ] ?? array() ); ?><label>Quota (€)<input name="accommodation_price[<?php echo esc_attr( $code ); ?>]" value="<?php echo esc_attr( ! empty( $accommodation_option ) ? number_format( absint( $accommodation_option['price_cents'] ?? 0 ) / 100, 2, ',', '' ) : '' ); ?>" inputmode="decimal" placeholder="Es. 80,00" <?php disabled( ! in_array( $code, $accommodations_selected, true ) ); ?>></label></div><?php endforeach; ?></div><label class="mi-check"><input type="checkbox" data-mi-accessory-enabled <?php checked( (bool) array_intersect( array_keys( $options ), array( 'colazione', 'assicurazione-disdetta', 'assicurazione-sanitaria', 'pranzo', 'rimborso-spese' ) ) ); ?>> Sono previste quote accessorie per partecipante</label><div data-mi-accessory-details><h3>Quote accessorie per partecipante</h3><p class="mi-portal-muted">Sono indipendenti dal pernottamento. Lascia una voce non selezionata se non è prevista.</p><?php foreach ( array( 'colazione' => 'Colazione', 'assicurazione-disdetta' => 'Assicurazione disdetta', 'assicurazione-sanitaria' => 'Assicurazione sanitaria', 'pranzo' => 'Pranzo', 'rimborso-spese' => 'Rimborso spese generico' ) as $service_code => $service_label ) : $service = (array) ( $options[ $service_code ] ?? array() ); ?><div class="mi-service-fee"><label class="mi-check"><input type="checkbox" name="service_enabled[<?php echo esc_attr( $service_code ); ?>]" value="1" data-mi-service-fee <?php checked( ! empty( $service ) ); ?>> <?php echo esc_html( $service_label ); ?></label><label>Quota (€)<input name="service_price[<?php echo esc_attr( $service_code ); ?>]" value="<?php echo esc_attr( ! empty( $service ) ? number_format( absint( $service['price_cents'] ?? 0 ) / 100, 2, ',', '' ) : '' ); ?>" inputmode="decimal" placeholder="Es. 25,00" <?php disabled( empty( $service ) ); ?>></label></div><?php endforeach; ?></div><?php MI_Extra_Services::render( $options ); ?><label>Come sono determinate le quote?<select name="pricing_mode" data-mi-pricing aria-describedby="mi-pricing-help"><option value="ZERO" <?php selected( $pricing_mode_selected, 'ZERO' ); ?>>Iscrizione senza quote nel modulo</option><option value="FIXED" <?php selected( $pricing_mode_selected, 'FIXED' ); ?>>Quota uguale per tutti</option><option value="CALCULATED" <?php selected( $pricing_mode_selected, 'CALCULATED' ); ?>>Quote in base ai servizi scelti</option></select></label><p id="mi-pricing-help" class="mi-portal-muted"><?php echo esc_html( $pricing_help ); ?></p><label class="mi-participation-fee mi-fixed-fee" data-mi-fixed-price hidden>Quota per persona (€)<input name="fixed_price" data-mi-fixed-price-input value="<?php echo esc_attr( $fixed_price_value ); ?>" inputmode="decimal" placeholder="Es. 25,00"><small>La stessa quota si applica a ogni iscritto.</small></label><label class="mi-participation-fee" data-mi-participation-fee hidden>Quota di partecipazione per persona (€)<input name="participation_price" data-mi-participation-price value="<?php echo esc_attr( $participation_price_value ); ?>" inputmode="decimal" placeholder="Es. 25,00"><small>Si aggiunge alle quote dei servizi scelti e si applica a ogni iscritto. Lascia vuoto se non è prevista.</small></label><p class="mi-portal-muted" data-mi-bus-price-help></p><input type="hidden" name="balance_phone_settings_present" value="1"><label class="mi-check"><input type="checkbox" name="balance_phone_check" value="1" <?php checked( '1', $value( '_mi_balance_phone_check', '0' ) ); ?>> Richiedi le ultime 4 cifre del telefono per accedere alla pagina saldo</label><label>Modalità di pagamento richiesta<select name="economic_mode" data-mi-economic><option value="FULL_PAYMENT" <?php selected( $economic_mode_selected, 'FULL_PAYMENT' ); ?>>Unica soluzione</option><option value="DEPOSIT_BALANCE" <?php selected( $economic_mode_selected, 'DEPOSIT_BALANCE' ); ?>>Caparra e saldo</option></select></label><div data-mi-payment><label data-mi-reopened-payment-setting hidden>Tempo per pagare dopo una rettifica<input type="number" name="reopened_payment_hours" min="1" max="168" value="<?php echo esc_attr( min( 168, max( 1, absint( $value( '_mi_reopened_payment_hours', 48 ) ) ) ) ); ?>"><small>Se la rettifica riapre un pagamento e la scadenza comune è trascorsa o troppo vicina, concede almeno queste ore; una scadenza futura più lontana resta valida. Senza scadenza comune non viene creato un nuovo termine. La lista d’attesa per partecipare all’evento ha il proprio termine.</small></label><div data-mi-deposit><label>Come calcolare la caparra<select name="deposit_mode"><option value="PERCENTAGE" <?php selected( $deposit_mode_selected, 'PERCENTAGE' ); ?>>Percentuale (%)</option><option value="FIXED" <?php selected( $deposit_mode_selected, 'FIXED' ); ?>>Importo fisso (€)</option></select></label><label data-mi-deposit-percentage>Percentuale caparra<input type="number" name="deposit_percentage" min="1" max="99" value="<?php echo esc_attr( min( 99, max( 1, absint( $value( '_mi_deposit_percentage', 30 ) ) ) ) ); ?>"> %</label><label data-mi-deposit-fixed>Importo fisso della caparra (€)<input type="number" name="deposit_fixed" min="0.01" step="0.01" value="<?php echo esc_attr( number_format( absint( $value( '_mi_deposit_fixed_cents', 0 ) ) / 100, 2, '.', '' ) ); ?>"> €</label></div><fieldset><legend>Metodi accettati</legend><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="BANK_TRANSFER" <?php checked( in_array( 'BANK_TRANSFER', $payment_methods_selected, true ) ); ?>> Bonifico</label><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="CARD" <?php checked( in_array( 'CARD', $payment_methods_selected, true ) ); ?>> Carta</label><label class="mi-check"><input type="checkbox" name="payment_methods[]" value="CASH" <?php checked( in_array( 'CASH', $payment_methods_selected, true ) ); ?>> Contanti</label></fieldset></div></section>
 		<section class="mi-wizard-step"><span class="mi-portal-eyebrow">9 di 9</span><h2><?php echo $is_editing ? 'Controlla le modifiche' : 'Controlla e crea la bozza'; ?></h2><fieldset data-mi-link-choice><legend>Da quale link sarà raggiungibile l’evento?</legend><label class="mi-check"><input type="radio" name="event_link_mode" value="INDIVIDUAL" <?php checked( '' === (string) $value( '_mi_group_link' ) ); ?>> Da un link creato per questo evento</label><label class="mi-check"><input type="radio" name="event_link_mode" value="PERMANENT" <?php checked( '' !== (string) $value( '_mi_group_link' ) ); ?>> Da un link permanente per eventi che si ripetono</label><p class="mi-portal-muted">Per esempio, tutti gli incontri di uno stesso corso, accessibili sempre con lo stesso link.</p></fieldset><?php if ( class_exists( 'MI_Group_Links' ) ) MI_Group_Links::event_field( $activities, (string) $value( '_mi_group_link' ) ); ?><label data-mi-individual-link>Se vuoi, indica un nome abbreviato per il link dell’evento<input name="public_slug" maxlength="60" pattern="[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*" value="<?php echo esc_attr( $is_editing ? get_post_meta( $existing_event_id, '_mi_public_slug', true ) : '' ); ?>" placeholder="cammino27" autocomplete="off"><small>Per esempio: <?php echo esc_html( home_url( '/v/cammino27' ) ); ?>. Usa lettere senza accenti, numeri e trattini. Il nome deve essere libero. Lascia vuoto per mantenere il link attuale o usare quello automatico.</small></label><label class="mi-check"><input type="checkbox" name="event_qr_enabled" value="1" <?php checked( $value( '_mi_event_qr_enabled', '0' ), '1' ); ?>> Genera il QR per le iscrizioni</label><p class="mi-portal-muted">Potrai scaricarlo dopo la pubblicazione.</p><label>Pagina dopo l’iscrizione (facoltativa)<input type="url" name="completion_url" value="<?php echo esc_attr( $value( '_mi_completion_url' ) ); ?>" placeholder="https://…"><small>Lascia vuoto per tornare alla homepage. Dopo l’iscrizione, le persone saranno indirizzate a questa pagina.</small></label><details class="mi-confirmation-email"><summary>Vuoi personalizzare il testo dell’email di conferma iscrizione?</summary><div><p>Puoi modificare il messaggio che sarà preparato per chi si iscrive. In modalità ANTEPRIMA non viene inviata alcuna email.</p><label>Oggetto<input name="confirmation_email_subject" maxlength="180" value="<?php echo esc_attr( $email_settings['subject'] ); ?>" required></label><label>Testo dell’email<textarea name="confirmation_email_text" rows="12" maxlength="5000" required><?php echo esc_textarea( $email_settings['text'] ); ?></textarea></label><p class="mi-portal-muted" data-mi-email-free-placeholders hidden>Puoi usare: <code>{{sottoscrittore.nome_completo}}</code>, <code>{{sottoscrittore.nome}}</code>, <code>{{evento.titolo}}</code>, <code>{{evento.data}}</code>, <code>{{evento.luogo}}</code>, <code>{{ordine.codice}}</code> e <code>{{ordine.riepilogo}}</code>.</p><p class="mi-portal-muted" data-mi-email-paid-placeholders>Puoi usare: <code>{{sottoscrittore.nome_completo}}</code>, <code>{{sottoscrittore.nome}}</code>, <code>{{evento.titolo}}</code>, <code>{{evento.data}}</code>, <code>{{evento.luogo}}</code>, <code>{{ordine.codice}}</code>, <code>{{ordine.riepilogo}}</code>, <code>{{ordine.riepilogo_economico}}</code>, <code>{{pagamento.istruzioni}}</code>, <code>{{pagamento.scadenza}}</code> e <code>{{pagamento.causale}}</code>.</p><div class="mi-confirmation-email__preview"><strong data-mi-confirmation-subject></strong><pre data-mi-confirmation-text></pre></div></div></details><div class="mi-wizard-review" data-mi-review></div><?php if ( $is_editing ) : ?><p class="mi-action-progress" role="status" aria-live="polite" hidden>Salvataggio in corso. Al termine sarai riportato alla pagina Gestisci eventi.</p><button class="mi-primary" type="submit">Salva modifiche</button><?php else : ?><p>Nulla sarà pubblicato automaticamente e non partirà alcuna email. Dopo il salvataggio passerai alla schermata “Attiva l’evento”.</p><button class="mi-primary" type="submit">Crea la bozza e vai ad Attiva l’evento</button><?php endif; ?></section>
 		<div class="mi-wizard-actions"><button type="button" class="mi-secondary" data-mi-back disabled>Indietro</button><button type="button" class="mi-primary" data-mi-next>Continua</button></div></form><?php
 		$wizard_markup = ob_get_clean();
@@ -9962,7 +10165,7 @@ final class MI_Spedizione_Email {
 					$economic = $test_only
 						? array( 'mode' => 'DEPOSIT_BALANCE', 'total_cents' => 25000, 'initial_due_cents' => 5000, 'balance_cents' => 20000, 'payment_methods' => array( 'BANK_TRANSFER' ) )
 						: array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $position['effective_total'], 'initial_due_cents' => $initial_due, 'balance_cents' => $balance, 'payment_methods' => json_decode( (string) $registration['payment_methods_json'], true ) ?: array() );
-					$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto' );
+					$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'WAITLIST_CLOSED' => 'Lista d’attesa chiusa' );
 					if ( 'DEPOSIT_REMINDER' === $template_type && ! $test_only ) $economic['initial_due_cents'] = $deposit_missing;
 					$participant_count = (int) $position['individual_people_count'] > 0 ? (int) $position['individual_active_count'] : (int) $registration['total_qty'];
 					// La scadenza della prenotazione è UTC e può differire da quella generale.
@@ -11430,7 +11633,37 @@ final class MI_Modello_Email {
 		return $snapshot;
 	}
 
-	/** Proposta parziale per una coppia. I collegamenti aprono la conferma pubblica. */
+	/** Proposta a una persona di una prenotazione multipla. */
+	public static function crea_offerta_parziale( $event_id, $values, $offer_url, $expires_label, $person_name, $requested_qty ) {
+		$mail = self::crea_istantanea_offerta_lista_attesa( $event_id, $values, $offer_url, $expires_label );
+		$title = sanitize_text_field( $values['{{evento.titolo}}'] ?? get_the_title( $event_id ) );
+		$name = sanitize_text_field( $values['{{sottoscrittore.nome_completo}}'] ?? '' );
+		$person_name = sanitize_text_field( $person_name );
+		$requested_qty = max( 2, absint( $requested_qty ) );
+		$mail['oggetto'] = 'Un posto disponibile per la prenotazione a ' . $title;
+		$mail['preheader'] = 'Puoi accettare per ' . $person_name . ' o rifiutare restando in lista entro ' . $expires_label . '.';
+		$paragraphs = array(
+			"Buongiorno {$name}.",
+			"Per {$title} possiamo offrirti un posto per {$person_name}, nell’ambito della prenotazione di {$requested_qty} persone.",
+			'Puoi accettare il posto per questa persona oppure rifiutare la proposta e restare in lista in attesa di una disponibilità sufficiente per le persone ancora in attesa della prenotazione.',
+			"Se rifiuti o non rispondi entro {$expires_label}, la richiesta non viene cancellata: la proposta passerà, una persona alla volta, agli altri componenti della stessa prenotazione. Dopo averli considerati tutti, i posti liberi potranno essere proposti ad altri in lista d’attesa. Le persone della tua prenotazione ancora in attesa conserveranno la priorità per una disponibilità sufficiente.",
+		);
+		$html = ''; $text = array();
+		foreach ( $paragraphs as $index => $paragraph ) {
+			$html .= '<p>' . esc_html( $paragraph ) . '</p>';
+			$text[] = $paragraph;
+			if ( 1 === $index ) {
+				$html .= '<p>' . self::pulsante_email( 'Esamina la proposta', $offer_url ) . '</p>';
+				$text[] = 'Esamina la proposta: ' . $offer_url;
+			}
+		}
+		$mail['html'] = $html;
+		$mail['testo'] = implode( "\n\n", $text );
+		unset( $mail['inline_action'], $mail['action_url'], $mail['action_label'] );
+		return $mail;
+	}
+
+	/** Proposta parziale legacy per una coppia; i collegamenti restano validi. */
 	public static function crea_offerta_un_posto_per_due( $event_id, $values, $offer_url, $expires_label ) {
 		$mail = self::crea_istantanea_offerta_lista_attesa( $event_id, $values, $offer_url, $expires_label );
 		$title = sanitize_text_field( $values['{{evento.titolo}}'] ?? get_the_title( $event_id ) );
