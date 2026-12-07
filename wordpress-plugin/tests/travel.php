@@ -618,8 +618,8 @@ $original=$wpdb->get_row("SELECT * FROM wp_mi_registrations WHERE event_id=154 A
 check_travel($original&&$original['waitlist_partial_type']==='standard','Pair was not offered the available seat before a new booking');
 $token=bin2hex(random_bytes(32));$wpdb->update('wp_mi_registrations',['waitlist_offer_token_hash'=>hash('sha256',$token)],['id'=>$original['id']]);
 $offer=MI_Registration_Service::waitlist_offer_from_token($original['id'],$token);
-check_travel(!is_wp_error($offer)&&count($offer['eligible_people'])===2,'Missing public choice of participant');
-$chosen=(int)$offer['eligible_people'][1]['id'];
+check_travel(!is_wp_error($offer)&&isset($offer['eligible_person'])&&(int)$offer['eligible_person']['id']===(int)$original['waitlist_partial_participant_id'],'Partial offer did not target the next eligible person');
+$chosen=(int)$offer['eligible_person']['id'];
 $accepted=MI_Registration_Service::respond_waitlist_offer($original['id'],$token,'ACCEPT',false,$chosen);
 check_travel($accepted==='ACCEPTED','Partial acceptance failed');
 $waiting=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$original['id']));
@@ -628,7 +628,7 @@ $acceptedPerson=$wpdb->get_row($wpdb->prepare('SELECT r.status,r.total_qty FROM 
 check_travel($acceptedPerson['status']==='CONFIRMED'&&(int)$acceptedPerson['total_qty']===1,'Wrong person accepted');
 $counts=$wpdb->get_row('SELECT confirmed_count,waitlisted_count FROM wp_mi_event_counters WHERE event_id=154');
 check_travel((int)$counts['confirmed_count']===1&&(int)$counts['waitlisted_count']===1,'Partial acceptance counted twice');
-echo "PASS partial offer chooses second participant and preserves the first participant’s queue priority.\n";
+echo "PASS partial offer targets one participant and preserves the remaining booking’s queue priority.\n";
 
 foreach (['TOGETHER'=>155,'EXPIRE'=>156] as $decision=>$eventId) {
  $eventCopy=array_replace($choiceEvent,['id'=>$eventId]);
