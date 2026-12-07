@@ -135,6 +135,25 @@
   };
   syncTravelType();
   let showingPast = form.dataset.eventsPast === '1';
+  const pastOnlyTypes = new Set(['PRE_DEPARTURE_REMINDER', 'PARTICIPATION_CANCELLATION_REMINDER', 'BALANCE_REMINDER', 'TRAVEL_DRIVER_SUMMARY']);
+  const syncPastTypes = () => {
+    const hasEvent = Boolean(events.value && events.value !== '__mi_toggle_events__');
+    const isPast = showingPast && hasEvent;
+    pastOnlyTypes.forEach((type) => {
+      const option = select.querySelector('option[value="' + type + '"]');
+      if (!option) return;
+      option.hidden = isPast;
+      option.disabled = isPast;
+    });
+    if (isPast && pastOnlyTypes.has(select.value)) {
+      const fallback = select.querySelector('option[value="SIMILAR_EVENTS_INVITE"]');
+      if (fallback && !fallback.disabled) {
+        select.value = fallback.value;
+        select.dispatchEvent(new Event('change'));
+      }
+    }
+  };
+  syncPastTypes();
   const cache = new Map([[showingPast, [...events.options].filter((option) => option.value && option.value !== '__mi_toggle_events__').map((option) => ({id: option.value, title: option.textContent, travel_shared: option.dataset.miTravelShared === '1'}))]]);
   const renderEvents = (items) => {
     events.replaceChildren(new Option('Scegli un evento', ''));
@@ -145,9 +164,11 @@
     });
     events.add(new Option(showingPast ? 'Torna agli eventi attivi' : 'Visualizza eventi passati', '__mi_toggle_events__'));
     syncTravelType();
+    syncPastTypes();
   };
   events.addEventListener('change', async () => {
     syncTravelType();
+    syncPastTypes();
     if (events.value !== '__mi_toggle_events__') return;
     events.value = '';
     const target = !showingPast;

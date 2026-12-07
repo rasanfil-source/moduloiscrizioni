@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.47
+ * Version: 3.28.51
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -11,7 +11,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.47' );
+define( 'MI_VERSION', '3.28.51' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -81,7 +81,9 @@ add_action( 'mi_promote_available_places', static function ( $event_id ) {
 	try {
 		$lease = MI_Event_Deletion::enter( $event_id );
 		if ( is_wp_error( $lease ) ) throw new RuntimeException( $lease->get_error_message() );
-		MI_Registration_Service::promote_available_places( $event_id );
+		$reset_partial_attempts = (bool) get_option( 'mi_promote_reset_partial_attempts_' . $event_id, false );
+		MI_Registration_Service::promote_available_places( $event_id, true, $reset_partial_attempts );
+		if ( $reset_partial_attempts ) delete_option( 'mi_promote_reset_partial_attempts_' . $event_id );
 		delete_option( 'mi_promote_failures_' . $event_id );
 		delete_option( 'mi_promote_last_error_' . $event_id );
 	} catch ( Throwable $error ) {

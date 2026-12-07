@@ -3,7 +3,7 @@
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Activator {
-	const SCHEMA_REVISION = 16;
+	const SCHEMA_REVISION = 17;
 	public static function activate() {
 		self::upgrade_schema( true );
 		self::ensure_schedule();
@@ -173,9 +173,12 @@ final class MI_Activator {
 			payment_deadline_at datetime NULL,
 			waitlist_offer_token_hash char(64) NULL,
 			waitlist_partial_type varchar(80) NULL,
+			waitlist_partial_participant_id bigint(20) unsigned NULL,
+			waitlist_partial_attempts_json longtext NULL,
 			waitlist_together tinyint unsigned NOT NULL DEFAULT 0,
 			waitlist_offered_at datetime NULL,
 			waitlist_offer_expires_at datetime NULL,
+			waitlist_reminder_for_start_at datetime NULL,
 			capacity_released_at datetime NULL,
 			created_at datetime NOT NULL,
 			PRIMARY KEY  (id),
@@ -378,9 +381,11 @@ final class MI_Activator {
 
 		self::backfill_ticket_counters( $ticket_counters, $registrations, $items );
 		// Completa la migrazione degli indici prima di registrare lo schema come aggiornato.
+		$registration_columns = $wpdb->get_col( "SHOW COLUMNS FROM {$registrations}" );
 		$nonce_primary = $wpdb->get_row( "SHOW INDEX FROM {$nonce_table} WHERE Key_name='PRIMARY'", ARRAY_A );
 		$seat_index = $wpdb->get_results( "SHOW INDEX FROM {$registration_events} WHERE Key_name='cancellation_seat'", ARRAY_A );
-		return count( (array) $seat_index ) === 1 && 'source_cancellation_id' === $seat_index[0]['Column_name'] && 0 === (int) $seat_index[0]['Non_unique'] && self::repair_audit_index( $registration_events ) && 'nonce_hash' === ( $nonce_primary['Column_name'] ?? '' );
+		$required_registration_columns = array( 'waitlist_partial_type', 'waitlist_partial_participant_id', 'waitlist_partial_attempts_json', 'waitlist_reminder_for_start_at' );
+		return ! $wpdb->last_error && ! array_diff( $required_registration_columns, (array) $registration_columns ) && count( (array) $seat_index ) === 1 && 'source_cancellation_id' === $seat_index[0]['Column_name'] && 0 === (int) $seat_index[0]['Non_unique'] && self::repair_audit_index( $registration_events ) && 'nonce_hash' === ( $nonce_primary['Column_name'] ?? '' );
 	}
 
 	/** dbDelta non sostituisce un indice omonimo con colonne differenti. */
@@ -405,14 +410,30 @@ final class MI_Activator {
 	private static function backfill_ticket_counters( $ticket_counters, $registrations, $items ) {
 		global $wpdb;
 		$now = current_time( 'mysql', true );
+		$participants = $wpdb->prefix . 'mi_participants';
 		$wpdb->query(
 			$wpdb->prepare(
 				"INSERT INTO {$ticket_counters} (event_id, ticket_type_code, confirmed_count, waitlisted_count, updated_at)
-				 SELECT r.event_id, i.ticket_type_code,
-				 SUM(CASE WHEN r.status IN ('CONFIRMED','PENDING_PAYMENT','WAITLIST_OFFERED','TRAVEL_PENDING') AND r.capacity_released_at IS NULL THEN i.quantity ELSE 0 END),
-				 SUM(CASE WHEN r.status = 'WAITLISTED' AND r.capacity_released_at IS NULL THEN i.quantity ELSE 0 END), %s
-				 FROM {$items} i INNER JOIN {$registrations} r ON r.id = i.registration_id
-				 GROUP BY r.event_id, i.ticket_type_code
+				 SELECT r.event_id, p.ticket_type_code,
+				 SUM(CASE WHEN r.capacity_released_at IS NULL AND (
+					 r.status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING') OR
+					 (r.status = 'WAITLIST_OFFERED' AND (r.waitlist_partial_type IS NULL OR
+					  p.id = COALESCE(r.waitlist_partial_participant_id, (
+						 SELECT MIN(p2.id) FROM {$participants} p2
+						 WHERE p2.registration_id = r.id AND p2.status = 'ACTIVE' AND p2.ticket_type_code = r.waitlist_partial_type
+					  ), 0)))
+				 ) THEN 1 ELSE 0 END),
+				 SUM(CASE WHEN r.capacity_released_at IS NULL AND (
+					 r.status = 'WAITLISTED' OR
+					 (r.status = 'WAITLIST_OFFERED' AND r.waitlist_partial_type IS NOT NULL AND
+					  p.id <> COALESCE(r.waitlist_partial_participant_id, (
+						 SELECT MIN(p2.id) FROM {$participants} p2
+						 WHERE p2.registration_id = r.id AND p2.status = 'ACTIVE' AND p2.ticket_type_code = r.waitlist_partial_type
+					  ), 0))
+				 ) THEN 1 ELSE 0 END), %s
+				 FROM {$participants} p INNER JOIN {$registrations} r ON r.id = p.registration_id
+				 WHERE p.status = 'ACTIVE'
+				 GROUP BY r.event_id, p.ticket_type_code
 				 ON DUPLICATE KEY UPDATE event_id={$ticket_counters}.event_id",
 				$now
 			)

@@ -1,19 +1,17 @@
-# Proposta di un posto per due iscritti
+# Proposta parziale per una prenotazione in lista d’attesa
 
-Testo approvato per il referente della prima prenotazione compatibile in lista d’attesa.
+Testo di riferimento applicato alla proposta di una persona per volta. Il sistema indica il numero complessivo richiesto e procede ai componenti successivi quando la proposta corrente viene rifiutata o scade.
 
-**Oggetto · Si è liberato 1 dei 2 posti richiesti per [titolo evento]**
+**Oggetto · Un posto disponibile per la prenotazione a [titolo evento]**
 
 Ciao [nome],
 
-per **[titolo evento]** si è liberato **1 dei 2 posti** che hai richiesto. È riservato alla tua prenotazione fino alle **[ora] del [data]**.
+al momento possiamo offrire un posto per **[nome della persona]**, nell’ambito della prenotazione di **[T] persone** per **[titolo evento]**. Puoi accettare il posto per questa persona oppure rifiutare la proposta e restare in lista in attesa di una disponibilità sufficiente per le persone ancora in attesa della prenotazione.
 
-Se vuoi accettare il posto, scegli chi parteciperà. L’altra persona resterà in lista d’attesa con la priorità originaria.
+Se rifiuti la proposta o non rispondi entro **[ora] del [data]**, la richiesta non viene cancellata. L’offerta passerà agli altri componenti della stessa prenotazione, uno alla volta. Dopo averli considerati tutti, i posti liberi potranno essere proposti **ad altri in lista d’attesa**. Le persone della tua prenotazione che non hanno ottenuto un posto resteranno in lista per una disponibilità sufficiente.
 
-**[Accetta 1 posto e scegli chi partecipa]**
+**[Accetta il posto per questa persona]**
 
-Se preferite partecipare insieme, premi il pulsante qui sotto. Entrambi resterete in lista con la priorità originaria e il posto disponibile verrà offerto alla richiesta successiva.
+**[Rifiuta e resta in lista]**
 
-**[Attendi 2 posti insieme]**
-
-**Rispondi entro le [ora] del [data].** Se entro la scadenza non scegli nessuna delle due opzioni, la proposta scadrà ed entrambi perderete la posizione in lista d’attesa.
+La scadenza serve a poter proporre per tempo i posti disponibili. Non rispondere entro il termine vale come rifiuto della proposta corrente, non come rinuncia alla lista d’attesa.
