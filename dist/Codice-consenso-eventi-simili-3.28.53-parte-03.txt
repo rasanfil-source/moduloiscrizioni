@@ -7,7 +7,7 @@
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.48
+ * Version: 3.28.53
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.48' );
+define( 'MI_VERSION', '3.28.53' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -86,7 +86,9 @@ add_action( 'mi_promote_available_places', static function ( $event_id ) {
 	try {
 		$lease = MI_Event_Deletion::enter( $event_id );
 		if ( is_wp_error( $lease ) ) throw new RuntimeException( $lease->get_error_message() );
-		MI_Registration_Service::promote_available_places( $event_id );
+		$reset_partial_attempts = (bool) get_option( 'mi_promote_reset_partial_attempts_' . $event_id, false );
+		MI_Registration_Service::promote_available_places( $event_id, true, $reset_partial_attempts );
+		if ( $reset_partial_attempts ) delete_option( 'mi_promote_reset_partial_attempts_' . $event_id );
 		delete_option( 'mi_promote_failures_' . $event_id );
 		delete_option( 'mi_promote_last_error_' . $event_id );
 	} catch ( Throwable $error ) {
@@ -111,7 +113,7 @@ MI_Plugin::instance()->boot();
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Activator {
-	const SCHEMA_REVISION = 16;
+	const SCHEMA_REVISION = 17;
 	public static function activate() {
 		self::upgrade_schema( true );
 		self::ensure_schedule();
@@ -281,9 +283,12 @@ final class MI_Activator {
 			payment_deadline_at datetime NULL,
 			waitlist_offer_token_hash char(64) NULL,
 			waitlist_partial_type varchar(80) NULL,
+			waitlist_partial_participant_id bigint(20) unsigned NULL,
+			waitlist_partial_attempts_json longtext NULL,
 			waitlist_together tinyint unsigned NOT NULL DEFAULT 0,
 			waitlist_offered_at datetime NULL,
 			waitlist_offer_expires_at datetime NULL,
+			waitlist_reminder_for_start_at datetime NULL,
 			capacity_released_at datetime NULL,
 			created_at datetime NOT NULL,
 			PRIMARY KEY  (id),
@@ -486,9 +491,11 @@ final class MI_Activator {
 
 		self::backfill_ticket_counters( $ticket_counters, $registrations, $items );
 		// Completa la migrazione degli indici prima di registrare lo schema come aggiornato.
+		$registration_columns = $wpdb->get_col( "SHOW COLUMNS FROM {$registrations}" );
 		$nonce_primary = $wpdb->get_row( "SHOW INDEX FROM {$nonce_table} WHERE Key_name='PRIMARY'", ARRAY_A );
 		$seat_index = $wpdb->get_results( "SHOW INDEX FROM {$registration_events} WHERE Key_name='cancellation_seat'", ARRAY_A );
-		return count( (array) $seat_index ) === 1 && 'source_cancellation_id' === $seat_index[0]['Column_name'] && 0 === (int) $seat_index[0]['Non_unique'] && self::repair_audit_index( $registration_events ) && 'nonce_hash' === ( $nonce_primary['Column_name'] ?? '' );
+		$required_registration_columns = array( 'waitlist_partial_type', 'waitlist_partial_participant_id', 'waitlist_partial_attempts_json', 'waitlist_reminder_for_start_at' );
+		return ! $wpdb->last_error && ! array_diff( $required_registration_columns, (array) $registration_columns ) && count( (array) $seat_index ) === 1 && 'source_cancellation_id' === $seat_index[0]['Column_name'] && 0 === (int) $seat_index[0]['Non_unique'] && self::repair_audit_index( $registration_events ) && 'nonce_hash' === ( $nonce_primary['Column_name'] ?? '' );
 	}
 
 	/** dbDelta non sostituisce un indice omonimo con colonne differenti. */
@@ -513,14 +520,30 @@ final class MI_Activator {
 	private static function backfill_ticket_counters( $ticket_counters, $registrations, $items ) {
 		global $wpdb;
 		$now = current_time( 'mysql', true );
+		$participants = $wpdb->prefix . 'mi_participants';
 		$wpdb->query(
 			$wpdb->prepare(
 				"INSERT INTO {$ticket_counters} (event_id, ticket_type_code, confirmed_count, waitlisted_count, updated_at)
-				 SELECT r.event_id, i.ticket_type_code,
-				 SUM(CASE WHEN r.status IN ('CONFIRMED','PENDING_PAYMENT','WAITLIST_OFFERED','TRAVEL_PENDING') AND r.capacity_released_at IS NULL THEN i.quantity ELSE 0 END),
-				 SUM(CASE WHEN r.status = 'WAITLISTED' AND r.capacity_released_at IS NULL THEN i.quantity ELSE 0 END), %s
-				 FROM {$items} i INNER JOIN {$registrations} r ON r.id = i.registration_id
-				 GROUP BY r.event_id, i.ticket_type_code
+				 SELECT r.event_id, p.ticket_type_code,
+				 SUM(CASE WHEN r.capacity_released_at IS NULL AND (
+					 r.status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING') OR
+					 (r.status = 'WAITLIST_OFFERED' AND (r.waitlist_partial_type IS NULL OR
+					  p.id = COALESCE(r.waitlist_partial_participant_id, (
+						 SELECT MIN(p2.id) FROM {$participants} p2
+						 WHERE p2.registration_id = r.id AND p2.status = 'ACTIVE' AND p2.ticket_type_code = r.waitlist_partial_type
+					  ), 0)))
+				 ) THEN 1 ELSE 0 END),
+				 SUM(CASE WHEN r.capacity_released_at IS NULL AND (
+					 r.status = 'WAITLISTED' OR
+					 (r.status = 'WAITLIST_OFFERED' AND r.waitlist_partial_type IS NOT NULL AND
+					  p.id <> COALESCE(r.waitlist_partial_participant_id, (
+						 SELECT MIN(p2.id) FROM {$participants} p2
+						 WHERE p2.registration_id = r.id AND p2.status = 'ACTIVE' AND p2.ticket_type_code = r.waitlist_partial_type
+					  ), 0))
+				 ) THEN 1 ELSE 0 END), %s
+				 FROM {$participants} p INNER JOIN {$registrations} r ON r.id = p.registration_id
+				 WHERE p.status = 'ACTIVE'
+				 GROUP BY r.event_id, p.ticket_type_code
 				 ON DUPLICATE KEY UPDATE event_id={$ticket_counters}.event_id",
 				$now
 			)
@@ -637,12 +660,13 @@ final class MI_Event_Post_Type {
 	}
 
 	/** Blocca la scrittura parziale del post prima che save_post validi i metadati. */
-	public static function guard_invalid_event_submission( $data, $postarr, $unsanitized_postarr, $update, $post_before ) {
+	public static function guard_invalid_event_submission( $data, $postarr, $unsanitized_postarr, $update, $post_before = null ) {
 		if ( self::EVENT_TYPE !== ( $data['post_type'] ?? '' ) || ! isset( $_POST['mi_event_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) return $data;
 		$post_id = absint( $postarr['ID'] ?? 0 );
 		if ( ( $post_id && ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) ) || ( ! $post_id && ! current_user_can( 'edit_posts' ) ) ) return $data;
 		$validation = self::validate_event_submission( $post_id );
 		if ( ! is_wp_error( $validation ) ) return $data;
+		if ( $update && ! is_object( $post_before ) && $post_id ) $post_before = get_post( $post_id );
 		self::$invalid_submission_errors[ $post_id ?: 'new' ] = $validation->get_error_message();
 		if ( $update && is_object( $post_before ) ) {
 			$previous = (array) $post_before;

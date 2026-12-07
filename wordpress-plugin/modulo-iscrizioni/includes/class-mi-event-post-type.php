@@ -37,12 +37,13 @@ final class MI_Event_Post_Type {
 	}
 
 	/** Blocca la scrittura parziale del post prima che save_post validi i metadati. */
-	public static function guard_invalid_event_submission( $data, $postarr, $unsanitized_postarr, $update, $post_before ) {
+	public static function guard_invalid_event_submission( $data, $postarr, $unsanitized_postarr, $update, $post_before = null ) {
 		if ( self::EVENT_TYPE !== ( $data['post_type'] ?? '' ) || ! isset( $_POST['mi_event_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) return $data;
 		$post_id = absint( $postarr['ID'] ?? 0 );
 		if ( ( $post_id && ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) ) || ( ! $post_id && ! current_user_can( 'edit_posts' ) ) ) return $data;
 		$validation = self::validate_event_submission( $post_id );
 		if ( ! is_wp_error( $validation ) ) return $data;
+		if ( $update && ! is_object( $post_before ) && $post_id ) $post_before = get_post( $post_id );
 		self::$invalid_submission_errors[ $post_id ?: 'new' ] = $validation->get_error_message();
 		if ( $update && is_object( $post_before ) ) {
 			$previous = (array) $post_before;

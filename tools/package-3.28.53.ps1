@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$releaseVersion = '3.28.48'
+$releaseVersion = '3.28.53'
 $releaseRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $releaseSource = Join-Path $releaseRoot 'wordpress-plugin/modulo-iscrizioni'
 $releaseDist = Join-Path $releaseRoot 'dist'
@@ -164,7 +164,7 @@ Verifica che amministratore e Gestore iscrizioni possano intervenire e che il Ge
 '@
 [IO.File]::WriteAllText($auditPromptTarget, $auditPrompt.Trim() + "`n", [Text.UTF8Encoding]::new($false))
 
-# Conserva gli ultimi cinque rilasci effettivamente distribuiti: 3.28.44, 3.28.45, 3.28.46, 3.28.47 e 3.28.48.
+# Conserva gli ultimi cinque rilasci effettivamente distribuiti: 3.28.49, 3.28.50, 3.28.51, 3.28.52 e 3.28.53.
 # 3.28.37 resta assegnata ma non è stata confezionata; non sostituisce un rilascio distribuito nella finestra.
 $obsoleteFiles = @(
  (Join-Path $releaseDist 'modulo-iscrizioni-3.28.33.zip'),
@@ -277,6 +277,66 @@ $obsoleteFiles += @(
  (Join-Path $releaseRoot 'docs/rilascio-3.28.43.md')
 )
 $obsoleteFiles += @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-3.28.43-parte-{0:D2}.txt" -f $_) })
+$obsoleteFiles += @(
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.44.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.44.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.44-pubblico.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.44-pubblico.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.44-pubblico-codice.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.44.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.44-TXT-8-parti.zip'),
+ (Join-Path $releaseDist 'Prompt-audit-consenso-eventi-simili-3.28.44.txt'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.44.gs'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.44.gs.sha256'),
+ (Join-Path $releaseRoot 'tools/package-3.28.44.ps1'),
+ (Join-Path $releaseRoot 'docs/rilascio-3.28.44.md')
+)
+$obsoleteFiles += @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-3.28.44-parte-{0:D2}.txt" -f $_) })
+$obsoleteFiles += @(
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.45.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.45.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.45-pubblico.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.45-pubblico.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.45-pubblico-codice.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.45.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.45-TXT-8-parti.zip'),
+ (Join-Path $releaseDist 'Prompt-audit-consenso-eventi-simili-3.28.45.txt'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.45.gs'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.45.gs.sha256'),
+ (Join-Path $releaseRoot 'tools/package-3.28.45.ps1'),
+ (Join-Path $releaseRoot 'docs/rilascio-3.28.45.md')
+)
+$obsoleteFiles += @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-3.28.45-parte-{0:D2}.txt" -f $_) })
+$obsoleteFiles += @(
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.46.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.46.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.46-pubblico.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.46-pubblico.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.46-pubblico-codice.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.46.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.46-TXT-8-parti.zip'),
+ (Join-Path $releaseDist 'Prompt-audit-consenso-eventi-simili-3.28.46.txt'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.46.gs'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.46.gs.sha256'),
+ (Join-Path $releaseRoot 'tools/package-3.28.46.ps1'),
+ (Join-Path $releaseRoot 'docs/rilascio-3.28.46.md')
+)
+$obsoleteFiles += @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-3.28.46-parte-{0:D2}.txt" -f $_) })
+$obsoleteFiles += @(
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.47.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.47.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.47-pubblico.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.47-pubblico.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.47-pubblico-codice.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.47.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.47-TXT-8-parti.zip'),
+ (Join-Path $releaseDist 'Prompt-audit-consenso-eventi-simili-3.28.47.txt'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.47.gs'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.47.gs.sha256'),
+ (Join-Path $releaseRoot 'tools/package-3.28.47.ps1'),
+ (Join-Path $releaseRoot 'docs/rilascio-3.28.47.md')
+)
+$obsoleteFiles += @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-3.28.47-parte-{0:D2}.txt" -f $_) })
 foreach ($obsoleteVersion in @('3.28.24', '3.28.25', '3.28.28', '3.28.29')) {
  $obsoleteFiles += @(
   (Join-Path $releaseDist "modulo-iscrizioni-$obsoleteVersion.zip"),
@@ -294,6 +354,21 @@ foreach ($obsoleteVersion in @('3.28.24', '3.28.25', '3.28.28', '3.28.29')) {
  )
  $obsoleteFiles += @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-$obsoleteVersion-parte-{0:D2}.txt" -f $_) })
 }
+$obsoleteFiles += @(
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.48.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.48.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.48-pubblico.zip'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.48-pubblico.zip.sha256'),
+ (Join-Path $releaseDist 'modulo-iscrizioni-3.28.48-pubblico-codice.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.48.txt'),
+ (Join-Path $releaseDist 'Codice-consenso-eventi-simili-3.28.48-TXT-8-parti.zip'),
+ (Join-Path $releaseDist 'Prompt-audit-consenso-eventi-simili-3.28.48.txt'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.48.gs'),
+ (Join-Path $releaseDist 'Codice-Workspace-Progetto-3.28.48.gs.sha256'),
+ (Join-Path $releaseRoot 'tools/package-3.28.48.ps1'),
+ (Join-Path $releaseRoot 'docs/rilascio-3.28.48.md')
+)
+$obsoleteFiles += @(1..8 | ForEach-Object { Join-Path $releaseDist ("Codice-consenso-eventi-simili-3.28.48-parte-{0:D2}.txt" -f $_) })
 foreach ($obsolete in $obsoleteFiles) {
  if (Test-Path -LiteralPath $obsolete -PathType Leaf) {
   $resolved = (Resolve-Path -LiteralPath $obsolete).Path
@@ -303,4 +378,3 @@ foreach ($obsolete in $obsoleteFiles) {
 }
 
 Write-Output "Verificati $($previousArchives.Count) archivi precedenti: tutti invariati."
-
