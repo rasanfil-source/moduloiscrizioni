@@ -2323,7 +2323,7 @@ final class MI_Registration_Service {
 			if ( ! $fits ) {
 				if ( ! $allow_partial || $active_qty < 2 || ! empty( $candidate['waitlist_together'] ) || ! $available_types ) continue;
 				$offerable_types = array_fill_keys( $available_types, true );
-				$people = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $candidate['id'] ), ARRAY_A );
+				$people = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name,ticket_type_code FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $candidate['id'] ), ARRAY_A );
 				if ( $wpdb->last_error ) throw new RuntimeException( 'Persone della prenotazione in attesa non disponibili.' );
 				foreach ( $people as $person ) {
 					if ( isset( $offerable_types[ $person['ticket_type_code'] ] ) && ! in_array( (int) $person['id'], $partial_attempts, true ) ) {

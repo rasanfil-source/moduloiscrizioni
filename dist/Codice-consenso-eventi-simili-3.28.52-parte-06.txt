@@ -760,6 +760,7 @@ final class MI_Portal {
 		$custom_types = self::custom_communication_types();
 		$allowed_templates = array_merge( array( 'PRE_DEPARTURE_REMINDER', 'BALANCE_REMINDER', 'PARTICIPATION_CANCELLATION_REMINDER', 'SIMILAR_EVENTS_INVITE', 'TRAVEL_DRIVER_SUMMARY' ), array_keys( $custom_types ) );
 		if ( ! in_array( $template, $allowed_templates, true ) ) return self::redirect_portal_result( 'Tipo di comunicazione non valido.', true, 'communications' );
+		if ( self::event_in_history( $event_id ) && in_array( $template, array( 'PRE_DEPARTURE_REMINDER', 'PARTICIPATION_CANCELLATION_REMINDER', 'BALANCE_REMINDER', 'TRAVEL_DRIVER_SUMMARY' ), true ) ) return self::redirect_portal_result( 'Per gli eventi passati non sono disponibili i promemoria e i riepiloghi prima dell’evento.', true, 'communications' );
 		$message = mb_substr( sanitize_textarea_field( $input['message'] ?? '' ), 0, 4000 );
 		$message = MI_Modello_Email::uniforma_testo_comunicazione( $message );
 		if ( '' === trim( $message ) && ! in_array( $template, array( 'BALANCE_REMINDER', 'PARTICIPATION_CANCELLATION_REMINDER', 'TRAVEL_DRIVER_SUMMARY' ), true ) ) return self::redirect_portal_result( 'Inserisci il messaggio.', true, 'communications' );
@@ -1604,8 +1605,10 @@ final class MI_Portal {
 			$messages = array(
 				'accepted' => array( 'Posto accettato', 'La prenotazione è stata aggiornata. Riceverai un’email con la conferma e, se previsti, i dati per il pagamento.' ),
 				'together' => array( 'Attesa di due posti confermata', 'Entrambi restate in lista con la priorità originaria. Riceverete una nuova proposta quando saranno disponibili due posti compatibili.' ),
-				'declined' => array( 'Rinuncia registrata', 'I posti sono stati liberati e proposti alla richiesta successiva.' ),
-				'expired'  => array( 'Proposta scaduta', 'Il termine era trascorso e i posti sono stati proposti alla richiesta successiva.' ),
+				'declined' => array( 'Rinuncia registrata', 'La prenotazione è stata rimossa dalla lista d’attesa e il posto è stato liberato.' ),
+				'expired'  => array( 'Proposta scaduta', 'Il termine era trascorso e la prenotazione è stata rimossa dalla lista d’attesa.' ),
+				'partial_declined' => array( 'Proposta rifiutata', 'La prenotazione resta in lista. La proposta passerà al componente successivo della stessa prenotazione; dopo averli considerati tutti, i posti liberi potranno essere proposti ad altri in lista d’attesa.' ),
+				'partial_expired'  => array( 'Proposta scaduta', 'La prenotazione resta in lista. La proposta passerà al componente successivo della stessa prenotazione; dopo averli considerati tutti, i posti liberi potranno essere proposti ad altri in lista d’attesa.' ),
 				'travel_closed' => array( 'Passaggio da concordare', 'Il termine per cercare un passaggio è trascorso. Prima di accettare il posto, contatta la segreteria per concordare il trasferimento. La proposta non è stata modificata.' ),
 				'error'    => array( 'Scelta non registrata', 'Il collegamento non è valido, è scaduto oppure è già stato utilizzato.' ),
 			);
@@ -1614,10 +1617,16 @@ final class MI_Portal {
 		}
 		$token = sanitize_text_field( wp_unslash( $_GET['mi_waitlist_token'] ?? '' ) );
 		$offer = MI_Registration_Service::waitlist_offer_from_token( $registration_id, $token );
-		if ( ! is_wp_error( $offer ) && isset( $offer['eligible_people'] ) ) {
+		if ( ! is_wp_error( $offer ) && ( isset( $offer['eligible_person'] ) || isset( $offer['eligible_people'] ) ) ) {
 			$together = 'together' === sanitize_key( wp_unslash( $_GET['mi_offer_choice'] ?? '' ) );
 			ob_start(); ?>
 			<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login">
+			<?php if ( ! empty( $offer['eligible_person'] ) ) : $person = $offer['eligible_person']; ?>
+			<h1>Posto disponibile per <?php echo esc_html( $person['first_name'] . ' ' . $person['last_name'] ); ?></h1>
+			<p><?php echo esc_html( $offer['event_title'] . ' · Rispondi entro ' . $offer['expires_label'] ); ?></p>
+			<p>La proposta riguarda una persona della prenotazione. Se la rifiuti o non rispondi entro la scadenza, la prenotazione resterà in lista e l’offerta passerà agli altri componenti, uno alla volta. Dopo averli considerati tutti, i posti liberi potranno essere proposti ad altri in lista d’attesa.</p>
+			<form method="post" data-mi-waitlist-decision><input type="hidden" name="mi_portal_action" value="waitlist_offer_decision"><input type="hidden" name="registration_id" value="<?php echo esc_attr( $registration_id ); ?>"><input type="hidden" name="offer_token" value="<?php echo esc_attr( $token ); ?>"><div class="mi-booking-detail__actions"><button class="mi-primary" name="decision" value="ACCEPT">Accetta per questa persona</button><button class="mi-danger" name="decision" value="DECLINE" formnovalidate>Rifiuta e resta in lista</button></div><div role="status" data-mi-waitlist-progress></div></form>
+			<?php else : ?>
 			<h1><?php echo $together ? 'Attendi 2 posti insieme' : 'Scegli chi partecipa'; ?></h1>
 			<p><?php echo esc_html( $offer['event_title'] . ' · Rispondi entro ' . $offer['expires_label'] ); ?></p>
 			<form method="post" data-mi-waitlist-decision>
@@ -1635,7 +1644,9 @@ final class MI_Portal {
 			<p>L’altra persona conserverà la priorità in lista d’attesa.</p>
 			<div class="mi-booking-detail__actions"><button class="mi-primary" name="decision" value="ACCEPT">Conferma il posto per la persona scelta</button><button class="mi-danger" name="decision" value="TOGETHER" formnovalidate>Attendi due posti insieme</button><button class="mi-danger" name="decision" value="DECLINE" formnovalidate>Rinuncia alla proposta</button></div>
 			<?php endif; ?>
-			<div role="status" data-mi-waitlist-progress></div></form></section></main>
+			<div role="status" data-mi-waitlist-progress></div></form>
+			<?php endif; ?>
+			</section></main>
 			<?php return ob_get_clean();
 		}
 		if ( is_wp_error( $offer ) ) return '<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Lista d’attesa</span><h1>Proposta non disponibile</h1><p>' . esc_html( $offer->get_error_message() ) . '</p></section></main>';

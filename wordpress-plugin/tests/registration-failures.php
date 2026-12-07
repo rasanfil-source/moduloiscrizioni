@@ -127,6 +127,7 @@ class FaultDatabase {
   if(str_contains($sql,'GET_LOCK')){$this->lockEvents[]='GET_LOCK';return 1;}
   if(str_contains($sql,'RELEASE_LOCK')){$this->lockEvents[]='RELEASE_LOCK';return 1;}
   if(str_contains($sql,'COUNT(*)')){if($this->failure==='people_count'){$this->last_error='injected';return null;}return 1;}
+  if(str_contains($sql,'waitlist_partial_type IS NOT NULL'))return null;
   return 42;
  }
  function get_col($sql){$this->last_error='';return [];}
