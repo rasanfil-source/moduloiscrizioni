@@ -584,6 +584,8 @@
   [data-mi-portal-scope="reserved"] .mi-management { width:100%; max-width:100%; }
   [data-mi-portal-scope="reserved"] .mi-management .mi-management-actionbar,
   [data-mi-portal-scope="reserved"] .mi-management .mi-participant-filters { align-items:stretch; flex-direction:column; }
+  /* In colonna la dimensione dei filtri segue il contenuto. */
+  [data-mi-portal-scope="reserved"] .mi-management .mi-participant-filters>label { flex:0 1 auto; }
   [data-mi-portal-scope="reserved"] .mi-management .mi-management-actionbar :is(button,a) { max-width:100%; white-space:normal; }
   [data-mi-portal-scope="reserved"] .mi-management .mi-event-toolbar { flex-direction:row; align-items:center; flex-wrap:wrap; }
   [data-mi-portal-scope="reserved"] .mi-management .mi-event-toolbar :is(button,a) { flex:0 0 auto; width:auto; min-height:44px; height:44px; margin:0; }
@@ -667,3 +669,51 @@
   [data-mi-portal-scope="reserved"] .mi-management .mi-management-actionbar .mi-event-toolbar>:is([data-refresh],.mi-sheet-menu) { flex:0 1 auto; width:auto; min-width:0; }
   [data-mi-portal-scope="reserved"] .mi-management .mi-management-actionbar>[data-new-registration] { margin:0; align-self:start; }
 }
+.mi-portal .mi-travel-crews{margin:24px 0;padding:24px;border:1px solid var(--line,#d7dde6);border-radius:14px}
+/* Schede equipaggio: una scheda per conducente, con posti, partenza, passeggeri e contatti. */
+.mi-portal .mi-travel-crews [data-crews-results]{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,21rem),1fr));gap:14px;align-items:start;margin-top:14px}
+.mi-portal .mi-travel-crew{display:flex;flex-direction:column;margin:0;padding:0;overflow:hidden;overflow-wrap:anywhere;background:#fff;border:1px solid var(--line,#d7dde6);border-top:4px solid var(--line,#d7dde6);border-radius:14px;color:var(--ink,#172033)}
+.mi-portal .mi-travel-crew--driver{border-top-color:var(--navy,#17224a)}
+.mi-portal .mi-travel-crew .mi-crew-heading{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 12px;padding:16px 16px 12px}
+.mi-portal .mi-crew-avatar{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#eef1f5;color:var(--muted,#657084);font-weight:600;letter-spacing:.02em}
+.mi-portal .mi-travel-crew--driver .mi-crew-avatar{background:var(--navy,#17224a);color:#fff}
+.mi-portal .mi-crew-who{flex:1 1 10rem;min-width:0}
+.mi-portal .mi-travel-crew h4{margin:0;color:var(--navy,#17224a);font-size:1.05rem;font-weight:600;line-height:1.25}
+.mi-portal .mi-crew-together{margin:2px 0 0;font-size:.875rem;color:var(--muted,#657084)}
+.mi-portal .mi-crew-together strong{font-weight:600;color:var(--ink,#172033)}
+.mi-portal .mi-crew-seats{flex:none;padding:3px 10px;border-radius:999px;background:#eef1f5;color:var(--muted,#657084);font-size:.8125rem;font-weight:600;white-space:nowrap}
+.mi-portal .mi-crew-seats.has-space{background:#dff6e9;color:#126b38}
+.mi-portal .mi-crew-seats.is-full{background:#e8f0fe;color:#164b85}
+.mi-portal .mi-crew-body{display:grid;gap:14px;padding:0 16px 14px}
+.mi-portal .mi-crew-occupancy{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.mi-portal .mi-crew-occupancy strong{font-variant-numeric:tabular-nums}
+.mi-portal .mi-crew-occupancy small{flex-basis:100%;font-size:.8125rem;color:var(--muted,#657084)}
+.mi-portal .mi-travel-crew .mi-crew-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:10px;margin:0;padding:0;border:0}
+.mi-portal .mi-crew-detail{min-width:0;padding:10px 12px;border-radius:10px;background:var(--bg,#f5f7fa)}
+.mi-portal .mi-crew-detail dt{font-size:.75rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#657084)}
+.mi-portal .mi-crew-detail dd{margin:2px 0 0;font-weight:600}
+.mi-portal .mi-crew-detail dd small{display:block;font-size:.875rem;font-weight:400;color:var(--muted,#657084)}
+.mi-portal .mi-crew-price{color:var(--navy,#17224a);font-size:1.25rem;font-variant-numeric:tabular-nums}
+.mi-portal .mi-crew-passengers h5{margin:0 0 6px;font-size:.75rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#657084)}
+.mi-portal .mi-crew-passengers p{margin:0;font-size:.9375rem;color:var(--muted,#657084)}
+.mi-portal .mi-crew-passengers ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.mi-portal .mi-travel-crew .mi-crew-chip{display:inline-flex;align-items:center;gap:6px;margin:0;padding:4px 10px 4px 4px;border-radius:999px;background:#dff6e9;color:#126b38;font-size:.9rem;font-weight:600}
+.mi-portal .mi-travel-crew .mi-crew-chip--wait{background:#fff3cd;color:#765500}
+.mi-portal .mi-crew-chip i{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#fff;font-size:.7rem;font-style:normal}
+.mi-portal .mi-crew-chip small{font-size:.8125rem;font-weight:400;color:inherit}
+.mi-portal .mi-travel-crew .mi-travel-crew-contacts{display:flex;flex-wrap:wrap;gap:8px;margin:auto 0 0;padding:12px 16px 16px;border-top:1px solid var(--line,#d7dde6)}
+.mi-portal .mi-crew-contact{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--line,#d7dde6);border-radius:10px;background:#fff;color:var(--navy,#17224a);font-weight:500;text-decoration:none;min-width:0;overflow-wrap:anywhere}
+.mi-portal a.mi-crew-contact:hover{background:#e8f0fe;border-color:#b7cdf0}
+.mi-portal a.mi-crew-contact:focus-visible{outline:3px solid var(--focus,#244fc2);outline-offset:2px}
+.mi-portal .mi-crew-contact--icon{justify-content:center;min-width:44px;padding:0}
+.mi-portal .mi-crew-contact svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* Prenotazioni che si organizzano diversamente */
+.mi-portal .mi-travel-crew .mi-crew-people{display:flex;flex-wrap:wrap;gap:16px 40px;margin:0;padding:12px 16px}
+.mi-portal .mi-crew-group strong{font-size:.875rem;color:var(--muted,#657084)}
+.mi-portal .mi-crew-group ul{margin:4px 0 0;padding:0;list-style:none}
+.mi-portal .mi-crew-group li{margin:2px 0}
+.mi-portal .mi-travel-crew>h4{padding:16px 16px 0}
+.mi-portal .mi-crew-call{display:inline-flex;gap:8px;max-width:100%}
+@media (max-width:420px){.mi-portal .mi-crew-call,.mi-portal .mi-crew-contact:not(.mi-crew-contact--icon){flex:1 1 100%}.mi-portal .mi-crew-call>.mi-crew-contact:not(.mi-crew-contact--icon){flex:1 1 auto}}
+@media print{.mi-portal .mi-travel-crew{break-inside:avoid}}
+.mi-portal .mi-crew-section{margin:0 0 20px}.mi-portal .mi-crew-section h3{margin:0 0 10px;font-size:1rem}.mi-portal .mi-crew-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:12px}.mi-portal .mi-crew-grid .mi-travel-crew{margin:0}.mi-portal .mi-crew-price{font-size:1rem}.mi-portal .mi-crew-call{flex-wrap:wrap}@media(max-width:420px){.mi-portal .mi-crew-avatar{display:none}}

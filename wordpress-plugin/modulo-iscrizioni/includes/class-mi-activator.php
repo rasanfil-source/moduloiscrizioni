@@ -3,7 +3,7 @@
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Activator {
-	const SCHEMA_REVISION = 10;
+	const SCHEMA_REVISION = 14;
 	public static function activate() {
 		self::upgrade_schema( true );
 		self::ensure_schedule();
@@ -119,6 +119,7 @@ final class MI_Activator {
 
 		if ( class_exists( 'MI_Travel' ) && ! MI_Travel::create_table() ) return false;
 		$charset = $wpdb->get_charset_collate();
+		if ( ! MI_Group_Contacts::install( $charset ) ) return false;
 		$registrations = $wpdb->prefix . 'mi_registrations';
 		$items = $wpdb->prefix . 'mi_registration_items';
 		$participants = $wpdb->prefix . 'mi_participants';
@@ -273,6 +274,8 @@ final class MI_Activator {
 			created_at datetime NOT NULL,
 			PRIMARY KEY  (id),
 			KEY registration_id (registration_id),
+			source_cancellation_id bigint(20) unsigned NULL,
+			UNIQUE KEY cancellation_seat (source_cancellation_id),
 			KEY reg_type (registration_id,event_type),
 			KEY type_actor (event_type,actor_label)
 		) ENGINE=InnoDB {$charset};" );
@@ -375,7 +378,8 @@ final class MI_Activator {
 		self::backfill_ticket_counters( $ticket_counters, $registrations, $items );
 		// Completa la migrazione degli indici prima di registrare lo schema come aggiornato.
 		$nonce_primary = $wpdb->get_row( "SHOW INDEX FROM {$nonce_table} WHERE Key_name='PRIMARY'", ARRAY_A );
-		return self::repair_audit_index( $registration_events ) && 'nonce_hash' === ( $nonce_primary['Column_name'] ?? '' );
+		$seat_index = $wpdb->get_results( "SHOW INDEX FROM {$registration_events} WHERE Key_name='cancellation_seat'", ARRAY_A );
+		return count( (array) $seat_index ) === 1 && 'source_cancellation_id' === $seat_index[0]['Column_name'] && 0 === (int) $seat_index[0]['Non_unique'] && self::repair_audit_index( $registration_events ) && 'nonce_hash' === ( $nonce_primary['Column_name'] ?? '' );
 	}
 
 	/** dbDelta non sostituisce un indice omonimo con colonne differenti. */

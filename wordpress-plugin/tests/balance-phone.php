@@ -17,7 +17,12 @@ if($phone_api){
  phone_reset();$input=json_decode(stream_get_contents(STDIN),true);
  if(is_file($phone_state)){$stored=json_decode(file_get_contents($phone_state),true);foreach($stored['db'] as $k=>$v)$wpdb->$k=$v;$GLOBALS['late_meta']=$stored['meta'];$GLOBALS['phone_transients']=$stored['transients'];}
  try{
-  if($input['action']==='reset'){phone_reset();$GLOBALS['late_meta']['_mi_balance_phone_check']=empty($input['disabled'])?'1':'0';$result=['success'=>true];}
+  if($input['action']==='reset'){phone_reset();if(!empty($input['homonyms'])) {
+    $wpdb->persons[0]['extra_json']=json_encode(['phone'=>'3330001234']);
+    $wpdb->persons[]=array_replace($wpdb->persons[0],['id'=>2,'extra_json'=>json_encode(['phone'=>'3390016789'])]);
+    $wpdb->reg=array_replace($wpdb->reg,['total_qty'=>2,'total_cents'=>110000,'initial_due_cents'=>30000,'balance_cents'=>80000]);
+   }
+   $GLOBALS['late_meta']['_mi_balance_phone_check']=empty($input['disabled'])?'1':'0';$result=['success'=>true];}
   elseif(in_array($input['action'],['lookupByCognome','lookupPersona','verifyPhone'],true))$result=MI_Public_Balance::lookup(42,$input);
   elseif($input['action']==='inspect')$result=['total'=>$wpdb->reg['total_cents'],'writes'=>$wpdb->writes];
   else $result=MI_Public_Balance::save(42,$input,$input['action']==='preview');

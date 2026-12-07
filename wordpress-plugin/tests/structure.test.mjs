@@ -298,8 +298,8 @@ test('la pagina concentrata elimina gli asset Divi senza toccare le altre pagine
 test('il controllo temporale misura la sessione browser e il QR viene caricato solo quando serve', async () => {
   const script = await read('assets/public.js');
   const shortcode = await read('includes/class-mi-shortcode.php');
-  assert.match(script, /const startedAt = Math\.floor\(Date\.now\(\) \/ 1000\)/);
-  assert.match(script, /started_at: startedAt/);
+  assert.match(script, /const startedAt = performance\.now\(\)/);
+  assert.match(script, /elapsed_seconds: Math.floor\(\(performance.now\(\) - startedAt\)/);
   assert.doesNotMatch(script, /started_at: Math\.floor\(Date\.now\(\) \/ 1000\)/);
   assert.match(script, /ensureQrGenerator/);
   assert.match(script, /data-mi-qrcode-generator/);
@@ -505,7 +505,8 @@ test('ogni partecipante dispone di annullamento individuale confermato e auditab
   assert.match(service, /email_da_spedire\( \$secretariat_email_status \)/);
   const emailModel = await read('includes/class-mi-modello-email.php');
   assert.match(emailModel, /function crea_istantanea_annullamento_partecipazione_segreteria/);
-  assert.match(emailModel, /Persona iscritta:/);
+  assert.match(emailModel, /Annullamento iscrizione – /);
+  assert.match(emailModel, /È stata annullata l’iscrizione di <strong>/);
 });
 
 test('le email includono collegamenti personali senza inviare in modalità anteprima', async () => {
@@ -519,7 +520,7 @@ test('le email includono collegamenti personali senza inviare in modalità antep
   assert.match(model, /Annullamento dell’iscrizione di/);
   assert.doesNotMatch(model, />Gestisci le partecipazioni</);
   assert.doesNotMatch(model, /Ogni collegamento riguarda una sola persona/);
-  assert.match(model, /padding:9px 14px/);
+  assert.match(model, /padding:12px 19px/);
   assert.match(model, /evidenzia_titolo_evento\( self::sanitizza_html_email/);
   assert.match(sender, /get_option\( self::OPZIONE_MODALITA, 'ANTEPRIMA' \)/);
   assert.match(sender, /'OPERATIVO' === self::modalita\(\)/);
@@ -762,7 +763,7 @@ test('il guscio email usa il branding dello snapshot e componenti email-safe', a
   assert.match(model, /opacity:0;color:transparent/);
   assert.match(model, /Per assistenza/);
   assert.match(model, /border-radius:12px/);
-  assert.match(model, /font-style:italic/);
+  assert.match(model, /border-top:1px solid #dbe1e7/);
   assert.match(model, /#151b38/);
   assert.match(model, /#337ab7/);
   assert.doesNotMatch(model, /#1a365d|#F97316/i);
@@ -931,7 +932,7 @@ test('il prezzo supporta una quota di partecipazione uguale per tutti', async ()
 	assert.match(eventType, /_mi_fixed_price_cents/);
 	assert.match(service, /'FIXED' === \$event\['pricing_mode'\]/);
 	assert.match(shortcode, /name="buyerEmail" type="email" maxlength="254"/);
-	assert.match(shortcode, /\$waitlist_email_required \? 'required ' : ''/);
+	assert.match(shortcode, /\$buyer_email_required \? 'required ' : ''/);
 	assert.match(shortcode, /autocomplete="email">/);
 	assert.match(shortcode, /<h3 data-mi-participants-heading>Prenotazione<\/h3>/);
 	assert.match(shortcode, /mi-registration__availability[^>]*role="status"><span>/);
@@ -1003,10 +1004,17 @@ test('gli eventi supportano domande personalizzate e richieste particolari', asy
 
 test('consenso futuro e approvazioni tecniche hanno il corretto livello di interfaccia', async () => {
 	const eventType = await read('includes/class-mi-event-post-type.php');
+	const shortcode = await read('includes/class-mi-shortcode.php');
+	const service = await read('includes/class-mi-registration-service.php');
 	const publicScript = await read('assets/public.js');
-	assert.match(eventType, /Vuoi essere avvisato delle future iniziative/);
+	assert.match(eventType, /Chiedi al referente se desidera ricevere informazioni su eventi simili/);
+	assert.match(eventType, /indirizzo email del referente sarà obbligatorio per le nuove iscrizioni/);
+	assert.match(shortcode, /\$buyer_email_required = \$waitlist_email_required \|\| ! empty\( \$event\['marketing_enabled'\] \)/);
+	assert.match(shortcode, /\$buyer_email_required \? 'required ' : ''/);
+	assert.match(service, /mi_marketing_email_required/);
 	assert.doesNotMatch(eventType, /name="mi_high_impact_approved"/);
-	assert.match(await read('includes/class-mi-shortcode.php'), /Vuoi essere avvisato delle future iniziative/);
+	assert.match(shortcode, /Desidero ricevere da .*event\['activity'\].*informazioni su eventi simili via email/);
+	assert.doesNotMatch(shortcode, /name="marketingAccepted" type="checkbox" required/);
 	assert.doesNotMatch(publicScript, /marketingText|Vuoi essere avvisato delle future iniziative/);
 });
 
@@ -1185,7 +1193,7 @@ test('la lista d’attesa propone il posto con accettazione, rinuncia e scadenza
   assert.match(portal, /Accetta il posto/);
   assert.match(portal, /value="DECLINE"/);
   assert.match(email, /Per ora non devi pagare né fare altro/);
-  assert.match(email, /Risposta alla proposta/);
+  assert.match(email, /Rispondi alla proposta/);
 });
 
 test('la replica conserva i dati originali in MySQL', async () => {
@@ -1583,8 +1591,8 @@ test('la scheda rapida apre il wizard completo per modificare lo stesso evento a
   assert.match(portal, /Tutti i dettagli/);
   assert.match(portal, /'mi_portal_edit' => \$event_id/);
   assert.match(portal, /array\( 'draft', 'publish', 'private' \)/);
-  assert.match(portal, /Stai aggiornando lo stesso evento/);
-  assert.match(portal, /Il modulo e il foglio già collegati non saranno duplicati/);
+  assert.match(portal, /\$is_draft \? 'Riprendi la creazione di' : 'Modifica'/);
+  assert.doesNotMatch(portal, /Stai aggiornando lo stesso evento|Il modulo e il foglio già collegati non saranno duplicati/);
   assert.match(portal, /Immagine attuale/);
   assert.match(portal, /if \( \$is_editing \)[\s\S]*?>Salva modifiche</);
   assert.match(portal, /Modifiche salvate\./);
@@ -1956,9 +1964,9 @@ test('la conferma multipersona anticipa il riepilogo e richiude il dettaglio dei
   assert.match(script, /amount\.className = 'mi-registration__booking-amount'/);
   assert.match(script, /amount\.textContent = formatCurrency\(cost\.subtotal\)/);
   assert.match(script, /offeredSeats === 1 \? 'posto' : 'posti'/);
-  assert.match(script, /pluralBooking \? 'Offrite' : 'Offri'/);
+  assert.match(script, /Offre \$\{offeredSeats\}/);
   assert.match(script, /amountCents\(travel\.price\)/);
-  assert.match(script, /riceverete.*da ciascun passeggero che accetterà il passaggio/);
+  assert.match(script, /riceverà.*da ciascun passeggero che accetterà il passaggio/);
   assert.match(script, /compactDescription\(cost\)/);
   assert.match(script, /detailsSummary\.textContent = 'Dettaglio dei costi'/);
   assert.match(script, /line\(parent, 'Totale'/);
@@ -1975,8 +1983,15 @@ test('la conferma multipersona anticipa il riepilogo e richiude il dettaglio dei
 
 test('la scelta senza passaggio descrive l esito delle persone rimaste senza auto', async () => {
   const script = await read('assets/travel.js');
-  assert.match(script, /party\.length > 1 \? 'Annulla la partecipazione delle persone senza passaggio'/);
+  assert.match(script, /party\.length > 1 \? 'Parteciperanno solo le persone che avranno un passaggio'/);
   assert.match(script, /party\.length > 1 \? 'Parteciperanno comunque e si organizzeranno diversamente'/);
+});
+
+test('il conducente registra la partenza anche viaggiando con soli accompagnatori', async () => {
+  const script = await read('assets/travel.js');
+  assert.match(script, /driving && \(offeringSeats \|\| party\.length > 1\)/);
+  assert.match(script, /priceField\.hidden = !offeringSeats/);
+  assert.match(script, /Il conducente e gli accompagnatori viaggeranno insieme/);
 });
 
 test('la scheda iscritto omette i controlli economici della prenotazione', async () => {
@@ -2136,7 +2151,8 @@ test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () =>
   assert.match(script, /const requestedRoomCode=person=>/);
   assert.match(script, /data\.room_types\?\.\[option\.code\]/);
   assert.match(script, /x\.room\|\|requestedRoomCode\(x\)\|\|'—'/);
-  assert.match(script, /const showParticipantStatus=individual&&list\.some\(person=>stateLabel\(person\)!=='Partecipante'\)/);
+  assert.match(script, /badge\.textContent=label/);
+  assert.match(script, /if\(label!=='Partecipante'\)/);
   assert.doesNotMatch(script, /missing\.push\('Camera da assegnare'\)/);
   assert.match(script, /<tr class="mi-participant-row" data-open=/);
   assert.match(script, /tabindex="0" aria-label="Apri la scheda di/);
@@ -2489,7 +2505,7 @@ test('la Segreteria autentica nella propria pagina senza usare wp-login.php', as
   assert.match(portal, /check_admin_referer\( 'mi_accesso_portale', 'mi_portal_nonce' \)/);
   assert.match(portal, /wp_signon\(/);
   assert.match(portal, /user_can\( \$utente, 'mi_portal_access' \)/);
-  assert.match(portal, /set_transient\( \$chiave_limite[\s\S]*15 \* MINUTE_IN_SECONDS/);
+  assert.match(portal, /set_transient\( \$key[\s\S]*15 \* MINUTE_IN_SECONDS/);
   assert.match(portal, /hash_hmac\( 'sha256'/);
   assert.doesNotMatch(portal, /wp_login_form\(/);
   assert.match(css, /\.mi-portal-login__form/);
@@ -2576,7 +2592,7 @@ test('il dettaglio costi di servizi e saldo è una fisarmonica chiusa inizialmen
 test('la configurazione locale dei pagamenti viene validata e importata nel database', async () => {
 	const balance = await read('includes/class-mi-public-balance.php');
 	assert.match(balance, /public-balance-config\.json/);
-	assert.match(balance, /\^IT\[0-9\]\{2\}\[A-Z\]\[0-9\]\{10\}\[A-Z0-9\]\{12\}\$/);
+	assert.match(balance, /MI_IBAN::valid\( \$iban \)/);
 	assert.match(balance, /esc_url_raw[\s\S]*array\( 'https' \)/);
 	assert.match(balance, /update_option\( 'mi_public_balance_payment', \$defaults, false \)/);
 });

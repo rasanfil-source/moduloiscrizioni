@@ -42,6 +42,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Sintassi PHP non valida: $file" }
     }
     $phpTests = @(
+        'payment-settings-audit.php', 'travel-availability-audit.php',
+        'travel-companions.php', 'travel-legacy-companions.php',
+        'travel-notification-links.php',
         'email-model-audit.php', 'email-impersonal.php', 'email-access-audit.php', 'email-jobs-audit.php', 'email-progress-retention.php', 'email-event-retention.php', 'email-recipients-audit.php', 'email-outcomes-audit.php', 'audit-comproved-email.php', 'audit-schema-index.php', 'audit-32755.php', 'payment-people.php',
         'travel.php', 'email-travel.php', 'waitlist-fast.php', 'email-error-length.php', 'email-job-cleanup.php', 'demo-services.php', 'demo-cleanup.php', 'event-output-links.php',
         'audit-275-rooms.php', 'audit-275-email-waitlist.php', 'audit-275-editor.php', 'email-regeneration.php', 'php-event-activity-migration.php',
@@ -56,11 +59,11 @@ try {
         'payment-date-filter.php', 'deposit-consistency.php', 'workspace-command-envelope.php',
         'audit-confirmed-admin.php', 'public-balance-audit-regressions.php', 'admin-economics.php', 'email-group-identity.php',
         'portal-payment-report.php', 'communication-confirmation.php', 'communication-bold.php', 'communication-cancellation-sample.php', 'communication-personalization.php', 'cancellation-demo.php', 'cancellation-diagnostics.php', 'communication-events-loading.php', 'registration-timestamps.php', 'registration-timestamps-management.php', 'registration-timestamps-projection.php', 'portal-pwa.php', 'portal-loading.php', 'email-background.php', 'management-overview.php', 'management-overview-access.php',
-        'public-balance.php', 'public-balance-model.php', 'public-balance-late-bus.php', 'balance-phone.php', 'balance-phone-setting.php', 'management-no-drafts.php', 'event-late-bus-save.php', 'late-bus-projection.php', 'operational-profile.php', 'workspace-deployment-preflight.php',
+        'public-status-phone.php', 'public-balance.php', 'public-balance-model.php', 'public-balance-late-bus.php', 'balance-phone.php', 'balance-phone-setting.php', 'management-no-drafts.php', 'event-late-bus-save.php', 'late-bus-projection.php', 'operational-profile.php', 'workspace-deployment-preflight.php',
         'option-rules.php', 'sheet-open.php', 'event-projection-transfer.php', 'rest-projection.php', 'workspace-schema.php', 'attendance-report.php',
 		'group-attendance.php', 'sheet-organization.php', 'audit-regressions.php', 'audit-dates-access-cache.php',
 		'reopened-payment-deadline.php', 'management-cross-event.php', 'percentage-deposit-unit.php',
-        'event-wizard.php', 'event-transport-save.php', 'management-list.php', 'management-page-sql.php', 'payment-counts.php', 'code-image.php', 'assets.php',
+        'event-wizard.php', 'event-transport-save.php', 'event-quick-update.php', 'management-list.php', 'management-page-sql.php', 'payment-counts.php', 'code-image.php', 'assets.php',
         'registration-failures.php', 'email-transaction-failures.php', 'booking-update-email.php', 'portal-management-http-status.php', 'event-cancellation-retry.php', 'attendance-idempotency.php', 'publication-stored-config.php',
         'audit-registration-regressions.php', 'audit-outbox-recovery.php', 'audit-publication-regressions.php', 'payment-ledger.php'
     )

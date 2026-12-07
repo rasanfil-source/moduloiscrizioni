@@ -14,7 +14,7 @@ foreach (['ONE', 'ALL'] as $scope) foreach (['ACTIVE', 'CANCELLED'] as $firstSta
     $wpdb->persons[] = array_replace($wpdb->persons[0], ['id'=>2, 'first_name'=>'Maria', 'room_code'=>'S2', 'extra_json'=>'{}']);
     $wpdb->persons[0]['status'] = $firstStatus;
     $lookup = MI_Public_Balance::lookup(42, ['action'=>'lookupPersona', 'cognome'=>'decclesia', 'nome'=>'Maria', 'candidate'=>2]);
-    $data = ['persone'=>[['row'=>2, 'token'=>$lookup['persona']['token'], 'version'=>$lookup['persona']['version'], 'services'=>[]]], 'email'=>''];
+    $data = ['persone'=>[['row'=>2, 'editGrant'=>balance_edit_grant(2),'token'=>$lookup['persona']['token'], 'version'=>$lookup['persona']['version'], 'services'=>[]]], 'email'=>''];
     $preview = MI_Public_Balance::save(42, $data, true);
     check_scope($preview['people'][0]['missing'] === ($scope === 'ALL' ? ['Data di arrivo'] : []), 'Required fields shifted after cancellation: ' . $scope . ' ' . $firstStatus);
     check_scope(count($lookup['persona']['services']) === ($scope === 'ALL' || $firstStatus === 'CANCELLED' ? 1 : 0), 'Shared services must remain editable by the first active participant');

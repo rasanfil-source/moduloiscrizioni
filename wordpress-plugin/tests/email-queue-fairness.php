@@ -33,6 +33,10 @@ function add_action(...$args){}
 function wp_unschedule_event(...$args){}
 function wp_schedule_single_event(...$args) { $GLOBALS['scheduled']++; return true; }
 class MI_Event_Deletion {
+ static $eventLocks = [];
+ static $deliveries = [];
+ static function delivery_lock($id){ self::$deliveries[$id]=true; return true; }
+ static function release_delivery($id){ unset(self::$deliveries[$id]); }
     static $read_failure = false;
     static function registration_event($registration) {
         global $wpdb;
@@ -40,23 +44,26 @@ class MI_Event_Deletion {
         return self::$read_failure || $registration === 99 ? 0 : 43;
     }
     static $blocked = true;
-    static function enter($event) { return self::$blocked && $event === 42 ? new WP_Error('mi_event_deleting', 'Synthetic paused deletion') : true; }
-    static function release($event) {}
+    static function enter($event) { self::$eventLocks[$event]=true; return self::$blocked && $event === 42 ? new WP_Error('mi_event_deleting', 'Synthetic paused deletion') : true; }
+    static function release($event) { unset(self::$eventLocks[$event]); }
 }
 class MI_Modello_Email {
     const EMAIL_SEGRETERIA = 'sender@example.invalid';
     const NOME_SEGRETERIA = 'Synthetic sender';
     static function ripara_istantanea_codifica($v) { return $v; }
-    static function componi_html($v, $code) { return $v['html']; }
-    static function componi_testo($v) { return $v['testo']; }
+    static function componi_html($v, $code) { return isset($GLOBALS['auditHtmlRenderer']) ? $GLOBALS['auditHtmlRenderer']($v) : $v['html']; }
+    static function componi_testo($v) { return isset($GLOBALS['auditTextRenderer']) ? $GLOBALS['auditTextRenderer']($v) : $v['testo']; }
+    static function pulsante_email($label, $url) { return '<a href="'.htmlspecialchars($url).'">'.htmlspecialchars($label).'</a>'; }
 }
 class MI_Workspace_Client {
     static $recipients = [];
+    static $messages = [];
     static $calls=0;
     static function request($action, $payload) {
+        if(MI_Event_Deletion::$eventLocks || !MI_Event_Deletion::$deliveries) throw new RuntimeException('Trasporto senza protezione eliminazione o con blocco iscrizione attivo');
         if($action!=='INVIA_EMAIL_LOTTO')throw new Exception('Expected batch transport');
         self::$calls++;$results=[];
-        foreach($payload['messages'] as $p){self::$recipients[]=$p['destinatario'];$results[$p['delivery_key']]=['ok'=>true,'channel'=>'GOOGLE_WORKSPACE'];}
+        foreach($payload['messages'] as $p){self::$recipients[]=$p['destinatario'];self::$messages[]=$p;$results[$p['delivery_key']]=['ok'=>true,'channel'=>'GOOGLE_WORKSPACE'];}
         return ['ok'=>true,'channel'=>'GOOGLE_WORKSPACE','results'=>$results];
     }
 }

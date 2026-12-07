@@ -1,7 +1,9 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-rate-window.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
+require_once __DIR__ . '/class-mi-iban.php';
 
 /** Flusso pubblico per consultare e aggiornare le scelte dei partecipanti. */
 final class MI_Public_Balance {
@@ -22,6 +24,14 @@ final class MI_Public_Balance {
 		if ( self::phone_enabled( $event ) ) return MI_Balance_Phone::grant( $event, $id, MI_Balance_Phone::phone( self::bundle( $event, $id ), $id ) );
 		return hash_hmac( 'sha256', 'balance-person|' . $event . '|' . $id, wp_salt( 'auth' ) );
 	}
+	private static function edit_signature( $event, $id, $expires ) {
+		return hash_hmac( 'sha256', 'balance-edit|' . $event . '|' . $id . '|' . $expires, wp_salt( 'auth' ) );
+	}
+	private static function can_edit_transfer( $event, $id, $grant ) {
+		if ( self::phone_enabled( $event ) ) return true; // Il grant telefonico viene ricontrollato sotto lock.
+		$parts = explode( '.', (string) $grant, 2 );
+		return count( $parts ) === 2 && ctype_digit( $parts[0] ) && (int) $parts[0] >= time() && hash_equals( self::edit_signature( $event, $id, $parts[0] ), $parts[1] );
+	}
 	private static function token_valid( $event, $id, $token ) {
 		if ( self::phone_enabled( $event ) ) return MI_Balance_Phone::allowed( $event, $id, MI_Balance_Phone::phone( self::bundle( $event, $id ), $id ), $token );
 		return hash_equals( self::token( $event, $id ), (string) $token );
@@ -40,7 +50,7 @@ final class MI_Public_Balance {
 			$iban = strtoupper( preg_replace( '/\s+/', '', sanitize_text_field( (string) ( $local['iban'] ?? '' ) ) ) );
 			$holder = sanitize_text_field( (string) ( $local['holder'] ?? '' ) );
 			$card_url = esc_url_raw( (string) ( $local['cardUrl'] ?? '' ), array( 'https' ) );
-			if ( preg_match( '/^IT[0-9]{2}[A-Z][0-9]{10}[A-Z0-9]{12}$/', $iban ) && $holder && $card_url && 'https' === wp_parse_url( $card_url, PHP_URL_SCHEME ) ) {
+			if ( MI_IBAN::valid( $iban ) && $holder && $card_url && 'https' === wp_parse_url( $card_url, PHP_URL_SCHEME ) ) {
 				$defaults = array( 'iban' => $iban, 'holder' => $holder, 'cardUrl' => $card_url );
 				update_option( 'mi_public_balance_payment', $defaults, false );
 			}
@@ -64,8 +74,9 @@ final class MI_Public_Balance {
 			$data = json_decode( $raw, true );
 			if ( ! is_array( $data ) || ! wp_verify_nonce( $data['nonce'] ?? '', 'mi_public_balance_' . $event ) ) throw new InvalidArgumentException( 'La pagina è scaduta. Ricaricala e riprova.' );
 			$key = 'mi_balance_rate_' . hash_hmac( 'sha256', MI_Registration_Service::client_ip(), wp_salt( 'nonce' ) );
+			$key = MI_Rate_Window::key( $key, 5 * MINUTE_IN_SECONDS );
 			$count = (int) get_transient( $key );
-			if ( $count > 120 ) throw new InvalidArgumentException( 'Troppe richieste ravvicinate. Attendi qualche minuto.' );
+			if ( $count >= 120 ) throw new InvalidArgumentException( 'Troppe richieste ravvicinate. Attendi qualche minuto.' );
 			set_transient( $key, $count + 1, 5 * MINUTE_IN_SECONDS );
 			$action = $data['action'] ?? '';
 			if ( '__ping__' === $action ) $result = array( 'success' => true );
@@ -81,11 +92,24 @@ final class MI_Public_Balance {
 		$surname = self::normalize( $data['cognome'] ?? '' );
 		$name = self::normalize( $data['nome'] ?? '' );
 		if ( ! $surname ) throw new InvalidArgumentException( 'Inserisci il cognome.' );
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY p.last_name,p.first_name,p.id", $event ), ARRAY_A ); self::check();
+		$phone_enabled = self::phone_enabled( $event );
+		$contact_columns = $phone_enabled ? ',p.extra_json,r.buyer_phone' : '';
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY p.last_name,p.first_name,p.id", $event ), ARRAY_A ); self::check();
 		$matches = array_values( array_filter( $rows, static function ( $row ) use ( $surname ) { return self::normalize( $row['last_name'] ) === $surname; } ) );
 		if ( in_array( $data['action'] ?? '', array( 'lookupPersona', 'verifyPhone' ), true ) ) $matches = array_values( array_filter( $matches, static function ( $row ) use ( $name, $data ) { return self::normalize( $row['first_name'] ) === $name && ( empty( $data['candidate'] ) || (int) $row['id'] === (int) $data['candidate'] ); } ) );
 		if ( ! $matches ) return array( 'success' => false, 'error' => 'not_found' );
-		if ( count( $matches ) > 1 ) return array( 'success' => false, 'error' => 'duplicate', 'candidates' => array_map( static function ( $row ) use ( $event ) { return array( 'nome' => $row['first_name'], 'cognome' => $row['last_name'], 'row' => (int) $row['id'], 'room' => self::phone_enabled( $event ) ? '' : $row['room_code'] ); }, $matches ) );
+		if ( count( $matches ) > 1 ) {
+			$names = array_count_values( array_map( static function ( $row ) { return self::normalize( $row['first_name'] ); }, $matches ) );
+			$candidates = array();
+			foreach ( $matches as $row ) {
+				$candidate = array( 'nome' => $row['first_name'], 'cognome' => $row['last_name'], 'row' => (int) $row['id'], 'room' => $phone_enabled ? '' : $row['room_code'] );
+				if ( $phone_enabled && $names[self::normalize( $row['first_name'] )] > 1 ) {
+					$candidate['phone_masked'] = MI_Balance_Phone::masked( MI_Balance_Phone::contact_phone( $row['extra_json'] ?? '{}', $row['buyer_phone'] ?? '' ) );
+				}
+				$candidates[] = $candidate;
+			}
+			return array( 'success' => false, 'error' => 'duplicate', 'candidates' => $candidates );
+		}
 		if ( self::phone_enabled( $event ) ) {
 			$id = (int) $matches[0]['id']; $phone = MI_Balance_Phone::phone( self::bundle( $event, $id ), $id );
 			if ( 'verifyPhone' !== ( $data['action'] ?? '' ) ) return array_merge( MI_Balance_Phone::challenge( $event, $id, $phone ), array( 'nome' => $matches[0]['first_name'] ) );
@@ -118,7 +142,11 @@ final class MI_Public_Balance {
 	private static function definitions( $bundle ) {
 		$snapshot = self::decode( $bundle['registration']['snapshot_json'] );
 		$definitions = array_column( (array) get_post_meta( $bundle['registration']['event_id'], '_mi_options', true ), null, 'code' );
-		foreach ( $snapshot['event']['options'] ?? array() as $o ) $definitions[$o['code']] = $o;
+		foreach ( $snapshot['event']['options'] ?? array() as $o ) {
+			$current = $definitions[$o['code']] ?? array();
+			if ( array_key_exists( 'direction', $current ) ) $o['direction'] = $current['direction'];
+			$definitions[$o['code']] = $o;
+		}
 		return $definitions;
 	}
 	private static function person( $event, $id, $bundle = null ) {
@@ -136,6 +164,8 @@ final class MI_Public_Balance {
 		if ( 'DEPOSIT_BALANCE' === $r['economic_mode'] && empty( $b['individual']['deposits_known'] ) ) throw new InvalidArgumentException( 'La caparra deve essere verificata dalla segreteria prima di confermare il riepilogo.' );
 		foreach ( $definitions as $code => $o ) if ( $can_edit && $managed && 'TICKET' === ( $o['scope'] ?? '' ) && MI_Option_Rules::is_bus( $o ) && (int) ( $o['max_quantity'] ?? 1 ) <= 1 && (int) ( $selected[$code]['quantity'] ?? 0 ) <= 1 ) {
 			$direction = preg_match( '/ritorno|fiumicino.{0,5}roma|santiago.{0,5}a coru/i', $o['name'] ) ? 'Al ritorno' : ( preg_match( '/andata|roma.{0,5}fiumicino|porto.{0,5}tui/i', $o['name'] ) ? 'All’andata' : 'Trasferimenti' );
+			if ( 'outbound' === ( $o['direction'] ?? '' ) ) $direction = 'All’andata';
+			elseif ( 'return' === ( $o['direction'] ?? '' ) ) $direction = 'Al ritorno';
 			$editable[] = array( 'code' => $code, 'name' => $o['name'], 'price' => isset( $selected[$code] ) ? (int) $selected[$code]['unit_price_cents'] : (int) $o['price_cents'], 'selected' => ! empty( $selected[$code]['quantity'] ), 'group' => MI_Option_Rules::choice_group( $o ), 'direction' => $direction );
 		}
 		$editable_codes = array_column( $editable, 'code' );
@@ -173,16 +203,28 @@ final class MI_Public_Balance {
 		global $wpdb;
 		$payment = self::payment_config( $event );
 		$money = static function ( $c ) { return number_format( $c / 100, 2, ',', '.' ) . ' €'; };
-		$text = 'Riepilogo — ' . get_the_title( $event ) . "\n\n";
-		foreach ( $receipt['people'] as $p ) { $text .= $p['name'] . "\n"; foreach ( $p['lines'] as $line ) $text .= '• ' . $line['name'] . ': ' . $money( $line['price'] ) . "\n"; }
+
+		$deadlines = array();
+		foreach ( $receipt['people'] as $person ) if ( ! empty( $person['deadline'] ) ) $deadlines[] = $person['deadline'];
+		$text = 'Riepilogo — ' . get_the_title( $event ) . "\n\nTotale da versare: " . $money( $receipt['balance'] );
+		if ( $receipt['balance'] > 0 ) {
+			if ( $deadlines ) $text .= "\nScadenza: " . implode( ' · ', array_unique( $deadlines ) );
+			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $text .= "\n\nPaga con carta: " . $payment['cardUrl'];
+			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $text .= "\n\nIntestatario: " . $payment['holder'] . "\nIBAN: " . $payment['iban'];
+			$text .= "\nCausale: " . $receipt['causale'];
+		}
+		$text .= "\n\nDettaglio della prenotazione\n";
+		foreach ( $receipt['people'] as $person ) {
+			$text .= "\n" . $person['name'];
+			foreach ( $person['lines'] as $line ) $text .= "\n• " . $line['name'] . ': ' . $money( $line['price'] );
+		}
+		$text .= "\n\nQuota complessiva: " . $money( $receipt['total'] );
 		if ( $receipt['deposit'] ) $text .= "\nCaparra versata: " . $money( $receipt['depositPaid'] ) . "\nCaparra da versare: " . $money( $receipt['depositDue'] ) . "\nSaldo da versare: " . $money( $receipt['saldoDue'] );
-		$text .= "\nTotale: " . $money( $receipt['total'] ) . "\nVersato (esclusi rimborsi effettuati): " . $money( $receipt['paid'] ) . "\nSaldo da versare: " . $money( $receipt['balance'] ) . "\nCausale: " . $receipt['causale'];
-		if ( $receipt['balance'] > 0 && in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $text .= "\nIBAN: " . $payment['iban'] . "\nIntestatario: " . $payment['holder'];
-		if ( $receipt['balance'] > 0 && in_array( 'CARD', $payment['methods'], true ) ) $text .= "\nPagamento con carta: " . $payment['cardUrl'];
-		foreach ( $receipt['people'] as $person ) if ( ! empty( $person['missing'] ) ) $text .= "\n\nPrima dell’evento — " . $person['name'] . ': ' . implode( ', ', $person['missing'] ) . '. Le informazioni richieste possono essere comunicate rispondendo a questa email.';
+		$text .= "\nVersato (esclusi rimborsi effettuati): " . $money( $receipt['paid'] ) . "\nRiepilogo del " . current_time( 'd/m/Y H:i' );
+		foreach ( $receipt['people'] as $person ) if ( ! empty( $person['missing'] ) ) $text .= "\n\nInformazioni da completare — " . $person['name'] . ': ' . implode( ', ', $person['missing'] ) . '. È sufficiente rispondere a questa email con le informazioni richieste.';
 		$snapshot = MI_Modello_Email::crea_istantanea( $event, array() );
 		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo del saldo e istruzioni di pagamento — ' . get_the_title( $event ); $snapshot['testo'] = $text;
-		$snapshot['titolo'] = 'Riepilogo della prenotazione'; $snapshot['preheader'] = 'Importi, scadenze e indicazioni aggiornate.'; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
+		$snapshot['titolo'] = 'Riepilogo del saldo'; $snapshot['chiusura_sobria'] = true; if ( 'A presto!' === ( $snapshot['footer'] ?? '' ) ) $snapshot['footer'] = ''; $snapshot['preheader'] = 'Importi, scadenze e indicazioni aggiornate.'; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
 		$snapshot['identita_email']['indirizzo_risposte'] = $payment['contact'];
 		$snapshot['identificativo'] = array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' );
 		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
@@ -191,32 +233,34 @@ final class MI_Public_Balance {
 		return MI_Spedizione_Email::email_da_spedire( $status );
 	}
 	private static function email_body( $event, $receipt, $payment ) {
-		$money = static function ( $c ) { return number_format( $c / 100, 2, ',', '.' ) . ' €'; };
+		$money = static function ( $cents ) { return number_format( $cents / 100, 2, ',', '.' ) . ' €'; };
 		$rows = ''; $missing = ''; $deadlines = array();
 		foreach ( $receipt['people'] as $person ) {
-			$rows .= '<tr><td style="padding:12px;border-bottom:1px solid #eee"><strong>' . esc_html( $person['name'] ) . '</strong>';
-			foreach ( $person['lines'] as $line ) $rows .= '<br><small style="color:#718096">' . esc_html( $line['name'] . ' — ' . $money( $line['price'] ) ) . '</small>';
-			$rows .= '</td></tr>';
+			$rows .= '<p><strong>' . esc_html( $person['name'] ) . '</strong>';
+			foreach ( $person['lines'] as $line ) $rows .= '<br>' . esc_html( $line['name'] . ' — ' . $money( $line['price'] ) );
+			$rows .= '</p>';
 			if ( ! empty( $person['missing'] ) ) $missing .= '<p><strong>' . esc_html( $person['name'] ) . '</strong></p><ul><li>' . implode( '</li><li>', array_map( 'esc_html', $person['missing'] ) ) . '</li></ul>';
 			if ( ! empty( $person['deadline'] ) ) $deadlines[] = $person['deadline'];
 		}
-		$costs = array( 'Totale complessivo' => $receipt['total'] );
-		if ( $receipt['deposit'] ) $costs += array( 'Caparra versata' => $receipt['depositPaid'], 'Caparra da versare' => $receipt['depositDue'], 'Saldo da versare' => $receipt['saldoDue'] );
-		$costs += array( 'Versato (esclusi rimborsi effettuati)' => $receipt['paid'], 'Totale da versare' => $receipt['balance'] );
-		$cost_html = ''; foreach ( $costs as $label => $value ) $cost_html .= '<tr><td style="padding:8px 0;color:#4a5568">' . esc_html( $label ) . '</td><td style="padding:8px 0;text-align:right;font-weight:600">' . esc_html( $money( $value ) ) . '</td></tr>';
-		$html = '<p style="color:#64748B;font-size:13px">Emesso il ' . esc_html( current_time( 'd/m/Y H:i' ) ) . '</p><h2 style="font-size:18px">Partecipanti</h2><table style="width:100%;border-collapse:collapse;margin-bottom:25px">' . $rows . '</table><div style="background:#f7fafc;border-radius:8px;padding:20px;margin-bottom:25px"><table style="width:100%">' . $cost_html . '</table></div>';
-		if ( $deadlines && $receipt['balance'] > 0 ) $html .= '<div style="background:#fef3c7;border-left:4px solid #f59e0b;padding:15px;border-radius:0 8px 8px 0;margin-bottom:25px"><strong>Scadenza indicata:</strong> ' . esc_html( implode( ' · ', array_unique( $deadlines ) ) ) . '</div>';
+		$html = '<h2 style="font-family:Arial,Helvetica,sans-serif;font-size:35px;line-height:1.15;margin:0 0 6px;">' . esc_html( $money( $receipt['balance'] ) ) . '</h2><p style="margin:0 0 20px;">Totale da versare' . ( $deadlines && $receipt['balance'] > 0 ? ' entro il <strong>' . esc_html( implode( ' · ', array_unique( $deadlines ) ) ) . '</strong>' : '' ) . '</p>';
 		if ( $receipt['balance'] > 0 ) {
-			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $html .= '<h2 style="color:#1a365d;font-size:18px">Coordinate per il bonifico</h2><div style="background:#ebf8ff;border-radius:8px;padding:20px"><p><strong>Intestatario:</strong> ' . esc_html( $payment['holder'] ) . '</p><p><strong>IBAN:</strong> <code style="background:#fff;padding:4px 11px;border-radius:4px;font-size:16px;user-select:all">' . esc_html( $payment['iban'] ) . '</code></p></div>';
-			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $html .= '<p><a href="' . esc_url( $payment['cardUrl'], array( 'https' ) ) . '">Paga con carta</a></p>';
-			$html .= '<p><strong>Causale:</strong> ' . esc_html( $receipt['causale'] ) . '</p>';
+			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $html .= '<p><a class="mi-email-button" href="' . esc_url( $payment['cardUrl'], array( 'https' ) ) . '" style="display:inline-block;padding:12px 19px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:22px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;">Paga con carta</a></p>';
+			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $html .= '<h2 style="font-size:18px;margin:24px 0 12px;">Coordinate per il bonifico</h2><p><strong>Intestatario</strong><br>' . esc_html( $payment['holder'] ) . '</p><p><strong>IBAN</strong><br><span style="overflow-wrap:anywhere;word-break:break-all;">' . esc_html( $payment['iban'] ) . '</span></p>';
+			$html .= '<p><strong>Causale</strong><br>' . esc_html( $receipt['causale'] ) . '</p>';
 		}
-		if ( $missing ) $html .= '<div style="background:#f9fafb;border-left:6px solid #f59e0b;border-radius:10px;padding:20px 22px;margin-top:32px"><h3>📍 Prima dell’evento…</h3><p>Per completare al meglio l’organizzazione, ci manca ancora qualche informazione:</p>' . $missing . '<p>È sufficiente rispondere a questa email con le informazioni richieste.<br>Grazie per la collaborazione 💛</p></div>';
+		$costs = array( 'Quota complessiva' => $receipt['total'] );
+		if ( $receipt['deposit'] ) $costs += array( 'Caparra versata' => $receipt['depositPaid'], 'Caparra da versare' => $receipt['depositDue'], 'Saldo da versare' => $receipt['saldoDue'] );
+		$costs['Versato, esclusi i rimborsi'] = $receipt['paid'];
+		$html .= '<h2 style="font-size:18px;margin:26px 0 12px;">Dettaglio della prenotazione</h2>' . $rows . '<table style="width:100%;border-collapse:collapse;">';
+		foreach ( $costs as $label => $value ) $html .= '<tr><td style="padding:9px 0;border-bottom:1px solid #e0e5e9;">' . esc_html( $label ) . '</td><td style="padding:9px 0 9px 10px;border-bottom:1px solid #e0e5e9;text-align:right;white-space:nowrap;font-weight:700;">' . esc_html( $money( $value ) ) . '</td></tr>';
+		$html .= '</table><p style="color:#535d70;margin-top:16px;">Riepilogo del ' . esc_html( current_time( 'd/m/Y H:i' ) ) . '.</p>';
+		if ( $missing ) $html .= '<h2 style="font-size:18px;margin-top:26px;">Informazioni da completare</h2>' . $missing . '<p>È sufficiente rispondere a questa email con le informazioni richieste.</p>';
 		return '<div style="font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:17px;line-height:1.68;">' . $html . '</div>';
 	}
+
 	public static function email_html( $event, $receipt, $payment ) {
 		$snapshot = MI_Modello_Email::crea_istantanea( $event, array() );
-		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo — ' . get_the_title( $event ); $snapshot['titolo'] = 'Riepilogo della prenotazione'; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
+		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo — ' . get_the_title( $event ); $snapshot['titolo'] = 'Riepilogo del saldo'; $snapshot['chiusura_sobria'] = true; if ( 'A presto!' === ( $snapshot['footer'] ?? '' ) ) $snapshot['footer'] = ''; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
 		return MI_Modello_Email::componi_html( $snapshot );
 	}
 	public static function save( $event, $data, $preview = false ) {
@@ -250,6 +294,15 @@ final class MI_Public_Balance {
 				$input = $person['services'] ?? array(); if ( ! is_array( $input ) ) throw new InvalidArgumentException( 'Servizi non validi.' );
 				$allowed = array_column( $view['services'], null, 'code' );
 				foreach ( $input as $code => $quantity ) if ( ! isset( $allowed[$code] ) || ! in_array( $quantity, array( 0, 1 ), true ) ) throw new InvalidArgumentException( 'Servizio non modificabile.' );
+				$changed_selection = false;
+				foreach ( $allowed as $code => $service ) {
+					if ( (bool) $service['selected'] !== ! empty( $input[$code] ) ) $changed_selection = true;
+				}
+				if ( $changed_selection ) {
+					$end = get_post_meta( $event, '_mi_event_ends_at', true ) ?: get_post_meta( $event, '_mi_event_starts_at', true );
+					if ( $end && MI_Travel::local_timestamp( $end ) <= time() ) throw new InvalidArgumentException( 'Il termine per modificare i trasferimenti è trascorso.' );
+				}
+				if ( $changed_selection && ! self::can_edit_transfer( $event, $id, $person['editGrant'] ?? '' ) ) throw new InvalidArgumentException( 'Apri il collegamento personale della prenotazione per modificare i trasferimenti.' );
 				$original = self::decode( array_column( $b['people'], null, 'id' )[$id]['options_json'] );
 				$options = array_values( array_filter( $original, static function ( $o ) use ( $allowed ) { return ! isset( $allowed[$o['code']] ); } ) );
 				$lines = $view['locked']; $sum = $view['fixed']; $groups = array();
@@ -270,7 +323,7 @@ final class MI_Public_Balance {
 				$delta = self::option_total( $options ) - self::option_total( $original );
 				$deltas[$rid] = ( $deltas[$rid] ?? 0 ) + $delta;
 				$person_deltas[$rid][$id] = $delta;
-				$changes[$id] = array( 'before' => $original, 'after' => $options );
+				if ( $changed_selection ) $changes[$id] = array( 'before' => $original, 'after' => $options );
 				$person_row = array_column( $b['people'], null, 'id' )[$id]; $fields = self::decode( $person_row['extra_json'] ); $snapshot = self::decode( $r['snapshot_json'] ); $missing = array();
 				if ( 'ALL' === ( $snapshot['event']['participant_extra_scope'] ?? 'ONE' ) || (int) ( $b['people'][0]['id'] ?? 0 ) === $id ) foreach ( $snapshot['event']['participant_fields'] ?? array() as $field ) {
 					if ( ! empty( $field['required'] ) && '' === trim( (string) ( $fields[$field['key']] ?? '' ) ) ) $missing[] = $field['label'] ?? $field['key'];
@@ -280,6 +333,10 @@ final class MI_Public_Balance {
 			}
 			$projected_by_registration = array(); $registration_updates = array();
 			foreach ( $bundles as $rid => $bundle ) {
+				if ( ! array_intersect( array_column( $bundle['people'], 'id' ), array_keys( $changes ) ) ) {
+					$projected_by_registration[$rid] = array();
+					continue;
+				}
 				$new_total = (int) $bundle['registration']['total_cents'] + (int) ( $deltas[$rid] ?? 0 );
 				if ( $new_total < 0 ) throw new InvalidArgumentException( 'La rettifica presente richiede una verifica della segreteria.' );
 				$projected = MI_Payment_People::projected_deposits( $bundle['registration'], $bundle['individual'], $person_deltas[$rid] ?? array(), $new_total );
@@ -325,6 +382,7 @@ final class MI_Public_Balance {
 			if ( ! hash_equals( $receipt['fingerprint'], (string) ( $data['fingerprint'] ?? '' ) ) ) throw new InvalidArgumentException( 'Il riepilogo è cambiato. Controlla di nuovo gli importi prima di confermare.' );
 			foreach ( $changes as $id => $change ) if ( $change['before'] !== $change['after'] && false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'options_json' => wp_json_encode( $change['after'] ) ), array( 'id' => $id ) ) ) throw new RuntimeException( 'Servizi non salvati.' );
 			foreach ( $bundles as $rid => $b ) {
+				if ( ! array_intersect( array_column( $b['people'], 'id' ), array_keys( $changes ) ) ) continue;
 				$deposits = $projected_by_registration[$rid];
 				$registration_changes = $registration_updates[$rid];
 				if ( false === $wpdb->update( $wpdb->prefix . 'mi_registrations', $registration_changes, array( 'id' => $rid ) ) ) throw new RuntimeException( 'Importi non salvati.' );
@@ -344,7 +402,13 @@ final class MI_Public_Balance {
 		try { self::event( $event ); } catch ( Throwable $error ) { wp_die( esc_html( $error->getMessage() ) ); }
 		nocache_headers();
 		$prefill = is_array( $prefill ) ? array( 'row' => absint( $prefill['row'] ?? 0 ), 'nome' => sanitize_text_field( (string) ( $prefill['nome'] ?? '' ) ), 'cognome' => sanitize_text_field( (string) ( $prefill['cognome'] ?? '' ) ), 'people' => array_map( static function ( $person ) { return array( 'row' => absint( $person['row'] ?? 0 ), 'nome' => sanitize_text_field( (string) ( $person['nome'] ?? '' ) ), 'cognome' => sanitize_text_field( (string) ( $person['cognome'] ?? '' ) ) ); }, is_array( $prefill['people'] ?? null ) ? $prefill['people'] : array() ) ) : array();
-		$config = array_merge( self::payment_config( $event ), array( 'eventTitle' => get_the_title( $event ), 'endpoint' => add_query_arg( 'mi_public_balance', $event, home_url( '/' ) ), 'nonce' => wp_create_nonce( 'mi_public_balance_' . $event ), 'prefill' => $prefill ) );
+		$edit_grants = array();
+		$expires = time() + 1800;
+		foreach ( $prefill['people'] as $person ) {
+			$id = $person['row'];
+			$edit_grants[$id] = $expires . '.' . self::edit_signature( $event, $id, $expires );
+		}
+		$config = array_merge( self::payment_config( $event ), array( 'eventTitle' => get_the_title( $event ), 'endpoint' => add_query_arg( 'mi_public_balance', $event, home_url( '/' ) ), 'nonce' => wp_create_nonce( 'mi_public_balance_' . $event ), 'prefill' => $prefill, 'editGrants' => $edit_grants, 'phoneRequired' => self::phone_enabled( $event ) ) );
 		$asset = MI_PLUGIN_URL . 'assets/';
 		header( 'Content-Type: text/html; charset=UTF-8' );
 		echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>Servizi e saldo — ' . esc_html( get_the_title( $event ) ) . '</title><link rel="stylesheet" href="' . esc_url( MI_Assets::filter_url( $asset . 'public-balance.css?ver=' . MI_VERSION ) ) . '"></head><body>';

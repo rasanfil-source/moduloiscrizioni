@@ -42,6 +42,8 @@ function wp_remote_retrieve_response_code($r) { return $r['status']; }
 function wp_remote_retrieve_body($r) { return ''; }
 class MI_Access { static function is_suspended(...$args){return false;} static function can_access_event(...$args){return true;} }
 class MI_Event_Deletion {
+ static function delivery_lock($id){return true;}
+ static function release_delivery($id){}
     static function release($id){$GLOBALS['released'][]=$id;}
     static function registration_event($id) { return $id; }
     static function enter($id) { $GLOBALS['expiry_attempts'][]=$id; return new WP_Error('audit_stop_before_write'); }

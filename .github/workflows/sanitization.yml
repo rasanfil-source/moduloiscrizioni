@@ -31,8 +31,20 @@ jobs:
           node tools/asset-build/verify.cjs
       - name: Verify public balance workflow and actual payments
         run: |
+          php wordpress-plugin/tests/payment-settings-audit.php
+          php wordpress-plugin/tests/travel-availability-audit.php
+          php wordpress-plugin/tests/portal-payment-report.php
+          php wordpress-plugin/tests/event-duplication-cancellation.php
           php wordpress-plugin/tests/travel.php
           php wordpress-plugin/tests/email-travel.php
+          php wordpress-plugin/tests/travel-driver-summary.php
+          php wordpress-plugin/tests/travel-driver-preview.php
+          php wordpress-plugin/tests/travel-driver-communication.php
+          php wordpress-plugin/tests/travel-driver-dispatch.php
+          php wordpress-plugin/tests/travel-driver-current-dispatch.php
+          php wordpress-plugin/tests/travel-family-queue.php
+          php wordpress-plugin/tests/email-approved-style.php
+          php wordpress-plugin/tests/email-settings-transition.php
           php wordpress-plugin/tests/waitlist-fast.php
           php wordpress-plugin/tests/email-error-length.php
           php wordpress-plugin/tests/email-job-cleanup.php
@@ -65,6 +77,7 @@ jobs:
           php wordpress-plugin/tests/audit-regressions.php
           php wordpress-plugin/tests/audit-dates-access-cache.php
           php wordpress-plugin/tests/event-wizard.php
+          php wordpress-plugin/tests/place-links.php
           php wordpress-plugin/tests/event-transport-save.php
           php wordpress-plugin/tests/management-list.php
           php wordpress-plugin/tests/management-page-sql.php
@@ -123,6 +136,17 @@ jobs:
           php wordpress-plugin/tests/audit-schema-index-innodb.php
           php wordpress-plugin/tests/event-deletion-innodb.php
           php wordpress-plugin/tests/travel-token-innodb.php
+      - name: Verify carpool decisions and driver preview
+        env:
+          MI_TRAVEL_TEST_PORT: 33317
+          MI_TRAVEL_TEST_PASSWORD: local-ledger-test-only
+        run: |
+          php wordpress-plugin/tests/travel.php
+          php wordpress-plugin/tests/travel-page-preview.php > /dev/null
+          php wordpress-plugin/tests/travel-notification-links.php
+          for sample in required optional pause loss-assigned loss-offered; do
+            MI_TRAVEL_PREVIEW_CASE="$sample" php wordpress-plugin/tests/travel-page-preview.php > /dev/null
+          done
 
   sanitization:
     runs-on: ubuntu-latest

@@ -5,13 +5,17 @@ defined( 'ABSPATH' ) || exit;
 final class MI_Balance_Phone {
 	public static function phone( $bundle, $id ) {
 		foreach ( $bundle['people'] as $person ) if ( (int) $person['id'] === (int) $id ) {
-			$fields = json_decode( $person['extra_json'] ?? '{}', true ) ?: array();
-			foreach ( array( 'participant_phone', 'phone', 'mobile' ) as $key ) {
-				$phone = preg_replace( '/\D/', '', (string) ( $fields[$key] ?? '' ) );
-				if ( strlen( $phone ) >= 7 ) return $phone;
-			}
+			return self::contact_phone( $person['extra_json'] ?? '{}', $bundle['registration']['buyer_phone'] ?? '' );
 		}
-		$phone = preg_replace( '/\D/', '', (string) ( $bundle['registration']['buyer_phone'] ?? '' ) );
+		return self::contact_phone( '{}', $bundle['registration']['buyer_phone'] ?? '' );
+	}
+	public static function contact_phone( $extra_json, $buyer_phone ) {
+		$fields = json_decode( $extra_json, true ) ?: array();
+		foreach ( array( 'participant_phone', 'phone', 'mobile' ) as $key ) {
+			$phone = preg_replace( '/\D/', '', (string) ( $fields[$key] ?? '' ) );
+			if ( strlen( $phone ) >= 7 ) return $phone;
+		}
+		$phone = preg_replace( '/\D/', '', (string) $buyer_phone );
 		return strlen( $phone ) >= 7 ? $phone : '';
 	}
 	private static function signature( $event, $id, $phone, $purpose ) { return hash_hmac( 'sha256', 'balance-phone|' . $purpose . '|' . $event . '|' . $id . '|' . $phone, wp_salt( 'auth' ) ); }
@@ -24,9 +28,10 @@ final class MI_Balance_Phone {
 		$parts = explode( '.', (string) $grant );
 		return $phone && 2 === count( $parts ) && ctype_digit( $parts[0] ) && (int) $parts[0] >= time() && (int) $parts[0] <= time() + 1800 && hash_equals( self::signature( $event, $id, $phone, 'access:' . $parts[0] ), $parts[1] );
 	}
+	public static function masked( $phone ) { return $phone ? '+' . substr( $phone, 0, -4 ) . ' ••••' : ''; }
 	public static function challenge( $event, $id, $phone ) {
 		if ( ! $phone ) return array( 'success' => false, 'error' => 'Non è presente un numero valido. Contatta la segreteria per aggiornare il recapito.' );
-		return array( 'success' => false, 'error' => 'phone_required', 'row' => $id, 'phone_masked' => '+' . substr( $phone, 0, -4 ) . ' ••••', 'challenge' => self::signature( $event, $id, $phone, 'challenge' ) );
+		return array( 'success' => false, 'error' => 'phone_required', 'row' => $id, 'phone_masked' => self::masked( $phone ), 'challenge' => self::signature( $event, $id, $phone, 'challenge' ) );
 	}
 	public static function verify( $event, $id, $phone, $data ) {
 		global $wpdb;

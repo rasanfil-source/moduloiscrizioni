@@ -60,5 +60,22 @@ foreach (['BALANCE_REMINDER','DEPOSIT_REMINDER'] as $template) {
 $wpdb = new AuditReminderDatabase();
 $recipients=array_map(static fn($id)=>['order_code'=>'AUDIT'.$id], range(1,5));
 $result = MI_Spedizione_Email::accoda_comunicazione_operativa(['event_id'=>42,'communication_id'=>'audit-predeparture','template_type'=>'PRE_DEPARTURE_REMINDER','message'=>'Informazioni per la partenza','recipients'=>$recipients]);
-expect(!is_wp_error($result) && str_contains($wpdb->last_select, "'TRAVEL_PENDING'"), 'avviso prima della partenza deve includere chi attende un passaggio');
+expect(!is_wp_error($result) && !str_contains($wpdb->last_select, "'TRAVEL_PENDING'"), 'avviso prima della partenza non deve raggiungere chi attende ancora un passaggio');
+class RefreshReminderDatabase extends AuditReminderDatabase {
+    public $stored;
+    function get_row($sql,$format) {
+        return $this->get_results('payment_deadline_at')[0]+['event_id'=>42,'capacity_released_at'=>null];
+    }
+    function update($table,$values,$where) {
+        if ($where!==['id'=>71,'status'=>'TEST_SENDING']) return 0;
+        $this->stored=$values['payload_json'];
+        return 1;
+    }
+}
+$wpdb=new RefreshReminderDatabase();
+$row=['id'=>71,'registration_id'=>1,'template_type'=>'BALANCE_REMINDER','status'=>'TEST_PENDING','payload_json'=>json_encode(['reminder_message'=>'Promemoria','email_preview'=>[]])];
+$refresh=new ReflectionMethod(MI_Spedizione_Email::class,'refresh_payment_reminder');
+expect($refresh->invokeArgs(null,[&$row]) && $wpdb->stored===$row['payload_json'],'Il database deve conservare il promemoria di prova ricalcolato');
+$portalSource=file_get_contents($tests . '/../modulo-iscrizioni/includes/class-mi-portal.php');
+expect(str_contains($portalSource,"array( 'BALANCE_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' )") && str_contains($portalSource,"status IN ('CONFIRMED','PENDING_PAYMENT')"), 'anteprima portale non deve includere chi attende ancora un passaggio');
 echo "PASS: operational email uses each booking deadline, UTC conversion in summer/winter and explicit missing/invalid fallback.\n";

@@ -30,7 +30,16 @@ expect( strpos( MI_Modello_Email::componi_html( $real ), 'Annullamento dell’is
 $other = MI_Modello_Email::crea_istantanea_operativa( 42, array(), 'PRE_DEPARTURE_REMINDER', 'Avviso', '', array(), false, true );
 expect( empty( $other['cancellation_demo'] ) && ! $other['gestione_partecipanti'], 'Pulsante aggiunto a un altro tipo di messaggio' );
 $other['gestione_partecipanti'] = $real['gestione_partecipanti'];
-$other_html = MI_Modello_Email::componi_html( $other );
-expect( strpos( $other_html, 'Pagina dell’evento' ) < strpos( $other_html, 'Annullamento dell’iscrizione di Persona Uno' ), 'Ordine modificato negli altri tipi di email' );
+foreach ( array( 'componi_html' => 'Pagina dell’evento', 'componi_testo' => 'Pagina evento:' ) as $render => $event_label ) {
+	foreach ( array( $other, $real ) as $index => $message ) {
+		$body = MI_Modello_Email::$render( $message );
+		$event_pos = strpos( $body, $event_label );
+		foreach ( $real_links as $person ) {
+			$cancel_pos = strpos( $body, 'Annullamento dell’iscrizione di ' . $person['name'] );
+			expect( false !== $event_pos && false !== $cancel_pos, 'Collegamento mancante in ' . $render );
+			expect( $index === 0 ? $event_pos < $cancel_pos : $cancel_pos < $event_pos, 'Ordine dei collegamenti errato in ' . $render );
+		}
+	}
+}
 if ( in_array( '--render', $argv, true ) ) file_put_contents( dirname( __DIR__, 2 ) . '/output/cancellazione-prova-3.27.33/email.html', $html );
 echo "PASS: email di prova con link dimostrativo HTML/testo, campione anonimo, nessun token reale, invii operativi e altri tipi invariati.\n";

@@ -12,7 +12,7 @@
     if (!form) return;
     // Misura il tempo dalla reale inizializzazione nel browser. Il timestamp
     // inserito nell'HTML può diventare vecchio se una cache serve la pagina.
-    const startedAt = Math.floor(Date.now() / 1000);
+    const startedAt = performance.now();
 
     const participantsRoot = root.querySelector('[data-mi-participants]');
     const errorBox = root.querySelector('[data-mi-error]');
@@ -41,8 +41,7 @@
 	const waitlistChoice = document.createElement('input');waitlistChoice.type = 'checkbox';waitlistChoice.dataset.miWaitlistChoice = '';
 	const waitlistText = document.createElement('span');
 	waitlistLabel.append(waitlistChoice,waitlistText);
-	const capacityHelp = document.createElement('small');capacityHelp.textContent = 'La disponibilità viene verificata di nuovo all’invio. Nessun posto è riservato durante la compilazione.';
-	capacityNotice.append(capacityMessage,capacityDetails,reduceSelection,waitlistLabel,capacityHelp);steps[0].append(capacityNotice);
+	capacityNotice.append(capacityMessage,capacityDetails,reduceSelection,waitlistLabel);steps[0].append(capacityNotice);
 	let capacitySelectionKey = '';
 	const selectionCapacity = () => core.selectionCapacity(config.event,ticketSelection());
 	const isWaitlistSelection = () => { const capacity = selectionCapacity();return Boolean(capacity && !capacity.fits); };
@@ -58,7 +57,7 @@
 	  if (waitlistChoice.disabled) waitlistChoice.checked = false;
 	  if (needsChoice) {
 	    capacityMessage.textContent = `Hai richiesto ${capacity.quantity} ${capacity.quantity === 1 ? 'posto' : 'posti'}. Per questa selezione ${capacity.available === 1 ? 'è disponibile solo 1 posto' : 'sono disponibili '+capacity.available+' posti'}.`;
-	    capacityDetails.textContent = capacity.canWait ? 'Puoi ridurre il numero degli iscritti oppure inserire tutta la prenotazione in lista d’attesa. Riceverai per email le proposte di posto. Per confermare la partecipazione dovrai accettare la proposta entro la scadenza indicata.' : config.event.waitlist_enabled ? `La lista d’attesa non può accogliere tutta la richiesta: restano ${capacity.waitlistRemaining} posti in attesa. Riduci il numero degli iscritti.` : 'La lista d’attesa non è attiva. Riduci il numero degli iscritti ai posti disponibili.';
+	    capacityDetails.textContent = capacity.canWait ? 'Per confermare la partecipazione dovrai accettare la proposta entro la scadenza indicata.' : config.event.waitlist_enabled ? `La lista d’attesa non può accogliere tutta la richiesta: restano ${capacity.waitlistRemaining} posti in attesa. Riduci il numero degli iscritti.` : 'La lista d’attesa non è attiva. Riduci il numero degli iscritti ai posti disponibili.';
 	    for (const type of capacity.types.filter(type => type.available < type.requested)) {
 	      const name = (config.event.ticket_types || []).find(ticket => ticket.code === type.code)?.name || type.code;
 	      capacityDetails.textContent += ` ${name}: ${type.available} posti disponibili.`;
@@ -81,10 +80,14 @@
 	waitlistChoice.addEventListener('change', () => { if (waitlistChoice.dataset.miErrorShown === '1') updateFieldError(waitlistChoice); });
 	function updateContactEmailRequirement() {
 	  if (!buyerEmail) return;
-	  buyerEmail.required = isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
+	  const required=Boolean(config.event.marketing_enabled) || isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
 	    const travel = travelForRow(row);return travel?.mode === 'NEED' || (travel?.mode === 'DRIVER' && Number(travel.seats) > 0);
 	  });
+	  buyerEmail.required=required;
+	  const missingEmailMessage=config.event.marketing_enabled?'Per questo evento è necessario indicare l’email del referente; la scelta di ricevere informazioni future resta facoltativa.':'Serve un indirizzo email per ricevere le comunicazioni relative alla lista d’attesa o ai passaggi auto.';
+	  buyerEmail.setCustomValidity(required&&!buyerEmail.value.trim()?missingEmailMessage:'');
 	}
+	buyerEmail?.addEventListener('input',updateContactEmailRequirement);
 	if (config.event.special_requests_enabled) {
 	  const specialRequestsLabel = document.createElement('label');
 	  specialRequestsLabel.className = 'mi-registration__special-requests';
@@ -377,7 +380,12 @@
       }
       summary.replaceChildren();
       if (isWaitlistSelection()) {
-        const notice = document.createElement('p');notice.className = 'mi-registration__waitlist-summary';notice.textContent = 'Stai inviando una richiesta di lista d’attesa per tutti gli iscritti. Nessun posto è ancora confermato.';summary.append(notice);
+        const notice = document.createElement('p');
+        notice.className = 'mi-registration__waitlist-summary';
+        notice.textContent = selectionCapacity().quantity === 1
+          ? 'Stai inviando una richiesta di iscrizione alla lista d’attesa. Il tuo posto non è ancora confermato.'
+          : 'Stai inviando una richiesta di lista d’attesa per tutti gli iscritti. Nessun posto è ancora confermato.';
+        summary.append(notice);
       }
       const line = (parent, title, value, emphasizeValue = false) => {
         const row = document.createElement('p');
@@ -402,14 +410,13 @@
         if (travel?.mode) {
           const detail = document.createElement('p');
           const offeredSeats = Number(travel.seats) || 0;
-          const pluralBooking = totalQuantity() > 1;
           const assignedRides = Array.isArray(travel.assignments) ? travel.assignments.reduce((sum, ride) => sum + (Number(ride.seats) || 0), 0) : (travel.driver_id ? 1 : 0);
           const assignedPeople = Math.min(totalQuantity(), assignedRides);
           const allHaveRide = assignedPeople >= totalQuantity();
-          const needSummary = allHaveRide ? 'Passaggio selezionato per ' + assignedPeople + (assignedPeople === 1 ? ' persona' : ' persone') : (assignedPeople > 0 ? 'Passaggio selezionato per ' + assignedPeople + ' su ' + totalQuantity() + ' persone; gli altri posti sono in attesa' : 'Richiesta di passaggio in attesa');
-          const offeredSeatsText = offeredSeats > 0 ? ` · ${pluralBooking ? 'Offrite' : 'Offri'} ${offeredSeats} ${offeredSeats === 1 ? 'posto' : 'posti'} auto` : '';
+          const needSummary = isWaitlistSelection() ? 'Richiesta di passaggio da valutare dopo l’ammissione all’evento; nessun posto auto riservato' : allHaveRide ? 'Passaggio selezionato per ' + assignedPeople + (assignedPeople === 1 ? ' persona' : ' persone') : (assignedPeople > 0 ? 'Passaggio selezionato per ' + assignedPeople + ' su ' + totalQuantity() + ' persone; gli altri posti sono in attesa' : 'Richiesta di passaggio in attesa');
+          const offeredSeatsText = offeredSeats > 0 ? ` · Offre ${offeredSeats} ${offeredSeats === 1 ? 'posto' : 'posti'} auto` : '';
           const contributionCents = amountCents(travel.price);
-          const contributionText = offeredSeats > 0 && contributionCents > 0 ? ` (${pluralBooking ? 'riceverete' : 'riceverai'} ${formatCurrency(contributionCents)} da ciascun passeggero che accetterà il passaggio)` : '';
+          const contributionText = offeredSeats > 0 && contributionCents > 0 ? ` (riceverà ${formatCurrency(contributionCents)} da ciascun passeggero che accetterà il passaggio)` : '';
           const names = {
             OWN: 'Viaggio organizzato autonomamente',
             DRIVER: `Viaggio in auto${offeredSeatsText}${contributionText}`,
@@ -532,7 +539,7 @@
         });
         const totals = document.createElement('div');
         totals.className = 'mi-registration__booking-totals';
-        if (!singleQuotaOnly) renderTotals(totals);
+        renderTotals(totals);
         overview.append(title, bookingName, list, totals);
         summary.append(overview);
         if (!singleQuotaOnly) {
@@ -552,8 +559,8 @@
         if (!samePerson || singleQuotaOnly) line(summary, 'Iscrizione a nome di', buyerName);
         if (!singleQuotaOnly) {
           participantCosts.forEach((cost) => renderParticipantDetail(summary, cost));
-          renderTotals(summary, true);
         } else if (!samePerson) participantCosts.forEach(({ participant }) => line(summary, 'Partecipante', `${participant.firstName} ${participant.lastName}`));
+        renderTotals(summary, true);
       }
     }
 
@@ -723,12 +730,13 @@
       });
       if (config.event.travel?.enabled) {
         const party = [...participantsRoot.querySelectorAll('.mi-registration__participant')].map((row,index) => ({key:row.dataset.miTicketType+':'+row.dataset.miTicketIndex,label:([row.querySelector('[data-mi-first-name]').value,row.querySelector('[data-mi-last-name]').value].filter(Boolean).join(' ') || 'Partecipante '+(index+1))}));
-        participantsRoot.append(globalThis.MITravel.render(config, bookingTravel, 'booking', party));
+        participantsRoot.append(globalThis.MITravel.render({...config,travelEventWaitlist:isWaitlistSelection()}, bookingTravel, 'booking', party));
       }
 	  prefillFirstBookingFromContact();
       prepareFieldNavigation();
       renderEconomicSummary();
       updateStickySummary();
+	  updateContactEmailRequirement();
     }
 
     function participantField(labelText, autocomplete, key, value, index) {
@@ -1063,7 +1071,7 @@
       submitButton.textContent = 'Invio in corso…';
       const formData = new FormData(form);
       const payload = {
-        started_at: startedAt,
+        elapsed_seconds: Math.floor((performance.now() - startedAt) / 1000),
         website: formData.get('website') || '',
         privacy_accepted: formData.get('privacyAccepted') === 'on',
 		waitlist_accepted: waitlistChoice.checked && !waitlistChoice.disabled,
@@ -1093,6 +1101,10 @@
         });
         const result = await response.json();
         if (!response.ok) {
+          if (result.code === 'mi_registration_conflict' && config.event.travel?.enabled) {
+            showStep(2, false);
+            participantsRoot.querySelector('[data-mi-travel]')?.dispatchEvent(new Event('mi-refresh-rides'));
+          }
           if (['mi_waitlist_confirmation_required','mi_waitlist_full','mi_sold_out'].includes(result.code) && result.data?.availability) {
             config.event.availability = result.data.availability;
             config.event.waitlist_enabled = Boolean(result.data.waitlist_enabled);
@@ -1101,6 +1113,7 @@
           throw new Error(result.message || 'Invio non riuscito.');
         }
         form.hidden = true;
+        root.querySelector('[data-mi-waitlist-closing]')?.remove();
         successBox.hidden = false;
 		const confirmationEmail = String(formData.get('buyerEmail') || '').trim();
 		const confirmationName = [formData.get('buyerFirstName'), formData.get('buyerLastName')]
@@ -1108,7 +1121,7 @@
 		  .filter(Boolean)
 		  .join(' ');
 		const successText = result.status === 'TRAVEL_PENDING'
-          ? 'Richiesta registrata: la partecipazione è subordinata al passaggio. Il posto all’evento è riservato fino al termine dei passaggi e non è richiesto alcun pagamento durante l’attesa. Riceverai per email il collegamento per gestire gli spostamenti.'
+          ? 'Richiesta registrata: la partecipazione è subordinata al passaggio. Il posto all’evento è riservato fino al termine dei passaggi e non è richiesto alcun pagamento durante l’attesa. Riceverà per email il collegamento per gestire gli spostamenti.'
           : result.status === 'WAITLISTED'
 		  ? `Richiesta inserita in lista d’attesa. Riceverai gli aggiornamenti alla casella: ${confirmationEmail}`
 		  : result.status === 'PENDING_PAYMENT'

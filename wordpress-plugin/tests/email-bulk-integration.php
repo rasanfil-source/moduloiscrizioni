@@ -66,7 +66,9 @@ function update_option($k,$v,$autoload=false){global $wpdb;$wpdb->query($wpdb->p
 function delete_option($k){global $wpdb;$wpdb->query($wpdb->prepare("DELETE FROM wp_options WHERE option_name=%s",$k));}
 function get_transient($k){return get_option('_transient_'.$k);}
 function set_transient($k,$v,$ttl){return update_option('_transient_'.$k,$v);}
-class MI_Event_Deletion{
+class MI_Event_Deletion {
+ static function delivery_lock($id){return true;}
+ static function release_delivery($id){}
  static function enter($id){return true;} static function release($id){}
  static function registration_event($id){global $wpdb;return (int)$wpdb->get_var("SELECT event_id FROM wp_mi_registrations WHERE id=".(int)$id);}
 }

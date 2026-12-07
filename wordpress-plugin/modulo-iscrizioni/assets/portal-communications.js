@@ -21,7 +21,7 @@
         if (!response.ok || !result.success) throw new Error('Stato non disponibile');
         failures = 0;
         const s = result.data;
-        panel.textContent = 'Preparate: ' + s.prepared + '/' + s.total + ' prenotazioni. Accettate da Google: ' + s.sent + '. In attesa: ' + s.pending + '. Errori: ' + s.failed + '.' +
+        panel.textContent = 'Preparati: ' + s.prepared + '/' + s.total + ' destinatari. Accettate da Google: ' + s.sent + '. In attesa: ' + s.pending + '. Errori: ' + s.failed + '.' +
           (s.preview ? ' Solo anteprima: ' + s.preview + '.' : '') +
           (s.excluded ? ' Escluse senza recapito valido: ' + s.excluded + '.' : '') +
           (s.test_sent ? ' Invii di prova: ' + s.test_sent + '.' : '') +
@@ -49,6 +49,37 @@
   const help = form.querySelector('[data-mi-communication-help]');
   const reset = form.querySelector('[data-mi-communication-reset]');
   if (!select || !field || !help || !reset) return;
+  const audience = form.querySelector('[name="future_only"]');
+  const defaultAudienceLabel = audience?.options[0]?.textContent;
+  const groupAudience = audience?.querySelector('option[value="group"]');
+  const subject = form.querySelector('[data-mi-communication-subject]');
+  const subjectField = subject?.querySelector('input');
+  const subjects = new Map([[select.value, subjectField?.value || '']]);
+  let subjectType = select.value;
+  let optionalAudience = audience && ['0', '1'].includes(audience.value) ? audience.value : '0';
+  const syncAudience = () => {
+    const invite = select.value === 'SIMILAR_EVENTS_INVITE';
+    const drivers = select.value === 'TRAVEL_DRIVER_SUMMARY';
+    if (audience) {
+      if (!audience.disabled && ['0', '1'].includes(audience.value)) optionalAudience = audience.value;
+      const selectedGroup = invite && audience.value === 'group';
+      audience.value = drivers ? '0' : (invite ? (selectedGroup ? 'group' : '1') : optionalAudience);
+      audience.disabled = drivers;
+      if (groupAudience) {
+        groupAudience.hidden = !invite;
+        groupAudience.disabled = !invite;
+      }
+      audience.options[0].textContent = drivers ? 'Solo chi offre posti in auto' : defaultAudienceLabel;
+    }
+    if (subjectField) {
+      subjects.set(subjectType, subjectField.value);
+      subjectType = select.value;
+      subjectField.value = subjects.get(subjectType) || '';
+      subject.hidden = false;
+    }
+  };
+  syncAudience();
+  select.addEventListener('change', syncAudience);
   const drafts = new Map();
   let activeType = select.value;
   const saveCurrent = () => { if (activeType) drafts.set(activeType, field.value); };
@@ -68,14 +99,32 @@
   const events = form.querySelector('select[name="event_id"]');
   const status = form.querySelector('[data-mi-events-help]');
   if (!events || !status) return;
+  const syncTravelType = () => {
+    const option = select.querySelector('option[value="TRAVEL_DRIVER_SUMMARY"]');
+    if (!option) return;
+    const enabled = events.selectedOptions[0]?.dataset.miTravelShared === '1';
+    option.hidden = !enabled;
+    option.disabled = !enabled;
+    if (!enabled && select.value === option.value) {
+      select.value = 'PRE_DEPARTURE_REMINDER';
+      select.dispatchEvent(new Event('change'));
+    }
+  };
+  syncTravelType();
   let showingPast = form.dataset.eventsPast === '1';
-  const cache = new Map([[showingPast, [...events.options].filter((option) => option.value && option.value !== '__mi_toggle_events__').map((option) => ({id: option.value, title: option.textContent}))]]);
+  const cache = new Map([[showingPast, [...events.options].filter((option) => option.value && option.value !== '__mi_toggle_events__').map((option) => ({id: option.value, title: option.textContent, travel_shared: option.dataset.miTravelShared === '1'}))]]);
   const renderEvents = (items) => {
     events.replaceChildren(new Option('Scegli un evento', ''));
-    items.forEach((item) => events.add(new Option(item.title, String(item.id))));
+    items.forEach((item) => {
+      const option = new Option(item.title, String(item.id));
+      option.dataset.miTravelShared = item.travel_shared ? '1' : '0';
+      events.add(option);
+    });
     events.add(new Option(showingPast ? 'Torna agli eventi attivi' : 'Visualizza eventi passati', '__mi_toggle_events__'));
+    syncTravelType();
   };
   events.addEventListener('change', async () => {
+    syncTravelType();
     if (events.value !== '__mi_toggle_events__') return;
     events.value = '';
     const target = !showingPast;

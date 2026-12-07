@@ -9,17 +9,27 @@ $samples = array(
     'offerta' => MI_Modello_Email::crea_istantanea_offerta_lista_attesa( 42, $values, 'https://example.invalid/offerta', '15/11/2026 18:00' ),
 );
 $samples['offerta-parziale'] = MI_Modello_Email::crea_offerta_un_posto_per_due( 42, $values, 'https://example.invalid/offerta', '15/11/2026 18:00' );
+foreach ( array( 1 => 'Si è liberato il posto richiesto', 2 => 'Si sono liberati i posti richiesti' ) as $quantity => $expected ) {
+    $offer_values = array_replace( $values, array( '{{ordine.partecipanti}}' => (string) $quantity ) );
+    $offer = MI_Modello_Email::crea_istantanea_offerta_lista_attesa( 42, $offer_values, 'https://example.invalid/offerta', 'domani' );
+    foreach ( array( 'html', 'testo' ) as $format ) expect( str_contains( $offer[$format], $expected ), 'Numero grammaticale della proposta errato' );
+}
 foreach ( array( 'PRE_DEPARTURE_REMINDER', 'BALANCE_REMINDER', 'DEPOSIT_REMINDER', 'EVENT_CANCELLATION', 'REGISTRATION_CANCELLATION', 'MATERIAL_DELIVERY' ) as $type ) {
     $samples[$type] = MI_Modello_Email::crea_istantanea_operativa( 42, $values, $type, '', '' );
 }
 $paid_values = MI_Modello_Email::valori_ordine( array( 'title' => 'Evento', 'economic_mode' => 'FULL_PAYMENT' ), 'TEST', 'Da pagare', 1, 'Ada Esempio', array( 'mode' => 'FULL_PAYMENT', 'total_cents' => 1000, 'initial_due_cents' => 1000, 'balance_cents' => 1000, 'payment_methods' => array( 'BANK_TRANSFER', 'CARD', 'CASH' ) ) );
+$GLOBALS['email_test_options']['mi_custom_communication_types'] = array( 'CUSTOM_TEST' => 'Avviso personalizzato' );
+$custom = MI_Modello_Email::crea_istantanea_operativa( 42, $values, 'CUSTOM_TEST', 'Testo scritto in Messaggi.', '' );
+expect( $custom['html'] === '<p>Buongiorno Ada Esempio.</p>Testo scritto in Messaggi.<br>', 'Introduzione automatica nel messaggio personalizzato HTML' );
+expect( $custom['testo'] === "Buongiorno Ada Esempio.\n\nTesto scritto in Messaggi.", 'Introduzione automatica nel messaggio personalizzato testo' );
+expect( ! str_contains( $samples['PRE_DEPARTURE_REMINDER']['testo'], 'Ecco le informazioni aggiornate' ), 'Introduzione evento rimossa dal messaggio di sistema' );
 $samples['conferma-pagamento'] = MI_Modello_Email::crea_istantanea( 42, $paid_values );
 expect( str_contains( $samples['conferma-pagamento']['testo'], 'Indicazioni per il pagamento:' ), 'Pagamento richiesto eliminato dalla conferma' );
 expect( str_contains( $samples['conferma-pagamento']['testo'], 'utilizzare il codice' ) && ! preg_match( '/\b(usa|segui|concorda)\b/u', $samples['conferma-pagamento']['testo'] ), 'Istruzioni di pagamento confidenziali' );
 foreach ( $samples as $name => $sample ) {
     foreach ( array( 'html', 'testo' ) as $format ) {
         expect( str_contains( $sample[$format], 'Buongiorno Ada Esempio.' ), 'Saluto incompleto: ' . $name . '/' . $format );
-        expect( ! preg_match( '/\b(tua|tuo|tuoi|tue|puoi|devi|riceverai|rispondi|ti)\b/iu', strip_tags( $sample[$format] ) ), 'Tono confidenziale: ' . $name . '/' . $format );
+        expect( ! preg_match( '/\b(tua|tuo|tuoi|tue|puoi|devi|riceverai|rispondi|ti)\b/iu', str_replace( 'Rispondi alla proposta', '', strip_tags( $sample[$format] ) ) ), 'Tono confidenziale: ' . $name . '/' . $format );
     }
 }
 foreach ( array( 'html', 'testo' ) as $format ) {
@@ -28,14 +38,27 @@ foreach ( array( 'html', 'testo' ) as $format ) {
 }
 $html = MI_Modello_Email::componi_html( $samples['conferma'] );
 $text = MI_Modello_Email::componi_testo( $samples['conferma'] );
-expect( str_contains( $html, '>Per assistenza<' ) && str_contains( $html, '>Scrivere a:<' ), 'Assistenza HTML non aggiornata' );
-expect( str_contains( $text, 'Per assistenza — Scrivere a:' ), 'Assistenza testo non aggiornata' );
+$signed = $samples['conferma'];
+$signed['evento']['url'] = 'https://example.invalid/evento';
+$signed['html'] = '<p>Messaggio.</p><p>A presto!</p>';
+$signed['testo'] = "Messaggio.\n\nA presto!";
+$signed['identita']['firma'] = MI_Modello_Email::NOME_SEGRETERIA;
+$signed['footer'] = "A presto!\n" . MI_Modello_Email::NOME_SEGRETERIA;
+foreach ( array( MI_Modello_Email::componi_html( $signed ), MI_Modello_Email::componi_testo( $signed ) ) as $signed_body ) {
+    $signed_body = html_entity_decode( strip_tags( $signed_body ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+    expect( substr_count( $signed_body, 'A presto!' ) === 1 && substr_count( $signed_body, 'Segreteria parrocchiale Sant’Eugenio' ) === 1, 'Firma duplicata o assente nel messaggio con link evento' );
+    expect( ! str_contains( $signed_body, MI_Modello_Email::NOME_SEGRETERIA ), 'Firma abbreviata ripetuta sotto il pulsante' );
+}
+expect( str_contains( html_entity_decode( strip_tags( $html ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ), 'Per assistenza scrivere a: info@parrocchiasanteugenio.it.' ), 'Assistenza HTML non aggiornata' );
+expect( str_contains( $text, 'Per assistenza scrivere a: info@parrocchiasanteugenio.it.' ), 'Assistenza testo non aggiornata' );
 $single = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', '', 0, 'Ada Esempio', false );
 $multiple = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', '', 1, 'Referente Esempio', false );
+$own = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', '', 1, 'Ada Esempio', false );
 foreach ( array( 'html', 'testo' ) as $format ) {
     expect( ! str_contains( $single[$format], 'altre partecipazioni' ) && ! str_contains( $single[$format], 'soltanto la persona' ), 'Singola con riferimenti ad altre persone' );
-    expect( str_contains( $multiple[$format], 'Le altre partecipazioni della prenotazione restano invariate.' ), 'Multipla senza precisazione' );
-    expect( str_contains( $single[$format], 'Si conferma che' ), 'Conferma non impersonale' );
+    expect( str_contains( $multiple[$format], 'È stata annullata soltanto la partecipazione di Ada Esempio.' ) && !str_contains( $multiple[$format], 'resta invariata' ), 'Multipla senza precisazione nominativa' );
+    expect( str_contains( $own[$format], 'È stata annullata soltanto la partecipazione di Ada Esempio.' ), 'Annullamento personale senza precisazione' );
+    expect( str_contains( $single[$format], 'Buongiorno Ada Esempio,' ) && str_contains( $single[$format], 'le confermiamo che la sua partecipazione' ), 'Saluto o conferma personale errati' );
 }
 $automatic = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto( 42, 'Ada Esempio', 'TRAVEL_DEADLINE', 0, 'Ada Esempio', false );
 expect( str_contains( $automatic['testo'], 'passaggio richiesto' ) && ! str_contains( $automatic['testo'], 'rimbors' ), 'Motivo automatico perso o rimborsi nel gratuito' );

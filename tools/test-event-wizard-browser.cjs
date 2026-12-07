@@ -45,11 +45,14 @@ const server=http.createServer((req,res)=>{
   await field('closes_at').fill('');await field('starts_at').fill('02/11/2027 12:00');
   await demo.screenshot({path:`output/revisione-evento-3.26.281/date-posti-${width}${process.env.MI_TEST_MIN?'-min':''}.png`,fullPage:true});
   await next();
-  assert.equal(await demo.locator('[data-mi-transport-none]').isChecked(),false);
+  assert.equal(await demo.locator('[data-mi-transport-none]').isChecked(),true);
   assert.equal(await demo.locator('[data-mi-bus-enabled]').isVisible(),false);
   await field('travel_enabled').check();assert.equal(await demo.locator('[data-mi-transport-none]').isChecked(),false);
   await field('travel_price_mode').selectOption('DRIVER');assert.equal(await field('travel_price').isDisabled(),true);
   await next();assert.match(await demo.locator('.mi-wizard-step.is-active h2').innerText(),/Come ci si organizza per arrivare/,'Missing travel deadline should block');
+  await field('travel_deadline').fill('31/02/2027 10:00');await next();
+  assert.match(await demo.locator('.mi-wizard-step.is-active h2').innerText(),/Come ci si organizza per arrivare/);
+  assert.equal(await field('travel_deadline').evaluate(el=>el.validity.customError),true);
   await field('travel_deadline').fill('011120271000');
   assert.equal(await field('travel_deadline').inputValue(),'01/11/2027 10:00');
   await demo.screenshot({path:`output/revisione-evento-3.26.281/spostamenti-${width}${process.env.MI_TEST_MIN?'-min':''}.png`,fullPage:true});
@@ -58,6 +61,11 @@ const server=http.createServer((req,res)=>{
   assert.equal(await demo.locator('[data-mi-bus-enabled]').isVisible(),false);
   await demo.locator('[data-mi-pricing]').selectOption('CALCULATED');
   assert.equal(await demo.locator('[data-mi-bus-enabled]').isVisible(),true);
+  await field('overnight').check();
+  const management=demo.locator('[name=accommodation_management][value=PREBOOKED]');
+  assert.equal(await demo.locator('[name=accommodation_management]:checked').count(),1);
+  await management.check();await field('overnight').uncheck();await field('overnight').check();
+  assert.equal(await management.isChecked(),true);await field('overnight').uncheck();
   assert.equal(await demo.locator('[data-mi-pricing]').evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('[data-mi-bus-enabled]'))&Node.DOCUMENT_POSITION_FOLLOWING)),true);
   await demo.locator('[data-mi-bus-enabled]').check();assert.equal(await demo.locator('.mi-bus-route').count(),1);
   await field('bus_route_code[]').fill('Roma — Assisi');await field('bus_route_price[]').fill('15,00');
@@ -91,7 +99,7 @@ const server=http.createServer((req,res)=>{
   // Le quote non devono cancellare le scelte di trasporto. Torna da 9 a 5.
   for(let n=0;n<4;n++)await demo.locator('[data-mi-back]').click();
   assert.equal(await field('bus_route_code[]').inputValue(),'Roma — Assisi');assert.equal(await field('bus_route_price[]').inputValue(),'15,00');
-  await demo.locator('[data-mi-transport-none]').check();assert.equal(await field('travel_deadline').isDisabled(),true);assert.equal(await demo.locator('[data-mi-bus-enabled]').isChecked(),true,'Autonomous arrival must not disable the organized bus');
+  await field('travel_enabled').uncheck();assert.equal(await field('travel_deadline').isDisabled(),true);assert.equal(await demo.locator('[data-mi-bus-enabled]').isChecked(),true,'Autonomous arrival must not disable the organized bus');
   await next();assert.equal(await demo.locator('[data-mi-travel-waitlist-notice]').isHidden(),true);assert.equal(await field('waitlist_enabled').isChecked(),true);
   await demo.locator('[data-mi-back]').click();await field('travel_enabled').check();assert.equal(await field('travel_deadline').inputValue(),'01/11/2027 10:00');
   for(let n=0;n<4;n++)await demo.locator('[data-mi-back]').click();

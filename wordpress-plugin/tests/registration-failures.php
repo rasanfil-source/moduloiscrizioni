@@ -18,12 +18,25 @@ function esc_html($v){return htmlspecialchars($v,ENT_QUOTES,'UTF-8');}
 function get_post_status($id){return 'publish';}
 function get_post($id){return (object)['post_type'=>'event','post_status'=>'publish'];}
 function wp_list_pluck($rows,$key){return array_column($rows,$key);}
-function get_post_meta($id,$key,...$args){return $key==='_mi_event_cancellation_job'&&!empty($GLOBALS['cancellation_pending'])?['recipients'=>[]]:'';}
+function get_post_meta($id,$key,...$args){if($key==='_mi_event_starts_at')return $GLOBALS['event_start_test']??'';return $key==='_mi_event_cancellation_job'&&!empty($GLOBALS['cancellation_pending'])?['recipients'=>[]]:'';}
 function wp_next_scheduled(...$args){return false;}
 function get_transient($key){return 0;}
 function set_transient(...$args){return true;}
 function wp_schedule_single_event(...$args){if($GLOBALS['fail_schedule'])throw new RuntimeException('cron unavailable');}
 class MI_Event_Post_Type {const EVENT_TYPE='event';}
+class MI_Travel {
+ static function local_timestamp($start){return strtotime($start);}
+ static function config($id){return ['enabled'=>false,'instructions'=>'','price_mode'=>'FIXED','price_cents'=>0,'deadline'=>''];}
+ static function validate_people($event,$people,$raw,$email,$booking=null){return $people;}
+ static function pending_people($people){return false;}
+ static function needs_ride_locked($registration){return false;}
+ static function accepting_requests($event){return false;}
+ static function save_locked($event,$registration,$people){return true;}
+ static function booking_cards($snapshot,$event,$registration){return $snapshot;}
+ static function confirmation_email($snapshot,$event,$registration){return $snapshot;}
+ static function maintain_locked($id){return true;}
+ static function maintain($id){if(!empty($GLOBALS['fail_post_commit_travel']))throw new RuntimeException('post-commit travel failure');}
+}
 class MI_Field_Schema {
  static function relay_only_keys($fields){return [];}
  static function validate_answers(...$args){return [];}
@@ -77,12 +90,14 @@ class FaultDatabase {
   if($this->failure==='event_lock'&&str_contains($sql,'mi_event_counters')&&str_contains($sql,'FOR UPDATE')){$this->last_error='injected';return null;}
   if(str_contains($sql,'mi_ticket_counters')&&str_contains($sql,'FOR UPDATE')&&$this->failure==='ticket_lock'){$this->last_error='injected';return null;}
   if(str_contains($sql,'mi_event_counters')||str_contains($sql,'mi_ticket_counters'))return ['event_id'=>42,'confirmed_count'=>str_contains($sql,'mi_event_counters')?$this->eventConfirmed:$this->typeConfirmed,'waitlisted_count'=>$this->waitlisted];
+  if(str_contains($sql,'mi_travel'))return null;
   if(str_contains($sql,'mi_participants'))return ['id'=>1,'registration_id'=>1,'ticket_type_code'=>'a','first_name'=>'Persona','last_name'=>'Test','status'=>'ACTIVE'];
   if(str_contains($sql,'mi_registrations'))return $this->registration;
   throw new RuntimeException('Unexpected row query: '.$sql);
  }
  function get_results($sql,$mode){
   $this->last_error='';
+  if(str_contains($sql,'SELECT participant_id,state,companion_of FROM wp_mi_travel'))return [];
   if($this->failure==='public_ticket_count' && str_contains($sql,'mi_ticket_counters')){$this->last_error='injected';return [];}
   if(str_contains($sql,'mi_ticket_counters')){if($this->failure==='type_read'&&str_contains($sql,'FOR UPDATE'))$this->last_error='injected';return [];}
   if(str_contains($sql,'mi_registrations')){if($this->failure==='candidate_read')$this->last_error='injected';return [];}
@@ -98,6 +113,7 @@ class FaultDatabase {
   if(str_contains($sql,'COUNT(*)')){if($this->failure==='people_count'){$this->last_error='injected';return null;}return 1;}
   return 42;
  }
+ function get_col($sql){$this->last_error='';return [];}
  function insert($table,$data,...$args){if($table==='wp_mi_email_outbox'&&strlen($data['template_type'])>40)return false;if($this->failure==='outbox'&&$table==='wp_mi_email_outbox')return false;$this->writes++;$this->insert_id++;
   if($table==='wp_mi_registrations')$this->registration=$data+['id'=>$this->insert_id,'workspace_status'=>'PENDING'];return 1;
  }
@@ -124,12 +140,14 @@ $transition=new ReflectionMethod(MI_Registration_Service::class,'transition_regi
 $wpdb=new FaultDatabase();$wpdb->failure='concurrent';$GLOBALS['fail_schedule']=false;
 $result=MI_Registration_Service::create(42,$payload,'synthetic-request-0001',false,'TEST',true);
 check_case(!is_wp_error($result)&&!empty($result['replayed'])&&$result['order_code']==='TEST7'&&$wpdb->writes===0,'concurrent replay after last seat was committed');
-foreach(['START TRANSACTION','COMMIT','people_read','event_lock','ticket_lock','scheduler','none'] as $failure){
+foreach(['START TRANSACTION','COMMIT','people_read','event_lock','ticket_lock','scheduler','none','post_commit_travel'] as $failure){
  $wpdb=new FaultDatabase();$wpdb->registration=$stored;$wpdb->failure=$failure;$GLOBALS['fail_schedule']=$failure==='scheduler';
+ $GLOBALS['fail_post_commit_travel']=$failure==='post_commit_travel';
  $result=$transition->invoke(null,1,'CANCELLED','TEST',false);
- $success=in_array($failure,['scheduler','none'],true);
+ $success=in_array($failure,['scheduler','none','post_commit_travel'],true);
  check_case($success?$result==='CANCELLED'&&$wpdb->commits===1:is_wp_error($result)&&$wpdb->writes===0,'cancel booking '.$failure);
 }
+$GLOBALS['fail_post_commit_travel']=false;
 foreach(['START TRANSACTION','COMMIT','people_count','event_lock','ticket_lock','scheduler','none'] as $failure){
  $wpdb=new FaultDatabase();$wpdb->registration=$stored;$wpdb->failure=$failure;$GLOBALS['fail_schedule']=$failure==='scheduler';
  $result=MI_Registration_Service::cancel_participant(1,'TEST');
@@ -166,7 +184,7 @@ $result=(new ReflectionMethod(MI_Registration_Service::class,'promote_waitlisted
 check_case($result===[]&&$wpdb->writes===0,'pending cancellation blocks waitlist promotions');
 $GLOBALS['cancellation_pending']=false;
 class ParticipantCancellationDatabase extends FaultDatabase {
- public $emails=[], $cancelled=false, $cancelSnapshot, $remaining=0, $historicalOthers=null, $failConfirmation=false;
+ public $personalEmail=null, $referenceId=1, $emails=[], $cancelled=false, $cancelSnapshot, $remaining=0, $historicalOthers=null, $failConfirmation=false;
  function query($sql){
   if($sql==='START TRANSACTION')$this->cancelSnapshot=[$this->emails,$this->cancelled];
   $result=parent::query($sql);
@@ -174,13 +192,21 @@ class ParticipantCancellationDatabase extends FaultDatabase {
   if(str_starts_with($sql,'UPDATE wp_mi_participants SET status=')&&$result!==false)$this->cancelled=true;
   return $result;
  }
- function get_row($sql,$mode){$row=parent::get_row($sql,$mode);if(str_contains($sql,'mi_participants')&&$this->cancelled)$row['status']='CANCELLED';return $row;}
- function get_var($sql){if(str_contains($sql,'AND id<>'))return $this->historicalOthers??$this->remaining;return str_contains($sql,'COUNT(*)')?$this->remaining:parent::get_var($sql);}
+ function get_row($sql,$mode){$row=parent::get_row($sql,$mode);if($row && str_contains($sql,'mi_participants'))$row['extra_json']=json_encode(['email'=>$this->personalEmail]);if(str_contains($sql,'mi_participants')&&$this->cancelled)$row['status']='CANCELLED';return $row;}
+ function get_var($sql){if(str_contains($sql,'MIN(id)'))return $this->referenceId;if(str_contains($sql,'AND id<>'))return $this->historicalOthers??$this->remaining;return str_contains($sql,'COUNT(*)')?$this->remaining:parent::get_var($sql);}
  function insert($table,$data,...$args){
   if($table==='wp_mi_email_outbox'&&$data['template_type']==='PARTICIPANT_CANCEL_CONFIRMATION'&&$this->failConfirmation)return false;
   $result=parent::insert($table,$data,...$args);
   if($table==='wp_mi_email_outbox'&&$result!==false)$this->emails[]=$data;
   return $result;
+ }
+}
+foreach (['PARTICIPANT_LINK','ADMIN'] as $actor) {
+ foreach ([[2,'giulia@example.invalid',2],[2,'TEST@EXAMPLE.INVALID',1],[2,'',1],[2,'invalid',1],[1,'giulia@example.invalid',1]] as [$id,$email,$expected]) {
+  $wpdb=new ParticipantCancellationDatabase();$wpdb->registration=$stored;$wpdb->remaining=1;$wpdb->personalEmail=$email;
+  check_case(MI_Registration_Service::cancel_participant($id,$actor)==='CANCELLED','Cancellation source '.$actor);
+  $addresses=array_column(array_filter($wpdb->emails,fn($msg)=>$msg['template_type']==='PARTICIPANT_CANCEL_CONFIRMATION'),'recipient');
+  check_case($addresses===($expected===2?[$stored['buyer_email'],$email]:[$stored['buyer_email']]),'Cancellation recipients '.$actor.' '.$id.' '.$email);
  }
 }
 foreach([0,1] as $remaining){
@@ -233,4 +259,24 @@ check_case(is_wp_error($result)&&$result->code==='mi_sold_out'&&$result->data['a
 $wpdb=new FaultDatabase();$wpdb->eventConfirmed=9;$event['waitlist_enabled']=true;unset($group['waitlist_accepted']);
 $result=MI_Registration_Service::create(42,$group,'operator-waitlist-0001',false,'TEST',true);
 check_case(!is_wp_error($result)&&$result['status']==='WAITLISTED','authorized operator flow remains available');
+$wpdb=new FaultDatabase();
+$GLOBALS['event_start_test']='2000-01-01T10:00';
+$promote=new ReflectionMethod(MI_Registration_Service::class,'promote_waitlisted_locked');
+check_case($promote->invoke(null,42,current_time('mysql'))===[] && !$wpdb->writes,'nessuna proposta dopo inizio evento');
+$wpdb->registration=array_replace($stored,['status'=>'WAITLIST_OFFERED','waitlist_offer_expires_at'=>'2099-01-01 12:00:00','waitlist_offer_token_hash'=>hash('sha256',$token)]);
+$result=MI_Registration_Service::respond_waitlist_offer(1,$token,'ACCEPT');
+check_case($result==='EXPIRED' && $wpdb->registration['status']==='EXPIRED','proposta precedente chiusa anche se accettata dopo inizio');
+unset($GLOBALS['event_start_test']);
+$wpdb=new FaultDatabase();
+$event['waitlist_enabled']=false;
+$request=$payload;
+$request['started_at']=time()+3600;
+$request['elapsed_seconds']=6;
+$result=MI_Registration_Service::create(42,$request,'elapsed-clock-skew-0001');
+check_case(!is_wp_error($result),'durata valida con orologio anticipato');
+foreach ([300,900,3600] as $seconds) {
+ $base='event_ip';
+ check_case(MI_Rate_Window::key($base,$seconds,10*$seconds) === MI_Rate_Window::key($base,$seconds,11*$seconds-1)
+  && MI_Rate_Window::key($base,$seconds,11*$seconds-1) !== MI_Rate_Window::key($base,$seconds,11*$seconds),'nuova finestra dopo traffico continuo, durata '.$seconds);
+}
 exit($failures?1:0);

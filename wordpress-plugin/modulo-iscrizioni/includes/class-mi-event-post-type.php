@@ -176,6 +176,7 @@ final class MI_Event_Post_Type {
 			<p><label for="mi_event_starts_at"><strong>Data e ora dell’evento</strong></label><br><input id="mi_event_starts_at" name="mi_event_starts_at" type="datetime-local" value="<?php echo esc_attr( $event_starts_at ); ?>"></p>
 			<p><label for="mi_event_ends_at"><strong>Data e ora di conclusione (facoltativa)</strong></label><br><input id="mi_event_ends_at" name="mi_event_ends_at" type="datetime-local" value="<?php echo esc_attr( $event_ends_at ); ?>"><br><small>Se manca, per la conservazione del registro email vale la data di inizio.</small></p>
 			<p><label for="mi_event_location"><strong>Luogo dell’evento</strong></label><br><input id="mi_event_location" name="mi_event_location" type="text" maxlength="180" value="<?php echo esc_attr( $event_location ); ?>" placeholder="Es. Piazza San Pietro, Roma"></p>
+			<?php MI_Place_Links::render_fields( $post->ID ); ?>
 			<p><label><input name="mi_waitlist_enabled" type="checkbox" value="1" <?php checked( $waitlist ); ?>> Attiva automaticamente la lista d’attesa a esaurimento posti</label></p>
 			<p><label for="mi_waitlist_capacity"><strong>Capienza massima lista d’attesa</strong></label><br><input id="mi_waitlist_capacity" name="mi_waitlist_capacity" type="number" min="1" max="10000" value="<?php echo esc_attr( $waitlist_capacity ); ?>"> persone<br><small>Quando la lista è piena, il modulo non accetta altre richieste. Valore predefinito: 20 persone.</small></p>
 			<p><label><input type="checkbox" name="mi_waitlist_fast" value="1" <?php checked( '1', get_post_meta( $post->ID, '_mi_waitlist_fast', true ) ); ?>> Coda rapida negli ultimi giorni</label><br><small>A una settimana dall’evento, il tempo per accettare un posto si dimezza. Negli ultimi 3 giorni si dimezza di nuovo. Le scadenze delle email già inviate non cambiano.</small></p><p><label for="mi_waitlist_offer_hours"><strong>Tempo per accettare un posto liberato</strong></label><br><input id="mi_waitlist_offer_hours" name="mi_waitlist_offer_hours" type="number" min="1" max="168" value="<?php echo esc_attr( $waitlist_offer_hours ); ?>"> ore<br><small>La proposta scade dopo queste ore o alla scadenza comune dell’evento, se precedente. Se la scadenza comune è già passata, non vengono inviate nuove proposte.</small></p>
@@ -190,7 +191,8 @@ final class MI_Event_Post_Type {
 			<fieldset data-mi-economic-payments><legend><strong>Fonti di pagamento ammesse</strong></legend><label><input type="checkbox" name="mi_payment_methods[]" value="BANK_TRANSFER" <?php checked( in_array( 'BANK_TRANSFER', $payment_methods, true ) ); ?>> Bonifico</label><br><label><input type="checkbox" name="mi_payment_methods[]" value="CARD" <?php checked( in_array( 'CARD', $payment_methods, true ) ); ?>> Carta</label><br><label><input type="checkbox" name="mi_payment_methods[]" value="CASH" <?php checked( in_array( 'CASH', $payment_methods, true ) ); ?>> Contante</label></fieldset>
 			<p class="description" data-mi-economic-help aria-live="polite"></p>
 			<h3 class="mi-admin-section-title">Comunicazioni e richieste</h3>
-			<p><label><input name="mi_marketing_enabled" type="checkbox" value="1" <?php checked( $marketing_enabled ); ?>> Chiedi: “Vuoi essere avvisato delle future iniziative?”</label></p>
+			<p><label><input name="mi_marketing_enabled" type="checkbox" value="1" <?php checked( $marketing_enabled ); ?>> Chiedi al referente se desidera ricevere informazioni su eventi simili</label></p>
+			<p class="description">Attivando la domanda, l’indirizzo email del referente sarà obbligatorio per le nuove iscrizioni. La scelta di ricevere gli inviti resta facoltativa.</p>
 			<p><label><input name="mi_special_requests_enabled" type="checkbox" value="1" <?php checked( $special_requests_enabled ); ?>> Mostra il campo facoltativo “Richieste particolari”</label></p>
 		</div>
 		<hr>
@@ -322,6 +324,12 @@ final class MI_Event_Post_Type {
 			return;
 		}
 		$current_activity_id = absint( get_post_meta( $post_id, '_mi_activity_id', true ) );
+		$travel_dates = class_exists( 'MI_Travel' ) ? MI_Travel::validate_event_start( $post_id, sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ) ) : true;
+		if ( is_wp_error( $travel_dates ) ) {
+			self::reject_save( $post_id );
+			set_transient( 'mi_publication_error_' . get_current_user_id(), $travel_dates->get_error_message(), MINUTE_IN_SECONDS );
+			return;
+		}
 		if ( $current_activity_id && $activity_id !== $current_activity_id ) {
 			global $wpdb;
 			$has_registrations = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d LIMIT 1", $post_id ) );
@@ -339,6 +347,8 @@ final class MI_Event_Post_Type {
 		}
 
 		$capacity = isset( $_POST['mi_capacity'] ) ? min( 10000, max( 1, absint( $_POST['mi_capacity'] ) ) ) : 30;
+		$maps_place = MI_Place_Links::save_from_request( $post_id );
+		if ( is_wp_error( $maps_place ) ) { self::reject_save( $post_id ); set_transient( 'mi_publication_error_' . get_current_user_id(), $maps_place->get_error_message(), MINUTE_IN_SECONDS ); return; }
 		update_post_meta( $post_id, '_mi_capacity', $capacity );
 		update_post_meta( $post_id, '_mi_waitlist_enabled', isset( $_POST['mi_waitlist_enabled'] ) ? '1' : '0' );
 		update_post_meta( $post_id, '_mi_waitlist_capacity', min( 10000, max( 1, absint( $_POST['mi_waitlist_capacity'] ?? 20 ) ) ) );
@@ -397,9 +407,11 @@ final class MI_Event_Post_Type {
 		update_post_meta( $post_id, '_mi_payment_methods', $payment_methods );
 		update_post_meta( $post_id, '_mi_operational_profile', MI_Field_Schema::sanitize_operational_profile( wp_unslash( $_POST['mi_operational_profile'] ?? 'AUTOMATICO' ) ) );
 
-		$identifier = isset( $_POST['mi_identifier_display'] ) ? strtoupper( sanitize_key( wp_unslash( $_POST['mi_identifier_display'] ) ) ) : 'TEXT';
 		update_post_meta( $post_id, '_mi_event_qr_enabled', ! empty( $_POST['mi_event_qr_enabled'] ) ? '1' : '0' );
-		update_post_meta( $post_id, '_mi_identifier_display', in_array( $identifier, array( 'NONE', 'TEXT', 'QR', 'BARCODE' ), true ) ? $identifier : 'TEXT' );
+		if ( isset( $_POST['mi_identifier_display'] ) ) {
+			$identifier = strtoupper( sanitize_key( wp_unslash( $_POST['mi_identifier_display'] ) ) );
+			update_post_meta( $post_id, '_mi_identifier_display', in_array( $identifier, array( 'NONE', 'TEXT', 'QR', 'BARCODE' ), true ) ? $identifier : 'TEXT' );
+		}
 
 		$field_configuration = MI_Field_Schema::sanitize_configuration(
 			isset( $_POST['mi_data_profile'] ) ? wp_unslash( $_POST['mi_data_profile'] ) : 'MINIMAL',
@@ -473,7 +485,7 @@ final class MI_Event_Post_Type {
 				'max_quantity' => min( 20, max( 1, absint( $option_maximums[ $index ] ?? 1 ) ) ),
 			);
 		}
-		foreach ( $options as &$option ) foreach ( array( 'category', 'choice_group' ) as $key ) {
+		foreach ( $options as &$option ) foreach ( array( 'category', 'choice_group', 'direction' ) as $key ) {
 			$previous = $previous_options[$option['code']] ?? array();
 			if ( array_key_exists( $key, $previous ) ) $option[$key] = $previous[$key];
 		}

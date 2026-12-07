@@ -18,13 +18,15 @@ function set_transient(...$v){}function wp_json_encode($v){return json_encode($v
 function sanitize_title($v){return sanitize_key($v);}function get_posts(...$v){return [];}
 function wp_die($v){throw new RuntimeException($v);}
 class MI_Access{static function can_access_activity($id){return true;}}
-foreach(['event-post-type','admin','extra-services','attendance-report','payment-ledger']as $name)require_once $root.'/wordpress-plugin/modulo-iscrizioni/includes/class-mi-'.$name.'.php';
+foreach(['place-links','event-post-type','admin','extra-services','attendance-report','payment-ledger']as $name)require_once $root.'/wordpress-plugin/modulo-iscrizioni/includes/class-mi-'.$name.'.php';
 function result($name,$data){echo json_encode(['case'=>$name]+$data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)."\n";}
 $options=MI_Extra_Services::parse(['extra_service_code'=>['extra-a','extra-b'],'extra_service_label'=>['Trasferimento A','Trasferimento B'],'extra_service_price'=>['10','20'],'extra_service_category'=>['trasferimento','trasferimento'],'extra_service_group'=>['trasporto','trasporto']]);
 expect(!is_wp_error($options),'Fixture options');$GLOBALS['meta'][42]['_mi_options']=$options;
 $_POST=['mi_event_nonce'=>'synthetic','mi_activity_id'=>5,'mi_registration_closes_at'=>'2099-01-01T10:00','mi_pricing_mode'=>'CALCULATED','mi_economic_mode'=>'PRICE_ONLY','mi_ticket_code'=>['standard'],'mi_ticket_name'=>['Standard'],'mi_ticket_price'=>['100'],'mi_option_code'=>array_column($options,'code'),'mi_option_name'=>array_column($options,'name'),'mi_option_scope'=>['TICKET','TICKET'],'mi_option_price'=>['10','20'],'mi_option_max'=>[1,1]];
+update_post_meta(42,'_mi_identifier_display','QR');
 $before=MI_Registration_Service::validate_options(['extra-a'=>1,'extra-b'=>1],$options,'TICKET');
 MI_Event_Post_Type::save_event(42,(object)['post_status'=>'publish']);
+expect(get_post_meta(42,'_mi_identifier_display')==='QR','Identificativo QR sovrascritto');
 $saved=get_post_meta(42,'_mi_options');$after=MI_Registration_Service::validate_options(['extra-a'=>1,'extra-b'=>1],$saved,'TICKET');
 expect(is_wp_error($before)&&is_wp_error($after),'Exclusive group was lost');
 result('2_metadata_loss',['passed'=>true,'before'=>$options,'saved'=>$saved,'exclusive_combination_rejected_before'=>is_wp_error($before),'rejected_after'=>is_wp_error($after)]);

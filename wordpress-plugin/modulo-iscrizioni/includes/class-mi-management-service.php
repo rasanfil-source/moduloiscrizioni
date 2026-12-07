@@ -311,7 +311,7 @@ final class MI_Management_Service {
 			$show_timestamps = MI_Registration_Timestamps::enabled( $event_id );
 			$orders = $wpdb->get_results( $wpdb->prepare( "SELECT r.* FROM {$wpdb->prefix}mi_registrations r WHERE r.event_id=%d{$scope} ORDER BY r.id", $event_id ), ARRAY_A );
 			self::check_database();
-			$people = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.registration_id,p.ticket_type_code,p.first_name,p.last_name,p.extra_json,p.options_json,p.room_code,p.status,p.cancelled_at,p.deposit_due_cents FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d{$scope} ORDER BY p.id", $event_id ), ARRAY_A );
+			$people = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.registration_id,p.ticket_type_code,p.first_name,p.last_name,p.extra_json,p.options_json,p.room_code,p.status,p.cancelled_at,p.deposit_due_cents,t.state AS travel_state FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id LEFT JOIN {$wpdb->prefix}mi_travel t ON t.participant_id=p.id AND t.event_id=r.event_id WHERE r.event_id=%d{$scope} ORDER BY p.id", $event_id ), ARRAY_A );
 			self::check_database();
 			$payments = $wpdb->get_results( $wpdb->prepare( "SELECT p.* FROM {$wpdb->prefix}mi_payments p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d{$scope} ORDER BY p.registration_id,p.id", $event_id ), ARRAY_A );
 			self::check_database();
@@ -347,7 +347,7 @@ final class MI_Management_Service {
 				foreach ( $participants as $i => $person ) {
 					$fields = self::decode( $person['extra_json'] );
 					if ( (int) $person['id'] === $first_person_id || 'ALL' === ( $snapshot['event']['participant_extra_scope'] ?? '' ) ) foreach ( $definitions as $f ) if ( $f['required'] && '' === trim( (string) ( $fields[$f['key']] ?? '' ) ) ) { $missing++; break; }
-					if ( $needs_room( $person ) && ! $person['room_code'] ) $unassigned++;
+					if ( in_array( $order['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) && $needs_room( $person ) && ! $person['room_code'] ) $unassigned++;
 				}
 				$sum = (int) ( $paid[$order['id']] ?? 0 );
 				$position = MI_Payment_Ledger::position( $order, $sum );
@@ -372,7 +372,7 @@ final class MI_Management_Service {
 					$person_deposit['totals_known'] = ! empty( $individual_position['quotes_known'] ) && ! empty( $individual_position['payments_known'] );
 					if ( false === $individual_position['deposits_known'] ) { $person_deposit['deposit_due'] = null; $person_deposit['deposit_missing'] = null; $person_deposit['deposit_covered'] = false; $person_deposit['economics_known'] = false; }
 					$participant_status = in_array( $person['status'], array( 'CANCELLED', 'EXPIRED' ), true ) ? $person['status'] : $order['status'];
-					$individuals[] = $person_deposit + array( 'created_at' => $order['created_at'] ?? '', 'registration_id' => (int) $order['id'], 'economics_known' => ! empty( $individual_position['quotes_known'] ) && ! empty( $individual_position['payments_known'] ), 'future_events' => self::future_events_response( $order ), 'is_buyer' => (int) $person['id'] === $buyer_participant_id, 'id' => (int) $person['id'], 'number' => $number + 1, 'attendance' => $attendance[$person['id']]['state'] ?? 'UNRECORDED', 'code' => $order['order_code'], 'last_name' => $person['last_name'] ?? '', 'first_name' => $person['first_name'] ?? '', 'name' => trim( ( $person['last_name'] ?? '' ) . ' ' . ( $person['first_name'] ?? '' ) ), 'buyer' => trim( $order['buyer_last_name'] . ' ' . $order['buyer_first_name'] ), 'email' => self::participant_contact( $fields, $definitions, 'email', $order['buyer_email'] ?? '' ), 'phone' => self::participant_contact( $fields, $definitions, 'phone', $order['buyer_phone'] ?? '' ), 'status' => $participant_status, 'room' => $person['room_code'], 'fields' => $fields, 'missing' => $missing_fields, 'unassigned' => $needs_room( $person ) && ! $person['room_code'], 'collectible' => $collectible && (int) $economic['balance'] > 0, 'requests' => self::visible_special_requests( $order['special_requests'] ?? '' ), 'requests_reviewed' => $request_review['reviewed'], 'offer_expires_at' => $order['waitlist_offer_expires_at'] ?? '', 'options' => self::decode( $person['options_json'] ?? '' ) );
+					$individuals[] = $person_deposit + array( 'created_at' => $order['created_at'] ?? '', 'registration_id' => (int) $order['id'], 'economics_known' => ! empty( $individual_position['quotes_known'] ) && ! empty( $individual_position['payments_known'] ), 'future_events' => self::future_events_response( $order ), 'is_buyer' => (int) $person['id'] === $buyer_participant_id, 'id' => (int) $person['id'], 'number' => $number + 1, 'attendance' => $attendance[$person['id']]['state'] ?? 'UNRECORDED', 'code' => $order['order_code'], 'last_name' => $person['last_name'] ?? '', 'first_name' => $person['first_name'] ?? '', 'name' => trim( ( $person['last_name'] ?? '' ) . ' ' . ( $person['first_name'] ?? '' ) ), 'buyer' => trim( $order['buyer_last_name'] . ' ' . $order['buyer_first_name'] ), 'email' => self::participant_contact( $fields, $definitions, 'email', $order['buyer_email'] ?? '' ), 'phone' => self::participant_contact( $fields, $definitions, 'phone', $order['buyer_phone'] ?? '' ), 'status' => $participant_status, 'travel_state' => $person['travel_state'] ?? null, 'room' => $person['room_code'], 'fields' => $fields, 'missing' => $missing_fields, 'unassigned' => $needs_room( $person ) && ! $person['room_code'], 'collectible' => $collectible && (int) $economic['balance'] > 0, 'requests' => self::visible_special_requests( $order['special_requests'] ?? '' ), 'requests_reviewed' => $request_review['reviewed'], 'offer_expires_at' => $order['waitlist_offer_expires_at'] ?? '', 'options' => self::decode( $person['options_json'] ?? '' ) );
 				}
 				$items[] = $deposit + array( 'partial_offer' => ! empty( $order['waitlist_partial_type'] ), 'created_at' => $order['created_at'] ?? '', 'registration_id' => (int) $order['id'], 'code' => $order['order_code'], 'name' => trim( $order['buyer_last_name'] . ' ' . $order['buyer_first_name'] ), 'status' => $order['status'], 'active' => ! in_array( $order['status'], array( 'CANCELLED','EXPIRED' ), true ), 'participants' => count( $participants ), 'total' => $individual_summary['totals_known'] ? $individual_summary['total'] : (int) $order['total_cents'], 'paid' => $individual_summary['totals_known'] ? $individual_summary['paid'] : $sum, 'balance' => $individual_summary['totals_known'] ? $individual_summary['balance'] : $position['balance'], 'collectible' => $collectible, 'missing' => $missing, 'unassigned' => $unassigned, 'requests' => self::visible_special_requests( $order['special_requests'] ?? '' ), 'requests_reviewed' => $request_review['reviewed'], 'offer_expires_at' => $order['waitlist_offer_expires_at'] ?? '', 'order_options' => self::decode( $order['order_options_json'] ?? '' ) );
 			}
@@ -612,18 +612,13 @@ final class MI_Management_Service {
 			}
 			foreach ( $groups as $persons ) {
 				$group_size = count( $persons );
-				$full_group = $group_size === $capacity;
 				$empty_room = '';
-				$has_open_room = false;
 				if ( $capacity > 1 ) foreach ( $rooms as $room ) {
 					if ( ! preg_match( '/^' . $type['prefix'] . '[1-9][0-9]*$/', $room['code'] ) || (int) $room['capacity'] !== $capacity || $room['available'] < 1 ) continue;
-					$has_open_room = true;
 					// Non si uniscono prenotazioni diverse nella stessa camera. Un gruppo
 					// può riutilizzare soltanto una camera vuota con posti sufficienti.
 					if ( 0 === (int) $room['occupied'] && $room['available'] >= $group_size ) { $empty_room = $room['code']; break; }
 				}
-				if ( ! $full_group && 1 === $group_size && $has_open_room ) continue;
-				if ( ! $full_group && $group_size > 1 && ! $empty_room && $has_open_room ) continue;
 				$room_code = $empty_room;
 				if ( ! $room_code ) {
 					$prefix = $type['prefix'];

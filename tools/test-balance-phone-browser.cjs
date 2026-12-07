@@ -24,6 +24,14 @@ const server=http.createServer(async(req,res)=>{try{const url=new URL(req.url,'h
   api({action:'reset'});await page.reload();await page.locator('.person-cognome').fill('decclesia');await page.locator('.btn-cerca').click();await page.locator('.balance-phone-dialog[open]').waitFor();
   for(let i=0;i<5;i++){await page.locator('[name=digits]').fill('0000');await page.getByRole('button',{name:'Prosegui',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.balance-phone-dialog [type=submit]').disabled);}
   assert.match(await page.locator('[data-phone-error]').innerText(),/Attendi 5 minuti/);await page.reload();await page.locator('.person-cognome').fill('decclesia');await page.locator('.btn-cerca').click();await page.locator('.balance-phone-dialog[open]').waitFor();await page.locator('[name=digits]').fill('1234');await page.getByRole('button',{name:'Prosegui',exact:true}).click();await page.getByText('Attendi 5 minuti prima di riprovare.',{exact:true}).waitFor();
+  api({action:'reset',homonyms:true});await page.reload();
+  await page.locator('.person-cognome').fill('decclesia');await page.locator('.btn-cerca').click();
+  const candidates=page.locator('.candidate-buttons button');await candidates.first().waitFor();
+  assert.equal(await candidates.count(),2);assert.doesNotMatch(await page.locator('.candidate-buttons').innerText(),/1234|6789|S1/);
+  await candidates.filter({hasText:'+339001'}).click();await page.locator('.balance-phone-dialog[open]').waitFor();
+  assert.equal(await page.locator('.person-card.locked').count(),0);
+  await page.locator('[name=digits]').fill('6789');await page.getByRole('button',{name:'Prosegui',exact:true}).click();
+  await page.locator('.person-card.locked').waitFor();
   // Evento senza verifica: nessun download dei file opzionali e nessun popup.
   api({action:'reset',disabled:true});requests.length=0;await page.goto('http://127.0.0.1:'+server.address().port+'/?off=1');await page.locator('.person-cognome').fill('decclesia');await page.locator('.btn-cerca').click();await page.locator('.person-card.locked').waitFor();assert.equal(requests.some(r=>r.includes('/balance-phone.')),false);assert.equal(await page.locator('.balance-phone-dialog').count(),0);
   assert.deepEqual(errors,[]);await page.close();

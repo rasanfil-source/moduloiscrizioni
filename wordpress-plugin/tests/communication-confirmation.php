@@ -37,6 +37,7 @@ class MI_Spedizione_Email{
  static function destinatario_evento($id){return 'group@example.invalid';}
 }
 class MI_Email_Jobs {
+ static function render_scheduled(){}
  static function enqueue($p){$r=MI_Spedizione_Email::accoda_comunicazione_operativa($p);$r['job_id']=str_repeat('b',64);return $r;}
  static function render_progress($id){}
 }
@@ -46,11 +47,12 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-portal.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-modello-email.php';
 $handler=new ReflectionMethod('MI_Portal','handle_communication_action');
 function run_action(){global $handler;try{$handler->invoke(null);}catch(Redirected $e){}}
-$_POST=['event_id'=>1,'template_type'=>'PRE_DEPARTURE_REMINDER','message'=>'**Ore 8**'];
+$_POST=['event_id'=>1,'template_type'=>'PRE_DEPARTURE_REMINDER','message'=>'**Ore 8**','subject'=>'Ritrovo aggiornato'];
 run_action(); if(MI_Spedizione_Email::$calls)throw new Exception('Preview sent mail');
 $draft=$transients['mi_comm_7_testtoken'];
+if(($draft['subject']??'')!=='Ritrovo aggiornato')throw new Exception('Subject lost while creating preview');
 $_POST=['communication_token'=>'testtoken']; run_action();
-if(count(MI_Spedizione_Email::$calls)!==1 || !MI_Spedizione_Email::$calls[0]['allow_operational'])throw new Exception('Confirmation failed');
+if(count(MI_Spedizione_Email::$calls)!==1 || !MI_Spedizione_Email::$calls[0]['allow_operational'] || MI_Spedizione_Email::$calls[0]['subject']!=='Ritrovo aggiornato')throw new Exception('Confirmation failed or subject lost');
 run_action();if(count(MI_Spedizione_Email::$calls)!==1)throw new Exception('Replay accepted');
 $transients['mi_comm_7_testtoken']=$draft;$wpdb->email='changed@example.invalid';run_action();
 if(count(MI_Spedizione_Email::$calls)!==1)throw new Exception('Changed recipients accepted');
@@ -66,8 +68,8 @@ $_POST=['communication_token'=>'testtoken','communication_test'=>'1','communicat
 for($i=0;$i<2;$i++){
  try{$handler->invoke(null);}catch(Redirected $e){if(!str_contains($e->getMessage(),'mi_comm_preview=testtoken'))throw new Exception('Test lost preview');}
 }
-if(!isset($transients['mi_comm_7_testtoken']))throw new Exception('Test consumed draft');
-if(count(MI_Spedizione_Email::$calls)!==2||MI_Spedizione_Email::$calls[0]['communication_id']!==MI_Spedizione_Email::$calls[1]['communication_id'])throw new Exception('Duplicate POST changed idempotency key');
+if(!isset($transients['mi_comm_7_testtoken'])||$transients['mi_comm_7_testtoken']['subject']!=='Ritrovo aggiornato')throw new Exception('Test consumed draft or lost subject');
+if(count(MI_Spedizione_Email::$calls)!==2||MI_Spedizione_Email::$calls[0]['communication_id']!==MI_Spedizione_Email::$calls[1]['communication_id']||MI_Spedizione_Email::$calls[0]['subject']!=='Ritrovo aggiornato')throw new Exception('Duplicate POST changed idempotency key or lost subject');
 if(MI_Spedizione_Email::$calls[0]['allow_operational']||!MI_Spedizione_Email::$calls[0]['test_only']||count(MI_Spedizione_Email::$calls[0]['recipients'])!==1)throw new Exception('Test scope escaped');
 echo "PASS: test preserves preview and draft; duplicate POST retains queue key; targeted test only.\n";
 function esc_attr($s){return esc_html($s);}
@@ -88,10 +90,15 @@ $transients['mi_comm_7_testtoken']['template_type']='BALANCE_REMINDER';
 $transients['mi_comm_7_testtoken']['message']='Testo personalizzato da conservare';
 $_GET=['mi_comm_edit'=>'testtoken'];
 $view=new ReflectionMethod('MI_Portal','communications_view');ob_start();$view->invoke(null);$html=ob_get_clean();
-if(!str_contains($html,'Testo personalizzato da conservare</textarea>')||!preg_match('/value="BALANCE_REMINDER"[^>]*selected="selected"/',$html))throw new Exception('Editing lost type/message');
+if(!str_contains($html,'Testo personalizzato da conservare</textarea>')||!preg_match('/value="BALANCE_REMINDER"[^>]*selected="selected"/',$html)||!str_contains($html,'name="subject" maxlength="180" value="Ritrovo aggiornato"')||preg_match('/<label data-mi-communication-subject hidden>/',$html))throw new Exception('Editing lost type, subject or message');
 if(isset($event_query['meta_query'])||empty($event_query['update_post_meta_cache'])||str_contains($html,'data-mi-event-period="past"'))throw new Exception('Heavy metadata joins or eagerly rendered history');
 $_GET=['mi_comm_preview'=>'testtoken'];ob_start();$view->invoke(null);$html=ob_get_clean();
-if(!str_contains($html,'mi_comm_edit=testtoken')||!str_contains($html,'communication_test_request'))throw new Exception('Preview lacks editing/request identity');
+if(!str_contains($html,'mi_comm_edit=testtoken')||!str_contains($html,'communication_test_request')||!str_contains($html,'Oggetto: Ritrovo aggiornato'))throw new Exception('Preview lacks editing/request identity or subject');
+if(!str_contains($html,'name="communication_start" max="9999-12-31T23:59"'))throw new Exception('Missing four-digit year limit');
+$before_calls=count(MI_Spedizione_Email::$calls);
+$_POST=['communication_token'=>'testtoken','communication_start'=>'202699-11-24T18:00'];
+run_action();
+if(count(MI_Spedizione_Email::$calls)!==$before_calls || !isset($transients['mi_comm_7_testtoken']))throw new Exception('Invalid year queued or consumed draft');
 echo "PASS: editing preserves event, type and custom text; history deferred; preview links to same draft.\n";
 $GLOBALS['audit_post_status']='draft';
 ob_start();$view->invoke(null);$html=ob_get_clean();
@@ -99,6 +106,7 @@ if(str_contains($html,'<strong>Invio ai destinatari reali</strong>')||!str_conta
 echo "PASS: draft preview consistently announces preparation without delivery.\n";
 // The actual Messages form and preview must show the same neutral presets as delivery.
 $_GET=[];ob_start();$view->invoke(null);$form=ob_get_clean();
+if(!str_contains($form,'<label data-mi-communication-subject>Oggetto dell’email')||str_contains($form,'data-mi-communication-subject hidden'))throw new Exception('Subject field not available for the selected message');
 preg_match_all('/<option value="(PRE_DEPARTURE_REMINDER|PARTICIPATION_CANCELLATION_REMINDER|BALANCE_REMINDER)"[^>]*data-mi-message="([^"]*)"/', $form, $presets, PREG_SET_ORDER);
 if(count($presets)!==3)throw new Exception('Messages presets missing');
 foreach($presets as $preset){

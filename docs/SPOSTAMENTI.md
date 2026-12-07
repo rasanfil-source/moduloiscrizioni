@@ -8,6 +8,10 @@ Nel wizard **Come ci si organizza per arrivare** è il passaggio 5, dopo **Date 
 
 Le tratte pullman si configurano in **Servizi e quote**, alla voce **Trasferimenti organizzati**. Si possono aggiungere anche dopo l’apertura delle iscrizioni, quando sono note le quote. I supplementi si applicano con **Quote in base ai servizi scelti**; con **Quota uguale per tutti** il trasporto è incluso e con **Iscrizione senza quote nel modulo** non vengono calcolati importi. Le tratte restano selezionabili anche in queste ultime due modalità. Pullman e passaggi sono indipendenti: scegliere l'arrivo per conto proprio non disattiva i trasferimenti organizzati. Il controllo finale riassume entrambe le impostazioni, le quote e la lista d'attesa dell'evento.
 
+## Abbinamento automatico
+
+Tra le auto che hanno posti e una partenza ancora futura, il sistema sceglie quella con meno passeggeri già assegnati o in attesa di risposta. Per una prenotazione con più persone, prova a tenerle nella stessa auto: tra le auto compatibili preferisce quella meno occupata e, se il gruppo non entra in nessuna, quella con più posti liberi. In caso di pari occupazione o capienza, mantiene l'ordine delle auto lette dal sistema. Le auto con partenza passata non sono disponibili per nuovi abbinamenti e la bacheca le mostra senza posti disponibili.
+
 ## Dati e concorrenza
 
 La configurazione è nel metadato `_mi_travel` e nella revisione pubblicata dell’evento. La tabella InnoDB `mi_travel` contiene una riga per partecipante, identificata da `participant_id`, con `registration_id` ed `event_id` indicizzati. Sono conservati modalità, posti offerti, contributo in centesimi, punto e orario di partenza UTC, località richiesta, dipendenza dal passaggio, stato, conducente assegnato, scadenza della proposta e data di ingresso in coda.

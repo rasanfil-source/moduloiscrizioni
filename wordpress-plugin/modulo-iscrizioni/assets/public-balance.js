@@ -7,6 +7,9 @@ const GAS_ENDPOINT = MIBalance.endpoint;
 const FETCH_TIMEOUT_MS       = 15000; // scrittura foglio (operazione veloce)
 const FETCH_TIMEOUT_EMAIL_MS = 35000; // invio email + adempimenti (più lenta)
 const TINABA_URL = MIBalance.cardUrl;
+const CAN_PAY_CARD = MIBalance.methods.includes('CARD') && (() => {
+  try { return new URL(TINABA_URL).protocol === 'https:'; } catch { return false; }
+})();
 
 
 const LABELS = {
@@ -157,7 +160,7 @@ function cancelLivePreview() {
 // Il server calcola gli arrotondamenti e la ripartizione della caparra per l'intera prenotazione.
 function scheduleLivePreview(loaded) {
   const revision = _livePreviewRevision;
-  const people = loaded.map(p=>({row:p.row,token:p.model.token,version:p.model.version,services:getTransfer(p.cardEl)}));
+  const people = loaded.map(p=>({row:p.row,editGrant:MIBalance.editGrants?.[p.row] || '',token:p.model.token,version:p.model.version,services:getTransfer(p.cardEl)}));
   for (const id of ['caparraVersata','caparraDaVersare','quotaSaldo']) setTextFlash(id,'Calcolo…');
   _livePreviewTimer = setTimeout(async()=>{
     _livePreviewTimer = null;
@@ -510,8 +513,8 @@ async function lookupPersona(card, index) {
         data.candidates.forEach(c => {
           const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary';
           const sameName = data.candidates.filter(x => normClient(x.nome) === normClient(c.nome)).length > 1;
-          button.textContent = 'Sono ' + c.nome + (sameName && c.room ? ' — ' + c.room : '');
-          if (sameName && (!c.room || data.candidates.some(x=>x.row!==c.row&&normClient(x.nome)===normClient(c.nome)&&x.room===c.room))) { button.textContent += ' — contatta la segreteria'; button.disabled = true; }
+          button.textContent = 'Sono ' + c.nome + (sameName && (c.phone_masked || c.room) ? ' — ' + (c.phone_masked || c.room) : '');
+          if (sameName && !c.phone_masked && (!c.room || data.candidates.some(x=>x.row!==c.row&&normClient(x.nome)===normClient(c.nome)&&x.room===c.room))) { button.textContent += ' — contatta la segreteria'; button.disabled = true; }
           button.addEventListener('click', () => { p.candidate = c.row; card.querySelector('.person-nome').value = c.nome; lookupPersona(card,index); });
           target.appendChild(button);
         });
@@ -553,7 +556,7 @@ function applyResult(card, person, data, nomeRaw, cognomeRaw) {
     const services=d.services.filter(s=>(s.direction || 'Trasferimenti')===group);if(!services.length)continue;
     const block=document.createElement('div');block.className='options transfer-options';
     const title=document.createElement('div');title.className='transfer-group-title';title.textContent=group==='All’andata'?'🛫 '+group:group==='Al ritorno'?'🛬 '+group:group;block.appendChild(title);
-    services.forEach(s=>{const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=s.selected;input.dataset.service=s.code;label.appendChild(input);label.append(document.createTextNode(' '+s.name+' ('+formatEuro(s.price/100)+')'));
+    services.forEach(s=>{const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=s.selected;input.disabled=!MIBalance.phoneRequired && !MIBalance.editGrants?.[data.row];if(input.disabled)label.title='Per modificare usa il collegamento personale della prenotazione.';input.dataset.service=s.code;label.appendChild(input);label.append(document.createTextNode(' '+s.name+' ('+formatEuro(s.price/100)+')'));
       if(s.selected){const badge=document.createElement('span');badge.className='badge-preselected';badge.textContent='già incluso';label.appendChild(badge);}
       input.addEventListener('change',()=>{if(input.checked&&s.group)d.services.filter(other=>other.group===s.group&&other.code!==s.code).forEach(other=>{grid.querySelectorAll('input').forEach(el=>{if(el.dataset.service===other.code)el.checked=false;});});onOptionsChanged();});block.appendChild(label);});grid.appendChild(block);
   }
@@ -813,7 +816,7 @@ async function confermaEInvia() {
   const busyControls=[...document.querySelectorAll('#personsContainer input:not(:disabled),#personsContainer button:not(:disabled),#btnAddPerson,#emailInput')];
   busyControls.forEach(el=>el.disabled=true);
   try {
-    const people=loaded.map(p=>({row:p.row,token:p.model.token,version:p.model.version,services:getTransfer(p.cardEl)}));
+    const people=loaded.map(p=>({row:p.row,editGrant:MIBalance.editGrants?.[p.row] || '',token:p.model.token,version:p.model.version,services:getTransfer(p.cardEl)}));
     const hash=JSON.stringify({people,email});
     if(!_pendingBalanceSave||_pendingBalanceSave.hash!==hash){
       setGlobalStatus('loading','<span class="spinner"></span>Controllo degli importi…');
@@ -834,7 +837,7 @@ async function confermaEInvia() {
     showAmounts(result,lines);document.getElementById('totalBoxLabel').textContent='Totale da versare:';
     setBookingStatus('confirmed');setCalcButtons({text:LABELS.confirmed,disabled:true});clearCalcButtonsHideTimer();_calcButtonsHideTimer=setTimeout(()=>setCalcButtons({display:'none'}),1200);
     hideRecalcBanner();emailSection.style.display='none';
-    btnPay.disabled=false;actionSection.style.display=result.balance>0&&MIBalance.methods.includes('CARD')?'block':'none';
+    btnPay.disabled=!CAN_PAY_CARD;actionSection.style.display=result.balance>0&&CAN_PAY_CARD?'block':'none';
     setGlobalStatus(result.emailQueued?'ok':'error',result.emailQueued?'✅ Scelte confermate — riepilogo in invio':'Scelte confermate. L’invio email è in modalità anteprima: il riepilogo è disponibile alla segreteria.');
     document.getElementById('ibanIntro').textContent=result.emailQueued?'Le tue scelte sono state registrate. Riceverai una email con il riepilogo della prenotazione e le istruzioni per il pagamento.':'Le tue scelte sono state registrate. L’email non viene inviata perché la segreteria ha attivato la modalità anteprima.';
     document.getElementById('bankDetails').hidden=!(result.balance>0&&MIBalance.methods.includes('BANK_TRANSFER'));
@@ -893,7 +896,7 @@ async function copyPopupField(fieldId, btn) {
 }
 
 function openTinaba() {
-  window.open(TINABA_URL, '_blank');
+  if (CAN_PAY_CARD) window.open(TINABA_URL, '_blank', 'noopener,noreferrer');
 }
 
 function onGlobalEnterShortcut(e) {

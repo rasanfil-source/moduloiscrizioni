@@ -17,7 +17,7 @@ expect(MI_Workspace_Client::$payload['nome_mittente'] === 'Gruppo Giovani', 'nom
 expect(str_contains(MI_Workspace_Client::$payload['html'], 'I responsabili del gruppo') && str_contains(MI_Workspace_Client::$payload['testo'], 'I responsabili del gruppo'), 'firma persa nel payload');
 foreach (['componi_html', 'componi_testo'] as $method) {
     $body = MI_Modello_Email::$method($snapshot);
-    expect(str_contains($body, 'A presto!') && str_contains($body, 'I responsabili del gruppo'), 'saluto nasconde la firma: ' . $method);
+    expect(str_contains($body, 'I responsabili del gruppo'), 'saluto nasconde la firma: ' . $method);
     $snapshot['footer'] = 'I responsabili del gruppo';
     expect(substr_count(MI_Modello_Email::$method($snapshot), 'I responsabili del gruppo') === 1, 'firma duplicata: ' . $method);
     $snapshot['footer'] = 'A presto!';
@@ -28,11 +28,21 @@ expect($snapshot['identita_email']['nome_mittente'] === 'Equipe evento' && $snap
 $GLOBALS['email_meta'][42] = [];
 $snapshot = MI_Modello_Email::crea_istantanea(42, []);
 expect($snapshot['identita_email']['nome_mittente'] === 'Segreteria', 'fallback identità default');
-expect(str_contains(MI_Modello_Email::componi_testo($snapshot), MI_Modello_Email::NOME_SEGRETERIA), 'firma default assente');
+expect(str_contains(MI_Modello_Email::componi_testo($snapshot), 'Segreteria parrocchiale Sant’Eugenio'), 'firma default assente');
 echo "Group identity and signature: OK\n";
 $snapshot = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42, 'Persona Esempio', '', 1);
 expect(str_contains($snapshot['html'], 'Persona Esempio') && str_contains($snapshot['testo'], 'Persona Esempio'), 'persona cancellata assente');
-expect(!str_contains($snapshot['testo'], 'annullata dalla segreteria') && str_contains($snapshot['testo'], 'altre partecipazioni'), 'conferma parziale ambigua');
+expect(!str_contains($snapshot['testo'], 'annullata dalla segreteria') && str_contains($snapshot['testo'], 'È stata annullata soltanto la partecipazione di Persona Esempio.'), 'conferma parziale ambigua');
+$seat_url = 'https://example.invalid/?mi_travel=12&mi_cancellation_seat=37';
+$invite = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42,'Giulia Rossi','ADMIN',1,'Ada',false,false,$seat_url,'Giulia');
+$personal = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42,'Giulia','ADMIN',1,'Giulia',false,false);
+foreach (['componi_html','componi_testo'] as $render) {
+    $reference_body = MI_Modello_Email::$render($invite);
+    $personal_body = MI_Modello_Email::$render($personal);
+    expect(str_contains(strip_tags($reference_body),'Buongiorno Ada,') && str_contains(strip_tags($reference_body),'È stata annullata soltanto la partecipazione di Giulia Rossi.'),'L’invito al referente ha cancellato i dettagli della disiscrizione');
+    expect(str_contains(strip_tags($reference_body),'Se Giulia doveva viaggiare nella sua auto, desidera offrire un posto in più a chi cerca un passaggio?') && str_contains($reference_body,'Offri un posto in più') && str_contains($reference_body,'mi_cancellation_seat=37'),'Proposta assente nella conferma al referente');
+    expect(str_contains($personal_body,'Buongiorno Giulia') && !str_contains($personal_body,'mi_cancellation_seat'),'Conferma personale errata');
+}
 $travel_cancel = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42, 'Persona Esempio', 'TRAVEL_DEADLINE');
 expect(str_contains($travel_cancel['html'], 'passaggio richiesto') && str_contains($travel_cancel['testo'], 'non vengono rimborsate automaticamente'), 'cancellazione automatica per passaggio senza spiegazione o indicazioni sui rimborsi');
 $travel_secretariat = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_segreteria(42, 'Persona Esempio', 'EXAMPLE', 'TRAVEL_DEADLINE');

@@ -107,8 +107,9 @@ final class MI_Spedizione_Email {
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Destinatari dell’avviso non disponibili.' );
 		$title = html_entity_decode( get_the_title( $event_id ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		$contact = self::destinatario_evento( $event_id );
-		$body = '<p>Si comunica che l’evento <strong>' . esc_html( $title ) . '</strong> è stato eliminato dal programma e la prenotazione non è più attiva.</p><p>Per maggiori informazioni, scrivere a <a href="mailto:' . esc_attr( $contact ) . '">' . esc_html( $contact ) . '</a>.</p>';
-		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Evento eliminato — ' . $title, 'Comunicazione relativa alla prenotazione.', $body, "L’evento {$title} è stato eliminato dal programma e la prenotazione non è più attiva.\nPer maggiori informazioni, scrivere a: {$contact}." );
+		$travel_note = ! empty( get_post_meta( $event_id, '_mi_travel', true )['enabled'] ) ? ' Anche i passaggi in auto organizzati per questo evento sono annullati.' : '';
+		$body = '<p>Si comunica che l’evento <strong>' . esc_html( $title ) . '</strong> è stato eliminato dal programma e la prenotazione non è più attiva.' . esc_html( $travel_note ) . '</p><p>Per maggiori informazioni, scrivere a <a href="mailto:' . esc_attr( $contact ) . '">' . esc_html( $contact ) . '</a>.</p>';
+		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, 'Evento eliminato — ' . $title, 'Comunicazione relativa alla prenotazione.', $body, "L’evento {$title} è stato eliminato dal programma e la prenotazione non è più attiva.{$travel_note}\nPer maggiori informazioni, scrivere a: {$contact}.", array(), true );
 		$snapshot['identita_email']['indirizzo_risposte'] = $contact;
 		foreach ( array_unique( array_column( $rows, 'buyer_email' ) ) as $recipient ) {
 			if ( ! is_email( $recipient ) ) continue;
@@ -230,6 +231,11 @@ final class MI_Spedizione_Email {
 		return array( 'ok' => true, 'count' => $conteggio, 'mode' => $modalita );
 	}
 
+	public static function future_events_condition() {
+		// Le prenotazioni storiche possono documentare la scelta soltanto nello snapshot.
+		return "(COALESCE(marketing_consent_id, '') <> '' OR JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(snapshot_json), snapshot_json, '{}'), '$.consents.marketing.accepted')) IN ('true','1'))";
+	}
+
 	public static function accoda_comunicazione_operativa( array $payload ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( absint( $payload['event_id'] ?? 0 ) ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
@@ -243,13 +249,19 @@ final class MI_Spedizione_Email {
 		if ( $test_only && ! is_email( $test_recipient ) ) return new WP_Error( 'mi_operational_email_test_recipient', 'Indirizzo email di prova non valido.', array( 'status' => 400 ) );
 		$custom_types = get_option( 'mi_custom_communication_types', array() );
 		$custom_allowed = is_array( $custom_types ) && isset( $custom_types[ $template_type ] ) && preg_match( '/^CUSTOM_[A-Z0-9_]{1,24}$/', $template_type );
-		if ( ! $communication_id || ! $event_id || ( ! in_array( $template_type, array( 'PRE_DEPARTURE_REMINDER', 'DEPOSIT_REMINDER', 'BALANCE_REMINDER', 'EVENT_NOTICE', 'EVENT_CANCELLATION', 'REGISTRATION_CANCELLATION', 'MATERIAL_DELIVERY', 'PARTICIPATION_CANCELLATION_REMINDER' ), true ) && ! $custom_allowed ) ) return new WP_Error( 'mi_operational_email_invalid', 'Comunicazione non valida.', array( 'status' => 400 ) );
+		$subject = sanitize_text_field( (string) ( $payload['subject'] ?? '' ) );
+		if ( ! $communication_id || ! $event_id || ( ! in_array( $template_type, array( 'PRE_DEPARTURE_REMINDER', 'DEPOSIT_REMINDER', 'BALANCE_REMINDER', 'EVENT_NOTICE', 'EVENT_CANCELLATION', 'REGISTRATION_CANCELLATION', 'MATERIAL_DELIVERY', 'PARTICIPATION_CANCELLATION_REMINDER', 'SIMILAR_EVENTS_INVITE', 'TRAVEL_DRIVER_SUMMARY' ), true ) && ! $custom_allowed ) ) return new WP_Error( 'mi_operational_email_invalid', 'Comunicazione non valida.', array( 'status' => 400 ) );
 		if ( ( 'PRE_DEPARTURE_REMINDER' === $template_type || $custom_allowed ) && ! $message ) return new WP_Error( 'mi_operational_email_message_required', 'La comunicazione richiede un testo.', array( 'status' => 400 ) );
 		if ( is_array( $payload['recipients'] ?? null ) && count( $payload['recipients'] ) > 1000 ) return new WP_Error( 'mi_email_recipients', 'Oltre 1000 prenotazioni: nessuna comunicazione preparata.' );
 		$recipient_payload = is_array( $payload['recipients'] ?? null ) ? $payload['recipients'] : array();
 		$recipient_state = array();
 		foreach ( $recipient_payload as $recipient ) {
 			if ( ! is_array( $recipient ) ) continue;
+			$group_contact_id = absint( $recipient['group_contact_id'] ?? 0 );
+			if ( $group_contact_id ) {
+				$recipient_state[ 'group-contact-' . $group_contact_id ] = array( 'group_contact_id' => $group_contact_id );
+				continue;
+			}
 			$order_code = sanitize_text_field( (string) ( $recipient['order_code'] ?? '' ) );
 			if ( ! $order_code || strlen( $order_code ) > 64 ) continue;
 			$recipient_state[ $order_code ] = array(
@@ -261,6 +273,10 @@ final class MI_Spedizione_Email {
 		if ( ! $recipient_state ) return array( 'ok' => true, 'count' => 0, 'mode' => self::modalita(), 'message' => 'Nessun destinatario corrisponde ai criteri.' );
 		$event = MI_Registration_Service::public_event( $event_id, true );
 		if ( is_wp_error( $event ) ) return $event;
+		$driver_summary = 'TRAVEL_DRIVER_SUMMARY' === $template_type;
+		if ( $driver_summary && empty( $event['travel']['enabled'] ) ) return new WP_Error( 'mi_travel_disabled', 'Questo evento non prevede passaggi condivisi.' );
+		try { $drivers = $driver_summary ? MI_Travel::driver_registrations( $event_id ) : array(); }
+		catch ( Throwable $error ) { return new WP_Error( 'mi_travel_read', 'Riepiloghi dei passaggi non disponibili. Riprova.' ); }
 		$lock_name = 'mi_email_' . substr( hash( 'sha256', $communication_id ), 0, 48 );
 		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 3)', $lock_name ) ) ) return new WP_Error( 'mi_operational_email_busy', 'Preparazione momentaneamente occupata.', array( 'status' => 503 ) );
 		try {
@@ -270,16 +286,19 @@ final class MI_Spedizione_Email {
 			if ( $previous ) return array( 'ok' => true, 'count' => 0, 'mode' => $effective_mode, 'outbox_id' => is_array( $previous ) ? absint( $previous['outbox_id'] ?? 0 ) : 0, 'origin_keys' => is_array( $previous ) ? ( $previous['origin_keys'] ?? array() ) : array(), 'message' => 'Questa comunicazione era già stata preparata.' );
 			$registrations_table = $wpdb->prefix . 'mi_registrations';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
+			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table );
 			$order_codes = array_keys( $recipient_state );
 			$placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
 			$query_args = array_merge( array( $event_id ), $order_codes );
 			if ( in_array( $template_type, array( 'EVENT_CANCELLATION', 'REGISTRATION_CANCELLATION' ), true ) ) $status_filter = "status='CANCELLED'";
-			elseif ( in_array( $template_type, array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) ) $status_filter = "status IN ('CONFIRMED','PENDING_PAYMENT','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL";
+			elseif ( in_array( $template_type, array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' ), true ) ) $status_filter = "status IN ('CONFIRMED','PENDING_PAYMENT','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL";
 			else $status_filter = "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL";
+			if ( 'SIMILAR_EVENTS_INVITE' === $template_type || ! empty( $payload['future_only'] ) ) $status_filter .= ' AND ' . self::future_events_condition();
 			$registrations = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,status,economic_mode,buyer_first_name,buyer_last_name,buyer_email,total_qty,total_cents,initial_due_cents,balance_cents,payment_methods_json,payment_deadline_at FROM {$registrations_table} WHERE event_id=%d AND order_code IN ({$placeholders}) AND {$status_filter} ORDER BY id LIMIT 1000", $query_args ), ARRAY_A );
 			if ( $wpdb->last_error ) return new WP_Error( 'mi_email_read', 'Prenotazioni non disponibili.' );
 			if ( 'EVENT_CANCELLATION' === $template_type && count( $registrations ) !== count( $order_codes ) ) return new WP_Error( 'mi_email_cancel_incomplete', 'Annullamento dei destinatari non completato.' );
-			try { $positions = MI_Payment_Ledger::positions( $registrations ); }
+			if ( $driver_summary ) $registrations = array_values( array_filter( $registrations, static function ( $row ) use ( $drivers ) { return isset( $drivers[(int) $row['id']] ); } ) );
+			try { $positions = $driver_summary ? array() : MI_Payment_Ledger::positions( $registrations ); }
 			catch ( Throwable $error ) { return new WP_Error( 'mi_email_balance', 'Saldi non disponibili. Comunicazione non preparata.' ); }
 			$now = current_time( 'mysql', true );
 			$count = 0; $excluded = 0;
@@ -290,6 +309,13 @@ final class MI_Spedizione_Email {
 				foreach ( $registrations as $registration ) {
 					if ( ! $test_only && ! is_email( trim( (string) $registration['buyer_email'] ) ) ) { $excluded++; continue; }
 					if ( in_array( $registration['status'], array( 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) && ! in_array( $template_type, array( 'EVENT_CANCELLATION', 'PARTICIPATION_CANCELLATION_REMINDER' ), true ) ) continue;
+					if ( $driver_summary ) {
+						$values = array( '{{evento.titolo}}' => $event['title'], '{{sottoscrittore.nome_completo}}' => $test_only ? 'Persona di prova' : trim( $registration['buyer_first_name'] . ' ' . $registration['buyer_last_name'] ) );
+						$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, $template_type, $message, '' );
+						if ( '' !== $subject ) $snapshot['oggetto'] = $subject;
+						$driver_intro = $snapshot;
+						$snapshot = MI_Travel::booking_cards( $snapshot, $event, (int) $registration['id'], true, $test_only );
+					} else {
 					$position = $positions[$registration['id']];
 					$paid = $position['effective_paid'];
 					$balance = $position['managed'] ? $position['effective_balance'] : 0;
@@ -323,8 +349,14 @@ final class MI_Spedizione_Email {
 					$live_participant_links = $live_participant_links && (bool) $participant_management;
 					if ( 'PARTICIPATION_CANCELLATION_REMINDER' === $template_type ) $status_url = '';
 					$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, $template_type, $message, $status_url, $participant_management, $live_participant_links, 'OPERATIVO' !== $effective_mode );
+					}
+					if ( '' !== $subject ) $snapshot['oggetto'] = $subject;
+					if ( '' !== $subject && $custom_allowed ) $snapshot['titolo'] = $subject;
 					$status = $test_only ? 'TEST_PENDING' : ( 'ANTEPRIMA' !== $effective_mode ? self::stato_nuova_email( $snapshot ) : 'PREVIEW' );
-					$payload_json = wp_json_encode( array( 'communication_id' => $communication_id, 'event_id' => $event_id, 'event_title' => $event['title'], 'order_code' => $test_only ? 'PROVA' : $registration['order_code'], 'template_type' => $template_type, 'portal_test_copy' => $test_only, 'test_recipient' => $test_only ? $test_recipient : '', 'email_preview' => $snapshot ) );
+					$payload_data = array( 'communication_id' => $communication_id, 'event_id' => $event_id, 'event_title' => $event['title'], 'order_code' => $test_only ? 'PROVA' : $registration['order_code'], 'template_type' => $template_type, 'portal_test_copy' => $test_only, 'test_recipient' => $test_only ? $test_recipient : '', 'email_preview' => $snapshot );
+					if ( $driver_summary && ! $test_only ) $payload_data['driver_summary_intro'] = $driver_intro;
+					if ( ! $test_only && in_array( $template_type, array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) ) $payload_data['reminder_message'] = $message;
+					$payload_json = wp_json_encode( $payload_data );
 					if ( false === $payload_json ) throw new RuntimeException( 'Coda email non salvata.' );
 					$origin_key = hash( 'sha256', $communication_id . '|' . ( $test_only ? 'test' : $registration['id'] ) );
 					$origin_keys[] = $origin_key;
@@ -353,6 +385,88 @@ final class MI_Spedizione_Email {
 		}
 	}
 
+	private static function enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table ) {
+		global $wpdb;
+		$group_id = absint( $payload['group_id'] ?? 0 );
+		$event_group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
+		if ( 'SIMILAR_EVENTS_INVITE' !== $template_type || ! $group_id || $group_id !== $event_group_id ) return new WP_Error( 'mi_group_contacts_scope', 'I contatti del gruppo possono ricevere soltanto inviti relativi al loro gruppo.' );
+		$contacts_table = $wpdb->prefix . 'mi_group_contacts';
+		$contact_ids = array();
+		$excluded = 0;
+		if ( ! empty( $payload['invite_from_event'] ) ) {
+			$order_codes = array_values( array_unique( array_filter( array_map( 'sanitize_text_field', array_keys( $recipient_state ) ) ) ) );
+			if ( ! $order_codes ) return array( 'ok' => true, 'count' => 0, 'excluded' => 0, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
+			$order_placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
+			$registrations_table = $wpdb->prefix . 'mi_registrations';
+			$matches = $wpdb->get_results( $wpdb->prepare( "SELECT c.id,r.order_code FROM {$contacts_table} c JOIN {$registrations_table} r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.email<>'' AND r.event_id=%d AND r.capacity_released_at IS NULL AND r.order_code IN ({$order_placeholders}) AND " . self::future_events_condition() . " ORDER BY c.id FOR UPDATE", array_merge( array( $group_id, $event_id ), $order_codes ) ), ARRAY_A );
+			if ( $wpdb->last_error || ! is_array( $matches ) ) return new WP_Error( 'mi_group_contacts_read', 'Contatti del gruppo non disponibili. Nessuna comunicazione preparata.' );
+			$matched_orders = array();
+			foreach ( $matches as $match ) {
+				$contact_ids[] = absint( $match['id'] );
+				$matched_orders[ $match['order_code'] ] = true;
+			}
+			$contact_ids = array_values( array_unique( array_filter( $contact_ids ) ) );
+			$excluded = max( 0, count( $order_codes ) - count( $matched_orders ) );
+		} else {
+			$contact_ids = array_values( array_unique( array_filter( array_map( static function ( $recipient ) { return absint( $recipient['group_contact_id'] ?? 0 ); }, $recipient_state ) ) ) );
+		}
+		if ( ! $contact_ids ) return array( 'ok' => true, 'count' => 0, 'excluded' => $excluded, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
+		$placeholders = implode( ',', array_fill( 0, count( $contact_ids ), '%d' ) );
+		$now = current_time( 'mysql', true );
+		$origin_keys = array();
+		$count = 0;
+		try {
+			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
+			$contacts = $wpdb->get_results( $wpdb->prepare( "SELECT id,name,email FROM {$contacts_table} WHERE group_id=%d AND id IN ({$placeholders}) AND email<>'' ORDER BY id FOR UPDATE", array_merge( array( $group_id ), $contact_ids ) ), ARRAY_A );
+			if ( $wpdb->last_error || ! is_array( $contacts ) ) throw new RuntimeException( 'Contatti del gruppo non disponibili.' );
+			$excluded += count( $contact_ids ) - count( $contacts );
+			foreach ( $contacts as $contact ) {
+				if ( ! is_email( trim( (string) $contact['email'] ) ) ) { $excluded++; continue; }
+				$values = array(
+					'{{evento.titolo}}' => $event['title'],
+					'{{sottoscrittore.nome_completo}}' => $test_only ? 'Persona di prova' : $contact['name'],
+				);
+				$revocation_token = '';
+				$revocation_url = '';
+				if ( ! $test_only && 'OPERATIVO' === $effective_mode ) {
+					$revocation_token = MI_Group_Contacts::create_revocation_token( $group_id, (int) $contact['id'] );
+					$revocation_url = MI_Portal::group_contact_revocation_url( $revocation_token );
+				}
+				$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, 'SIMILAR_EVENTS_INVITE', $message, '', array(), false, false, $revocation_url );
+				if ( '' !== $subject ) $snapshot['oggetto'] = $subject;
+				$origin_key = hash( 'sha256', $communication_id . '|group-contact|' . (int) $contact['id'] );
+				$origin_keys[] = $origin_key;
+				$payload_data = array(
+					'communication_id' => $communication_id,
+					'event_id' => $event_id,
+					'event_title' => $event['title'],
+					'order_code' => $test_only ? 'PROVA' : '',
+					'template_type' => 'SIMILAR_EVENTS_INVITE',
+					'portal_test_copy' => $test_only,
+					'test_recipient' => $test_only ? $test_recipient : '',
+					'group_contact_id' => (int) $contact['id'],
+					'group_id' => $group_id,
+					'email_preview' => $snapshot,
+				);
+				$json = wp_json_encode( $payload_data );
+				if ( false === $json ) throw new RuntimeException( 'Coda email non salvata.' );
+				$recipient = $test_only ? $test_recipient : trim( (string) $contact['email'] );
+				$type = $test_only ? 'PORTAL_COMMUNICATION_TEST' : 'SIMILAR_EVENTS_INVITE';
+				$status = $test_only ? 'TEST_PENDING' : ( 'ANTEPRIMA' !== $effective_mode ? self::stato_nuova_email( $snapshot ) : 'PREVIEW' );
+				$inserted = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$outbox_table} (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (0,%s,%s,%s,%s,%s,%s)", $recipient, $type, $origin_key, $json, $status, $now ) );
+				if ( false === $inserted ) throw new RuntimeException( 'Coda email non salvata.' );
+				if ( $inserted ) $count++;
+				elseif ( $revocation_token ) MI_Group_Contacts::delete_revocation_token( $revocation_token );
+			}
+			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
+		} catch ( Throwable $error ) {
+			$wpdb->query( 'ROLLBACK' );
+			return new WP_Error( 'mi_operational_email_storage', 'Non è stato possibile preparare la comunicazione.', array( 'status' => 500 ) );
+		}
+		try { if ( ( $test_only || 'ANTEPRIMA' !== $effective_mode ) && $count ) self::pianifica_spedizione(); } catch ( Throwable $error ) {}
+		return array( 'ok' => true, 'count' => $count, 'excluded' => $excluded, 'mode' => $effective_mode, 'origin_keys' => $origin_keys, 'message' => 'Comunicazione preparata per i contatti attivi del gruppo.' );
+	}
+
 	public static function aggiungi_pagina() {
 		add_submenu_page( 'edit.php?post_type=' . MI_Event_Post_Type::EVENT_TYPE, 'Spedizione email', 'Spedizione email', 'manage_options', 'mi-spedizione-email', array( __CLASS__, 'mostra_pagina' ) );
 	}
@@ -372,7 +486,7 @@ final class MI_Spedizione_Email {
 			'prova_ok' => array( 'success', 'Email sintetica di prova inviata. La modalità operativa può ora essere selezionata.' ),
 			'prova_ko' => array( 'error', $dettaglio_prova ? 'Invio di prova non riuscito: ' . $dettaglio_prova : 'Invio di prova non riuscito tramite Apps Script.' ),
 			'indirizzo' => array( 'error', 'Inserisci un indirizzo di prova valido.' ),
-			'prova_richiesta' => array( 'error', 'La modalità operativa richiede prima un invio di prova riuscito verso l’indirizzo attuale.' ),
+			'prova_richiesta' => array( 'error', 'Il passaggio a Operativo richiede un invio di prova riuscito verso la casella indicata. Le impostazioni precedenti sono state conservate. La modalità attuale è ' . self::modalita() . '.' ),
 		);
 		if ( isset( $messaggi[ $esito ] ) ) {
 			echo '<div class="notice notice-' . esc_attr( $messaggi[ $esito ][0] ) . '"><p>' . esc_html( $messaggi[ $esito ][1] ) . '</p></div>';
@@ -396,17 +510,19 @@ final class MI_Spedizione_Email {
 		if ( $destinatario_grezzo && ( ! $destinatario || ! is_email( $destinatario ) ) ) {
 			self::torna_alla_pagina( 'indirizzo' );
 		}
-		if ( $destinatario !== (string) get_option( self::OPZIONE_DESTINATARIO_PROVA, '' ) ) {
-			delete_option( self::OPZIONE_PROVA_VERIFICATA );
-		}
-		update_option( self::OPZIONE_DESTINATARIO_PROVA, $destinatario, false );
 		$modalita = strtoupper( sanitize_key( wp_unslash( $_POST['mi_modalita_spedizione_email'] ?? 'ANTEPRIMA' ) ) );
 		$modalita = in_array( $modalita, array( 'ANTEPRIMA', 'PROVA', 'OPERATIVO' ), true ) ? $modalita : 'ANTEPRIMA';
 		if ( 'PROVA' === $modalita && ! is_email( $destinatario ) ) self::torna_alla_pagina( 'indirizzo' );
 		if ( 'OPERATIVO' === $modalita && ! self::prova_verificata( $destinatario ) ) {
-			update_option( self::OPZIONE_MODALITA, 'PROVA', false );
 			self::torna_alla_pagina( 'prova_richiesta' );
 		}
+		// Completa la validazione prima di cambiare qualsiasi impostazione.
+		// Una richiesta operativa respinta conserva la modalità e il recapito correnti.
+		$precedente = (string) get_option( self::OPZIONE_DESTINATARIO_PROVA, '' );
+		if ( strtolower( trim( $destinatario ) ) !== strtolower( trim( $precedente ) ) ) {
+			delete_option( self::OPZIONE_PROVA_VERIFICATA );
+		}
+		update_option( self::OPZIONE_DESTINATARIO_PROVA, $destinatario, false );
 		update_option( self::OPZIONE_MODALITA, $modalita, false );
 		self::pianifica_spedizione();
 		self::torna_alla_pagina( 'salvato' );
@@ -604,15 +720,48 @@ final class MI_Spedizione_Email {
 				MI_Event_Deletion::release( $event_id );
 				continue;
 			}
+			if ( ! isset( $leases[$event_id] ) ) {
+				if ( ! MI_Event_Deletion::delivery_lock( $event_id ) ) {
+					MI_Event_Deletion::release( $event_id );
+					$blocked_events[$event_id] = true;
+					continue;
+				}
+				$leases[$event_id] = true;
+			}
 			$processed++;
 			try {
+			if ( 'WAITLIST_OFFER' === $riga['template_type'] ) {
+				$start = MI_Travel::local_timestamp( get_post_meta( $event_id, '_mi_event_starts_at', true ) );
+				if ( $start && $start <= time() ) {
+					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'last_error' => 'Evento già iniziato.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+					continue;
+				}
+			}
+			if ( 'SIMILAR_EVENTS_INVITE' === $riga['template_type'] && ! empty( $event_payload['group_contact_id'] ) ) {
+				$contact_table = $wpdb->prefix . 'mi_group_contacts';
+				$active_contact = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$contact_table} WHERE group_id=%d AND id=%d", absint( $event_payload['group_id'] ?? 0 ), absint( $event_payload['group_contact_id'] ) ) );
+				if ( $wpdb->last_error ) {
+					$wpdb->update( $table, array( 'last_error' => 'Verifica del consenso non disponibile. Invio mantenuto in attesa.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+					continue;
+				}
+				if ( ! $active_contact ) {
+					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'last_error' => 'Consenso di gruppo revocato prima della spedizione.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+					continue;
+				}
+			}
 			$id = absint( $riga['id'] );
 			$invio_prova = 'TEST_PENDING' === $riga['status'];
 			$stato_invio = $invio_prova ? 'TEST_SENDING' : 'SENDING';
 			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = %s, attempts = attempts + 1, processing_started_at = %s WHERE id = %d AND status = %s", $stato_invio, gmdate( 'Y-m-d H:i:s' ), $id, $riga['status'] ) ) ) {
 				continue;
 			}
-			$delivery_revision = '';
+			// La protezione della consegna mantiene coerenti il promemoria e i pagamenti.
+			if ( 'TRAVEL_UPDATE' === $riga['template_type'] && ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) ) {
+				$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => 'Evento in annullamento.' ), array( 'id' => $id ) );
+				continue;
+			}
+			if ( in_array( $riga['template_type'], array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) && ! self::refresh_payment_reminder( $riga ) ) continue;
+			$delivery_revision = in_array( $riga['template_type'], array( 'BALANCE_REMINDER', 'DEPOSIT_REMINDER' ), true ) ? '|' . hash( 'sha256', $riga['payload_json'] ) : '';
 			if ( 'BOOKING_UPDATED' === $riga['template_type'] ) {
 				try {
 					$fresh = MI_Booking_Update_Email::refresh( $riga );
@@ -626,6 +775,52 @@ final class MI_Spedizione_Email {
 			}
 			$payload = json_decode( (string) $riga['payload_json'], true );
 			$istantanea = is_array( $payload ) && isset( $payload['email_preview'] ) && is_array( $payload['email_preview'] ) ? $payload['email_preview'] : array();
+			$legacy_confirmation = empty( $istantanea['travel_assignments'] ) && in_array( $istantanea['oggetto'] ?? '', array( 'Passaggio assegnato', 'Posto in auto assegnato', 'Passaggio accettato' ), true );
+			if ( 'TRAVEL_UPDATE' === $riga['template_type'] && ( $legacy_confirmation || ( ! array_key_exists( 'travel_offers', $istantanea ) && preg_match( '/può accettare o rifiutare|accettare o rifiutare nella pagina|risposta entro il/iu', $istantanea['testo'] ?? '' ) ) ) ) {
+				// Le vecchie istantanee non identificano la revisione della proposta.
+				$istantanea['oggetto'] = $istantanea['titolo'] = $istantanea['preheader'] = 'Aggiornamento degli spostamenti';
+				$istantanea['testo'] = 'Può consultare la situazione attuale e le eventuali proposte aperte nella scheda personale.';
+				$istantanea['html'] = '<p>' . $istantanea['testo'] . '</p>';
+			}
+			if ( ( ! empty( $istantanea['travel_offers'] ) || ! empty( $istantanea['travel_assignments'] ) || ! empty( $istantanea['travel_notices'] ) ) && ! MI_Travel::refresh_offer_blocks( $istantanea, $event_id ) ) {
+				$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => 'Proposte non più attuali.' ), array( 'id' => $id ) );
+				continue;
+			}
+			if ( 'TRAVEL_UPDATE' === $riga['template_type'] && ! empty( $istantanea['oggetto'] ) ) {
+				$title = sanitize_text_field( $istantanea['evento']['titolo'] ?? get_the_title( $event_id ) );
+				foreach ( array( 'html' => '~<p>Buongiorno[^<]*,</p>~u', 'testo' => '~(?:^|(?<=\n))Buongiorno[^\n]*,\s*\n~u' ) as $format => $pattern ) {
+					$greeted = false;
+					$istantanea[$format] = preg_replace_callback( $pattern, static function ( $match ) use ( &$greeted ) {
+						if ( $greeted ) return '';
+						$greeted = true;
+						return $match[0];
+					}, $istantanea[$format] ?? '' );
+				}
+				$subject = preg_replace( '/\s+[–—]\s+' . preg_quote( $title, '/' ) . '$/u', '', $istantanea['oggetto'] );
+				$istantanea['oggetto'] = $subject . ' — ' . $title;
+				$istantanea['titolo'] = $subject;
+				$istantanea['evento']['titolo'] = $title;
+				$istantanea['preheader'] = preg_replace( '/^Buongiorno[^,]*,\s*/u', '', trim( $istantanea['testo'] ?? '' ) );
+				$istantanea['preheader'] = mb_substr( $istantanea['preheader'], 0, 130 );
+			}
+			if ( 'TRAVEL_DRIVER_SUMMARY' === $riga['template_type'] ) {
+				// I riepiloghi dei conducenti vengono ricostruiti separatamente.
+				try {
+					$drivers = MI_Travel::driver_registrations( $event_id );
+					if ( ! isset( $drivers[(int) $riga['registration_id']] ) ) {
+						$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => 'La prenotazione non comprende più conducenti che offrono posti.' ), array( 'id' => $id ) );
+						continue;
+					}
+					if ( is_array( $payload['driver_summary_intro'] ?? null ) ) {
+						$intro = $payload['driver_summary_intro'];
+						if ( ! empty( $istantanea['oggetto'] ) ) $intro['oggetto'] = $istantanea['oggetto'];
+						$istantanea = MI_Travel::booking_cards( $intro, array( 'id' => $event_id, 'travel' => MI_Travel::config( $event_id ) ), (int) $riga['registration_id'], true );
+					}
+				} catch ( Throwable $error ) {
+					$wpdb->update( $table, array( 'status' => $riga['status'], 'processing_started_at' => null, 'last_error' => 'Riepilogo dei passaggi temporaneamente non disponibile. Riprova automatica.' ), array( 'id' => $id ) );
+					continue;
+				}
+			}
 			// Normalizza prima di azzerare i metadati dell’identificativo: il filtro
 			// rimuove soltanto il codice ordine interno, mai una riga di testo libera.
 			$istantanea = MI_Modello_Email::ripara_istantanea_codifica( $istantanea );
@@ -646,11 +841,10 @@ final class MI_Spedizione_Email {
 			if ( is_array( $request ) ) {
 				$request['event_id'] = (string) $event_id;
 				$deliveries[] = array( 'row' => $riga, 'payload' => $request );
-				$leases[$event_id] = true;
 			} else self::registra_esito( $riga, $request );
 			} catch ( Throwable $error ) {
 				if ( isset( $id ) ) self::registra_esito( $riga, new WP_Error( 'mi_email_prepare_failed', 'Preparazione email interrotta; tentativo conservato.' ) );
-			} finally { if ( ! isset( $leases[$event_id] ) ) MI_Event_Deletion::release( $event_id ); }
+			} finally { MI_Event_Deletion::release( $event_id ); }
 		}
 		}
 		if ( $deliveries ) {
@@ -663,7 +857,52 @@ final class MI_Spedizione_Email {
 		if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE {$runnable_filter} AND attempts < 5" ) > 0 && ( $processed > 0 || $cursor > 0 || ! $blocked_events ) ) {
 			self::pianifica_spedizione( $deliveries ? 0 : 30 );
 		}
-		} finally { foreach ( $leases as $event_id => $held ) MI_Event_Deletion::release( $event_id ); }
+		} finally { foreach ( $leases as $event_id => $held ) MI_Event_Deletion::release_delivery( $event_id ); }
+	}
+
+	/** Aggiorna i promemoria sospesi e lascia stabile la chiave finché il contenuto non cambia. */
+	private static function refresh_payment_reminder( array &$row ) {
+		global $wpdb;
+		$payload = json_decode( (string) $row['payload_json'], true );
+		if ( ! is_array( $payload ) ) throw new RuntimeException( 'Contenuto del promemoria non disponibile.' );
+		if ( ! isset( $payload['reminder_message'] ) || ! is_string( $payload['reminder_message'] ) ) {
+			return self::supersede_payment_reminder( $row, 'Promemoria precedente all’aggiornamento automatico: riaccodare per verificare il saldo corrente.' );
+		}
+		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ), ARRAY_A );
+		if ( $wpdb->last_error ) throw new RuntimeException( 'Prenotazione non disponibile per il promemoria.' );
+		if ( ! $registration || ! empty( $registration['capacity_released_at'] ) || ! in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) || ! in_array( $registration['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) return self::supersede_payment_reminder( $row, 'Promemoria superato: pagamento non più dovuto o partecipazione non ammessa.' );
+		$position = MI_Payment_Ledger::positions( array( $registration ) )[(int) $registration['id']] ?? null;
+		if ( ! is_array( $position ) || empty( $position['managed'] ) ) throw new RuntimeException( 'Saldo non disponibile per il promemoria.' );
+		$full_payment = 'FULL_PAYMENT' === $registration['economic_mode'];
+		$balance = (int) $position['effective_balance'];
+		$initial_due = $full_payment ? (int) $position['effective_total'] : ( ! empty( $position['individual_known'] ) ? (int) $position['individual_deposit_due'] : (int) $registration['initial_due_cents'] );
+		$deposit_missing = $full_payment ? $balance : ( ! empty( $position['individual_known'] ) ? (int) $position['individual_deposit_missing'] : max( 0, $initial_due - (int) $position['effective_paid'] ) );
+		$is_deposit = 'DEPOSIT_REMINDER' === $row['template_type'];
+		$due = $is_deposit ? $deposit_missing : $balance;
+		if ( $due < 1 ) return self::supersede_payment_reminder( $row, 'Promemoria superato: il pagamento risulta già registrato.' );
+		$event = MI_Registration_Service::public_event( (int) $registration['event_id'], true );
+		if ( is_wp_error( $event ) ) throw new RuntimeException( 'Evento non disponibile per aggiornare il promemoria.' );
+		$event['payment_deadline_at'] = '';
+		$deadline = (string) ( $registration['payment_deadline_at'] ?? '' );
+		$deadline_date = $deadline ? DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', $deadline, new DateTimeZone( 'UTC' ) ) : false;
+		if ( $deadline_date && $deadline_date->format( 'Y-m-d H:i:s' ) === $deadline ) $event['payment_deadline_at'] = wp_date( 'Y-m-d\\TH:i', $deadline_date->getTimestamp(), wp_timezone() );
+		$economic = array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $position['effective_total'], 'initial_due_cents' => $is_deposit ? $deposit_missing : $initial_due, 'balance_cents' => $balance, 'payment_methods' => json_decode( (string) ( $registration['payment_methods_json'] ?? '' ), true ) ?: array() );
+		$quantity = (int) ( $position['individual_active_count'] ?? 0 ) ?: (int) $registration['total_qty'];
+		$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare' );
+		$values = MI_Modello_Email::valori_ordine( $event, $registration['order_code'], $status_labels[$registration['status']] ?? $registration['status'], $quantity, trim( $registration['buyer_first_name'] . ' ' . $registration['buyer_last_name'] ), $economic, array(), $registration['buyer_first_name'] );
+		$payload['email_preview'] = MI_Modello_Email::aggiorna_promemoria_pagamento( (array) ( $payload['email_preview'] ?? array() ), $row['template_type'], $payload['reminder_message'], $values );
+		$payload['email_preview']['status_url'] = 'BALANCE_REMINDER' === $row['template_type'] ? MI_Portal::balance_url( (int) $registration['id'], $registration['order_code'], $registration['buyer_email'] ) : MI_Portal::status_url( (int) $registration['id'], $registration['order_code'], $registration['buyer_email'] );
+		$encoded = wp_json_encode( $payload );
+		$sending_status = 'TEST_PENDING' === $row['status'] ? 'TEST_SENDING' : 'SENDING';
+		if ( false === $encoded || false === $wpdb->update( $wpdb->prefix . 'mi_email_outbox', array( 'payload_json' => $encoded ), array( 'id' => $row['id'], 'status' => $sending_status ) ) ) throw new RuntimeException( 'Promemoria aggiornato non salvato.' );
+		$row['payload_json'] = $encoded;
+		return true;
+	}
+	private static function supersede_payment_reminder( array $row, $reason ) {
+		global $wpdb;
+		$status = 'TEST_PENDING' === $row['status'] ? 'TEST_SENDING' : 'SENDING';
+		if ( false === $wpdb->update( $wpdb->prefix . 'mi_email_outbox', array( 'status' => 'SUPERSEDED', 'processing_started_at' => null, 'last_error' => $reason ), array( 'id' => $row['id'], 'status' => $status ) ) ) throw new RuntimeException( 'Promemoria superato non archiviato.' );
+		return false;
 	}
 
 	/** Una richiesta firmata con esiti distinti e chiavi stabili per ogni destinatario. */

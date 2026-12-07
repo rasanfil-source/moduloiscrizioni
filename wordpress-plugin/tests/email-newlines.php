@@ -52,6 +52,18 @@ foreach (['ZERO', 'NONE', 'CALCULATED'] as $mode) {
         expect($stored['text'] === get_post_meta(42, '_mi_email_template')['text'], 'salvataggio non idempotente');
     }
 }
+$assisi = MI_Modello_Email::crea_istantanea(0, [
+    '{{evento.titolo}}' => 'Viaggio ad Assisi',
+    '{{evento.luogo}}' => 'Assisi',
+    '{{ordine.stato}}' => 'Confermata',
+    '{{ordine.riepilogo}}' => 'Iscrizione',
+    '_payment_expected' => false,
+]);
+foreach (['testo', 'html'] as $format) {
+    foreach (['Stato:', 'Partecipazione:', 'Dove:', 'Situazione economica:'] as $label) {
+        expect(!str_contains($assisi[$format], $label), 'Conferma semplice: ' . $label . ' in ' . $format);
+    }
+}
 $filtered = MI_Modello_Email::rimuovi_riferimenti_pagamento_gratuito($text . $payment);
 expect($filtered === $text, 'il filtro gratuito modifica le righe non economiche');
 expect(MI_Modello_Email::rimuovi_riferimenti_pagamento_gratuito($filtered) === $filtered, 'filtro non idempotente');

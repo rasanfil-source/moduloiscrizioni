@@ -13,7 +13,7 @@ class MI_Access{static function can_access_event($id){return true;}}
 class MI_REST_Controller{const NAMESPACE='modulo-iscrizioni/v1';}
 class MI_Registration_Service{
  static function public_event(...$args){return [
- 'id'=>42,'title'=>'Gita ad Assisi','activity'=>'Gruppo parrocchiale','description'=>'Una giornata insieme ad Assisi. Puoi organizzarti autonomamente, offrire posti in auto oppure cercare un passaggio.',
+ 'id'=>42,'title'=>'Gita ad Assisi','activity'=>'Gruppo parrocchiale','description'=>'Una giornata insieme ad Assisi. Può organizzarsi autonomamente, offrire posti in auto oppure cercare un passaggio.',
  'accent_color'=>'#17224a','cover_image'=>'','cover_image_alt'=>'','activity_logo'=>'','activity_logo_alt'=>'',
  'event_starts_at'=>'2027-11-02T10:00','event_location'=>'Assisi','opens_at'=>'','closes_at'=>'2027-11-02T09:30',
  'availability'=>['remaining'=>30,'capacity'=>30,'full'=>false,'ticket_types'=>[]],'waitlist_enabled'=>true,
