@@ -8,6 +8,10 @@ $fixture = str_replace('class MI_Portal {', 'class MI_Portal { static function s
 eval('?>' . $fixture);
 class AuditOptionsDB extends FaultDatabase {
     public $people=[];
+    function get_var($sql){
+        if(str_contains($sql,'waitlist_partial_type IS NOT NULL'))return null;
+        return parent::get_var($sql);
+    }
     function insert($table,$data,...$args){
         $result=parent::insert($table,$data,...$args);
         if($table==='wp_mi_participants')$this->people[]=$data;

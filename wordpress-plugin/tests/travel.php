@@ -64,6 +64,7 @@ class MI_Modello_Email {
  static function crea_istantanea_annullamento_partecipazione_segreteria(...$args){return ['attivo'=>true];}
  static function crea_istantanea_annullamento_iscrizione_iscritto(...$args){return ['attivo'=>true];}
  static function crea_istantanea_offerta_lista_attesa(...$args){return ['attivo'=>true];}
+ static function crea_offerta_parziale(...$args){return ['attivo'=>true];}
  static function crea_offerta_un_posto_per_due(...$args){return ['attivo'=>true];}
 }
 class MI_Spedizione_Email {static function stato_nuova_email($snapshot){return $snapshot['attivo']?'PENDING':'PREVIEW';}static function pianifica_spedizione(){}static function tenta_spedizione_immediata(){}static function email_da_spedire($v){return $v==='PENDING';}static function destinatario_evento($id){return 'segreteria@example.invalid';}}
