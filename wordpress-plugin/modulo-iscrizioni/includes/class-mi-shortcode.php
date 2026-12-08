@@ -74,7 +74,6 @@ final class MI_Shortcode {
 		return true;
 	}
 
-	/** Rilascia l’alias soltanto quando una bozza mai pubblicata viene cestinata dal portale. */
 	public static function release_unpublished_slug( $event_id ) {
 		$event_id = absint( $event_id );
 		$event = $event_id ? get_post( $event_id ) : null;

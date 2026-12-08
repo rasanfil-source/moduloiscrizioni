@@ -1085,7 +1085,7 @@ final class MI_Modello_Email {
 		if ( 0 === strcasecmp( $reply_to, $footer_contact ) ) $footer_contact = '';
 		$body_html = self::rimuovi_frase_riferimenti( $istantanea['html'] ?? '', true );
 		$body = self::uniforma_tipografia_corpo( self::evidenzia_titolo_evento( self::sanitizza_html_email( $body_html ), $title ) );
-
+		
 		$management_html = '';
 		$management_links = array();
 		$management_demo_html = '';
@@ -1159,7 +1159,7 @@ final class MI_Modello_Email {
 		$title = sanitize_text_field( (string) ( $snapshot['titolo'] ?? $snapshot['oggetto'] ?? 'Comunicazione di segreteria' ) );
 		$event = sanitize_text_field( (string) ( $snapshot['evento']['titolo'] ?? '' ) );
 		$body = self::uniforma_tipografia_corpo( self::sanitizza_html_email( $snapshot['html'] ?? '' ) );
-
+		
 		$suffix = ' — ' . $event;
 		if ( $event && substr( $title, -strlen( $suffix ) ) === $suffix ) $title = substr( $title, 0, -strlen( $suffix ) );
 		$actions = '';
@@ -1186,7 +1186,7 @@ final class MI_Modello_Email {
 		} else {
 			foreach ( $travel_links as $link ) $actions .= '<div style="margin-top:12px;">' . $link . '</div>';
 		}
-
+		
 		$preheader = sanitize_text_field( (string) ( $snapshot['preheader'] ?? '' ) );
 		return '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . esc_html( $title ) . '</title></head><body style="margin:0;padding:0;background:#F3F4F6;">'
 			. ( $preheader ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $preheader ) . '</div>' : '' )
@@ -1196,7 +1196,7 @@ final class MI_Modello_Email {
 	public static function componi_testo( $istantanea ) {
 		if ( 'INSTITUTIONAL' === ( $istantanea['layout'] ?? '' ) ) {
 			$parts = array( sanitize_text_field( $istantanea['oggetto'] ?? '' ), ! empty( $istantanea['evento']['titolo'] ) ? 'Evento: ' . sanitize_text_field( $istantanea['evento']['titolo'] ) : '', sanitize_textarea_field( $istantanea['testo'] ?? '' ) );
-
+			
 			foreach ( (array) ( $istantanea['azioni'] ?? array() ) as $action ) if ( ! empty( $action['label'] ) && ! empty( $action['url'] ) ) $parts[] = sanitize_text_field( $action['label'] ) . ': ' . esc_url_raw( $action['url'] );
 			return html_entity_decode( implode( "\n\n", array_filter( $parts ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		}
@@ -1434,7 +1434,6 @@ final class MI_Modello_Email {
 		update_post_meta( $post_id, '_mi_email_template', wp_slash( $settings ) );
 	}
 
-	/** Valida il testo email del wizard prima che inizi il salvataggio dell’evento. */
 	public static function valida_testo_portale( $event_id, $subject, $text, $pricing_mode = '' ) {
 		$settings = self::prepara_testo_portale( $event_id, $subject, $text, $pricing_mode );
 		return is_wp_error( $settings ) ? $settings : true;

@@ -194,14 +194,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (status) status.textContent = 'Per sicurezza, seleziona di nuovo il file immagine: il browser non può ripristinarlo.';
       }
     };
-    const operationalProfile = form.dataset.miOperationalProfile || 'AUTOMATICO';
     if (!form.elements.namedItem('operational_profile')) {
       const profileField = document.createElement('input');
-      profileField.type = 'hidden'; profileField.name = 'operational_profile'; profileField.value = operationalProfile;
+      profileField.type = 'hidden'; profileField.name = 'operational_profile';
+      profileField.value = form.dataset.miOperationalProfile || 'AUTOMATICO';
       form.prepend(profileField);
     }
     restoreWizardState();
-
     form.querySelectorAll('.mi-custom-question').forEach((row) => {
       const type = row.querySelector('select[name="custom_question_type[]"]');
       const options = row.querySelector('[data-mi-custom-question-options]');
@@ -215,89 +214,26 @@ document.addEventListener('DOMContentLoaded', () => {
       type.addEventListener('change', updateOptions);
       updateOptions();
     });
-    const makeWizardStep = (title) => {
-      const step = document.createElement('section');
-      step.className = 'mi-wizard-step';
-      const eyebrow = document.createElement('span'); eyebrow.className = 'mi-portal-eyebrow';
-      const heading = document.createElement('h2'); heading.textContent = title;
-      step.append(eyebrow, heading);
-      return step;
-    };
-    const infoStep = form.querySelector('[name="description"]')?.closest('.mi-wizard-step');
-    const imageInput = form.querySelector('[name="cover_image"]');
-    const imageStep = imageInput?.closest('.mi-wizard-step');
-    if (infoStep && imageStep && infoStep !== imageStep) {
-      const imageHeading = document.createElement('h3'); imageHeading.textContent = 'Immagine in evidenza (facoltativa)';
-      infoStep.append(imageHeading);
-      [...imageStep.children].forEach((child) => {
-        if (child.matches('.mi-portal-eyebrow, h2')) return;
-        infoStep.append(child);
-      });
-      imageStep.remove();
-    }
-    const firstStep = form.querySelector('.mi-wizard-step');
-    const copyEventLabel = form.querySelector('[data-mi-copy-event]')?.closest('label');
-    const titleLabel = form.querySelector('[name="title"]')?.closest('label');
-    if (firstStep && copyEventLabel && titleLabel) {
-      const copyHeading = document.createElement('h3'); copyHeading.textContent = 'Parti da un evento precedente (facoltativo)';
-      firstStep.insertBefore(copyHeading, titleLabel);
-      firstStep.insertBefore(copyEventLabel, titleLabel);
-    }
-    const dateStep = form.querySelector('[data-mi-starts]')?.closest('.mi-wizard-step');
-    const transportStep = form.querySelector('[data-mi-transport-step]');
-    if (dateStep && transportStep) {
-      const capacityStep = makeWizardStep('Capienza e lista d’attesa');
-      const capacityFields = [
-        form.querySelector('[name="capacity"]')?.closest('label'),
-        form.querySelector('[name="availability_count_visible"]')?.closest('label'),
-        form.querySelector('[name="booking_limit_mode"]')?.closest('fieldset'),
-        form.querySelector('[data-mi-waitlist]')?.closest('fieldset'),
-      ].filter(Boolean);
-      capacityFields.forEach((field) => capacityStep.append(field));
-      const waitlistFieldset = capacityStep.querySelector('[data-mi-waitlist]')?.closest('fieldset');
-      if (waitlistFieldset) {
-        const advancedFields = [...waitlistFieldset.querySelectorAll('[name="waitlist_offer_hours"], [name="waitlist_fast"]')].map((field) => field.closest('label')).filter(Boolean);
-        if (advancedFields.length) {
-          const advanced = document.createElement('details'); advanced.className = 'mi-wizard-advanced';
-          const summary = document.createElement('summary'); summary.textContent = 'Impostazioni avanzate della lista d’attesa';
-          advanced.append(summary, ...advancedFields); waitlistFieldset.append(advanced);
-        }
-      }
-      dateStep.after(capacityStep);
-    }
-    const busServices = form.querySelector('[data-mi-bus-services]');
-    if (busServices && transportStep) transportStep.append(busServices);
-    const reviewStep = form.querySelector('[data-mi-review]')?.closest('.mi-wizard-step');
-    if (reviewStep) {
-      const reviewSummary = reviewStep.querySelector('[data-mi-review]');
-      const firstReviewField = reviewStep.querySelector('[data-mi-link-choice]');
-      if (reviewSummary && firstReviewField) reviewStep.insertBefore(reviewSummary, firstReviewField);
-      const paymentStep = makeWizardStep('Pagamenti e scadenze');
-      const paymentFields = [
-        form.querySelector('[data-mi-economic]')?.closest('label'),
-        form.querySelector('[name="mi_payment_deadline_at"]')?.closest('label'),
-        form.querySelector('[name="balance_phone_check"]')?.closest('label'),
-        form.querySelector('[data-mi-payment]'),
-      ].filter(Boolean);
-      paymentFields.forEach((field) => paymentStep.append(field));
-      reviewStep.before(paymentStep);
-    }
     const steps = [...form.querySelectorAll('.mi-wizard-step')];
+    const progress = document.createElement('nav');
+    progress.className = 'mi-wizard-progress';
+    progress.setAttribute('aria-label', 'Passaggi della configurazione evento');
+    progress.setAttribute('aria-orientation', 'horizontal');
+    const progressButtons = steps.map((step, stepIndex) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const title = step.querySelector('h2')?.textContent.trim() || 'Passaggio';
+      button.textContent = `${stepIndex + 1}. ${title}`;
+      button.addEventListener('click', () => { index = stepIndex; show(); scrollToWizardStart(); });
+      progress.append(button);
+      return button;
+    });
+    form.insertBefore(progress, steps[0]);
     const back = form.querySelector('[data-mi-back]');
     const next = form.querySelector('[data-mi-next]');
     const save = form.querySelector('button[type="submit"]');
 	let validateWizardRelations = () => {};
     if (save) next.parentElement.append(save);
-	const progress = document.createElement('nav');
-	progress.className = 'mi-wizard-progress'; progress.setAttribute('aria-label', 'Passaggi della configurazione evento');
-	progress.setAttribute('aria-orientation', 'horizontal');
-	const progressButtons = steps.map((step, stepIndex) => {
-	  const button = document.createElement('button'); button.type = 'button';
-	  button.textContent = `${stepIndex + 1}. ${step.querySelector('h2')?.textContent.trim() || 'Passaggio'}`;
-	  button.addEventListener('click', () => { index = stepIndex; show(); scrollToWizardStart(); });
-	  progress.append(button); return button;
-	});
-	form.insertBefore(progress, steps[0]);
 	const backUrl = form.dataset.miBackUrl || '';
 	const coverImage = form.querySelector('[name="cover_image"][data-mi-max-bytes]');
 	const coverImageStatus = form.querySelector('[data-mi-image-status]');
@@ -363,8 +299,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	  };
 	  const fill = (value) => Object.entries(replacements).reduce((result, [placeholder, replacement]) => result.split(placeholder).join(replacement), value);
 	  subjectPreview.textContent = fill(subjectInput.value);
-	  const previewText = pricing?.value === 'ZERO' ? removeFreePaymentEmailReferences(textInput.value) : textInput.value;
-	  textPreview.textContent = fill(previewText);
+	  textPreview.textContent = fill(textInput.value);
 	};
 	const paymentEmailPlaceholders = ['{{ordine.riepilogo_economico}}', '{{pagamento.istruzioni}}', '{{pagamento.scadenza}}', '{{pagamento.causale}}'];
 	const removeFreePaymentEmailReferences = (text) => text
@@ -374,26 +309,19 @@ document.addEventListener('DOMContentLoaded', () => {
 	  .replace(/\n{3,}/g, '\n\n')
 	  .trim();
     const show = () => {
-	  steps.forEach((step, stepIndex) => {
-	    step.classList.toggle('is-active', stepIndex === index);
-	    const eyebrow = step.querySelector('.mi-portal-eyebrow');
-	    if (eyebrow) eyebrow.textContent = `${stepIndex + 1} di ${steps.length}`;
-	    const progressButton = progressButtons[stepIndex];
-	    if (progressButton) {
-	      progressButton.setAttribute('aria-current', stepIndex === index ? 'step' : 'false');
-	      progressButton.classList.toggle('is-current', stepIndex === index);
-	    }
-	  });
+      steps.forEach((step, stepIndex) => {
+        step.classList.toggle('is-active', stepIndex === index);
+        const progressButton = progressButtons[stepIndex];
+        if (progressButton) {
+          progressButton.setAttribute('aria-current', stepIndex === index ? 'step' : 'false');
+          progressButton.classList.toggle('is-current', stepIndex === index);
+        }
+      });
 	  back.disabled = index === 0 && !backUrl;
       next.hidden = index === steps.length - 1;
       if (save) save.hidden = index !== steps.length - 1;
       if (index === steps.length - 1) {
-		const value = (name) => form.querySelector(`[name="${name}"]`)?.value || 'Da definire';
-		const displayDate = (name) => {
-		  const raw = form.querySelector(`[name="${name}"]`)?.value || '';
-		  const date = parsePortalDate(raw);
-		  return date ? formatPortalDate(date) : (raw || 'Da definire');
-		};
+        const value = (name) => form.querySelector(`[name="${name}"]`)?.value || 'Da definire';
 		const multipleBooking = form.querySelector('[name="booking_limit_mode"]:checked')?.value === 'MULTIPLE';
 		const bookingLimit = multipleBooking ? value('max_per_order') : '1';
         const review = form.querySelector('[data-mi-review]');
@@ -403,20 +331,12 @@ document.addEventListener('DOMContentLoaded', () => {
 		  const busChoice = form.querySelector('[data-mi-bus-enabled]');
 		  if (busChoice?.checked && !busChoice.disabled) transports.push('Trasferimenti organizzati in pullman');
 		  const category = form.querySelector('[data-mi-event-group-link]');
-		  const lines = [value('title'), `Inizio: ${displayDate('starts_at')}`, `Chiusura iscrizioni: ${effectiveClosingText()}`, `Posti all’evento: ${value('capacity')}`, `Massimo per prenotazione: ${bookingLimit}`, `Lista d’attesa per partecipare all’evento: ${form.querySelector('[data-mi-waitlist]')?.checked ? 'attiva' : 'non attiva'}`];
+		  const lines = [value('title'), `Inizio: ${value('starts_at')}`, `Chiusura iscrizioni: ${effectiveClosingText()}`, `Posti all’evento: ${value('capacity')}`, `Massimo per prenotazione: ${bookingLimit}`, `Lista d’attesa per partecipare all’evento: ${form.querySelector('[data-mi-waitlist]')?.checked ? 'attiva' : 'non attiva'}`];
 		  if (transports.length) lines.splice(5, 0, 'Come ci si organizza per arrivare: ' + transports.join(' e '));
-		  const paymentDeadline = form.querySelector('[name="mi_payment_deadline_at"]');
-		  if (paymentDeadline?.value && !paymentDeadline.disabled) lines.push(`Scadenza comune dei pagamenti: ${displayDate('mi_payment_deadline_at')}`);
-		  if (form.querySelector('[name="marketing_enabled"]')?.checked) lines.push('Consenso eventi simili: email referente obbligatoria; se accetta, il contatto entra nella rubrica del gruppo.');
 		  const pricingChoice = form.querySelector('[data-mi-pricing]');
 		  if (pricingChoice) lines.push(`Quote: ${pricingChoice.selectedOptions[0].textContent.trim()}`);
 		  if (pricingChoice?.value === 'CALCULATED' && form.querySelector('[data-mi-bus-enabled]')?.checked) lines.push('Pullman: si applicano i supplementi delle tratte scelte.');
 		  if (category?.value && !category.disabled) lines.push(`Link del gruppo: ${category.selectedOptions[0].textContent.trim()}`, category.selectedOptions[0].dataset.address || '');
-		  const linkMode = form.querySelector('[name="event_link_mode"]:checked')?.value;
-		  lines.push(`Link evento: ${linkMode === 'PERMANENT' ? 'permanente del gruppo' : 'specifico per questo evento'}`);
-		  if (linkMode !== 'PERMANENT') lines.push(`Nome breve del link: ${form.querySelector('[name="public_slug"]')?.value || 'automatico'}`);
-		  lines.push(`QR per le iscrizioni: ${form.querySelector('[name="event_qr_enabled"]')?.checked ? 'attivo' : 'non attivo'}`);
-		  if (form.querySelector('[name="completion_url"]')?.value) lines.push(`Pagina dopo l’iscrizione: ${value('completion_url')}`);
 		  review.replaceChildren(...lines.map((text, lineIndex) => { const node = document.createElement(lineIndex ? 'span' : 'strong'); node.textContent = text; return node; }));
 		}
 		renderConfirmationPreview();
@@ -552,8 +472,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const updateOvernight = () => {
       const servicePricing = pricing?.value === 'CALCULATED';
-      const selectedAccommodation = Boolean(rooms.querySelector('[data-mi-accommodation]:checked'));
-      rooms.hidden = !servicePricing || (!overnight.checked && !selectedAccommodation);
+      rooms.hidden = !servicePricing || !overnight.checked;
+      if (!overnight.checked) rooms.querySelectorAll('[data-mi-accommodation]').forEach((input) => { input.checked = false; });
 	  rooms.querySelectorAll('[data-mi-accommodation]').forEach((accommodation) => {
 		const price = accommodation.closest('.mi-accommodation-fee')?.querySelector('input[name^="accommodation_price"]');
 		if (!price) return;
@@ -564,13 +484,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	  });
     };
     if (overnight) {
-      overnight.addEventListener('change', () => {
-		if (!overnight.checked && rooms.querySelector('[data-mi-accommodation]:checked') && !window.confirm('Disattivare il pernottamento rimuove i tipi di alloggio e le relative quote al salvataggio. Vuoi continuare?')) {
-		  overnight.checked = true; updateOvernight(); return;
-		}
-		if (!overnight.checked) rooms.querySelectorAll('[data-mi-accommodation]').forEach((input) => { input.checked = false; });
-		updateOvernight();
-	  });
+      overnight.addEventListener('change', updateOvernight);
       updateOvernight();
     }
 	form.querySelectorAll('[data-mi-accommodation]').forEach((accommodation) => accommodation.addEventListener('change', updateOvernight));
@@ -596,22 +510,22 @@ document.addEventListener('DOMContentLoaded', () => {
 	const travelEnabled = form.querySelector('[name="travel_enabled"]');
 	const transportNone = form.querySelector('[data-mi-transport-none]');
 	const updateBusRoutes = () => {
-	  const priceActive = pricing?.value === 'CALCULATED';
+	  const active = pricing?.value === 'CALCULATED';
 	  const extra = form.querySelector('[data-mi-extra-services]');
-	  if(extra){extra.hidden=!priceActive;extra.querySelectorAll('input,select').forEach(input=>{input.disabled=!priceActive;});}
+	  if(extra){extra.hidden=!active;extra.querySelectorAll('input,select').forEach(input=>{input.disabled=!active;});}
 	  const panel = form.querySelector('[data-mi-bus-services]');
-	  if (panel) panel.hidden = false;
-	  if (busEnabled) busEnabled.disabled = false;
-	  const enabled = Boolean(busEnabled?.checked);
+	  if (panel) panel.hidden = !active;
+	  if (busEnabled) busEnabled.disabled = !active;
+	  const enabled = active && Boolean(busEnabled?.checked);
 	  if (busRoutes) busRoutes.hidden = !enabled;
 	  busRoutes?.querySelectorAll('input,select').forEach((input) => {
 	    const isPrice = input.name === 'bus_route_price[]';
-	    input.disabled = !enabled || (isPrice && !priceActive);
-	    if (isPrice) { input.required = enabled && priceActive; if (input.closest('label')) input.closest('label').hidden = !priceActive; }
+	    input.disabled = !enabled;
+	    if (isPrice) input.required = enabled && active;
 	  });
 	  form.querySelectorAll('[data-mi-bus-price-help]').forEach(note => {
 	    note.hidden = !enabled;
-	    note.textContent = priceActive ? 'La quota di ogni tratta si aggiunge ai servizi scelti.' : 'Le tratte restano attive senza costo; tornando alle quote calcolate potrai riutilizzare gli importi inseriti.';
+	    note.textContent = 'La quota di ogni tratta si aggiunge ai servizi scelti.';
 	  });
 	};
 	const addBusRoute = () => {
@@ -644,12 +558,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	  if (transportNone.checked) { if (travelEnabled) travelEnabled.checked = false; }
 	  updateTransport();
 	});
-	busEnabled?.addEventListener('change', () => {
-	  if (!busEnabled.checked && busRoutesList && [...busRoutesList.querySelectorAll('.mi-bus-route')].some((row) => row.querySelector('input[name="bus_route_code[]"]')?.value.trim() || row.querySelector('input[name="bus_route_id[]"]')?.value.trim()) && !window.confirm('Disattivare i trasferimenti elimina le tratte e le relative quote al salvataggio. Vuoi continuare?')) {
-		busEnabled.checked = true; return;
-	  }
-	  updateTransport();
-	});
+	busEnabled?.addEventListener('change', updateTransport);
 	travelEnabled?.addEventListener('change', updateTransport);
 	form.querySelector('[name="travel_price_mode"]')?.addEventListener('change', updateTransport);
 	updateTransport();
@@ -685,8 +594,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (pricingLabel && overnight?.closest('label')) {
 	  pricingLabel.firstChild.textContent = 'Come sono determinate le quote?';
 	  const step = overnight.closest('.mi-wizard-step');
-	  const busServicesInPricingStep = form.querySelector('[data-mi-bus-services]')?.closest('.mi-wizard-step') === step ? form.querySelector('[data-mi-bus-services]') : null;
-	  step?.insertBefore(pricingLabel, busServicesInPricingStep || overnight.closest('label'));
+	  step?.insertBefore(pricingLabel, form.querySelector('[data-mi-bus-services]') || overnight.closest('label'));
 	  const pricingHelp = form.querySelector('#mi-pricing-help');
 	  if (pricingHelp) pricingLabel.after(pricingHelp);
 	  if (fixedFee && pricingHelp) pricingHelp.after(fixedFee);
@@ -738,27 +646,14 @@ document.addEventListener('DOMContentLoaded', () => {
 	};
 	depositFixed?.querySelector('input')?.addEventListener('input', updateDeposit);
 	const economicLabel = economic?.closest('label');
-	const paymentDeadlineLabel = form.querySelector('[name="mi_payment_deadline_at"]')?.closest('label');
-	const balancePhoneLabel = form.querySelector('[name="balance_phone_check"]')?.closest('label');
     const updateEconomic = () => {
-	  const pricedServiceInputs = Array.from(form.querySelectorAll('input[name="participation_price"],input[name^="accommodation_price["],input[name^="service_price["],input[name="bus_route_price[]"],input[name="extra_service_price[]"]'));
-	  const amountValue = (input) => {
-	    const raw = String(input?.value || '').trim().replace(/\s/g, '');
-	    return Number(raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw);
-	  };
-	  const hasServicePrice = pricedServiceInputs.some((input) => !input.disabled && amountValue(input) > 0);
-	  const hasFixedPrice = pricing?.value === 'FIXED' && amountValue(fixedPrice) > 0;
-	  const paidEvent = pricing?.value !== 'ZERO' && (hasFixedPrice || (pricing?.value === 'CALCULATED' && hasServicePrice));
+	  const paidEvent = pricing?.value !== 'ZERO';
 	  if (economicLabel) economicLabel.hidden = !paidEvent;
-	  if (economic) economic.disabled = !paidEvent;
-	  if (paymentDeadlineLabel) paymentDeadlineLabel.hidden = !paidEvent;
-	  const paymentDeadlineInput = paymentDeadlineLabel?.querySelector('input');
-	  if (paymentDeadlineInput) paymentDeadlineInput.disabled = !paidEvent;
-	  if (balancePhoneLabel) balancePhoneLabel.hidden = !paidEvent;
-	  const balancePhoneInput = balancePhoneLabel?.querySelector('input');
-	  if (balancePhoneInput) balancePhoneInput.disabled = !paidEvent;
 	  const collects = paidEvent && ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(economic?.value);
-	  if (payment) payment.hidden = !collects;
+      if (payment) payment.hidden = !collects;
+	  const pricedServiceInputs = Array.from(form.querySelectorAll('input[name="participation_price"],input[name^="accommodation_price["],input[name^="service_price["],input[name="bus_route_price[]"],input[name="extra_service_price[]"]'));
+	  const hasServicePrice = pricedServiceInputs.some((input) => !input.disabled && Number(String(input.value).replace(',', '.')) > 0);
+	  const hasFixedPrice = pricing?.value === 'FIXED' && Number(String(fixedPrice?.value || '').replace(',', '.')) > 0;
 	  const showReopenedHours = collects && (hasFixedPrice || (pricing?.value === 'CALCULATED' && hasServicePrice));
 	  if (reopenedPaymentSetting) reopenedPaymentSetting.hidden = !showReopenedHours;
 	  if (reopenedPaymentHours) reopenedPaymentHours.disabled = !showReopenedHours;
@@ -787,32 +682,18 @@ document.addEventListener('DOMContentLoaded', () => {
 	  updateBusRoutes();
 	  updateEconomic();
 	  const freeEvent = pricing.value === 'ZERO';
+	  const confirmationText = form.querySelector('[name="confirmation_email_text"]');
 	  const freePlaceholders = form.querySelector('[data-mi-email-free-placeholders]');
 	  const paidPlaceholders = form.querySelector('[data-mi-email-paid-placeholders]');
+	  if (freeEvent && confirmationText) {
+		const cleanedText = removeFreePaymentEmailReferences(confirmationText.value);
+		if (cleanedText !== confirmationText.value) confirmationText.value = cleanedText;
+	  }
 	  if (freePlaceholders) freePlaceholders.hidden = !freeEvent;
 	  if (paidPlaceholders) paidPlaceholders.hidden = freeEvent;
 	  renderConfirmationPreview();
 	};
-	let lastPricingMode = pricing?.value || '';
-	const removedPricingData = (nextMode) => {
-	  const removed = [];
-	  if (form.querySelector('[name="overnight"]')?.checked || form.querySelector('[data-mi-accommodation]:checked')) removed.push('pernottamento e tipi di alloggio');
-	  if (form.querySelector('[data-mi-service-fee]:checked')) removed.push('servizi accessori e relative quote');
-	  if (form.querySelector('[data-mi-bus-enabled]')?.checked) removed.push('le quote delle tratte del pullman diventano zero (le tratte restano attive)');
-	  if (nextMode === 'ZERO' && form.querySelector('[name="mi_payment_deadline_at"]')?.value) removed.push('la scadenza comune dei pagamenti');
-	  const emailText = form.querySelector('[name="confirmation_email_text"]')?.value || '';
-	  if (pricing?.value === 'ZERO' && paymentEmailPlaceholders.some((placeholder) => emailText.includes(placeholder))) removed.push('i riferimenti ai pagamenti nel testo dell’email');
-	  return removed;
-	};
-	pricing?.addEventListener('change', () => {
-	  const nextMode = pricing.value;
-	  const dataToRemove = lastPricingMode === 'CALCULATED' && nextMode !== 'CALCULATED' ? removedPricingData(nextMode) : [];
-	  if (dataToRemove.length && !window.confirm('Con questa scelta, al salvataggio verranno rimossi: ' + dataToRemove.join('; ') + '. Vuoi continuare?')) {
-	    pricing.value = lastPricingMode; updatePricing(); return;
-	  }
-	  lastPricingMode = nextMode;
-	  updatePricing();
-	});
+    pricing?.addEventListener('change', updatePricing);
     form.querySelector('[data-mi-accessory-enabled]')?.addEventListener('change', updatePricing);
     economic?.addEventListener('change', updateEconomic);
 	form.addEventListener('input', (event) => { if (event.target.matches('input[name="fixed_price"],input[name="participation_price"],input[name^="accommodation_price["],input[name^="service_price["],input[name="bus_route_price[]"],input[name="extra_service_price[]"]')) updateEconomic(); });
@@ -861,29 +742,18 @@ document.addEventListener('DOMContentLoaded', () => {
       if (date.getFullYear() !== Number(match[3]) || date.getMonth() !== Number(match[2]) - 1 || date.getDate() !== Number(match[1]) || date.getHours() !== Number(match[4]) || date.getMinutes() !== Number(match[5])) return null;
       return date;
     };
-    const parsePortalDate = (value) => {
-      const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
-      if (!match) return parseItalianDate(String(value || ''));
-      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]), 0, 0);
-      if (date.getFullYear() !== Number(match[1]) || date.getMonth() !== Number(match[2]) - 1 || date.getDate() !== Number(match[3]) || date.getHours() !== Number(match[4]) || date.getMinutes() !== Number(match[5])) return null;
-      return date;
-    };
-    const formatPortalDate = (date) => {
-      const pad = (part) => String(part).padStart(2, '0');
-      return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    };
     const validateFourDigitYear = (field) => {
       const value = field.value;
       if (!value) { field.setCustomValidity(''); return; }
-      const date = parsePortalDate(value);
-      if (!date) { field.setCustomValidity(field.type === 'datetime-local' ? 'Indica una data e un orario validi.' : 'Usa una data reale nel formato gg/mm/aaaa hh:mm, con ore e minuti completi.'); return; }
+      const date = parseItalianDate(value);
+      if (!date) { field.setCustomValidity('Usa una data reale nel formato gg/mm/aaaa hh:mm, con ore e minuti completi.'); return; }
       const latest = new Date();
       latest.setFullYear(latest.getFullYear() + 10);
       field.setCustomValidity(date > latest ? 'La data dell’evento non può essere oltre dieci anni nel futuro.' : '');
     };
     const effectiveClosingDate = () => {
-      if (closesAt?.value) return parsePortalDate(closesAt.value);
-      const start = parsePortalDate(startsAt?.value || '');
+      if (closesAt?.value) return parseItalianDate(closesAt.value);
+      const start = parseItalianDate(startsAt?.value || '');
       if (start) start.setMinutes(start.getMinutes() - 30);
       return start;
     };
@@ -891,16 +761,16 @@ document.addEventListener('DOMContentLoaded', () => {
       const date = effectiveClosingDate();
       if (!date) return 'Da definire';
       const pad = value => String(value).padStart(2, '0');
-      return formatPortalDate(date) + (closesAt?.value ? '' : ' (automatica)');
+      return pad(date.getDate())+'/'+pad(date.getMonth()+1)+'/'+date.getFullYear()+' '+pad(date.getHours())+':'+pad(date.getMinutes())+(closesAt?.value ? '' : ' (automatica)');
     };
     const updateDateLimits = () => {
       dateFields.forEach((field) => validateFourDigitYear(field));
-      const opening = parsePortalDate(opensAt?.value || '');
+      const opening = parseItalianDate(opensAt?.value || '');
       const closing = effectiveClosingDate();
-      const start = parsePortalDate(startsAt?.value || '');
-      const end = parsePortalDate(endsAt?.value || '');
+      const start = parseItalianDate(startsAt?.value || '');
+      const end = parseItalianDate(endsAt?.value || '');
       const travelDeadline=travelDeadlineField;
-      const deadline=parsePortalDate(travelDeadline?.value||'');
+      const deadline=parseItalianDate(travelDeadline?.value||'');
       if(travelDeadline && !travelDeadline.validity.customError){
         if(deadline&&deadline<=new Date()&&travelDeadline.value!==originalTravelDeadlineValue)travelDeadline.setCustomValidity('Il termine dei passaggi deve essere nel futuro.');
         else if(deadline&&start&&deadline>=start)travelDeadline.setCustomValidity('Il termine dei passaggi deve precedere l’inizio dell’evento.');
@@ -911,7 +781,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 	validateWizardRelations = updateDateLimits;
 	dateFields.forEach((field) => {
-	  field.addEventListener('input', () => { if (field.type === 'text') formatItalianDateInput(field); enforceFourDigitYear(field); updateDateLimits(); });
+	  field.addEventListener('input', () => { formatItalianDateInput(field); enforceFourDigitYear(field); updateDateLimits(); });
 	  field.addEventListener('change', updateDateLimits);
 	});
     updateDateLimits();

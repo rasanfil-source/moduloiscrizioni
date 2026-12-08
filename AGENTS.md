@@ -44,8 +44,9 @@ Usare sempre PowerShell 7 (`pwsh.exe`), mai `powershell.exe`. Eseguire i comandi
 
 ## Conservazione delle distribuzioni — 9 novembre 2026
 
-- Conservare soltanto gli ultimi cinque rilasci nelle distribuzioni locali e nel materiale di rilascio del repository. Alla data della pulizia: 3.27.37, 3.27.38, 3.27.39, 3.27.40 e 3.27.41, con entrambe le varianti ZIP e relativi checksum.
-- Eliminare i vecchi pacchetti, le esportazioni versionate, i checksum e gli helper/note relativi ai rilasci precedenti. Non rigenerare o alterare gli archivi conservati; i numeri eliminati restano gia assegnati e non possono essere riutilizzati.
+- Conservare gli ultimi cinque rilasci nelle distribuzioni locali e nel materiale di rilascio del repository. In aggiunta, mantenere come copie di sicurezza la 3.28.55 e la 3.28.56, su richiesta dell'8 dicembre 2026: servono per tornare alla situazione precedente se la valutazione delle modifiche recenti non è soddisfacente.
+- Per le copie di sicurezza 3.28.55 e 3.28.56 conservare entrambe le varianti ZIP, i checksum e le relative note/script di rilascio anche quando escono dalla finestra degli ultimi cinque. Non eliminarle, sovrascriverle o ricrearle con contenuto diverso finché l'utente non ne richiede esplicitamente la rimozione.
+- Eliminare i vecchi pacchetti, le esportazioni versionate, i checksum e gli helper/note relativi ai rilasci precedenti, salvo le copie di sicurezza indicate sopra. Non rigenerare o alterare gli archivi conservati; i numeri eliminati restano gia assegnati e non possono essere riutilizzati.
 - La pulizia non cambia i sorgenti operativi e non richiede una nuova versione del plugin. Conservare documentazione operativa, test e decisioni funzionali.
 - La cancellazione dei file dall'albero corrente e delle release GitHub non riscrive automaticamente la cronologia dei commit. Un'eventuale riscrittura va definita separatamente.
 - Riferimento: `docs/distribuzioni-conservate.md`.

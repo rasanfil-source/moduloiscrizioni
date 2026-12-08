@@ -1,5 +1,5 @@
   globalThis.MIMountCrews=function(panel,load,save,esc,isCurrent,act){
-
+    
     panel.innerHTML='<summary><span aria-hidden="true">🚗</span> Equipaggi e passaggi auto</summary><div data-crews-body hidden><p role="status" data-crews-status></p><div data-crews-results></div><button type="button" data-crews-refresh>Aggiorna equipaggi</button></div>';
     const body=panel.querySelector('[data-crews-body]'),status=panel.querySelector('[data-crews-status]'),results=panel.querySelector('[data-crews-results]'),refresh=panel.querySelector('[data-crews-refresh]');
     let sequence=0,baseData,draft=new Map(),seatIncreases=new Map(),key='',pending=false,last=[],projection=null;

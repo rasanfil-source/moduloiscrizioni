@@ -135,11 +135,6 @@
 /* Stessa barra azioni anche nel passaggio conclusivo. */
 .mi-wizard-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .mi-wizard-actions button[hidden]{display:none}
-.mi-wizard-progress{display:flex;gap:8px;overflow-x:auto;margin:0 0 16px;padding:2px 0 8px;scroll-snap-type:x proximity}
-.mi-wizard-progress button{flex:0 0 auto;min-height:40px;padding:8px 12px;border:1px solid var(--line,#d7dde6);border-radius:999px;background:#fff;color:var(--ink,#172033);font:inherit;scroll-snap-align:start}
-.mi-wizard-progress button[aria-current="step"]{border-color:var(--navy,#17224a);background:var(--navy,#17224a);color:#fff}
-.mi-wizard-progress button:disabled{opacity:.55}
-.mi-wizard-advanced{margin:12px 0;padding:12px;border:1px solid var(--line,#d7dde6);border-radius:10px}
 
 /* Baseline della sola applicazione: le altre pagine del sito non cambiano. */
 .mi-portal,.mi-portal *{scrollbar-color:var(--muted, #657084) var(--bg, #f5f7fa);scrollbar-width:auto;scrollbar-gutter:stable}.mi-portal ::-webkit-scrollbar{width:12px;height:12px}.mi-portal ::-webkit-scrollbar-thumb{background:var(--muted, #657084);border:3px solid var(--bg, #f5f7fa);border-radius:8px}.mi-portal ::-webkit-scrollbar-thumb:hover{background:var(--navy, #17224a)}.mi-portal ::-webkit-scrollbar-thumb:active{background:var(--ink, #172033)}.mi-portal ::-webkit-scrollbar-track{background:var(--bg, #f5f7fa)}@media(forced-colors:active){.mi-portal,.mi-portal *{scrollbar-color:auto}}
@@ -528,3 +523,8 @@
 .mi-communication-test,.mi-communication-send{margin:18px 0}.mi-communication-test{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:end;padding:16px;border:1px solid var(--line,#d7dde6);border-radius:12px;background:#f8faff}.mi-communication-test label{display:grid;gap:6px;margin:0;font-weight:600}.mi-communication-test input{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--field-border,#aeb8c5);border-radius:9px;background:#fff;color:var(--ink,#17224a);font:inherit}.mi-communication-test small{grid-column:1/-1;color:var(--muted,#657084)}.mi-communication-test button,.mi-communication-send button{min-height:46px}.mi-communication-send{padding-top:4px}.mi-communication-send button{min-width:min(100%,280px)}@media(max-width:520px){.mi-communication-test{grid-template-columns:1fr}.mi-communication-test small{grid-column:auto}.mi-communication-test button,.mi-communication-send button{width:100%}}
 
 .mi-communication-send{display:grid;justify-items:start;gap:14px;padding-top:4px}.mi-communication-send>label{display:grid;gap:6px;margin:0}
+
+.mi-wizard-progress{display:flex;gap:8px;overflow-x:auto;margin:0 0 16px;padding:2px 0 8px;scroll-snap-type:x proximity}
+.mi-wizard-progress button{flex:0 0 auto;min-height:40px;padding:8px 12px;border:1px solid var(--line,#d7dde6);border-radius:999px;background:#fff;color:var(--ink,#172033);font:inherit;scroll-snap-align:start}
+.mi-wizard-progress button[aria-current="step"]{border-color:var(--navy,#17224a);background:var(--navy,#17224a);color:#fff}
+.mi-wizard-progress button:disabled{opacity:.55}
