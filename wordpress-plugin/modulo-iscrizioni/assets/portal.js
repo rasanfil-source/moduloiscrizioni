@@ -742,18 +742,29 @@ document.addEventListener('DOMContentLoaded', () => {
       if (date.getFullYear() !== Number(match[3]) || date.getMonth() !== Number(match[2]) - 1 || date.getDate() !== Number(match[1]) || date.getHours() !== Number(match[4]) || date.getMinutes() !== Number(match[5])) return null;
       return date;
     };
+    const parseLocalDateTime = (value) => {
+      const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+      if (!match) return null;
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]), 0, 0);
+      if (date.getFullYear() !== Number(match[1]) || date.getMonth() !== Number(match[2]) - 1 || date.getDate() !== Number(match[3]) || date.getHours() !== Number(match[4]) || date.getMinutes() !== Number(match[5])) return null;
+      return date;
+    };
+    const parseDateField = (field) => {
+      if (!field?.value) return null;
+      return 'datetime-local' === field.type ? parseLocalDateTime(field.value) : parseItalianDate(field.value);
+    };
     const validateFourDigitYear = (field) => {
       const value = field.value;
       if (!value) { field.setCustomValidity(''); return; }
-      const date = parseItalianDate(value);
-      if (!date) { field.setCustomValidity('Usa una data reale nel formato gg/mm/aaaa hh:mm, con ore e minuti completi.'); return; }
+      const date = parseDateField(field);
+      if (!date) { field.setCustomValidity('Inserisci una data e un’ora valide.'); return; }
       const latest = new Date();
       latest.setFullYear(latest.getFullYear() + 10);
       field.setCustomValidity(date > latest ? 'La data dell’evento non può essere oltre dieci anni nel futuro.' : '');
     };
     const effectiveClosingDate = () => {
-      if (closesAt?.value) return parseItalianDate(closesAt.value);
-      const start = parseItalianDate(startsAt?.value || '');
+      if (closesAt?.value) return parseDateField(closesAt);
+      const start = parseDateField(startsAt);
       if (start) start.setMinutes(start.getMinutes() - 30);
       return start;
     };
@@ -765,12 +776,12 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     const updateDateLimits = () => {
       dateFields.forEach((field) => validateFourDigitYear(field));
-      const opening = parseItalianDate(opensAt?.value || '');
+      const opening = parseDateField(opensAt);
       const closing = effectiveClosingDate();
-      const start = parseItalianDate(startsAt?.value || '');
-      const end = parseItalianDate(endsAt?.value || '');
+      const start = parseDateField(startsAt);
+      const end = parseDateField(endsAt);
       const travelDeadline=travelDeadlineField;
-      const deadline=parseItalianDate(travelDeadline?.value||'');
+      const deadline=parseDateField(travelDeadline);
       if(travelDeadline && !travelDeadline.validity.customError){
         if(deadline&&deadline<=new Date()&&travelDeadline.value!==originalTravelDeadlineValue)travelDeadline.setCustomValidity('Il termine dei passaggi deve essere nel futuro.');
         else if(deadline&&start&&deadline>=start)travelDeadline.setCustomValidity('Il termine dei passaggi deve precedere l’inizio dell’evento.');
@@ -781,7 +792,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 	validateWizardRelations = updateDateLimits;
 	dateFields.forEach((field) => {
-	  field.addEventListener('input', () => { formatItalianDateInput(field); enforceFourDigitYear(field); updateDateLimits(); });
+	  field.addEventListener('input', () => { if (field === travelDeadlineField) { formatItalianDateInput(field); enforceFourDigitYear(field); } updateDateLimits(); });
 	  field.addEventListener('change', updateDateLimits);
 	});
     updateDateLimits();
