@@ -317,6 +317,7 @@ document.addEventListener('DOMContentLoaded', () => {
           progressButton.classList.toggle('is-current', stepIndex === index);
         }
       });
+      progressButtons[index]?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' });
 	  back.disabled = index === 0 && !backUrl;
       next.hidden = index === steps.length - 1;
       if (save) save.hidden = index !== steps.length - 1;
@@ -718,11 +719,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const digitsBeforeCursor = field.value.slice(0, cursor).replace(/\D/g, '').length;
       const digits = field.value.replace(/\D/g, '').slice(0, 12);
       const chunks = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8), digits.slice(8, 10), digits.slice(10, 12)].filter(Boolean);
-      const formatted = chunks.reduce((value, chunk, chunkIndex) => {
+      let formatted = chunks.reduce((value, chunk, chunkIndex) => {
         if (!value) return chunk;
         return value + (chunkIndex === 2 ? '/' : (chunkIndex === 3 ? ' ' : (chunkIndex === 4 ? ':' : '/'))) + chunk;
       }, '');
-      if (field.value === formatted) return;
+      if (digits.length === 8 && digitsBeforeCursor === 8) formatted += ' ';
+      if (field.value === formatted) { syncDatePickerFromDisplay(field); return; }
       field.value = formatted;
       let selection = 0;
       let remainingDigits = digitsBeforeCursor;
@@ -730,7 +732,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (/\d/.test(formatted[selection])) remainingDigits -= 1;
         selection += 1;
       }
+      if (digits.length === 8 && digitsBeforeCursor >= 8) selection = formatted.length;
       field.setSelectionRange(selection, selection);
+      syncDatePickerFromDisplay(field);
     };
     const enforceFourDigitYear = (field) => {
       const match = field.value.match(/^(\d{2}\/\d{2}\/)(\d{5,})(.*)$/);
@@ -757,6 +761,35 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!field?.value) return null;
       return 'datetime-local' === field.type ? parseLocalDateTime(field.value) : parseItalianDate(field.value);
     };
+    const padDatePart = (value) => String(value).padStart(2, '0');
+    const dateToLocalValue = (date) => String(date.getFullYear()) + '-' + padDatePart(date.getMonth() + 1) + '-' + padDatePart(date.getDate()) + 'T' + padDatePart(date.getHours()) + ':' + padDatePart(date.getMinutes());
+    const dateToItalianValue = (date) => padDatePart(date.getDate()) + '/' + padDatePart(date.getMonth() + 1) + '/' + String(date.getFullYear()) + ' ' + padDatePart(date.getHours()) + ':' + padDatePart(date.getMinutes());
+    const syncDatePickerFromDisplay = (field) => {
+      const picker = field?.closest('.mi-wizard-date-control')?.querySelector('[data-mi-date-picker]');
+      if (!picker) return;
+      const date = parseItalianDate(field.value);
+      picker.value = date ? dateToLocalValue(date) : '';
+    };
+    const datePickerControls = [opensAt, closesAt, startsAt, endsAt].filter(Boolean).map((field) => ({
+      field,
+      picker: field.closest('.mi-wizard-date-control')?.querySelector('[data-mi-date-picker]'),
+      button: field.closest('.mi-wizard-date-control')?.querySelector('[data-mi-date-picker-button]'),
+    })).filter(({ picker, button }) => picker && button);
+    datePickerControls.forEach(({ field, picker, button }) => {
+      button.addEventListener('click', () => {
+        syncDatePickerFromDisplay(field);
+        try {
+          if (typeof picker.showPicker === 'function') picker.showPicker();
+          else { picker.focus(); picker.click(); }
+        } catch (error) { picker.focus(); picker.click(); }
+      });
+      picker.addEventListener('change', () => {
+        const date = picker.value ? parseLocalDateTime(picker.value) : null;
+        field.value = date ? dateToItalianValue(date) : '';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      syncDatePickerFromDisplay(field);
+    });
     const validateFourDigitYear = (field) => {
       const value = field.value;
       if (!value) { field.setCustomValidity(''); return; }
@@ -784,6 +817,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const closing = effectiveClosingDate();
       const start = parseDateField(startsAt);
       const end = parseDateField(endsAt);
+      const earliestStart = startsAt?.dataset.miMin ? parseLocalDateTime(startsAt.dataset.miMin) : null;
+      const startBeforeMinimum = 'La data di inizio non può essere precedente a oggi.';
+      if (start && earliestStart && start < earliestStart) startsAt.setCustomValidity(startBeforeMinimum);
+      else if (startsAt?.validity.customError && startsAt.validationMessage === startBeforeMinimum) startsAt.setCustomValidity('');
       const travelDeadline=travelDeadlineField;
       const deadline=parseDateField(travelDeadline);
       if(travelDeadline && !travelDeadline.validity.customError){
@@ -794,6 +831,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (opening && closing && closing <= opening) closesAt.setCustomValidity('La chiusura deve essere successiva all’apertura delle iscrizioni.');
       if (lateRegistrationNotice) lateRegistrationNotice.hidden = !(closing && start && start < closing);
     };
+	[opensAt, closesAt, startsAt, endsAt].filter(Boolean).forEach((field) => field.addEventListener('input', () => formatItalianDateInput(field)));
 	validateWizardRelations = updateDateLimits;
 	dateFields.forEach((field) => {
 	  field.addEventListener('input', () => { if (field === travelDeadlineField) { formatItalianDateInput(field); enforceFourDigitYear(field); } updateDateLimits(); });

@@ -94,7 +94,7 @@
 	  specialRequestsLabel.textContent = 'Richieste particolari (facoltativo)';
 	  const specialRequestsInput = document.createElement('textarea');
 	  specialRequestsInput.name = 'specialRequests';
-	  specialRequestsInput.rows = 3;
+	  specialRequestsInput.rows = 2;
 	  specialRequestsInput.maxLength = 2000;
 	  specialRequestsInput.placeholder = 'Segnala esigenze organizzative, alimentari o di accessibilità che ritieni utile comunicare.';
 	  specialRequestsLabel.append(specialRequestsInput);
@@ -673,7 +673,7 @@
       const quantity = totalQuantity();
 	  const participantsHeading = form.querySelector('[data-mi-participants-heading]');
 	  const hasCalculatedServiceChoices = config.event.pricing_mode === 'CALCULATED' && (config.event.options || []).some((option) => option.scope === 'TICKET');
-	  if (participantsHeading) participantsHeading.textContent = hasCalculatedServiceChoices ? 'Scegli i servizi per ogni partecipante' : config.event.travel?.enabled ? 'Partecipanti' : quantity > 1 ? 'Prenotazioni' : 'Prenotazione';
+	  if (participantsHeading) participantsHeading.textContent = config.event.travel?.enabled ? 'Partecipanti' : quantity > 1 ? 'Prenotazioni' : 'Prenotazione';
       renderEconomicSummary();
 	  updateStickySummary();
       participantsRoot.replaceChildren();
@@ -713,7 +713,14 @@
 		  .filter((field) => !String(field.key || '').startsWith('custom_'))
 		  .forEach((field) => grid.append(configuredParticipantField(field, previous.fields?.[field.key] || '', index, allRequired || index === 0)));
 		const answerFields = participantFields.filter((field) => String(field.key || '').startsWith('custom_'));
-		appendParticipantOptionGroups(grid, (config.event.options || []).filter((option) => option.scope === 'TICKET'), previous, index);
+		const participantOptions = (config.event.options || []).filter((option) => option.scope === 'TICKET');
+		if (hasCalculatedServiceChoices && participantOptions.length) {
+		  const servicesHeading = document.createElement('h3');
+		  servicesHeading.className = 'mi-registration__participant-service-heading';
+		  servicesHeading.textContent = 'Scegli i servizi';
+		  grid.append(servicesHeading);
+		}
+		appendParticipantOptionGroups(grid, participantOptions, previous, index);
 		if (answerFields.length) {
 		  const answers = document.createElement('fieldset');
 		  answers.className = 'mi-registration__answers';
@@ -773,7 +780,7 @@
         });
       } else if (field.type === 'textarea') {
         input = document.createElement('textarea');
-        input.rows = 3;
+        input.rows = 2;
 	  } else {
 		input = document.createElement('input');
 		input.type = ['date', 'email', 'tel'].includes(field.type) ? field.type : 'text';
@@ -818,6 +825,8 @@
     }
 
     function appendParticipantOptionGroups(grid, options, previous, index) {
+      const serviceGroups = document.createElement('div');
+      serviceGroups.className = 'mi-registration__service-groups';
       const definitions = [['alloggio', 'Alloggio'], ['supplemento', 'Supplementi'], ['trasferimento', 'Trasferimenti'], ['pasti', 'Pasti'], ['altro', 'Altro']];
       definitions.forEach(([groupCode, groupLabel]) => {
         const groupOptions = options.filter((option) => participantOptionGroup(option) === groupCode);
@@ -860,8 +869,9 @@
           choices.append(clear);
         });
         fieldset.append(legend, choices);
-        grid.append(fieldset);
+        serviceGroups.append(fieldset);
       });
+      if (serviceGroups.childElementCount) grid.append(serviceGroups);
     }
 
     function configuredParticipantOption(option, value, index) {
