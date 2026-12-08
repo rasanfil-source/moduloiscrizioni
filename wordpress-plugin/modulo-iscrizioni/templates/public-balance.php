@@ -69,24 +69,41 @@
 
       <div id="summaryBox" aria-live="polite">Inserisci cognome per iniziare</div>
 
+      <section id="financialSummary" class="financial-summary" aria-live="polite" hidden>
+        <h3>Situazione dei pagamenti</h3>
+        <div class="financial-row"><span>Quota totale</span><strong id="totOpzioni">—</strong></div>
+        <div class="financial-row"><span>Già versato</span><strong id="versatoEffettivo">—</strong></div>
+        <div class="financial-row" id="rowCaparraDue"><span>Caparra ancora da versare</span><strong id="caparraDaVersare">—</strong></div>
+        <div class="financial-row" id="rowSaldo"><span>Saldo da versare</span><strong id="quotaSaldo">—</strong></div>
+        <p id="nextDeadlineRow" class="next-deadline" hidden><strong>Prossima scadenza:</strong> <span id="nextDeadlineText"></span></p>
+      </section>
+
       <!-- Dettaglio dei costi, disponibile su richiesta e inizialmente chiuso. -->
       <details id="breakdownBox">
         <summary>Dettaglio dei costi</summary>
         <div class="breakdown-content">
           <div id="costLines"></div>
-          <div class="breakdown-row total"><span>Totale</span><span id="totOpzioni">—</span></div>
           <div class="breakdown-row caparra" id="rowCaparra"><span>Caparra versata</span><span id="caparraVersata">—</span></div>
-          <div class="breakdown-row" id="rowCaparraDue"><span>Caparra da versare</span><span id="caparraDaVersare">—</span></div>
-          <div class="breakdown-row" id="rowSaldo"><span>Saldo da versare</span><span id="quotaSaldo">—</span></div>
-          <div class="breakdown-row caparra"><span>Versato (esclusi rimborsi effettuati)</span><span id="versatoEffettivo">—</span></div>
         </div>
       </details>
 
       <!-- Saldo finale -->
       <div id="totalBox">
-        <span id="totalBoxLabel">Totale da versare:</span>
+        <span id="totalBoxLabel">Importo ancora da versare:</span>
         <span id="saldoDaVersare">€ —</span>
       </div>
+
+      <section id="paymentMethodsSection" class="payment-methods" hidden>
+        <h3>Come versare</h3>
+        <div id="bankPaymentDetails" hidden>
+          <p><strong>Bonifico bancario</strong></p>
+          <p>Intestatario: <strong id="paymentHolder"></strong></p>
+          <p class="payment-iban-line">IBAN: <strong id="paymentIban"></strong> <button type="button" class="secondary" id="copyPaymentIban">Copia IBAN</button></p>
+          <p>Causale: <strong id="paymentReference"></strong> <button type="button" class="secondary" id="copyPaymentReference">Copia causale</button></p>
+        </div>
+        <div id="cardPaymentDetails" hidden><p><strong>Pagamento con carta</strong></p><p>Può pagare sulla pagina Tinaba usando lo stesso importo e la causale indicati sopra.</p><a id="cardPaymentLink" class="secondary" target="_blank" rel="noopener noreferrer">Apri la pagina Tinaba</a></div>
+        <p id="paymentContactDetails" hidden>Per concordare il pagamento in contanti, contatti la segreteria.</p>
+      </section>
 
       <!-- Indirizzo email per il riepilogo, visibile dopo il caricamento della prenotazione -->
       <div id="emailSection" style="display:none; margin-top:14px;">

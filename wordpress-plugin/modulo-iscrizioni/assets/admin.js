@@ -170,6 +170,9 @@
   const riquadroCaparraPercentuale = document.querySelector('[data-mi-deposit-percentage]');
   const riquadroCaparraFissa = document.querySelector('[data-mi-deposit-fixed]');
   const riquadroPagamenti = document.querySelector('[data-mi-economic-payments]');
+	const campoScadenzaQuota = document.getElementById('mi_full_payment_deadline_at');
+	const campoScadenzaCaparra = document.getElementById('mi_deposit_payment_deadline_at');
+	const campoScadenzaSaldo = document.getElementById('mi_balance_payment_deadline_at');
 	const riquadroPrezzoFisso = document.querySelector('[data-mi-fixed-price]');
   const impostazioneOreRettifica = document.querySelector('[data-mi-reopened-payment-setting]');
   const inputOreRettifica = document.getElementById('mi_reopened_payment_hours');
@@ -178,6 +181,18 @@
     const aggiornaConfigurazioneEconomica = () => {
       const modalita = modalitaEconomica.value;
       const incassa = ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(modalita);
+	  const aggiornaCampoScadenza = (campo, visibile) => {
+		const contenitore = campo?.closest('[data-mi-full-payment-deadline],[data-mi-deposit-payment-deadline],[data-mi-balance-payment-deadline]');
+		if (contenitore) contenitore.hidden = !visibile;
+		if (campo) { campo.disabled = !visibile; campo.required = visibile; }
+	  };
+	  aggiornaCampoScadenza(campoScadenzaQuota, modalita === 'FULL_PAYMENT');
+	  aggiornaCampoScadenza(campoScadenzaCaparra, modalita === 'DEPOSIT_BALANCE');
+	  aggiornaCampoScadenza(campoScadenzaSaldo, modalita === 'DEPOSIT_BALANCE');
+	  if (campoScadenzaSaldo) {
+		const ordineValido = !campoScadenzaSaldo.value || !campoScadenzaCaparra?.value || campoScadenzaSaldo.value > campoScadenzaCaparra.value;
+		campoScadenzaSaldo.setCustomValidity(ordineValido ? '' : 'La scadenza del saldo deve essere successiva a quella della caparra.');
+	  }
 	  const hasPricedOptions = Array.from(document.querySelectorAll('#mi-options input[name="mi_option_price[]"]')).some((input) => Number(input.value) > 0);
 	  const ticketPricesAreZero = Array.from(document.querySelectorAll('#mi-ticket-types input[name="mi_ticket_price[]"]')).every((input) => Number(input.value) === 0);
 	  const servicePricing = hasPricedOptions && (modalitaPrezzo.value === 'NONE' || (modalitaPrezzo.value === 'CALCULATED' && ticketPricesAreZero));
@@ -210,6 +225,7 @@
     modalitaEconomica.addEventListener('change', aggiornaConfigurazioneEconomica);
     modalitaPrezzo.addEventListener('change', aggiornaConfigurazioneEconomica);
 	modalitaCaparra?.addEventListener('change', aggiornaConfigurazioneEconomica);
+	[campoScadenzaQuota, campoScadenzaCaparra, campoScadenzaSaldo].filter(Boolean).forEach((campo) => campo.addEventListener('input', aggiornaConfigurazioneEconomica));
 	document.addEventListener('input', (event) => { if (event.target.matches('#mi-options input[name="mi_option_price[]"],#mi-ticket-types input[name="mi_ticket_price[]"]')) aggiornaConfigurazioneEconomica(); });
 	document.querySelectorAll('#mi-options tbody,#mi-ticket-types tbody').forEach((tableBody) => new MutationObserver(aggiornaConfigurazioneEconomica).observe(tableBody, { childList: true }));
     aggiornaConfigurazioneEconomica();

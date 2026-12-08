@@ -241,6 +241,9 @@ final class MI_Registration_Service {
 			'deposit_mode'       => 'FIXED' === strtoupper( (string) get_post_meta( $event_id, '_mi_deposit_mode', true ) ) ? 'FIXED' : 'PERCENTAGE',
 			'deposit_fixed_cents'=> max( 0, (int) get_post_meta( $event_id, '_mi_deposit_fixed_cents', true ) ),
 			'payment_methods'  => (array) get_post_meta( $event_id, '_mi_payment_methods', true ),
+			'payment_deadline_full_at' => (string) ( get_post_meta( $event_id, '_mi_full_payment_deadline_at', true ) ?: get_post_meta( $event_id, '_mi_payment_deadline_at', true ) ),
+			'payment_deadline_deposit_at' => (string) ( get_post_meta( $event_id, '_mi_deposit_deadline_at', true ) ?: get_post_meta( $event_id, '_mi_payment_deadline_at', true ) ),
+			'payment_deadline_balance_at' => (string) get_post_meta( $event_id, '_mi_balance_deadline_at', true ),
 			'identifier_display' => in_array( strtoupper( (string) get_post_meta( $event_id, '_mi_identifier_display', true ) ), array( 'NONE', 'TEXT', 'QR', 'BARCODE' ), true ) ? strtoupper( (string) get_post_meta( $event_id, '_mi_identifier_display', true ) ) : 'TEXT',
 			'ticket_types'     => array_values( $ticket_types ),
 			'options'          => array_values( array_filter( (array) get_post_meta( $event_id, '_mi_options', true ), 'is_array' ) ),
@@ -249,7 +252,7 @@ final class MI_Registration_Service {
 			'participant_extra_scope' => 'ALL' === strtoupper( (string) get_post_meta( $event_id, '_mi_participant_extra_scope', true ) ) ? 'ALL' : 'ONE',
 			'special_requests_enabled' => '1' === get_post_meta( $event_id, '_mi_special_requests_enabled', true ),
 			'completion_url' => esc_url_raw( (string) get_post_meta( $event_id, '_mi_completion_url', true ), array( 'http', 'https' ) ),
-			'payment_deadline_at'=> (string) get_post_meta( $event_id, '_mi_payment_deadline_at', true ),
+			'payment_deadline_at'=> (string) ( get_post_meta( $event_id, '_mi_payment_deadline_at', true ) ?: get_post_meta( $event_id, '_mi_full_payment_deadline_at', true ) ?: get_post_meta( $event_id, '_mi_deposit_deadline_at', true ) ),
 			'reservation_minutes'=> min( 10080, absint( get_post_meta( $event_id, '_mi_reservation_minutes', true ) ) ),
 			'privacy_url'      => $privacy_url,
 			'privacy_policy_version' => $privacy_policy_version,
@@ -418,8 +421,8 @@ final class MI_Registration_Service {
 		if ( is_wp_error( $buyer ) ) {
 			return $buyer;
 		}
-		if ( ! empty( $event['marketing_enabled'] ) && ! is_email( $buyer['email'] ) ) {
-			return new WP_Error( 'mi_marketing_email_required', 'Per questo evento è necessario indicare l’indirizzo email del referente. La scelta di ricevere informazioni future resta facoltativa.', array( 'status' => 400 ) );
+		if ( ( ! empty( $event['marketing_enabled'] ) || in_array( $event['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) && ! is_email( $buyer['email'] ) ) {
+			return new WP_Error( 'mi_buyer_email_required', 'Per inviare la conferma con importi e modalità di pagamento è necessario indicare un indirizzo email valido del referente.', array( 'status' => 400 ) );
 		}
 		if ( class_exists( 'MI_Travel' ) ) {
 			$participants = MI_Travel::validate_people( $event, $participants, $payload['participants'] ?? array(), $buyer['email'], $payload['travel_booking'] ?? null );
@@ -540,6 +543,16 @@ final class MI_Registration_Service {
 			$economic_summary = self::riepilogo_economico( $event, $selection['total_cents'] + $options_total, $status, count( $participants ), $quote_totals );
 			// Una caparra nulla non deve creare un'attesa di pagamento impossibile da soddisfare.
 			if ( 'PENDING_PAYMENT' === $status && (int) $economic_summary['initial_due_cents'] < 1 ) $status = 'CONFIRMED';
+			$payment_choice = 'PAY_LATER';
+			if ( 'PENDING_PAYMENT' === $status ) {
+				$requested_payment_choice = strtoupper( sanitize_key( (string) ( $payload['payment_choice'] ?? 'PAY_LATER' ) ) );
+				if ( ! in_array( $requested_payment_choice, array( 'PAY_NOW', 'PAY_LATER' ), true ) ) {
+					$wpdb->query( 'ROLLBACK' );
+					return new WP_Error( 'mi_payment_choice_invalid', 'Scegli se versare subito o in seguito.', array( 'status' => 400 ) );
+				}
+				$payment_choice = $requested_payment_choice;
+			}
+			$economic_summary['payment_choice'] = $payment_choice;
 			$order_code = self::generate_order_code( $event_id, $event['title'] );
 			$expires_at = self::registration_expiry( $event, $status, $now );
 			$revision = (array) ( $event['revision'] ?? array() );
@@ -781,7 +794,10 @@ final class MI_Registration_Service {
 
 	private static function riepilogo_salvato( $registration ) {
 		$payment_methods = json_decode( (string) ( $registration['payment_methods_json'] ?? '' ), true );
-		return array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $registration['total_cents'], 'initial_due_cents' => (int) $registration['initial_due_cents'], 'balance_cents' => (int) $registration['balance_cents'], 'payment_methods' => is_array( $payment_methods ) ? $payment_methods : array() );
+		$snapshot = json_decode( (string) ( $registration['snapshot_json'] ?? '' ), true );
+		$saved_summary = is_array( $snapshot ) ? (array) ( $snapshot['economic_summary'] ?? array() ) : array();
+		$choice = strtoupper( (string) ( $saved_summary['payment_choice'] ?? 'PAY_LATER' ) );
+		return array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $registration['total_cents'], 'initial_due_cents' => (int) $registration['initial_due_cents'], 'balance_cents' => (int) $registration['balance_cents'], 'payment_methods' => is_array( $payment_methods ) ? $payment_methods : array(), 'payment_choice' => in_array( $choice, array( 'PAY_NOW', 'PAY_LATER' ), true ) ? $choice : 'PAY_LATER' );
 	}
 
 	public static function sync_workspace( $registration_id, $force = false ) {
@@ -2218,7 +2234,11 @@ final class MI_Registration_Service {
 			return array_map( $canonical, $value );
 		};
 		$data = array();
-		foreach ( array( 'tickets', 'participants', 'travel_booking', 'buyer', 'order_options', 'special_requests', 'privacy_accepted', 'marketing_accepted' ) as $key ) {
+		$keys = array( 'tickets', 'participants', 'travel_booking', 'buyer', 'order_options', 'special_requests', 'privacy_accepted', 'marketing_accepted' );
+		// Le richieste precedenti alla scelta di pagamento non la includevano nel
+		// digest. Manteniamo verificabili i retry già iniziati prima dell’aggiornamento.
+		if ( array_key_exists( 'payment_choice', $payload ) ) $keys[] = 'payment_choice';
+		foreach ( $keys as $key ) {
 			$data[$key] = $payload[$key] ?? ( in_array( $key, array( 'privacy_accepted', 'marketing_accepted' ), true ) ? false : ( 'special_requests' === $key ? '' : array() ) );
 		}
 		return hash( 'sha256', wp_json_encode( $canonical( $data ) ) );

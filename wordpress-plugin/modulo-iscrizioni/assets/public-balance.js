@@ -222,6 +222,11 @@ const calcButtons       = [btnCalc, btnCalcDesktop].filter(Boolean);
 const btnPay            = document.getElementById('payBtn');
 const summaryBox        = document.getElementById('summaryBox');
 const breakdownBox      = document.getElementById('breakdownBox');
+const financialSummary  = document.getElementById('financialSummary');
+const paymentMethodsSection = document.getElementById('paymentMethodsSection');
+const bankPaymentDetails = document.getElementById('bankPaymentDetails');
+const cardPaymentDetails = document.getElementById('cardPaymentDetails');
+const paymentContactDetails = document.getElementById('paymentContactDetails');
 const calcBtnContainer  = document.getElementById('calcBtnContainer');
 const recalcBanner      = document.getElementById('recalcBanner');
 const totalBox          = document.getElementById('totalBox');
@@ -834,14 +839,14 @@ async function confermaEInvia() {
     lastCalcResult=result;_pendingBalanceSave=null;
     applyConfirmedModels(loaded,result);
     renderLoadedSummary();const lines=new Map();result.people.forEach(p=>p.lines.forEach(l=>lines.set(l.name,(lines.get(l.name)||0)+l.price)));
-    showAmounts(result,lines);document.getElementById('totalBoxLabel').textContent='Totale da versare:';
+    showAmounts(result,lines);document.getElementById('totalBoxLabel').textContent='Importo ancora da versare:';
     setBookingStatus('confirmed');setCalcButtons({text:LABELS.confirmed,disabled:true});clearCalcButtonsHideTimer();_calcButtonsHideTimer=setTimeout(()=>setCalcButtons({display:'none'}),1200);
     hideRecalcBanner();emailSection.style.display='none';
     btnPay.disabled=!CAN_PAY_CARD;actionSection.style.display=result.balance>0&&CAN_PAY_CARD?'block':'none';
+    updatePaymentMethods(result);
     setGlobalStatus(result.emailQueued?'ok':'error',result.emailQueued?'✅ Scelte confermate — riepilogo in invio':'Scelte confermate. L’invio email è in modalità anteprima: il riepilogo è disponibile alla segreteria.');
-    document.getElementById('ibanIntro').textContent=result.emailQueued?'Le tue scelte sono state registrate. Riceverai una email con il riepilogo della prenotazione e le istruzioni per il pagamento.':'Le tue scelte sono state registrate. L’email non viene inviata perché la segreteria ha attivato la modalità anteprima.';
+    document.getElementById('ibanIntro').textContent=result.emailQueued?'Le tue scelte sono state registrate e i dati per il pagamento sono visibili qui. Riceverai anche una email di riepilogo.':'Le tue scelte sono state registrate. L’email non viene inviata perché la segreteria ha attivato la modalità anteprima.';
     document.getElementById('bankDetails').hidden=!(result.balance>0&&MIBalance.methods.includes('BANK_TRANSFER'));
-    openModal('ibanPopup');
   } catch(error){setGlobalStatus('error','Impossibile confermare: '+escapeHtml(error.message));}
   finally{_calcInProgress=false;busyControls.forEach(el=>el.disabled=false);if(!lastCalcResult)setCalcButtons({disabled:false});}
 }
@@ -861,9 +866,10 @@ function resetAll() {
 function resetCalcState() {
   cancelLivePreview();
   clearCalcButtonsHideTimer();lastCalcResult=null;_pendingBalanceSave=null;btnPay.disabled=true;actionSection.style.display='none';
+  paymentMethodsSection.hidden=true;
   const loaded=persone.filter(p=>p.loaded);summaryBox.textContent=loaded.length?'':LABELS.lookupHint;
   if(loaded.length){setCalcButtons({text:LABELS.calc,display:'block',disabled:false});updateLiveBreakdown();setBookingStatus('editing');}
-  else{setCalcButtons({display:'none',disabled:false});setBookingStatus(null);breakdownBox.style.display='none';totalBox.style.display='none';emailSection.style.display='none';}
+  else{setCalcButtons({display:'none',disabled:false});setBookingStatus(null);breakdownBox.style.display='none';totalBox.style.display='none';financialSummary.hidden=true;emailSection.style.display='none';}
   hideRecalcBanner();setGlobalStatus('','');
 }
 
@@ -894,6 +900,17 @@ async function copyPopupField(fieldId, btn) {
     prompt('Copia manualmente:', val);
   }
 }
+
+document.getElementById('copyPaymentIban')?.addEventListener('click', async (event) => {
+  const button=event.currentTarget;const value=document.getElementById('paymentIban')?.textContent||'';
+  try{await navigator.clipboard.writeText(value);button.textContent='Copiato';setTimeout(()=>button.textContent='Copia IBAN',1800)}
+  catch{prompt('Copia manualmente l’IBAN:',value)}
+});
+document.getElementById('copyPaymentReference')?.addEventListener('click', async (event) => {
+  const button=event.currentTarget;const value=document.getElementById('paymentReference')?.textContent||'';
+  try{await navigator.clipboard.writeText(value);button.textContent='Copiata';setTimeout(()=>button.textContent='Copia causale',1800)}
+  catch{prompt('Copia manualmente la causale:',value)}
+});
 
 function openTinaba() {
   if (CAN_PAY_CARD) window.open(TINABA_URL, '_blank', 'noopener,noreferrer');
@@ -926,7 +943,31 @@ function showAmounts(result,lines) {
   setTextFlash('caparraDaVersare',formatEuro((result.depositDue||0)/100));setTextFlash('quotaSaldo',formatEuro((result.saldoDue||0)/100));
   setTextFlash('versatoEffettivo',formatEuro(result.paid/100));setTextFlash('saldoDaVersare',formatEuro(result.balance/100));
   document.getElementById('rowCaparra').style.display=result.deposit?'':'none';document.getElementById('rowCaparraDue').style.display=result.deposit?'':'none';document.getElementById('rowSaldo').style.display=result.deposit?'':'none';
+  financialSummary.hidden=false;
+  const deadlineRow=document.getElementById('nextDeadlineRow');const deadlineText=document.getElementById('nextDeadlineText');
+  let deadlineValue='';let deadlineLabel='';
+  if(result.balance>0&&result.deposit&&result.depositDue>0){deadlineValue=MIBalance.deadlines?.deposit||'';deadlineLabel='Versare la caparra'}
+  else if(result.balance>0&&result.deposit&&result.saldoDue>0){deadlineValue=MIBalance.deadlines?.balance||'';deadlineLabel='Versare il saldo'}
+  else if(result.balance>0){deadlineValue=MIBalance.deadlines?.full||'';deadlineLabel='Versare la quota'}
+    deadlineRow.hidden=true;
+  const deadlineMatch=String(deadlineValue).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if(deadlineMatch){const date=new Date(Number(deadlineMatch[1]),Number(deadlineMatch[2])-1,Number(deadlineMatch[3]),Number(deadlineMatch[4]),Number(deadlineMatch[5]));deadlineText.textContent=`${deadlineLabel} entro ${new Intl.DateTimeFormat('it-IT',{dateStyle:'long',timeStyle:'short'}).format(date)}.`;deadlineRow.hidden=false}
+  else if(result.balance>0){deadlineText.textContent=`Per la scadenza, contatti la segreteria.`;deadlineRow.hidden=false}
+  else deadlineRow.hidden=true;
+  updatePaymentMethods(result);
   breakdownBox.style.display='block';totalBox.style.display='flex';
+}
+
+function updatePaymentMethods(result){
+  const pending=Number(result.balance)>0;
+  const methods=Array.isArray(MIBalance.methods)?MIBalance.methods:[];
+  const hasBank=pending&&methods.includes('BANK_TRANSFER')&&Boolean(MIBalance.iban&&MIBalance.holder);
+  const hasCard=pending&&methods.includes('CARD')&&Boolean(MIBalance.cardUrl);
+  const hasCash=pending&&methods.includes('CASH');
+  paymentMethodsSection.hidden=!(hasBank||hasCard||hasCash);
+  bankPaymentDetails.hidden=!hasBank;cardPaymentDetails.hidden=!hasCard;paymentContactDetails.hidden=!hasCash;
+  if(hasBank){document.getElementById('paymentHolder').textContent=MIBalance.holder;document.getElementById('paymentIban').textContent=MIBalance.iban;document.getElementById('paymentReference').textContent=result.causale||'';}
+  if(hasCard){const link=document.getElementById('cardPaymentLink');link.href=MIBalance.cardUrl;}
 }
 
 // ─── INIT ─────────────────────────────────────────────────────────────────────

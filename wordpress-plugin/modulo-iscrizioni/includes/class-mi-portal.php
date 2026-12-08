@@ -319,6 +319,27 @@ final class MI_Portal {
 		if ( ! in_array( $portal_deposit_mode, array( 'FIXED', 'PERCENTAGE' ), true ) ) return self::redirect_result( 'La modalità della caparra non è valida. Le impostazioni precedenti sono state conservate.', true, $existing_event_id );
 		$deposit_fixed = self::parse_euro_cents( wp_unslash( $_POST['deposit_fixed'] ?? '' ) );
 		if ( 'DEPOSIT_BALANCE' === $portal_economic_mode && 'FIXED' === $portal_deposit_mode && ( is_wp_error( $deposit_fixed ) || $deposit_fixed < 1 ) ) return self::redirect_result( 'Indica un importo fisso valido per la caparra.', true, $existing_event_id );
+		$collects_payment = in_array( $portal_pricing_mode, array( 'FIXED', 'CALCULATED' ), true ) && in_array( $portal_economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
+		$full_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['full_payment_deadline_at'] ?? '' ) ) );
+		$deposit_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['deposit_payment_deadline_at'] ?? '' ) ) );
+		$balance_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['balance_payment_deadline_at'] ?? '' ) ) );
+		$now_payment_deadline = DateTimeImmutable::createFromFormat( '!Y-m-d\\TH:i', current_time( 'Y-m-d\\TH:i' ), wp_timezone() );
+		$existing_full_payment_deadline = (string) ( get_post_meta( $existing_event_id, '_mi_full_payment_deadline_at', true ) ?: get_post_meta( $existing_event_id, '_mi_payment_deadline_at', true ) );
+		$existing_deposit_payment_deadline = (string) ( get_post_meta( $existing_event_id, '_mi_deposit_deadline_at', true ) ?: get_post_meta( $existing_event_id, '_mi_payment_deadline_at', true ) );
+		$existing_balance_payment_deadline = (string) get_post_meta( $existing_event_id, '_mi_balance_deadline_at', true );
+		if ( $collects_payment && 'FULL_PAYMENT' === $portal_economic_mode ) {
+			$full_date = $full_payment_deadline ? DateTimeImmutable::createFromFormat( '!Y-m-d\\TH:i', $full_payment_deadline, wp_timezone() ) : false;
+			if ( ! $full_payment_deadline || ! self::valid_portal_date( $full_payment_deadline ) ) return self::redirect_result( 'Indica una scadenza valida per il pagamento dell’intera quota.', true, $existing_event_id );
+			if ( $now_payment_deadline && $full_date < $now_payment_deadline && $full_payment_deadline !== $existing_full_payment_deadline ) return self::redirect_result( 'La scadenza del pagamento deve essere futura.', true, $existing_event_id );
+		}
+		if ( $collects_payment && 'DEPOSIT_BALANCE' === $portal_economic_mode ) {
+			$deposit_date = $deposit_payment_deadline ? DateTimeImmutable::createFromFormat( '!Y-m-d\\TH:i', $deposit_payment_deadline, wp_timezone() ) : false;
+			$balance_date = $balance_payment_deadline ? DateTimeImmutable::createFromFormat( '!Y-m-d\\TH:i', $balance_payment_deadline, wp_timezone() ) : false;
+			if ( ! $deposit_payment_deadline || ! $balance_payment_deadline || ! self::valid_portal_date( $deposit_payment_deadline ) || ! self::valid_portal_date( $balance_payment_deadline ) ) return self::redirect_result( 'Indica una scadenza valida per la caparra e una per il saldo.', true, $existing_event_id );
+			if ( $balance_date <= $deposit_date ) return self::redirect_result( 'La scadenza del saldo deve essere successiva a quella della caparra.', true, $existing_event_id );
+			if ( $now_payment_deadline && $deposit_date < $now_payment_deadline && $deposit_payment_deadline !== $existing_deposit_payment_deadline ) return self::redirect_result( 'La scadenza della caparra deve essere futura.', true, $existing_event_id );
+			if ( $now_payment_deadline && $balance_date < $now_payment_deadline && $balance_payment_deadline !== $existing_balance_payment_deadline ) return self::redirect_result( 'La scadenza del saldo deve essere futura.', true, $existing_event_id );
+		}
 		$travel_config = null;
 		if ( class_exists( 'MI_Travel' ) ) {
 			$travel_config = MI_Travel::validate_config( wp_unslash( $_POST ), $starts_at, $existing_event_id ? MI_Travel::config( $existing_event_id )['deadline'] : '' );
@@ -529,6 +550,17 @@ final class MI_Portal {
 		$economic_mode = $portal_economic_mode;
 		$economic_mode = 'ZERO' === $pricing_mode ? 'REGISTRATION_ONLY' : ( in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ? $economic_mode : 'FULL_PAYMENT' );
 		update_post_meta( $event_id, '_mi_economic_mode', $economic_mode );
+		if ( 'FULL_PAYMENT' === $economic_mode ) {
+			self::save_date( $event_id, '_mi_full_payment_deadline_at', $full_payment_deadline );
+			delete_post_meta( $event_id, '_mi_deposit_deadline_at' );
+			delete_post_meta( $event_id, '_mi_balance_deadline_at' );
+			self::save_date( $event_id, '_mi_payment_deadline_at', $full_payment_deadline );
+		} elseif ( 'DEPOSIT_BALANCE' === $economic_mode ) {
+			delete_post_meta( $event_id, '_mi_full_payment_deadline_at' );
+			self::save_date( $event_id, '_mi_deposit_deadline_at', $deposit_payment_deadline );
+			self::save_date( $event_id, '_mi_balance_deadline_at', $balance_payment_deadline );
+			self::save_date( $event_id, '_mi_payment_deadline_at', $deposit_payment_deadline );
+		}
 		if ( isset( $_POST['balance_phone_settings_present'] ) ) {
 			$balance_phone_enabled = in_array( $portal_pricing_mode, array( 'FIXED', 'CALCULATED' ), true ) && ! empty( $_POST['balance_phone_check'] );
 			update_post_meta( $event_id, '_mi_balance_phone_check', $balance_phone_enabled ? '1' : '0' );
@@ -2153,7 +2185,7 @@ final class MI_Portal {
 		if ( $copy_from && ( ! $model || MI_Event_Post_Type::EVENT_TYPE !== $model->post_type || ! in_array( $model->post_status, array( 'draft', 'publish', 'private' ), true ) || ! MI_Access::can_access_event( $copy_from ) ) ) $copy_from = 0;
 		$configuration_id = $is_editing ? $existing_event_id : $copy_from;
 		$value = static function ( $key, $default = '' ) use ( $configuration_id, $is_editing ) {
-			if ( ! $configuration_id || ( ! $is_editing && in_array( $key, array( '_mi_registration_opens_at', '_mi_registration_closes_at', '_mi_event_starts_at', '_mi_event_ends_at' ), true ) ) ) return $default;
+			if ( ! $configuration_id || ( ! $is_editing && in_array( $key, array( '_mi_registration_opens_at', '_mi_registration_closes_at', '_mi_event_starts_at', '_mi_event_ends_at', '_mi_payment_deadline_at', '_mi_full_payment_deadline_at', '_mi_deposit_deadline_at', '_mi_balance_deadline_at' ), true ) ) ) return $default;
 			return metadata_exists( 'post', $configuration_id, $key ) ? get_post_meta( $configuration_id, $key, true ) : $default;
 		};
 		$activity_id = absint( $value( '_mi_activity_id' ) );
@@ -2291,6 +2323,16 @@ final class MI_Portal {
 		$balance_phone_visible = in_array( $pricing_mode_selected, array( 'FIXED', 'CALCULATED' ), true );
 		$balance_phone_setting_open = '<label class="mi-check" data-mi-balance-phone-setting' . ( $balance_phone_visible ? '' : ' hidden' ) . '><input type="checkbox" name="balance_phone_check" value="1"' . ( $balance_phone_visible ? '' : ' disabled' );
 		$wizard_markup = str_replace( '<label class="mi-check"><input type="checkbox" name="balance_phone_check" value="1"', $balance_phone_setting_open, $wizard_markup );
+		$legacy_payment_deadline = (string) $value( '_mi_payment_deadline_at' );
+		$full_payment_deadline_value = (string) ( $value( '_mi_full_payment_deadline_at' ) ?: $legacy_payment_deadline );
+		$deposit_payment_deadline_value = (string) ( $value( '_mi_deposit_deadline_at' ) ?: $legacy_payment_deadline );
+		$balance_payment_deadline_value = (string) $value( '_mi_balance_deadline_at' );
+		$payment_deadline_fields = '<label data-mi-full-payment-deadline hidden>Entro quando versare l’intera quota<input type="datetime-local" name="full_payment_deadline_at" value="' . esc_attr( self::portal_date_input_value( $full_payment_deadline_value ) ) . '" disabled><small>La data e l’ora indicate saranno riportate nell’email di conferma.</small></label>'
+			. '<label data-mi-deposit-payment-deadline hidden>Entro quando versare la caparra<input type="datetime-local" name="deposit_payment_deadline_at" value="' . esc_attr( self::portal_date_input_value( $deposit_payment_deadline_value ) ) . '" disabled><small>La data e l’ora saranno riportate nell’email di conferma.</small></label>'
+			. '<label data-mi-balance-payment-deadline hidden>Entro quando versare il saldo<input type="datetime-local" name="balance_payment_deadline_at" value="' . esc_attr( self::portal_date_input_value( $balance_payment_deadline_value ) ) . '" disabled><small>Deve essere successiva alla scadenza della caparra.</small></label>';
+		$payment_deadline_inserted = 0;
+		$wizard_markup = str_replace( '<fieldset><legend>Metodi accettati</legend>', $payment_deadline_fields . '<fieldset><legend>Metodi accettati</legend>', $wizard_markup, $payment_deadline_inserted );
+		$wizard_markup = str_replace( '<code>{{pagamento.istruzioni}}</code>, <code>{{pagamento.scadenza}}</code>', '<code>{{pagamento.riepilogo}}</code>, <code>{{pagamento.scelta}}</code>, <code>{{pagamento.istruzioni}}</code>, <code>{{pagamento.scadenza}}</code>, <code>{{pagamento.link_carta}}</code>', $wizard_markup );
 		echo str_replace( '<details class="mi-confirmation-email">', self::event_email_appearance_fields( $configuration_id, $activity_id ) . '<details class="mi-confirmation-email">', $wizard_markup );
 	}
 

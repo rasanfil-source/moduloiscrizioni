@@ -408,7 +408,13 @@ final class MI_Public_Balance {
 			$id = $person['row'];
 			$edit_grants[$id] = $expires . '.' . self::edit_signature( $event, $id, $expires );
 		}
-		$config = array_merge( self::payment_config( $event ), array( 'eventTitle' => get_the_title( $event ), 'endpoint' => add_query_arg( 'mi_public_balance', $event, home_url( '/' ) ), 'nonce' => wp_create_nonce( 'mi_public_balance_' . $event ), 'prefill' => $prefill, 'editGrants' => $edit_grants, 'phoneRequired' => self::phone_enabled( $event ) ) );
+		$legacy_payment_deadline = (string) get_post_meta( $event, '_mi_payment_deadline_at', true );
+		$payment_deadlines = array(
+			'full' => (string) ( get_post_meta( $event, '_mi_full_payment_deadline_at', true ) ?: $legacy_payment_deadline ),
+			'deposit' => (string) ( get_post_meta( $event, '_mi_deposit_deadline_at', true ) ?: $legacy_payment_deadline ),
+			'balance' => (string) get_post_meta( $event, '_mi_balance_deadline_at', true ),
+		);
+		$config = array_merge( self::payment_config( $event ), array( 'eventTitle' => get_the_title( $event ), 'deadlines' => $payment_deadlines, 'endpoint' => add_query_arg( 'mi_public_balance', $event, home_url( '/' ) ), 'nonce' => wp_create_nonce( 'mi_public_balance_' . $event ), 'prefill' => $prefill, 'editGrants' => $edit_grants, 'phoneRequired' => self::phone_enabled( $event ) ) );
 		$asset = MI_PLUGIN_URL . 'assets/';
 		header( 'Content-Type: text/html; charset=UTF-8' );
 		echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>Servizi e saldo — ' . esc_html( get_the_title( $event ) ) . '</title><link rel="stylesheet" href="' . esc_url( MI_Assets::filter_url( $asset . 'public-balance.css?ver=' . MI_VERSION ) ) . '"></head><body>';

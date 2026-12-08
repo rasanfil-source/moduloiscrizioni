@@ -296,12 +296,18 @@ document.addEventListener('DOMContentLoaded', () => {
 		'{{ordine.codice}}': 'Codice assegnato all’iscrizione',
 		'{{ordine.riepilogo}}': 'Riepilogo dei partecipanti e delle scelte',
 		'{{ordine.riepilogo_economico}}': 'Riepilogo delle quote',
+		'{{pagamento.riepilogo}}': 'Totale, caparra ed eventuale saldo',
+		'{{pagamento.scelta}}': 'Scelta di pagamento',
+		'{{pagamento.istruzioni}}': 'IBAN, intestatario e modalità disponibili',
+		'{{pagamento.scadenza}}': 'Scadenza del versamento',
+		'{{pagamento.causale}}': 'Codice da indicare nella causale',
+		'{{pagamento.link_carta}}': 'Collegamento alla pagina Tinaba',
 	  };
 	  const fill = (value) => Object.entries(replacements).reduce((result, [placeholder, replacement]) => result.split(placeholder).join(replacement), value);
 	  subjectPreview.textContent = fill(subjectInput.value);
 	  textPreview.textContent = fill(textInput.value);
 	};
-	const paymentEmailPlaceholders = ['{{ordine.riepilogo_economico}}', '{{pagamento.istruzioni}}', '{{pagamento.scadenza}}', '{{pagamento.causale}}'];
+	const paymentEmailPlaceholders = ['{{ordine.riepilogo_economico}}', '{{pagamento.riepilogo}}', '{{pagamento.scelta}}', '{{pagamento.istruzioni}}', '{{pagamento.scadenza}}', '{{pagamento.causale}}', '{{pagamento.link_carta}}'];
 	const removeFreePaymentEmailReferences = (text) => text
 	  .split(/\r?\n/)
 	  .filter((line) => !paymentEmailPlaceholders.some((placeholder) => line.includes(placeholder)))
@@ -333,6 +339,9 @@ document.addEventListener('DOMContentLoaded', () => {
 		  if (busChoice?.checked && !busChoice.disabled) transports.push('Trasferimenti organizzati in pullman');
 		  const category = form.querySelector('[data-mi-event-group-link]');
 		  const lines = [value('title'), `Inizio: ${value('starts_at')}`, `Chiusura iscrizioni: ${effectiveClosingText()}`, `Posti all’evento: ${value('capacity')}`, `Massimo per prenotazione: ${bookingLimit}`, `Lista d’attesa per partecipare all’evento: ${form.querySelector('[data-mi-waitlist]')?.checked ? 'attiva' : 'non attiva'}`];
+		  const economicMode = form.querySelector('[data-mi-economic]')?.value;
+		  if (economicMode === 'FULL_PAYMENT') lines.push(`Pagamento unico entro: ${value('full_payment_deadline_at')}`);
+		  if (economicMode === 'DEPOSIT_BALANCE') lines.push(`Caparra entro: ${value('deposit_payment_deadline_at')}`, `Saldo entro: ${value('balance_payment_deadline_at')}`);
 		  if (transports.length) lines.splice(5, 0, 'Come ci si organizza per arrivare: ' + transports.join(' e '));
 		  const pricingChoice = form.querySelector('[data-mi-pricing]');
 		  if (pricingChoice) lines.push(`Quote: ${pricingChoice.selectedOptions[0].textContent.trim()}`);
@@ -603,6 +612,29 @@ document.addEventListener('DOMContentLoaded', () => {
 	}
     const economic = form.querySelector('[data-mi-economic]');
     const payment = form.querySelector('[data-mi-payment]');
+	const fullPaymentDeadline = form.querySelector('[data-mi-full-payment-deadline]');
+	const depositPaymentDeadline = form.querySelector('[data-mi-deposit-payment-deadline]');
+	const balancePaymentDeadline = form.querySelector('[data-mi-balance-payment-deadline]');
+	const syncDeadlineField = (label, visible) => {
+	  if (!label) return;
+	  const field = label.querySelector('input');
+	  label.hidden = !visible;
+	  if (field) { field.disabled = !visible; field.required = visible; }
+	};
+	const updatePaymentDeadlines = () => {
+	  const paidEvent = pricing && ['FIXED', 'CALCULATED'].includes(pricing.value);
+	  const mode = paidEvent ? economic?.value : '';
+	  syncDeadlineField(fullPaymentDeadline, mode === 'FULL_PAYMENT');
+	  syncDeadlineField(depositPaymentDeadline, mode === 'DEPOSIT_BALANCE');
+	  syncDeadlineField(balancePaymentDeadline, mode === 'DEPOSIT_BALANCE');
+	  const depositDate = depositPaymentDeadline?.querySelector('input');
+	  const balanceDate = balancePaymentDeadline?.querySelector('input');
+	  if (depositDate && balanceDate) {
+	    const bothSet = depositDate.value && balanceDate.value;
+	    balanceDate.setCustomValidity(bothSet && balanceDate.value <= depositDate.value ? 'La scadenza del saldo deve essere successiva a quella della caparra.' : '');
+	  }
+	};
+	[fullPaymentDeadline, depositPaymentDeadline, balancePaymentDeadline].forEach((label) => label?.querySelector('input')?.addEventListener('change', updatePaymentDeadlines));
 	const balancePhoneSetting = form.querySelector('[data-mi-balance-phone-setting]');
 	const balancePhoneCheck = form.querySelector('[name="balance_phone_check"]');
 	const reopenedPaymentSetting = form.querySelector('[data-mi-reopened-payment-setting]');
@@ -664,6 +696,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	  if (reopenedPaymentHours) reopenedPaymentHours.disabled = !showReopenedHours;
       if (deposit) deposit.hidden = economic?.value !== 'DEPOSIT_BALANCE';
 	  updateDeposit();
+	  updatePaymentDeadlines();
     };
 	const updatePricing = () => {
 	  if (!pricing) return;

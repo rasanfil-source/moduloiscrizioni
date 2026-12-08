@@ -837,6 +837,19 @@
 .candidate-buttons{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.candidate-buttons button.secondary{width:auto;font-size:.85rem;padding:4px 10px}.breakdown-row{gap:12px}.breakdown-row span:last-child{white-space:nowrap}.field-hint{height:auto}.promemoria-bozza .field-hint{display:block} [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
 
+.financial-summary,.payment-methods{margin:16px 0;padding:16px;border:1px solid var(--mi-line);border-radius:12px;background:#fff}
+.financial-summary h3,.payment-methods h3{margin:0 0 12px;color:var(--mi-ink);font-size:1.05rem}
+.financial-row{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:8px 0;border-bottom:1px solid #edf0f5}
+.financial-row:last-of-type{border-bottom:0}
+.financial-row strong{white-space:nowrap;color:var(--mi-ink)}
+.next-deadline{margin:12px 0 0;padding:10px 12px;border-radius:9px;background:#fff7e6;color:#7a4b00;line-height:1.45}
+.payment-methods p{margin:6px 0;overflow-wrap:anywhere}
+.payment-iban-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.payment-methods button.secondary,.payment-methods a.secondary{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:36px;padding:7px 12px;text-decoration:none}
+#totalBox{margin-top:14px;padding:16px;border-radius:12px;background:var(--mi-ink);color:#fff;font-size:1.05rem}
+#totalBox #saldoDaVersare{color:#fff;font-size:1.35rem;font-weight:800}
+@media(max-width:900px){.financial-summary,.payment-methods{padding:14px}.financial-row{font-size:.95rem}#totalBox{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:5;box-shadow:0 8px 22px rgba(21,27,56,.2)}}
+
 /* Interfaccia pubblica allineata alla Segreteria eventi. */
 :root{--mi-ink:#151b38;--mi-blue:#337ab7;--mi-paper:#fff;--mi-bg:#f6f8fc;--mi-line:#d9e1ec;--mi-muted:#64748b;--mi-success:#166534;--mi-danger:#b42318}
 body{background:var(--mi-bg);color:#111827;font-family:Arial,Helvetica,sans-serif}

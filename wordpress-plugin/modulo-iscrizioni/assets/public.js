@@ -17,11 +17,13 @@
     const participantsRoot = root.querySelector('[data-mi-participants]');
     const errorBox = root.querySelector('[data-mi-error]');
     const successBox = root.querySelector('[data-mi-success]');
-    const submitButton = root.querySelector('.mi-registration__submit');
-    const paymentInstructionsNote = document.createElement('p');
-    paymentInstructionsNote.className = 'mi-registration__payment-instructions-note';
-    paymentInstructionsNote.hidden = true;
-    root.querySelector('.mi-registration__action-bar').before(paymentInstructionsNote);
+    const submitButton = root.querySelector('[data-mi-standard-submit]');
+	const payNowButton = root.querySelector('[data-mi-pay-choice="PAY_NOW"]');
+	const payLaterButton = root.querySelector('[data-mi-pay-choice="PAY_LATER"]');
+	const payLaterGroup = root.querySelector('[data-mi-pay-later-group]');
+	const payLaterNote = root.querySelector('[data-mi-pay-later-note]');
+	const submissionButtons = [payLaterButton, payNowButton, submitButton].filter(Boolean);
+    const activeSubmitButton = () => submissionButtons.find((button) => !button.hidden) || submitButton;
     const economicSummary = root.querySelector('[data-mi-economic-summary]');
 	const buyerFirstName = form.elements.namedItem('buyerFirstName');
 	const buyerLastName = form.elements.namedItem('buyerLastName');
@@ -80,11 +82,12 @@
 	waitlistChoice.addEventListener('change', () => { if (waitlistChoice.dataset.miErrorShown === '1') updateFieldError(waitlistChoice); });
 	function updateContactEmailRequirement() {
 	  if (!buyerEmail) return;
-	  const required=Boolean(config.event.marketing_enabled) || isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
+	  const paymentRequired=['FULL_PAYMENT','DEPOSIT_BALANCE'].includes(config.event.economic_mode);
+	  const required=paymentRequired || Boolean(config.event.marketing_enabled) || isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
 	    const travel = travelForRow(row);return travel?.mode === 'NEED' || (travel?.mode === 'DRIVER' && Number(travel.seats) > 0);
 	  });
 	  buyerEmail.required=required;
-	  const missingEmailMessage=config.event.marketing_enabled?'Per questo evento è necessario indicare l’email del referente; la scelta di ricevere informazioni future resta facoltativa.':'Serve un indirizzo email per ricevere le comunicazioni relative alla lista d’attesa o ai passaggi auto.';
+	  const missingEmailMessage=config.event.marketing_enabled?'Per questo evento è necessario indicare l’email del referente; la scelta di ricevere informazioni future resta facoltativa.':paymentRequired?'Indica un indirizzo email per ricevere la conferma, gli importi e le modalità di pagamento.':'Serve un indirizzo email per ricevere le comunicazioni relative alla lista d’attesa o ai passaggi auto.';
 	  buyerEmail.setCustomValidity(required&&!buyerEmail.value.trim()?missingEmailMessage:'');
 	}
 	buyerEmail?.addEventListener('input',updateContactEmailRequirement);
@@ -102,6 +105,7 @@
 	}
 	let currentStep = 1;
     let requestKey = makeRequestKey();
+    let lastPaymentChoice = null;
     let participantValues = [];
     let bookingTravel;
     function travelForRow(row) {
@@ -240,14 +244,17 @@
       return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric * 100) : 0;
     }
 
-	function pendingPaymentConfirmation(name, economicSummary = {}) {
+	function pendingPaymentConfirmation(name, economicSummary = {}, paymentChoice = 'PAY_LATER') {
 	  const total = Math.max(0, Number(economicSummary.total_cents) || 0);
+	  const due = Math.max(0, Number(economicSummary.initial_due_cents) || 0);
 	  if (economicSummary.mode === 'DEPOSIT_BALANCE') {
-		const deposit = Math.min(total, Math.max(0, Number(economicSummary.initial_due_cents) || 0));
+		const deposit = Math.min(total, due);
 		const balance = Math.max(0, total - deposit);
-		return `Prenotazione registrata a nome di ${name}. Totale: ${formatCurrency(total)}. Da versare ora: ${formatCurrency(deposit)} di caparra. Saldo successivo: ${formatCurrency(balance)}.`;
+		const choice = paymentChoice === 'PAY_NOW' ? `Ha scelto di versare subito ${formatCurrency(deposit)} di caparra.` : `Ha scelto di versare la caparra in seguito.`;
+		return `Iscrizione registrata a nome di ${name}. Quota totale: ${formatCurrency(total)}. ${choice} Saldo successivo: ${formatCurrency(balance)}. Le scadenze e le modalità di pagamento sono indicate nell’email di conferma; il pagamento sarà registrato dopo la verifica della segreteria.`;
 	  }
-	  return `Prenotazione registrata a nome di ${name}. Totale da versare: ${formatCurrency(total)}.`;
+	  const choice = paymentChoice === 'PAY_NOW' ? `Ha scelto di versare subito ${formatCurrency(due || total)}.` : 'Ha scelto di versare in seguito.';
+	  return `Iscrizione registrata a nome di ${name}. Quota da versare: ${formatCurrency(total)}. ${choice} Le scadenze e le modalità di pagamento sono indicate nell’email di conferma; il pagamento sarà registrato dopo la verifica della segreteria.`;
 	}
 
 	function localDateWithYearOffset(yearOffset = 0) {
@@ -293,6 +300,30 @@
       return Math.min(total, core.fixedDepositCents(personTotals, sharedTotal, fixed));
     }
 
+	function paymentAmountCents() {
+	  const total = totalCents();
+	  if (config.event.economic_mode !== 'DEPOSIT_BALANCE') return total;
+	  return config.event.deposit_mode === 'FIXED'
+		? fixedDepositEstimate(total)
+		: Math.min(total, Math.round(total * Number(config.event.deposit_percentage || 30) / 100));
+	}
+	function updatePaymentChoiceButtons() {
+	  const available = totalCents() > 0 && ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(config.event.economic_mode) && !isWaitlistSelection() && !travelPending();
+	  const visible = currentStep === 3 && available;
+	  if (payNowButton) payNowButton.hidden = !visible;
+	  if (payLaterButton) payLaterButton.hidden = !visible;
+	  if (payLaterGroup) payLaterGroup.hidden = !visible;
+	  if (payLaterNote) payLaterNote.hidden = !visible;
+	  if (submitButton) {
+		submitButton.hidden = currentStep !== 3 || visible;
+		submitButton.textContent = isWaitlistSelection() ? 'Invia richiesta di lista d’attesa' : 'Invia iscrizione';
+	  }
+	  const amount = payNowButton?.querySelector('[data-mi-pay-now-amount]');
+	  if (amount) amount.textContent = formatCurrency(paymentAmountCents());
+	  const purpose = payNowButton?.querySelector('[data-mi-pay-now-purpose]');
+	  if (purpose) purpose.textContent = config.event.economic_mode === 'DEPOSIT_BALANCE' ? 'di caparra' : 'per la prenotazione';
+	}
+
     function travelPending() {
       return Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
         const travel = travelForRow(row);
@@ -334,6 +365,7 @@
       } else {
         economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Importo informativo: nessun versamento viene richiesto dal modulo.';
       }
+	  updatePaymentChoiceButtons();
     }
 
 	function updateStickySummary() {
@@ -360,11 +392,8 @@
 	  });
 	  backButton.hidden = currentStep === 1;
 	  nextButton.hidden = currentStep === 3;
-	  submitButton.hidden = currentStep !== 3;
-      paymentInstructionsNote.hidden = currentStep !== 3 || isWaitlistSelection() || travelPending() || totalCents() <= 0 || !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(config.event.economic_mode);
-      paymentInstructionsNote.textContent = `Nell’email di conferma ${totalQuantity() > 1 ? 'delle prenotazioni' : 'della prenotazione'} riceverai le istruzioni per il pagamento.`;
+	  updatePaymentChoiceButtons();
 	  nextButton.textContent = currentStep === 2 ? 'Vai alla conferma' : 'Continua';
-	  submitButton.textContent = isWaitlistSelection() ? 'Invia richiesta di lista d’attesa' : 'Invia iscrizione';
 	  updateStickySummary();
 	  if (focusHeading) steps[currentStep - 1]?.querySelector('h2')?.focus();
 	}
@@ -644,7 +673,7 @@
 	  const fields = [...section.querySelectorAll('input,select,textarea')].filter(input => !input.matches(':disabled') && !input.readOnly && input.type !== 'hidden' && input.tabIndex >= 0 && input.getClientRects().length && getComputedStyle(input).visibility === 'visible');
 	  const index = fields.indexOf(field);
 	  if (index < 0) return;
-	  const next = fields[index + 1] || (currentStep < 3 ? nextButton : submitButton);
+	  const next = fields[index + 1] || (currentStep < 3 ? nextButton : activeSubmitButton());
 	  if (!next.disabled && !next.hidden) next.focus();
 	});
 
@@ -1099,8 +1128,10 @@
         return;
       }
 
-      submitButton.disabled = true;
-      submitButton.textContent = 'Invio in corso…';
+      const paymentChoice = event.submitter?.dataset.miPayChoice === 'PAY_NOW' ? 'PAY_NOW' : 'PAY_LATER';
+	  if (lastPaymentChoice && lastPaymentChoice !== paymentChoice) requestKey = makeRequestKey();
+	  lastPaymentChoice = paymentChoice;
+      submissionButtons.forEach((button) => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
       const formData = new FormData(form);
       const payload = {
         elapsed_seconds: Math.floor((performance.now() - startedAt) / 1000),
@@ -1108,6 +1139,7 @@
         privacy_accepted: formData.get('privacyAccepted') === 'on',
 		waitlist_accepted: waitlistChoice.checked && !waitlistChoice.disabled,
 		marketing_accepted: formData.get('marketingAccepted') === 'on',
+		payment_choice: paymentChoice,
         tickets: ticketSelection(),
 		order_options: orderOptionSelection(),
         participants: participantPayload(),
@@ -1157,7 +1189,7 @@
           : result.status === 'WAITLISTED'
 		  ? `Richiesta inserita in lista d’attesa. Riceverai gli aggiornamenti alla casella: ${confirmationEmail}`
 		  : result.status === 'PENDING_PAYMENT'
-			? pendingPaymentConfirmation(confirmationName, result.economic_summary)
+			? pendingPaymentConfirmation(confirmationName, result.economic_summary, paymentChoice)
 			: '';
         if (result.status === 'WAITLISTED' || result.status === 'PENDING_PAYMENT' || result.status === 'TRAVEL_PENDING') {
           successBox.textContent = successText;
@@ -1177,6 +1209,15 @@
           }
           successBox.replaceChildren(successHeading, successMessage);
         }
+		if (result.status === 'PENDING_PAYMENT' && paymentChoice === 'PAY_NOW' && config.payNowCardUrl) {
+		  const cardLink = document.createElement('a');
+		  cardLink.className = 'mi-registration__payment-link';
+		  cardLink.href = config.payNowCardUrl;
+		  cardLink.target = '_blank';
+		  cardLink.rel = 'noopener noreferrer';
+		  cardLink.textContent = 'Apri Tinaba per versare';
+		  successBox.append(cardLink);
+		}
         if (config.event.identifier_display === 'QR') {
 		  try {
 			await ensureQrGenerator();
@@ -1213,23 +1254,28 @@
         finish.href = completionUrl;
         finish.textContent = 'Termina';
         let seconds = 15;
-		countdown.textContent = `La pagina successiva si aprirà automaticamente tra ${seconds} secondi.`;
+		const keepPaymentInstructionsVisible = result.status === 'PENDING_PAYMENT';
+		countdown.textContent = keepPaymentInstructionsVisible
+		  ? 'Riceverà per email il riepilogo delle scadenze e le modalità di pagamento.'
+		  : `La pagina successiva si aprirà automaticamente tra ${seconds} secondi.`;
         completion.append(countdown, finish);
         successBox.append(completion);
-        const completionTimer = window.setInterval(() => {
+		const completionTimer = keepPaymentInstructionsVisible ? null : window.setInterval(() => {
           seconds -= 1;
 		  countdown.textContent = `La pagina successiva si aprirà automaticamente tra ${seconds} ${seconds === 1 ? 'secondo' : 'secondi'}.`;
           if (seconds <= 0) {
             window.clearInterval(completionTimer);
             window.location.assign(completionUrl);
           }
-        }, 1000);
-        finish.addEventListener('click', () => window.clearInterval(completionTimer));
-        window.addEventListener('pagehide', () => window.clearInterval(completionTimer), { once: true });
+		}, 1000);
+		if (completionTimer) {
+		  finish.addEventListener('click', () => window.clearInterval(completionTimer));
+		  window.addEventListener('pagehide', () => window.clearInterval(completionTimer), { once: true });
+		}
       } catch (error) {
         showError(error.message || 'Invio non riuscito. Riprova.');
-        submitButton.disabled = false;
-        submitButton.textContent = isWaitlistSelection() ? 'Invia richiesta di lista d’attesa' : 'Invia iscrizione';
+		submissionButtons.forEach((button) => { button.disabled = false; button.removeAttribute('aria-busy'); });
+		updatePaymentChoiceButtons();
       }
     });
 
