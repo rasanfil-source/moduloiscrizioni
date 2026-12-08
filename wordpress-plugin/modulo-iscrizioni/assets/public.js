@@ -105,7 +105,6 @@
 	}
 	let currentStep = 1;
     let requestKey = makeRequestKey();
-    let lastPaymentChoice = null;
     let participantValues = [];
     let bookingTravel;
     function travelForRow(row) {
@@ -310,7 +309,7 @@
 	function updatePaymentChoiceButtons() {
 	  const available = totalCents() > 0 && ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(config.event.economic_mode) && !isWaitlistSelection() && !travelPending();
 	  const visible = currentStep === 3 && available;
-	  if (payNowButton) payNowButton.hidden = !visible;
+	  if (payNowButton) payNowButton.hidden = !visible || !config.payNowCardUrl;
 	  if (payLaterButton) payLaterButton.hidden = !visible;
 	  if (payLaterGroup) payLaterGroup.hidden = !visible;
 	  if (payLaterNote) payLaterNote.hidden = !visible;
@@ -320,8 +319,6 @@
 	  }
 	  const amount = payNowButton?.querySelector('[data-mi-pay-now-amount]');
 	  if (amount) amount.textContent = formatCurrency(paymentAmountCents());
-	  const purpose = payNowButton?.querySelector('[data-mi-pay-now-purpose]');
-	  if (purpose) purpose.textContent = config.event.economic_mode === 'DEPOSIT_BALANCE' ? 'di caparra' : 'per la prenotazione';
 	}
 
     function travelPending() {
@@ -1129,8 +1126,6 @@
       }
 
       const paymentChoice = event.submitter?.dataset.miPayChoice === 'PAY_NOW' ? 'PAY_NOW' : 'PAY_LATER';
-	  if (lastPaymentChoice && lastPaymentChoice !== paymentChoice) requestKey = makeRequestKey();
-	  lastPaymentChoice = paymentChoice;
       submissionButtons.forEach((button) => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
       const formData = new FormData(form);
       const payload = {
@@ -1176,6 +1171,13 @@
           }
           throw new Error(result.message || 'Invio non riuscito.');
         }
+		const recordedPaymentChoice = ['PAY_NOW', 'PAY_LATER'].includes(result.economic_summary?.payment_choice)
+		  ? result.economic_summary.payment_choice
+		  : paymentChoice;
+		if (result.status === 'PENDING_PAYMENT' && recordedPaymentChoice === 'PAY_NOW' && config.payNowCardUrl) {
+		  window.location.assign(config.payNowCardUrl);
+		  return;
+		}
         form.hidden = true;
         root.querySelector('[data-mi-waitlist-closing]')?.remove();
         successBox.hidden = false;
@@ -1189,7 +1191,7 @@
           : result.status === 'WAITLISTED'
 		  ? `Richiesta inserita in lista d’attesa. Riceverai gli aggiornamenti alla casella: ${confirmationEmail}`
 		  : result.status === 'PENDING_PAYMENT'
-			? pendingPaymentConfirmation(confirmationName, result.economic_summary, paymentChoice)
+			? `${result.replayed && recordedPaymentChoice !== paymentChoice ? `La richiesta era già registrata: abbiamo mantenuto la scelta “${recordedPaymentChoice === 'PAY_NOW' ? 'Iscriviti e paga' : 'Iscriviti e paga dopo'}”. ` : ''}${pendingPaymentConfirmation(confirmationName, result.economic_summary, recordedPaymentChoice)}`
 			: '';
         if (result.status === 'WAITLISTED' || result.status === 'PENDING_PAYMENT' || result.status === 'TRAVEL_PENDING') {
           successBox.textContent = successText;
@@ -1209,15 +1211,6 @@
           }
           successBox.replaceChildren(successHeading, successMessage);
         }
-		if (result.status === 'PENDING_PAYMENT' && paymentChoice === 'PAY_NOW' && config.payNowCardUrl) {
-		  const cardLink = document.createElement('a');
-		  cardLink.className = 'mi-registration__payment-link';
-		  cardLink.href = config.payNowCardUrl;
-		  cardLink.target = '_blank';
-		  cardLink.rel = 'noopener noreferrer';
-		  cardLink.textContent = 'Apri Tinaba per versare';
-		  successBox.append(cardLink);
-		}
         if (config.event.identifier_display === 'QR') {
 		  try {
 			await ensureQrGenerator();

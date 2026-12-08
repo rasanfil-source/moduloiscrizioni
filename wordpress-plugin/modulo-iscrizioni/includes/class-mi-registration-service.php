@@ -291,7 +291,16 @@ final class MI_Registration_Service {
 		$now = new DateTimeImmutable( 'now', wp_timezone() );
 		$opens_input = (string) ( $event['opens_at'] ?? '' );
 		$opens = self::local_datetime( $opens_input );
-		$closes = self::local_datetime( $event['closes_at'] ?? '' );
+		$closes = self::local_datetime( self::effective_registration_closing( $event ) );
+		$economic_mode = strtoupper( (string) ( $event['economic_mode'] ?? '' ) );
+		$payment_deadline_input = trim( (string) ( $event['payment_deadline_at'] ?? '' ) );
+		if ( $payment_deadline_input && in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
+			$payment_closes = self::local_datetime( $payment_deadline_input );
+			if ( ! $payment_closes ) return 'MISCONFIGURED';
+			// Dopo il termine comune non accettiamo nuove iscrizioni. Se la chiusura
+			// ordinaria è precedente, resta valida quella più vicina.
+			if ( ! $closes || $payment_closes < $closes ) $closes = $payment_closes;
+		}
 		// Se manca la data di apertura, le iscrizioni sono subito attive; una data non valida non le attiva.
 		if ( ( '' !== $opens_input && ! $opens ) || ! $closes || ( $opens && $closes <= $opens ) ) {
 			return 'MISCONFIGURED';
@@ -305,16 +314,62 @@ final class MI_Registration_Service {
 		return 'OPEN';
 	}
 
+	/** Restituisce la chiusura effettiva: quella impostata oppure il termine comune, se precedente. */
+	public static function effective_registration_closing( $event ) {
+		$closing_input = trim( (string) ( $event['closes_at'] ?? '' ) );
+		$economic_mode = strtoupper( (string) ( $event['economic_mode'] ?? '' ) );
+		$payment_deadline_input = trim( (string) ( $event['payment_deadline_at'] ?? '' ) );
+		if ( ! $payment_deadline_input || ! in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) return $closing_input;
+		$closing = self::local_datetime( $closing_input );
+		$payment_closes = self::local_datetime( $payment_deadline_input );
+		if ( $payment_closes && ( ! $closing || $payment_closes < $closing ) ) return $payment_deadline_input;
+		return $closing_input;
+	}
+
 	/** Verifica le date nel portale prima di pubblicare o aggiornare un evento utilizzabile. */
-	public static function validate_event_dates( $event, $saved_closing = null ) {
+	public static function validate_event_dates( $event, $saved_closing = null, $require_payment_deadlines = true ) {
 		$state = self::registration_time_state( $event );
 		if ( 'MISCONFIGURED' === $state ) return new WP_Error( 'mi_event_dates', 'Inserisci una chiusura valida e successiva all’apertura. L’apertura può restare vuota per aprire subito le iscrizioni.' );
 		$starts = self::local_datetime( $event['event_starts_at'] ?? '' );
-		$closes = self::local_datetime( $event['closes_at'] ?? '' );
 		if ( ! $starts ) return new WP_Error( 'mi_event_dates', 'Inserisci una data di inizio valida.' );
 		$end_valid = self::validate_event_end( $event['event_starts_at'] ?? '', $event['event_ends_at'] ?? '' );
 		if ( true !== $end_valid ) return $end_valid;
+		$payment_deadlines = self::validate_payment_deadlines( $event, $require_payment_deadlines );
+		if ( is_wp_error( $payment_deadlines ) ) return $payment_deadlines;
 		if ( 'CLOSED' === $state && $event['closes_at'] !== $saved_closing ) return new WP_Error( 'mi_event_dates', 'La chiusura delle iscrizioni è già trascorsa. Aggiorna le date prima di proseguire.' );
+		return true;
+	}
+
+	/** Verifica che le scadenze comuni di un evento a pagamento siano valide e non superino l'inizio dell'evento. */
+	public static function validate_payment_deadlines( $event, $require_all = true ) {
+		$mode = strtoupper( (string) ( $event['economic_mode'] ?? '' ) );
+		if ( ! in_array( $mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) return true;
+		$starts = self::local_datetime( $event['event_starts_at'] ?? '' );
+		if ( ! $starts ) return new WP_Error( 'mi_payment_deadline_start', 'Inserisci una data di inizio valida prima di impostare le scadenze di pagamento.' );
+		$opens_input = trim( (string) ( $event['opens_at'] ?? '' ) );
+		$opens = '' !== $opens_input ? self::local_datetime( $opens_input ) : null;
+		$full_input = trim( (string) ( $event['payment_deadline_full_at'] ?? $event['payment_deadline_at'] ?? '' ) );
+		$deposit_input = trim( (string) ( $event['payment_deadline_deposit_at'] ?? $event['payment_deadline_at'] ?? '' ) );
+		$balance_input = trim( (string) ( $event['payment_deadline_balance_at'] ?? '' ) );
+		$deadlines = array();
+		if ( 'FULL_PAYMENT' === $mode ) {
+			if ( ! $require_all && '' === $full_input ) return true;
+			$full = self::local_datetime( $full_input );
+			if ( ! $full ) return new WP_Error( 'mi_payment_deadline_full', 'Indica una scadenza valida per il pagamento dell’intera quota.' );
+			$deadlines['intera quota'] = $full;
+		} else {
+			if ( ! $require_all && ( '' === $deposit_input || '' === $balance_input ) ) return true;
+			$deposit = self::local_datetime( $deposit_input );
+			$balance = self::local_datetime( $balance_input );
+			if ( ! $deposit || ! $balance ) return new WP_Error( 'mi_payment_deadline_split', 'Indica una scadenza valida per la caparra e una per il saldo.' );
+			if ( $balance <= $deposit ) return new WP_Error( 'mi_payment_deadline_order', 'La scadenza del saldo deve essere successiva a quella della caparra.' );
+			$deadlines['caparra'] = $deposit;
+			$deadlines['saldo'] = $balance;
+		}
+		foreach ( $deadlines as $label => $deadline ) {
+			if ( $deadline > $starts ) return new WP_Error( 'mi_payment_deadline_after_event', 'La scadenza per il pagamento della ' . $label . ' deve essere uguale o precedente all’inizio dell’evento.' );
+			if ( $opens && $deadline <= $opens ) return new WP_Error( 'mi_payment_deadline_before_opening', 'La scadenza di pagamento deve essere successiva all’apertura delle iscrizioni.' );
+		}
 		return true;
 	}
 
@@ -371,9 +426,18 @@ final class MI_Registration_Service {
 	}
 
 	public static function create( $event_id, $payload, $idempotency_key, $allow_unpublished = false, $audit_actor = 'PUBLIC_FORM', $trusted_operator = false ) {
-		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id, false, true ); if ( is_wp_error( $lease ) ) return $lease; }
-		global $wpdb;
 		$event_id = absint( $event_id );
+		$owns_event_lease = false;
+		if ( class_exists( 'MI_Event_Deletion' ) ) {
+			$already_held = MI_Event_Deletion::has_lease( $event_id );
+			$lease = MI_Event_Deletion::enter( $event_id, false, true );
+			$owns_event_lease = ! $already_held && MI_Event_Deletion::has_lease( $event_id );
+			if ( is_wp_error( $lease ) ) {
+				if ( $owns_event_lease ) MI_Event_Deletion::release( $event_id );
+				return $lease;
+			}
+		}
+		global $wpdb;
 		$idempotency_key = preg_replace( '/[^a-zA-Z0-9_-]/', '', (string) $idempotency_key );
 		if ( strlen( $idempotency_key ) < 16 || strlen( $idempotency_key ) > 64 ) {
 			return new WP_Error( 'mi_idempotency', 'Identificativo richiesta non valido.', array( 'status' => 400 ) );
@@ -382,8 +446,13 @@ final class MI_Registration_Service {
 		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
 		if ( $existing ) {
 			$replay_error = self::check_replay_payload( $existing, $payload );
-			if ( $replay_error ) return $replay_error;
-			$workspace_status = self::accoda_sincronizzazione_workspace( (int) $existing['id'], $existing['workspace_status'] );
+			if ( $replay_error ) {
+				if ( $owns_event_lease && class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
+				return $replay_error;
+			}
+			if ( $owns_event_lease && class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
+			$workspace_status = $existing['workspace_status'];
+			try { $workspace_status = self::accoda_sincronizzazione_workspace( (int) $existing['id'], $existing['workspace_status'] ); } catch ( Throwable $error ) { error_log( 'MI_REGISTRATION_POST_COMMIT_WORKSPACE_RETRY' ); }
 			return array( 'order_code' => $existing['order_code'], 'status' => $existing['status'], 'workspace_status' => $workspace_status, 'economic_summary' => self::riepilogo_salvato( $existing ), 'replayed' => true );
 		}
 
@@ -475,7 +544,8 @@ final class MI_Registration_Service {
 				$wpdb->query( 'ROLLBACK' );
 				$replay_error = self::check_replay_payload( $existing, $payload );
 				if ( $replay_error ) return $replay_error;
-				$workspace_status = self::accoda_sincronizzazione_workspace( (int) $existing['id'], $existing['workspace_status'] );
+				$workspace_status = $existing['workspace_status'];
+				try { $workspace_status = self::accoda_sincronizzazione_workspace( (int) $existing['id'], $existing['workspace_status'] ); } catch ( Throwable $error ) { error_log( 'MI_REGISTRATION_POST_COMMIT_WORKSPACE_RETRY' ); }
 				return array( 'order_code' => $existing['order_code'], 'status' => $existing['status'], 'workspace_status' => $workspace_status, 'economic_summary' => self::riepilogo_salvato( $existing ), 'replayed' => true );
 			}
 			if ( ! $allow_unpublished && 'OPEN' !== self::registration_time_state( $event ) ) {
@@ -679,22 +749,28 @@ final class MI_Registration_Service {
 				throw new RuntimeException( 'Notifica alla segreteria non salvata.' );
 			}
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-			if ( class_exists( 'MI_Web_Push' ) ) {
-				try { MI_Web_Push::schedule_registration( $registration_id, $event_id ); } catch ( Throwable $ignored ) {}
-			}
-			if ( MI_Spedizione_Email::email_da_spedire( $email_status ) || MI_Spedizione_Email::email_da_spedire( $secretariat_status ) ) {
-				self::schedule_email_safely();
-			}
-			// Il cron riprende l'abbinamento: un errore successivo al commit non annulla l'iscrizione.
-			if ( ! empty( $event['travel']['enabled'] ) ) {
-				try { MI_Travel::maintain( $event_id ); } catch ( Throwable $error ) { error_log( 'MI_TRAVEL_POST_COMMIT_RETRY' ); }
-			}
-			$workspace_status = self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
-			return array( 'order_code' => $order_code, 'status' => $status, 'workspace_status' => $workspace_status, 'economic_summary' => $economic_summary, 'replayed' => false );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( $error instanceof InvalidArgumentException ? 'mi_registration_conflict' : 'mi_storage_error', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Non è stato possibile completare l’iscrizione.', array( 'status' => $error instanceof InvalidArgumentException ? 409 : 500 ) );
+		} finally {
+			if ( $owns_event_lease && class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
 		}
+		// Da qui la registrazione è già confermata: gli effetti esterni si recuperano
+		// dalla coda persistente e non devono trasformare il commit in un errore per l'utente.
+		if ( class_exists( 'MI_Web_Push' ) ) {
+			try { MI_Web_Push::schedule_registration( $registration_id, $event_id ); } catch ( Throwable $ignored ) {}
+		}
+		try {
+			if ( MI_Spedizione_Email::email_da_spedire( $email_status ) || MI_Spedizione_Email::email_da_spedire( $secretariat_status ) ) self::schedule_email_safely();
+		} catch ( Throwable $error ) {
+			error_log( 'MI_REGISTRATION_POST_COMMIT_EMAIL_RETRY' );
+		}
+		if ( ! empty( $event['travel']['enabled'] ) ) {
+			try { MI_Travel::maintain( $event_id ); } catch ( Throwable $error ) { error_log( 'MI_TRAVEL_POST_COMMIT_RETRY' ); }
+		}
+		$workspace_status = 'PENDING';
+		try { $workspace_status = self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' ); } catch ( Throwable $error ) { error_log( 'MI_REGISTRATION_POST_COMMIT_WORKSPACE_RETRY' ); }
+		return array( 'order_code' => $order_code, 'status' => $status, 'workspace_status' => $workspace_status, 'economic_summary' => $economic_summary, 'replayed' => false );
 	}
 
 	/**
@@ -2227,7 +2303,7 @@ final class MI_Registration_Service {
 		return $local->setTimezone( new DateTimeZone( 'UTC' ) )->getTimestamp();
 	}
 
-	private static function registration_request_hash( $payload ) {
+	private static function registration_request_hash( $payload, $include_payment_choice = false ) {
 		$canonical = static function ( $value ) use ( &$canonical ) {
 			if ( ! is_array( $value ) ) return $value;
 			if ( $value && array_keys( $value ) !== range( 0, count( $value ) - 1 ) ) ksort( $value, SORT_STRING );
@@ -2235,9 +2311,9 @@ final class MI_Registration_Service {
 		};
 		$data = array();
 		$keys = array( 'tickets', 'participants', 'travel_booking', 'buyer', 'order_options', 'special_requests', 'privacy_accepted', 'marketing_accepted' );
-		// Le richieste precedenti alla scelta di pagamento non la includevano nel
-		// digest. Manteniamo verificabili i retry già iniziati prima dell’aggiornamento.
-		if ( array_key_exists( 'payment_choice', $payload ) ) $keys[] = 'payment_choice';
+		// La scelta di pagamento è una preferenza del retry: non cambia i dati
+		// dell’iscrizione e non deve produrre un ordine duplicato.
+		if ( $include_payment_choice && array_key_exists( 'payment_choice', $payload ) ) $keys[] = 'payment_choice';
 		foreach ( $keys as $key ) {
 			$data[$key] = $payload[$key] ?? ( in_array( $key, array( 'privacy_accepted', 'marketing_accepted' ), true ) ? false : ( 'special_requests' === $key ? '' : array() ) );
 		}
@@ -2247,7 +2323,14 @@ final class MI_Registration_Service {
 		$snapshot = json_decode( (string) ( $existing['snapshot_json'] ?? '' ), true );
 		$hash = (string) ( $snapshot['request_hash'] ?? '' );
 		if ( '' === $hash ) return new WP_Error( 'mi_idempotency_legacy', 'Questa richiesta risulta già registrata, ma non è possibile verificare automaticamente i dati originari. Contatta la segreteria prima di creare un\'altra iscrizione.', array( 'status' => 409 ) );
-		if ( $hash && hash_equals( $hash, self::registration_request_hash( $payload ) ) ) return null;
+		$accepted_hashes = array( self::registration_request_hash( $payload ), self::registration_request_hash( $payload, true ) );
+		$choice = strtoupper( sanitize_key( (string) ( $payload['payment_choice'] ?? '' ) ) );
+		if ( in_array( $choice, array( 'PAY_NOW', 'PAY_LATER' ), true ) ) {
+			$alternate_payload = $payload;
+			$alternate_payload['payment_choice'] = 'PAY_NOW' === $choice ? 'PAY_LATER' : 'PAY_NOW';
+			$accepted_hashes[] = self::registration_request_hash( $alternate_payload, true );
+		}
+		foreach ( array_unique( $accepted_hashes ) as $accepted_hash ) if ( hash_equals( $hash, $accepted_hash ) ) return null;
 		return new WP_Error( 'mi_idempotency_conflict', 'Questa richiesta ha già registrato un\'iscrizione. I dati modificati non sono stati salvati: contatta la segreteria per verificare o correggere l\'iscrizione esistente, senza crearne un\'altra.', array( 'status' => 409 ) );
 	}
 

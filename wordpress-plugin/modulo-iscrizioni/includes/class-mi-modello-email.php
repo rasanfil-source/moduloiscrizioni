@@ -858,6 +858,8 @@ final class MI_Modello_Email {
 			$text .= "\n\n" . $condition . $question;
 			$actions[] = array( 'label' => 'Offri un posto in più', 'url' => $seat_url );
 		}
+		$body .= '<p>Cordiali saluti.</p>';
+		$text .= "\n\nCordiali saluti.";
 		$snapshot = self::crea_istantanea_istituzionale( $event_id, 'Partecipazione annullata — ' . $event_title, 'Conferma della cancellazione della partecipazione.', $body, $text, $actions, true );
 		$style = self::stile_risolto( $event_id );
 		$snapshot['identita_email']['nome_mittente'] = $style['identity_name'];

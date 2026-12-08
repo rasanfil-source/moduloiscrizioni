@@ -6,6 +6,7 @@ final class MI_Place_Links {
 	const ALIAS_META = '_mi_maps_place_alias';
 	const URL_META = '_mi_maps_place_url';
 	const FREE_CHOICES = 100;
+	private static $held_lock = '';
 
 	public static function boot() {
 		add_action( 'template_redirect', array( __CLASS__, 'route' ), -100 );
@@ -56,16 +57,31 @@ final class MI_Place_Links {
 		<?php
 	}
 
-	public static function validate_request( $event_id = 0 ) {
+	public static function validate_request( $event_id = 0, $hold_lock = false ) {
 		$values = self::request_values();
 		if ( is_wp_error( $values ) || ! empty( $values['skip'] ) ) return $values;
 		$lock = self::claim_lock();
 		if ( is_wp_error( $lock ) ) return $lock;
+		if ( $hold_lock ) {
+			self::release_held_lock();
+			self::$held_lock = $lock;
+			register_shutdown_function( array( __CLASS__, 'release_held_lock' ) );
+			$valid = self::validate_claim( $event_id, $values['alias'] );
+			if ( is_wp_error( $valid ) ) self::release_held_lock();
+			return $valid;
+		}
 		try {
 			return self::validate_claim( $event_id, $values['alias'] );
 		} finally {
 			self::release_claim_lock( $lock );
 		}
+	}
+
+	public static function release_held_lock() {
+		if ( '' === self::$held_lock ) return;
+		$lock = self::$held_lock;
+		self::$held_lock = '';
+		self::release_claim_lock( $lock );
 	}
 
 	private static function request_values() {
@@ -111,9 +127,10 @@ final class MI_Place_Links {
 
 	public static function save_from_request( $event_id ) {
 		$values = self::request_values();
-		if ( is_wp_error( $values ) ) return $values;
-		if ( ! empty( $values['skip'] ) ) return true;
-		$lock = self::claim_lock();
+		if ( is_wp_error( $values ) ) { self::release_held_lock(); return $values; }
+		if ( ! empty( $values['skip'] ) ) { self::release_held_lock(); return true; }
+		$held = '' !== self::$held_lock;
+		$lock = $held ? self::$held_lock : self::claim_lock();
 		if ( is_wp_error( $lock ) ) return $lock;
 		try {
 			$valid = self::validate_claim( $event_id, $values['alias'] );
@@ -127,7 +144,8 @@ final class MI_Place_Links {
 			}
 			return true;
 		} finally {
-			self::release_claim_lock( $lock );
+			if ( $held ) self::release_held_lock();
+			else self::release_claim_lock( $lock );
 		}
 	}
 

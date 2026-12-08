@@ -61,6 +61,7 @@ final class MI_Event_Deletion {
 		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 		unset( self::$leases[$id] );
 	}
+	public static function has_lease( $id ) { return isset( self::$leases[ absint( $id ) ] ); }
 	public static function delivery_lock( $id ) {
 		global $wpdb;
 		$name = 'mi_delivery_' . md5( $wpdb->prefix . ':' . absint( $id ) );

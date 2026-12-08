@@ -617,9 +617,11 @@ document.addEventListener('DOMContentLoaded', () => {
 	const balancePaymentDeadline = form.querySelector('[data-mi-balance-payment-deadline]');
 	const syncDeadlineField = (label, visible) => {
 	  if (!label) return;
-	  const field = label.querySelector('input');
+	  const field = label.querySelector('[data-mi-payment-deadline-display]');
+	  const picker = label.querySelector('[data-mi-date-picker]');
 	  label.hidden = !visible;
 	  if (field) { field.disabled = !visible; field.required = visible; }
+	  if (picker) picker.disabled = !visible;
 	};
 	const updatePaymentDeadlines = () => {
 	  const paidEvent = pricing && ['FIXED', 'CALCULATED'].includes(pricing.value);
@@ -627,14 +629,16 @@ document.addEventListener('DOMContentLoaded', () => {
 	  syncDeadlineField(fullPaymentDeadline, mode === 'FULL_PAYMENT');
 	  syncDeadlineField(depositPaymentDeadline, mode === 'DEPOSIT_BALANCE');
 	  syncDeadlineField(balancePaymentDeadline, mode === 'DEPOSIT_BALANCE');
-	  const depositDate = depositPaymentDeadline?.querySelector('input');
-	  const balanceDate = balancePaymentDeadline?.querySelector('input');
+	  const depositDate = depositPaymentDeadline?.querySelector('[data-mi-date-picker]');
+	  const balanceDate = balancePaymentDeadline?.querySelector('[data-mi-date-picker]');
+	  const balanceDisplay = balancePaymentDeadline?.querySelector('[data-mi-payment-deadline-display]');
 	  if (depositDate && balanceDate) {
 	    const bothSet = depositDate.value && balanceDate.value;
-	    balanceDate.setCustomValidity(bothSet && balanceDate.value <= depositDate.value ? 'La scadenza del saldo deve essere successiva a quella della caparra.' : '');
+	    const validBalance = !balanceDisplay?.value || Boolean(parseItalianDate(balanceDisplay.value));
+	    balanceDisplay?.setCustomValidity(!validBalance ? 'Inserisci una data e un’ora valide.' : (bothSet && balanceDate.value <= depositDate.value ? 'La scadenza del saldo deve essere successiva a quella della caparra.' : ''));
 	  }
 	};
-	[fullPaymentDeadline, depositPaymentDeadline, balancePaymentDeadline].forEach((label) => label?.querySelector('input')?.addEventListener('change', updatePaymentDeadlines));
+	[fullPaymentDeadline, depositPaymentDeadline, balancePaymentDeadline].forEach((label) => label?.querySelector('[data-mi-payment-deadline-display]')?.addEventListener('change', updatePaymentDeadlines));
 	const balancePhoneSetting = form.querySelector('[data-mi-balance-phone-setting]');
 	const balancePhoneCheck = form.querySelector('[name="balance_phone_check"]');
 	const reopenedPaymentSetting = form.querySelector('[data-mi-reopened-payment-setting]');
@@ -737,14 +741,15 @@ document.addEventListener('DOMContentLoaded', () => {
 	form.addEventListener('input', (event) => { if (event.target.matches('input[name="fixed_price"],input[name="participation_price"],input[name^="accommodation_price["],input[name^="service_price["],input[name="bus_route_price[]"],input[name="extra_service_price[]"]')) updateEconomic(); });
 	form.addEventListener('change', (event) => { if (event.target.matches('input[name="fixed_price"],input[name="participation_price"],input[name^="accommodation_price["],input[name^="service_price["],input[name="bus_route_price[]"],input[name="extra_service_price[]"],input[name="overnight"],[data-mi-accommodation],[data-mi-service-fee]')) updateEconomic(); });
 	depositMode?.addEventListener('change', updateDeposit);
-    updatePricing();
     const opensAt = form.querySelector('[data-mi-opens]');
     const closesAt = form.querySelector('[data-mi-closes]');
     const startsAt = form.querySelector('[data-mi-starts]');
     const endsAt = form.querySelector('[data-mi-ends]');
     const travelDeadlineField = form.querySelector('[name="travel_deadline"]');
+    const paymentDeadlineDisplayFields = [...form.querySelectorAll('[data-mi-payment-deadline-display]')];
     const originalTravelDeadlineValue = travelDeadlineField?.value ?? '';
     const dateFields = [opensAt, closesAt, startsAt, endsAt, travelDeadlineField].filter(Boolean);
+    const allDateFields = [...dateFields, ...paymentDeadlineDisplayFields];
     const lateRegistrationNotice = form.querySelector('[data-mi-late-registration-notice]');
     if (lateRegistrationNotice) lateRegistrationNotice.hidden = true;
     const formatItalianDateInput = (field) => {
@@ -803,7 +808,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const date = parseItalianDate(field.value);
       picker.value = date ? dateToLocalValue(date) : '';
     };
-    const datePickerControls = [opensAt, closesAt, startsAt, endsAt].filter(Boolean).map((field) => ({
+    const datePickerControls = allDateFields.map((field) => ({
       field,
       picker: field.closest('.mi-wizard-date-control')?.querySelector('[data-mi-date-picker]'),
       button: field.closest('.mi-wizard-date-control')?.querySelector('[data-mi-date-picker-button]'),
@@ -820,6 +825,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const date = picker.value ? parseLocalDateTime(picker.value) : null;
         field.value = date ? dateToItalianValue(date) : '';
         field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
       });
       syncDatePickerFromDisplay(field);
     });
@@ -850,6 +856,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const closing = effectiveClosingDate();
       const start = parseDateField(startsAt);
       const end = parseDateField(endsAt);
+      paymentDeadlineDisplayFields.forEach((field) => {
+        field.setCustomValidity(field.value && !parseItalianDate(field.value) ? 'Inserisci una data e un’ora valide.' : '');
+      });
       const earliestStart = startsAt?.dataset.miMin ? parseLocalDateTime(startsAt.dataset.miMin) : null;
       const startBeforeMinimum = 'La data di inizio non può essere precedente a oggi.';
       if (start && earliestStart && start < earliestStart) startsAt.setCustomValidity(startBeforeMinimum);
@@ -863,13 +872,14 @@ document.addEventListener('DOMContentLoaded', () => {
       if (start && end && end < start) endsAt.setCustomValidity('La conclusione deve essere uguale o successiva all’inizio dell’evento.');
       if (opening && closing && closing <= opening) closesAt.setCustomValidity('La chiusura deve essere successiva all’apertura delle iscrizioni.');
       if (lateRegistrationNotice) lateRegistrationNotice.hidden = !(closing && start && start < closing);
+      updatePaymentDeadlines();
     };
-	[opensAt, closesAt, startsAt, endsAt].filter(Boolean).forEach((field) => field.addEventListener('input', () => formatItalianDateInput(field)));
 	validateWizardRelations = updateDateLimits;
-	dateFields.forEach((field) => {
-	  field.addEventListener('input', () => { if (field === travelDeadlineField) { formatItalianDateInput(field); enforceFourDigitYear(field); } updateDateLimits(); });
+	allDateFields.forEach((field) => {
+	  field.addEventListener('input', () => { formatItalianDateInput(field); enforceFourDigitYear(field); updateDateLimits(); });
 	  field.addEventListener('change', updateDateLimits);
 	});
+	updatePricing();
     updateDateLimits();
     show();
   }

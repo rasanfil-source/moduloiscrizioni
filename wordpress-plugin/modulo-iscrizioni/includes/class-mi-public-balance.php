@@ -7,6 +7,15 @@ require_once __DIR__ . '/class-mi-iban.php';
 
 /** Flusso pubblico per consultare e aggiornare le scelte dei partecipanti. */
 final class MI_Public_Balance {
+	private const TINABA_CROWDFUNDING_URL = 'https://crowdfunding.tinaba.it/parrocchia-s--eugenio';
+
+	private static function normalize_card_url( $url ) {
+		$url = esc_url_raw( (string) $url, array( 'https' ) );
+		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+		$is_tinaba = 'tinaba.it' === $host || ( strlen( $host ) > 10 && '.tinaba.it' === substr( $host, -10 ) );
+		return '' === $url || $is_tinaba ? self::TINABA_CROWDFUNDING_URL : $url;
+	}
+
 	private static function phone_enabled( $event ) {
 		if ( '1' !== get_post_meta( $event, '_mi_balance_phone_check', true ) ) return false;
 		require_once __DIR__ . '/class-mi-balance-phone.php';
@@ -58,7 +67,7 @@ final class MI_Public_Balance {
 		return array(
 			'iban' => (string) ( $event ? get_post_meta( $event, '_mi_balance_iban', true ) : '' ) ?: (string) ( $defaults['iban'] ?? '' ),
 			'holder' => (string) ( $event ? get_post_meta( $event, '_mi_balance_holder', true ) : '' ) ?: (string) ( $defaults['holder'] ?? '' ),
-			'cardUrl' => esc_url_raw( ( $event ? get_post_meta( $event, '_mi_balance_card_url', true ) : '' ) ?: ( $defaults['cardUrl'] ?? '' ), array( 'https' ) ),
+			'cardUrl' => self::normalize_card_url( ( $event ? get_post_meta( $event, '_mi_balance_card_url', true ) : '' ) ?: ( $defaults['cardUrl'] ?? '' ) ),
 			'contact' => $event ? MI_Spedizione_Email::destinatario_evento( $event ) : MI_Spedizione_Email::destinatario_segreteria(),
 			'methods' => $event ? (array) get_post_meta( $event, '_mi_payment_methods', true ) : array(),
 		);

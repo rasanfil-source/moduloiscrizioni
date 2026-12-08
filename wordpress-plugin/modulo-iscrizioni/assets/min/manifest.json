@@ -56,8 +56,8 @@
   },
   "portal-management.js": {
     "file": "min/portal-management.js",
-    "source": "b0cd62e0d1d471d8862571dcee410721fd90b651c55b517030827b1e5ad79373",
-    "hash": "9b6f21a242775329235d0ada2d562de4025d09570af2029f754a76ad67e90e6e"
+    "source": "90eaea99249621819a2aabde28cb53d2db4406a623d814b3724f3ac01b2dab32",
+    "hash": "3521ed0c1257d2d85b0ecd8fb3c353d9bd743c249792ecf5b26bfa42e93147b5"
   },
   "portal-payments.css": {
     "file": "min/portal-payments.css",
@@ -91,8 +91,8 @@
   },
   "portal.js": {
     "file": "min/portal.js",
-    "source": "a65165a2d6420602fd551e56d75c242e217ac2de4b1bee644cfdcfa90de7fef1",
-    "hash": "9a0b2d9f4cc5e6419c62e4e9033ae55fba5e5f7fd382c72831776af46fc7db50"
+    "source": "ff6361c41688897ac9f71d50ee26d167798b295a0b71bf4f35039bd907c7cc72",
+    "hash": "17273fc4663ced80442251e5eaa8ff9ca072579de7eb583c7daca495246bcdaf"
   },
   "public-balance.css": {
     "file": "min/public-balance.css",
@@ -111,8 +111,8 @@
   },
   "public.js": {
     "file": "min/public.js",
-    "source": "39d3e8632ebbc53c39698ec1435d49b3440fc1e06c545020e23167bcb807da05",
-    "hash": "554647c97438e461449d20117ffbffeb59fa4ba378b11311b2b99a355d86ae9a"
+    "source": "83afecf6d1ac5dcd99fe57116d95decfab01df3f40751d2d19480329da86e320",
+    "hash": "a9a29eefed35dc734532b0686772d3f56e12ce497fcd8ceb66f4f254687ab7e5"
   },
   "qrcode-generator-2.0.4.js": {
     "file": "min/qrcode-generator-2.0.4.js",

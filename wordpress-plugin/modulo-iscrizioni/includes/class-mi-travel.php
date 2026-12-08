@@ -1549,8 +1549,14 @@ class MI_Travel {
 	}
 	public static function maintain( $event_id ) {
 		global $wpdb;
+		$owns_event_lease = false;
 		try {
-			if ( class_exists( 'MI_Event_Deletion' ) && is_wp_error( MI_Event_Deletion::enter( $event_id ) ) ) return;
+			if ( class_exists( 'MI_Event_Deletion' ) ) {
+				$already_held = MI_Event_Deletion::has_lease( $event_id );
+				$lease = MI_Event_Deletion::enter( $event_id );
+				$owns_event_lease = ! $already_held && MI_Event_Deletion::has_lease( $event_id );
+				if ( is_wp_error( $lease ) ) return;
+			}
 			self::check( $wpdb->query( 'START TRANSACTION' ) );
 			MI_Management_Service::lock_room_event( $event_id );
 			self::maintain_locked( $event_id );
@@ -1560,6 +1566,8 @@ class MI_Travel {
 			$wpdb->query( 'ROLLBACK' );
 			error_log( 'MI_TRAVEL_MAINTENANCE_FAILED event=' . absint( $event_id ) . ' type=' . get_class( $error ) );
 			return new WP_Error( 'mi_travel_maintenance', 'Aggiornamento dei passaggi temporaneamente non disponibile. Riprovi tra poco.' );
+		} finally {
+			if ( $owns_event_lease && class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
 		}
 		try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $ignored ) { /* Il cron recupera la coda persistente. */ }
 	}
