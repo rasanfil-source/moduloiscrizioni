@@ -125,6 +125,12 @@ test('la pubblicazione mostra attesa ed esito vicino al comando senza duplicare 
   assert.doesNotMatch(portal, /self::event_outputs_panel\( \$event_id \);\s*\}\s*echo '<\/div>'/);
   assert.match(shortcode, /Iscrizioni<\/h2>/);
   assert.match(shortcode, /<strong>Seleziona la quantità<\/strong>/);
+  assert.match(shortcode, /<select data-mi-ticket=.*data-mi-ticket-max=/);
+  assert.match(shortcode, /for \( \$quantity = 0; \$quantity <= \$maximum; \$quantity\+\+ \)/);
+  assert.match(shortcode, /selected\( 1, \$quantity \)/);
+  const publicScript = await read('assets/public.js');
+  assert.match(publicScript, /max: input\.getAttribute\('max'\) \|\| input\.dataset\.miTicketMax/);
+  assert.match(publicScript, /input\.addEventListener\(input\.tagName === 'SELECT' \? 'change' : 'input', renderParticipants\)/);
 });
 
 test('gli avvisi evento raggiungono segreteria, gruppo e operatore assegnato', async () => {
@@ -1014,7 +1020,9 @@ test('consenso futuro e approvazioni tecniche hanno il corretto livello di inter
 	assert.match(shortcode, /\$buyer_email_required \? 'required ' : ''/);
 	assert.match(service, /mi_marketing_email_required/);
 	assert.doesNotMatch(eventType, /name="mi_high_impact_approved"/);
-	assert.match(shortcode, /Desidero ricevere da .*event\['activity'\].*informazioni su eventi simili via email/);
+	assert.match(shortcode, /Necessaria per il referente di questo evento/);
+	assert.doesNotMatch(shortcode, /Necessaria per il referente di questo evento; la scelta di ricevere informazioni su eventi simili resta facoltativa/);
+	assert.match(shortcode, /Desidero ricevere informazioni su eventi simili via email\. \(consenso revocabile\)/);
 	assert.doesNotMatch(shortcode, /name="marketingAccepted" type="checkbox" required/);
 	assert.doesNotMatch(publicScript, /marketingText|Vuoi essere avvisato delle future iniziative/);
 });
@@ -1929,7 +1937,10 @@ test('la rinuncia all alloggio è una spunta esplicita separata dalle sistemazio
 test('il modulo pubblico raggruppa semanticamente le sole opzioni previste del partecipante', async () => {
   const script = await read('assets/public.js');
   const css = await read('assets/public.css');
-  assert.match(script, /appendParticipantOptionGroups\(grid, \(config\.event\.options \|\| \[\]\)\.filter\(\(option\) => option\.scope === 'TICKET'\)/);
+  assert.match(script, /const participantOptions = \(config\.event\.options \|\| \[\]\)\.filter\(\(option\) => option\.scope === 'TICKET'\)/);
+  assert.match(script, /appendParticipantOptionGroups\(grid, participantOptions, previous, index\)/);
+  assert.match(script, /const serviceGroups = document\.createElement\('div'\)/);
+  assert.match(script, /if \(serviceGroups\.childElementCount\) grid\.append\(serviceGroups\)/);
   assert.match(script, /const definitions = \[\['alloggio', 'Alloggio'\], \['supplemento', 'Supplementi'\], \['trasferimento', 'Trasferimenti'\], \['pasti', 'Pasti'\], \['altro', 'Altro'\]\]/);
   assert.match(script, /if \(!groupOptions\.length\) return/);
   assert.match(script, /document\.createElement\('fieldset'\)/);
@@ -1973,12 +1984,12 @@ test('la conferma multipersona anticipa il riepilogo e richiude il dettaglio dei
   assert.match(script, /line\(parent, 'Totale'/);
   assert.match(script, /line\(parent, 'Caparra'/);
   assert.match(script, /line\(parent, 'Saldo'/);
-  assert.doesNotMatch(script, /details\.open\s*=/);
   assert.match(css, /\.mi-registration__booking-overview/);
   assert.match(css, /\.mi-registration__booking-overview li\{display:grid;grid-template-columns:minmax\(0,1fr\) auto/);
   assert.match(css, /\.mi-registration__booking-totals/);
   assert.match(css, /\.mi-registration__cost-details/);
-  assert.match(script, /specialRequestsInput\.rows = 3/);
+  assert.match(script, /specialRequestsInput\.rows = 2/);
+  assert.match(css, /\.mi-registration__special-requests textarea\{min-height:60px;resize:vertical\}/);
   assert.match(css, /\.mi-registration__special-requests\{display:block;width:min\(100%,560px\);margin:1rem auto 1\.25rem\}/);
 });
 
@@ -2082,8 +2093,15 @@ test('le domande personalizzate sono distinte dai dati anagrafici nel modulo pub
   assert.match(publicScript, /answers\.className = 'mi-registration__answers'/);
   assert.match(publicScript, /answersLegend\.textContent = 'Domande per la partecipazione'/);
   assert.match(publicScript, /answers\.append\(answersLegend, answersGrid\)/);
+  assert.match(publicScript, /configuredParticipantQuestion\(field, previous\.fields\?\.\[field\.key\] \|\| '', index, allRequired \|\| index === 0\)/);
+  assert.match(publicScript, /if \(requiredScope && field\.required\) return response/);
+  assert.match(publicScript, /details\.className = 'mi-registration__optional-question'/);
+  assert.match(publicScript, /summary\.textContent = question/);
+  assert.match(publicScript, /details\.open = null !== value/);
   assert.match(publicCss, /\.mi-registration__answers\{[^}]*border-top:1px solid/);
   assert.match(publicCss, /\.mi-registration__answers-grid\{grid-template-columns:1fr/);
+  assert.match(publicCss, /\.mi-registration__optional-question>summary\{[^}]*cursor:pointer/);
+  assert.match(publicCss, /\.mi-registration__optional-question-answer textarea\{min-height:60px;resize:vertical\}/);
 });
 
 test('il riepilogo di un evento gratuito mostra soltanto il nome dell iscrizione', async () => {
@@ -2425,12 +2443,13 @@ test('il percorso guidato limita le persone comprese in una prenotazione', async
 	assert.match(portalScript, /updateBookingLimit/);
 	assert.match(portalScript, /Massimo per prenotazione:/);
 	assert.match(service, /\$item_quantity > \(int\) \$allowed\[ \$code \]\['max_per_order'\]/);
-	assert.match(publicScript, /max: input\.max/);
+  assert.match(publicScript, /max: input\.getAttribute\('max'\) \|\| input\.dataset\.miTicketMax/);
 });
 
 test('il wizard usa i selettori data e ora e valida gli anni', async () => {
   const portal = await read('includes/class-mi-portal.php');
   const script = await read('assets/portal.js');
+  const css = await read('assets/portal.css');
   const wizardStart = portal.indexOf('<form class="mi-event-wizard"');
   assert.notEqual(wizardStart, -1);
   const wizard = portal.slice(wizardStart);
@@ -2444,6 +2463,8 @@ test('il wizard usa i selettori data e ora e valida gli anni', async () => {
   assert.match(script, /parseLocalDateTime/);
   assert.match(script, /dieci anni nel futuro/);
   assert.match(portal, /modify\( '\+10 years' \)/);
+  assert.match(css, /\.mi-event-wizard input:not\(\[type=checkbox\]\):not\(\[type=radio\]\)/);
+  assert.match(css, /fieldset\[data-mi-participant-scope\]>\.mi-check>input\[type=radio\]\{flex:0 0 18px;width:18px;height:18px;margin:0\}/);
 });
 
 test('la Segreteria eventi gestisce operatori, ruoli, gruppi, password e sospensione', async () => {

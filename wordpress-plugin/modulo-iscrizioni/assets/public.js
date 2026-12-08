@@ -217,7 +217,7 @@
     function ticketSelection() {
       const tickets = {};
       root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
-        tickets[input.dataset.miTicket] = { value: input.value, max: input.max };
+        tickets[input.dataset.miTicket] = { value: input.value, max: input.getAttribute('max') || input.dataset.miTicketMax };
       });
       return core.normalizeSelection(tickets);
     }
@@ -585,7 +585,7 @@
 	function updateFieldError(field) {
 	  if (!field.willValidate) return;
 	  if (field.matches('[data-mi-ticket]')) {
-	    const maximum = Number(field.max);
+	    const maximum = Number(field.getAttribute('max') || field.dataset.miTicketMax);
 	    field.setCustomValidity(Number.isFinite(maximum) && Number(field.value) > maximum ? (maximum === 1 ? 'Per questo evento è ammessa 1 sola iscrizione per volta.' : `Per questo evento sono ammesse solo ${maximum} iscrizioni per volta.`) : '');
 	  }
 	  const invalid = !field.validity.valid;
@@ -728,7 +728,7 @@
 		  answersLegend.textContent = 'Domande per la partecipazione';
 		  const answersGrid = document.createElement('div');
 		  answersGrid.className = 'mi-registration__answers-grid';
-		  answerFields.forEach((field) => answersGrid.append(configuredParticipantField(field, previous.fields?.[field.key] || '', index, allRequired || index === 0)));
+		  answerFields.forEach((field) => answersGrid.append(configuredParticipantQuestion(field, previous.fields?.[field.key] || '', index, allRequired || index === 0)));
 		  answers.append(answersLegend, answersGrid);
 		  grid.append(answers);
 		}
@@ -808,6 +808,27 @@
         label.append(help);
       }
       return label;
+    }
+
+    function configuredParticipantQuestion(field, value, index, requiredScope) {
+      const response = configuredParticipantField(field, value, index, requiredScope);
+      if (requiredScope && field.required) return response;
+      const control = response.querySelector('input, select, textarea');
+      if (!control) return response;
+      const question = response.firstChild?.textContent?.trim() || field.label || 'Domanda facoltativa';
+      const details = document.createElement('details');
+      details.className = 'mi-registration__optional-question';
+      details.open = null !== value && undefined !== value && '' !== String(value);
+      const summary = document.createElement('summary');
+      summary.id = 'mi-custom-question-' + index + '-' + field.key;
+      summary.textContent = question;
+      control.setAttribute('aria-labelledby', summary.id);
+      const answer = document.createElement('div');
+      answer.className = 'mi-registration__optional-question-answer';
+      answer.append(control);
+      response.querySelectorAll('small').forEach((help) => answer.append(help));
+      details.append(summary, answer);
+      return details;
     }
 
     function participantOptionQuantity(input) {
@@ -988,7 +1009,7 @@
     }
 
     root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
-      input.addEventListener('input', renderParticipants);
+      input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', renderParticipants);
     });
     root.querySelectorAll('[data-mi-order-option]').forEach((input) => {
       input.addEventListener('input', () => { renderEconomicSummary(); updateStickySummary(); });
