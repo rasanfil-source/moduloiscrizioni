@@ -27,7 +27,7 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-travel.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-group-links.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-place-links.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-portal.php';
-$GLOBALS['meta']=[42=>['_mi_reopened_payment_hours'=>72,'_mi_waitlist_offer_hours'=>2,'_mi_capacity'=>77,'_mi_ticket_types'=>[['max_per_order'=>8,'price_cents'=>4200]],'_mi_custom_participant_fields'=>[['key'=>'custom_allergie','label'=>'Allergie','type'=>'text']], '_mi_pricing_mode'=>'CALCULATED','_mi_registration_closes_at'=>'2027-01-01T12:00','_mi_participant_extra_scope'=>'ALL','_mi_accommodation_management'=>'PREBOOKED']];
+$GLOBALS['meta']=[42=>['_mi_reopened_payment_hours'=>72,'_mi_waitlist_offer_hours'=>2,'_mi_capacity'=>77,'_mi_ticket_types'=>[['max_per_order'=>8,'price_cents'=>4200]],'_mi_custom_participant_fields'=>[['key'=>'custom_allergie','label'=>'Allergie','type'=>'text']], '_mi_pricing_mode'=>'CALCULATED','_mi_registration_opens_at'=>'2026-12-01T12:00','_mi_registration_closes_at'=>'2027-01-01T12:00','_mi_event_starts_at'=>'2027-01-02T12:00','_mi_event_ends_at'=>'2027-01-02T18:00','_mi_full_payment_deadline_at'=>'2026-12-15T12:00','_mi_deposit_deadline_at'=>'2026-12-15T12:00','_mi_balance_deadline_at'=>'2026-12-20T12:00','_mi_participant_extra_scope'=>'ALL','_mi_accommodation_management'=>'PREBOOKED']];
 $GLOBALS['meta'][12]['_mi_group_links']=['incontri'=>['label'=>'Incontri','enabled'=>true],'gite'=>['label'=>'Gite','enabled'=>true]];
 $GLOBALS['meta'][13]['_mi_group_links']=['unico'=>['label'=>'Unica categoria','enabled'=>true]];
 if (in_array('--transport-model',$argv,true)) {
@@ -49,11 +49,17 @@ check_wizard(str_contains($html,'name="participation_price"')&&str_contains($htm
 check_wizard(str_contains($html,'name="travel_enabled"')&&str_contains($html,'name="travel_price_mode"')&&str_contains($html,'name="travel_deadline"'),'Travel configuration is missing from event wizard');
 preg_match_all('/<span class="mi-portal-eyebrow">(\d+) di 9<\/span>/', $html, $numbers);
 check_wizard($numbers[1]===['1','2','3','4','5','6','7','8','9'],'Wizard numbering is inconsistent');
-check_wizard(strpos($html,'data-mi-transport-step')>strpos($html,'name="capacity"')&&strpos($html,'name="bus_route_code[]"')>strpos($html,'8 di 9')&&strpos($html,'name="bus_route_code[]"')<strpos($html,'9 di 9'),'Event dates must precede shared rides; organized transfers belong in services and pricing');
+$services_step='';
+if(preg_match_all('/<section class="mi-wizard-step"[^>]*>.*?<\/section>/s',$html,$wizard_steps)){
+ foreach($wizard_steps[0] as $step) if(str_contains($step,'<h2>Servizi e quote')&&str_contains($step,'name="bus_route_code[]"')){$services_step=$step;break;}
+}
+check_wizard(strpos($html,'data-mi-transport-step')>strpos($html,'name="capacity"')&&$services_step!=='','Event dates must precede shared rides; organized transfers belong in services and pricing');
 check_wizard(strpos($html,'name="group_link"')>strpos($html,'9 di 9')&&strpos($html,'name="group_link"')<strpos($html,'name="public_slug"'),'Group link must be beside the individual event link');
 check_wizard(substr_count($html,'name="travel_enabled"')===1&&substr_count($html,'data-mi-bus-routes>')===1,'Transport controls duplicated');
 check_wizard(str_contains($html,'value="Oggetto copiato"'),'Email not copied');
-check_wizard(str_contains($html,'name="closes_at" value=""'),'Old dates copied');
+foreach(['opens_at','closes_at','starts_at','ends_at','full_payment_deadline_at','deposit_payment_deadline_at','balance_payment_deadline_at'] as $date_field){
+ check_wizard(preg_match('/name="'.preg_quote($date_field,'/').'"[^>]*value=""/',$html)===1,'Event model date copied: '.$date_field);
+}
 check_wizard(str_contains($html,'name="event_id" value="0"'),'Source event edited');
 check_wizard(str_contains($html,'data-mi-accommodation-management-mode="PREBOOKED"'),'Accommodation mode not copied');
 check_wizard(str_contains($html,'name="reopened_payment_hours" min="1" max="168" value="72"'),'Dedicated payment window not copied from model');
