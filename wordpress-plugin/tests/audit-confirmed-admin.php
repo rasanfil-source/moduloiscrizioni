@@ -9,6 +9,7 @@ define('MINUTE_IN_SECONDS',60);define('ARRAY_A','ARRAY_A');
 function wp_unslash($v){return $v;}function wp_verify_nonce(...$v){return true;}
 function wp_is_post_autosave($id){return false;}function wp_is_post_revision($id){return false;}
 function current_user_can(...$v){return true;}function get_current_user_id(){return 1;}
+function current_time($format,$gmt=false){return (new DateTimeImmutable('now',wp_timezone()))->format($format);}
 function get_privacy_policy_url(){return 'https://example.invalid/privacy';}
 function get_post_type($id){return MI_Event_Post_Type::ACTIVITY_TYPE;}
 function get_post_meta($id,$key,$single=true){return $GLOBALS['meta'][$id][$key]??'';}
@@ -24,9 +25,11 @@ $options=MI_Extra_Services::parse(['extra_service_code'=>['extra-a','extra-b'],'
 expect(!is_wp_error($options),'Fixture options');$GLOBALS['meta'][42]['_mi_options']=$options;
 $_POST=['mi_event_nonce'=>'synthetic','mi_activity_id'=>5,'mi_registration_closes_at'=>'2099-01-01T10:00','mi_pricing_mode'=>'CALCULATED','mi_economic_mode'=>'PRICE_ONLY','mi_ticket_code'=>['standard'],'mi_ticket_name'=>['Standard'],'mi_ticket_price'=>['100'],'mi_option_code'=>array_column($options,'code'),'mi_option_name'=>array_column($options,'name'),'mi_option_scope'=>['TICKET','TICKET'],'mi_option_price'=>['10','20'],'mi_option_max'=>[1,1]];
 update_post_meta(42,'_mi_identifier_display','QR');
+update_post_meta(42,'_mi_payment_deadline_at','2099-01-02T10:00');
 $before=MI_Registration_Service::validate_options(['extra-a'=>1,'extra-b'=>1],$options,'TICKET');
 MI_Event_Post_Type::save_event(42,(object)['post_status'=>'publish']);
 expect(get_post_meta(42,'_mi_identifier_display')==='QR','Identificativo QR sovrascritto');
+expect(get_post_meta(42,'_mi_payment_deadline_at')==='2099-01-02T10:00','Legacy payment deadline not preserved');
 $saved=get_post_meta(42,'_mi_options');$after=MI_Registration_Service::validate_options(['extra-a'=>1,'extra-b'=>1],$saved,'TICKET');
 expect(is_wp_error($before)&&is_wp_error($after),'Exclusive group was lost');
 result('2_metadata_loss',['passed'=>true,'before'=>$options,'saved'=>$saved,'exclusive_combination_rejected_before'=>is_wp_error($before),'rejected_after'=>is_wp_error($after)]);

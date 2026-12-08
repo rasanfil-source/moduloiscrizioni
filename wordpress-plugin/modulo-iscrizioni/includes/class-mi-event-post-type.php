@@ -426,6 +426,7 @@ final class MI_Event_Post_Type {
 		$economic_modes = array( 'REGISTRATION_ONLY', 'PRICE_ONLY', 'FULL_PAYMENT', 'DEPOSIT_BALANCE' );
 		$economic_mode = in_array( $economic_mode, $economic_modes, true ) ? $economic_mode : 'REGISTRATION_ONLY';
 		update_post_meta( $post_id, '_mi_economic_mode', $economic_mode );
+		$payment_deadline_at = (string) get_post_meta( $post_id, '_mi_payment_deadline_at', true );
 		$legacy_deadline = isset( $_POST['mi_payment_deadline_at'] ) && is_scalar( $_POST['mi_payment_deadline_at'] ) ? sanitize_text_field( wp_unslash( $_POST['mi_payment_deadline_at'] ) ) : null;
 		$deadline_input = static function ( $key, $saved, $legacy ) {
 			$posted = $_POST[ $key ] ?? '';
