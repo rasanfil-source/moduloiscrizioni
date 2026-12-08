@@ -1016,9 +1016,10 @@ test('consenso futuro e approvazioni tecniche hanno il corretto livello di inter
 	const publicScript = await read('assets/public.js');
 	assert.match(eventType, /Chiedi al referente se desidera ricevere informazioni su eventi simili/);
 	assert.match(eventType, /indirizzo email del referente sarà obbligatorio per le nuove iscrizioni/);
-	assert.match(shortcode, /\$buyer_email_required = \$waitlist_email_required \|\| ! empty\( \$event\['marketing_enabled'\] \)/);
+	assert.match(shortcode, /\$buyer_email_required = \$waitlist_email_required \|\| \$paid_email_required \|\| ! empty\( \$event\['marketing_enabled'\] \)/);
 	assert.match(shortcode, /\$buyer_email_required \? 'required ' : ''/);
-	assert.match(service, /mi_marketing_email_required/);
+	assert.match(service, /\$event\['marketing_enabled'\].{0,240}! is_email\( \$buyer\['email'\] \)/s);
+	assert.match(service, /\$marketing_accepted = ! empty\( \$event\['marketing_enabled'\] \) && true === \( \$payload\['marketing_accepted'\] \?\? false \);/);
 	assert.doesNotMatch(eventType, /name="mi_high_impact_approved"/);
 	assert.match(shortcode, /Necessaria per il referente di questo evento/);
 	assert.doesNotMatch(shortcode, /Necessaria per il referente di questo evento; la scelta di ricevere informazioni su eventi simili resta facoltativa/);
@@ -1214,7 +1215,9 @@ test('la replica conserva i dati originali in MySQL', async () => {
 test('la scadenza dei pagamenti usa una data e ora esplicita', async () => {
   const eventType = await read('includes/class-mi-event-post-type.php');
   const service = await read('includes/class-mi-registration-service.php');
-  assert.match(eventType, /name="mi_payment_deadline_at" type="datetime-local"/);
+	assert.match(eventType, /name="mi_full_payment_deadline_at" type="datetime-local"/);
+	assert.match(eventType, /name="mi_deposit_payment_deadline_at" type="datetime-local"/);
+	assert.match(eventType, /name="mi_balance_payment_deadline_at" type="datetime-local"/);
   assert.doesNotMatch(eventType, /name="mi_reservation_minutes"/);
   assert.match(service, /payment_deadline_at/);
   assert.match(service, /setTimezone\( new DateTimeZone\( 'UTC' \) \)/);
@@ -1279,7 +1282,7 @@ test('il modulo conserva i calcoli economici senza mostrarli nel primo passaggio
   assert.match(script, /deposit_percentage/);
   assert.match(script, /deposit_mode === 'FIXED'/);
   assert.match(script, /deposit_fixed_cents/);
-  assert.match(script, /Totale da versare/);
+  assert.match(script, /Quota da versare/);
   assert.match(script, /registrat[oi] manualmente dall’organizzazione/);
   assert.doesNotMatch(script, /stripe|paypal|checkout/i);
 });
@@ -1314,8 +1317,8 @@ test('le prenotazioni a pagamento attendono il versamento prima della conferma',
   assert.match(service, /PAYMENT_STATUS_CHANGED/);
   assert.match(admin, /'PENDING_PAYMENT'.*'CONFIRMED'/s);
   assert.match(admin, /Da pagare/);
-  assert.match(script, /Prenotazione registrata a nome di/);
-  assert.match(script, /Da versare ora:.*di caparra\. Saldo successivo:/s);
+  assert.match(script, /Iscrizione registrata a nome di/);
+	assert.match(script, /Quota totale: \$\{formatCurrency\(total\)\}\. \$\{choice\} Saldo successivo:/);
   assert.match(script, /const balance = Math\.max\(0, total - deposit\)/);
   assert.doesNotMatch(script, /in attesa di pagamento\. Totale da versare:/);
 });

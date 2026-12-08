@@ -714,11 +714,11 @@ class MI_Travel {
 		$custom_text = ! empty( $saved['text'] );
 		$html = preg_replace( '~(<p\b[^>]*>Buongiorno [^<>]+)\.</p>~u', '$1,</p>', $snapshot['html'], 1 );
 		$text = preg_replace( '~^(Buongiorno [^\r\n]+)\.(?=\s|$)~u', '$1,', $snapshot['testo'], 1 );
-		$html = preg_replace_callback( '~[Ll]’iscrizione a <strong>' . preg_quote( esc_html( $title ), '~' ) . '</strong> è stata registrata\.</p>~u', static function () use ( $title, $count, $list ) {
-			return 'abbiamo registrato l’iscrizione a <strong>' . esc_html( $title ) . '</strong> per <strong>' . $count . ' persone</strong>:</p>' . $list;
+		$html = preg_replace_callback( '~(?:[Ll]’iscrizione a|la sua iscrizione al) <strong>' . preg_quote( esc_html( $title ), '~' ) . '</strong> è stata registrata\.(?: Siamo felici che abbia scelto di partecipare\.)?</p>~u', static function () use ( $title, $count, $list ) {
+			return 'la sua iscrizione al <strong>' . esc_html( $title ) . '</strong> è stata registrata. Siamo felici che abbia scelto di partecipare. Sono incluse <strong>' . $count . ' persone</strong>:</p>' . $list;
 		}, $html, 1, $html_matches );
-		$text = preg_replace_callback( '~[Ll]’iscrizione a ' . preg_quote( $title, '~' ) . ' è stata registrata\.(?=\r?\n|$)~u', static function () use ( $title, $count, $text_list ) {
-			return 'abbiamo registrato l’iscrizione a ' . $title . ' per ' . $count . ' persone:' . $text_list;
+		$text = preg_replace_callback( '~(?:[Ll]’iscrizione a|la sua iscrizione al) ' . preg_quote( $title, '~' ) . ' è stata registrata\.(?: Siamo felici che abbia scelto di partecipare\.)?(?=\r?\n|$)~u', static function () use ( $title, $count, $text_list ) {
+			return 'la sua iscrizione al ' . $title . ' è stata registrata. Siamo felici che abbia scelto di partecipare. Sono incluse ' . $count . ' persone:' . $text_list;
 		}, $text, 1, $text_matches );
 		if ( ! $html_matches ) $html .= '<p><strong>Persone che viaggiano nella stessa auto</strong></p>' . $list;
 		if ( ! $text_matches ) $text .= "\n\nPersone che viaggiano nella stessa auto:" . $text_list;

@@ -103,14 +103,14 @@ $members = [
 $management = [];
 foreach ($members as $member) $management[] = ['name'=>$member['first_name'].' '.$member['last_name'],'url'=>'https://example.invalid/cancel/'.$member['participant_id']];
 $snapshot = MI_Modello_Email::crea_istantanea(512, [
- '{{sottoscrittore.nome_completo}}'=>'Ada Esempio', '{{evento.titolo}}'=>'Gita dimostrativa', '{{evento.luogo}}'=>'Santuario',
+ '{{sottoscrittore.nome_completo}}'=>'Ada Esempio', '{{sottoscrittore.nome}}'=>'Ada', '{{evento.titolo}}'=>'Gita dimostrativa', '{{evento.luogo}}'=>'Santuario',
  '{{evento.data}}'=>'05/12/2026, 07:30', '{{ordine.stato}}'=>'Confermata', '{{ordine.riepilogo}}'=>'3 partecipanti — Iscrizione',
  '_payment_expected'=>false, '_participant_management'=>$management,
 ]);
 $group = (new ReflectionMethod('MI_Travel','shared_car_confirmation'))->invoke(null,$snapshot,['id'=>512,'title'=>'Gita dimostrativa'],$members[0],$members,['instructions'=>"Appuntamento a Sant'Eugenio alle ore 7.30 in punto"],true);
 foreach ([MI_Modello_Email::componi_html($group),MI_Modello_Email::componi_testo($group)] as $body) {
  $visible = html_entity_decode(strip_tags($body),ENT_QUOTES,'UTF-8');
- foreach (['Buongiorno Ada Esempio,','abbiamo registrato l’iscrizione a Gita dimostrativa per 3 persone','Destinazione: Santuario','Trasferimento: in auto con Ada Esempio','07:30 in punto','Per annullare una singola partecipazione:'] as $phrase) expect(str_contains($visible,$phrase),'Conferma comune incompleta: '.$phrase);
+ foreach (['Buongiorno Ada,','la sua iscrizione al Gita dimostrativa è stata registrata. Siamo felici che abbia scelto di partecipare. Sono incluse 3 persone','Destinazione: Santuario','Trasferimento: in auto con Ada Esempio','07:30 in punto','Per annullare una singola partecipazione:'] as $phrase) expect(str_contains($visible,$phrase),'Conferma comune incompleta: '.$phrase);
  expect(substr_count($body,'mi_travel=11')===1 && substr_count($visible,'07:30')===1 && !str_contains($visible,'3 partecipanti — Iscrizione'),'Riepilogo comune duplicato');
  foreach ($management as $item) expect(substr_count($body,$item['url'])===1 && str_contains($visible,'Annulli l’iscrizione di '.$item['name']),'Annullamento individuale errato');
 }

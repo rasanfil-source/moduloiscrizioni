@@ -11,7 +11,8 @@ function harness() {
     gasPost(payload){return new Promise(resolve=>requests.push({payload,resolve}));},
     setTextFlash(id,text){element(id).textContent=text;},formatEuro:cents=>String(cents),
     renderLoadedSummary(){},getTransfer:card=>card.choices,setBookingStatus(){},
-    breakdownBox:element('breakdown'),totalBox:element('total'),emailSection:element('email'),
+    breakdownBox:element('breakdown'),totalBox:element('total'),financialSummary:element('financialSummary'),paymentMethodsSection:element('paymentMethodsSection'),
+    bankPaymentDetails:element('bankPaymentDetails'),cardPaymentDetails:element('cardPaymentDetails'),paymentContactDetails:element('paymentContactDetails'),emailSection:element('email'),
     persone:[{loaded:true,row:1,cardEl:{choices:{bus:1}},model:{token:'token',version:'v1',fixed:50000,paid:0,deposit:15000,locked:[],services:[{code:'bus',name:'Bus',price:1000,selected:false}]}}]};
   vm.createContext(c);
   const helpers=source.slice(source.indexOf('let _livePreviewTimer'),source.indexOf('const lookupTimers'));
