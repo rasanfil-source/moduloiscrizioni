@@ -409,7 +409,13 @@ final class MI_Public_Balance {
 			$id = $person['row'];
 			$edit_grants[$id] = $expires . '.' . self::edit_signature( $event, $id, $expires );
 		}
-		$config = array_merge( self::payment_config( $event ), array( 'eventTitle' => get_the_title( $event ), 'endpoint' => add_query_arg( 'mi_public_balance', $event, home_url( '/' ) ), 'nonce' => wp_create_nonce( 'mi_public_balance_' . $event ), 'prefill' => $prefill, 'editGrants' => $edit_grants, 'phoneRequired' => self::phone_enabled( $event ) ) );
+		$legacy_payment_deadline = (string) get_post_meta( $event, '_mi_payment_deadline_at', true );
+		$payment_deadlines = array(
+			'full' => (string) ( get_post_meta( $event, '_mi_full_payment_deadline_at', true ) ?: $legacy_payment_deadline ),
+			'deposit' => (string) ( get_post_meta( $event, '_mi_deposit_deadline_at', true ) ?: $legacy_payment_deadline ),
+			'balance' => (string) get_post_meta( $event, '_mi_balance_deadline_at', true ),
+		);
+		$config = array_merge( self::payment_config( $event ), array( 'eventTitle' => get_the_title( $event ), 'deadlines' => $payment_deadlines, 'endpoint' => add_query_arg( 'mi_public_balance', $event, home_url( '/' ) ), 'nonce' => wp_create_nonce( 'mi_public_balance_' . $event ), 'prefill' => $prefill, 'editGrants' => $edit_grants, 'phoneRequired' => self::phone_enabled( $event ) ) );
 		$asset = MI_PLUGIN_URL . 'assets/';
 		header( 'Content-Type: text/html; charset=UTF-8' );
 		echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>Servizi e saldo — ' . esc_html( get_the_title( $event ) ) . '</title><link rel="stylesheet" href="' . esc_url( MI_Assets::filter_url( $asset . 'public-balance.css?ver=' . MI_VERSION ) ) . '"></head><body>';
@@ -418,6 +424,7 @@ final class MI_Public_Balance {
 		echo '<script>window.MIBalance=' . wp_json_encode( $config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . ';</script><script src="' . esc_url( MI_Assets::filter_url( $asset . 'public-balance.js?ver=' . MI_VERSION ) ) . '"></script></body></html>';
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-rate-window.php =====
 <?php
 
@@ -428,6 +435,7 @@ final class MI_Rate_Window {
 		return $base . '_' . intdiv( $timestamp ?? time(), $seconds );
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-registration-service.php =====
 <?php
 
@@ -672,6 +680,9 @@ final class MI_Registration_Service {
 			'deposit_mode'       => 'FIXED' === strtoupper( (string) get_post_meta( $event_id, '_mi_deposit_mode', true ) ) ? 'FIXED' : 'PERCENTAGE',
 			'deposit_fixed_cents'=> max( 0, (int) get_post_meta( $event_id, '_mi_deposit_fixed_cents', true ) ),
 			'payment_methods'  => (array) get_post_meta( $event_id, '_mi_payment_methods', true ),
+			'payment_deadline_full_at' => (string) ( get_post_meta( $event_id, '_mi_full_payment_deadline_at', true ) ?: get_post_meta( $event_id, '_mi_payment_deadline_at', true ) ),
+			'payment_deadline_deposit_at' => (string) ( get_post_meta( $event_id, '_mi_deposit_deadline_at', true ) ?: get_post_meta( $event_id, '_mi_payment_deadline_at', true ) ),
+			'payment_deadline_balance_at' => (string) get_post_meta( $event_id, '_mi_balance_deadline_at', true ),
 			'identifier_display' => in_array( strtoupper( (string) get_post_meta( $event_id, '_mi_identifier_display', true ) ), array( 'NONE', 'TEXT', 'QR', 'BARCODE' ), true ) ? strtoupper( (string) get_post_meta( $event_id, '_mi_identifier_display', true ) ) : 'TEXT',
 			'ticket_types'     => array_values( $ticket_types ),
 			'options'          => array_values( array_filter( (array) get_post_meta( $event_id, '_mi_options', true ), 'is_array' ) ),
@@ -680,7 +691,7 @@ final class MI_Registration_Service {
 			'participant_extra_scope' => 'ALL' === strtoupper( (string) get_post_meta( $event_id, '_mi_participant_extra_scope', true ) ) ? 'ALL' : 'ONE',
 			'special_requests_enabled' => '1' === get_post_meta( $event_id, '_mi_special_requests_enabled', true ),
 			'completion_url' => esc_url_raw( (string) get_post_meta( $event_id, '_mi_completion_url', true ), array( 'http', 'https' ) ),
-			'payment_deadline_at'=> (string) get_post_meta( $event_id, '_mi_payment_deadline_at', true ),
+			'payment_deadline_at'=> (string) ( get_post_meta( $event_id, '_mi_payment_deadline_at', true ) ?: get_post_meta( $event_id, '_mi_full_payment_deadline_at', true ) ?: get_post_meta( $event_id, '_mi_deposit_deadline_at', true ) ),
 			'reservation_minutes'=> min( 10080, absint( get_post_meta( $event_id, '_mi_reservation_minutes', true ) ) ),
 			'privacy_url'      => $privacy_url,
 			'privacy_policy_version' => $privacy_policy_version,
@@ -849,8 +860,8 @@ final class MI_Registration_Service {
 		if ( is_wp_error( $buyer ) ) {
 			return $buyer;
 		}
-		if ( ! empty( $event['marketing_enabled'] ) && ! is_email( $buyer['email'] ) ) {
-			return new WP_Error( 'mi_marketing_email_required', 'Per questo evento è necessario indicare l’indirizzo email del referente. La scelta di ricevere informazioni future resta facoltativa.', array( 'status' => 400 ) );
+		if ( ( ! empty( $event['marketing_enabled'] ) || in_array( $event['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) && ! is_email( $buyer['email'] ) ) {
+			return new WP_Error( 'mi_buyer_email_required', 'Per inviare la conferma con importi e modalità di pagamento è necessario indicare un indirizzo email valido del referente.', array( 'status' => 400 ) );
 		}
 		if ( class_exists( 'MI_Travel' ) ) {
 			$participants = MI_Travel::validate_people( $event, $participants, $payload['participants'] ?? array(), $buyer['email'], $payload['travel_booking'] ?? null );
@@ -971,6 +982,16 @@ final class MI_Registration_Service {
 			$economic_summary = self::riepilogo_economico( $event, $selection['total_cents'] + $options_total, $status, count( $participants ), $quote_totals );
 			// Una caparra nulla non deve creare un'attesa di pagamento impossibile da soddisfare.
 			if ( 'PENDING_PAYMENT' === $status && (int) $economic_summary['initial_due_cents'] < 1 ) $status = 'CONFIRMED';
+			$payment_choice = 'PAY_LATER';
+			if ( 'PENDING_PAYMENT' === $status ) {
+				$requested_payment_choice = strtoupper( sanitize_key( (string) ( $payload['payment_choice'] ?? 'PAY_LATER' ) ) );
+				if ( ! in_array( $requested_payment_choice, array( 'PAY_NOW', 'PAY_LATER' ), true ) ) {
+					$wpdb->query( 'ROLLBACK' );
+					return new WP_Error( 'mi_payment_choice_invalid', 'Scegli se versare subito o in seguito.', array( 'status' => 400 ) );
+				}
+				$payment_choice = $requested_payment_choice;
+			}
+			$economic_summary['payment_choice'] = $payment_choice;
 			$order_code = self::generate_order_code( $event_id, $event['title'] );
 			$expires_at = self::registration_expiry( $event, $status, $now );
 			$revision = (array) ( $event['revision'] ?? array() );
@@ -1212,7 +1233,10 @@ final class MI_Registration_Service {
 
 	private static function riepilogo_salvato( $registration ) {
 		$payment_methods = json_decode( (string) ( $registration['payment_methods_json'] ?? '' ), true );
-		return array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $registration['total_cents'], 'initial_due_cents' => (int) $registration['initial_due_cents'], 'balance_cents' => (int) $registration['balance_cents'], 'payment_methods' => is_array( $payment_methods ) ? $payment_methods : array() );
+		$snapshot = json_decode( (string) ( $registration['snapshot_json'] ?? '' ), true );
+		$saved_summary = is_array( $snapshot ) ? (array) ( $snapshot['economic_summary'] ?? array() ) : array();
+		$choice = strtoupper( (string) ( $saved_summary['payment_choice'] ?? 'PAY_LATER' ) );
+		return array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $registration['total_cents'], 'initial_due_cents' => (int) $registration['initial_due_cents'], 'balance_cents' => (int) $registration['balance_cents'], 'payment_methods' => is_array( $payment_methods ) ? $payment_methods : array(), 'payment_choice' => in_array( $choice, array( 'PAY_NOW', 'PAY_LATER' ), true ) ? $choice : 'PAY_LATER' );
 	}
 
 	public static function sync_workspace( $registration_id, $force = false ) {
@@ -2649,7 +2673,11 @@ final class MI_Registration_Service {
 			return array_map( $canonical, $value );
 		};
 		$data = array();
-		foreach ( array( 'tickets', 'participants', 'travel_booking', 'buyer', 'order_options', 'special_requests', 'privacy_accepted', 'marketing_accepted' ) as $key ) {
+		$keys = array( 'tickets', 'participants', 'travel_booking', 'buyer', 'order_options', 'special_requests', 'privacy_accepted', 'marketing_accepted' );
+		// Le richieste precedenti alla scelta di pagamento non la includevano nel
+		// digest. Manteniamo verificabili i retry già iniziati prima dell’aggiornamento.
+		if ( array_key_exists( 'payment_choice', $payload ) ) $keys[] = 'payment_choice';
+		foreach ( $keys as $key ) {
 			$data[$key] = $payload[$key] ?? ( in_array( $key, array( 'privacy_accepted', 'marketing_accepted' ), true ) ? false : ( 'special_requests' === $key ? '' : array() ) );
 		}
 		return hash( 'sha256', wp_json_encode( $canonical( $data ) ) );
@@ -2763,6 +2791,7 @@ final class MI_Registration_Service {
 		return $row['prefix'] . $next;
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-registration-timestamps.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
@@ -2791,6 +2820,7 @@ final class MI_Registration_Timestamps {
 		return array( 'registration_time' => self::local_time( $registration['created_at'] ?? '' ), 'cancellation_time' => self::local_time( $cancelled ) );
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-rest-controller.php =====
 <?php
 
@@ -2934,6 +2964,7 @@ final class MI_REST_Controller {
 		return $response;
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-sheet-open.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
@@ -3115,6 +3146,7 @@ final class MI_Sheet_Open {
 		</script></body></html><?php exit;
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-shortcode.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
@@ -3278,6 +3310,8 @@ final class MI_Shortcode {
 		$instance_id = 'mi-registration-' . self::$rendered . '-' . $event_id;
 		self::enqueue_assets();
 		$config = array( 'event' => $event, 'state' => $is_preview ? 'OPEN' : MI_Registration_Service::registration_state( $event ), 'preview' => $is_preview, 'endpoint' => esc_url_raw( rest_url( MI_REST_Controller::NAMESPACE . '/events/' . $event_id . '/registrations' ) ), 'instanceId' => $instance_id, 'homeUrl' => esc_url_raw( home_url( '/' ) ), 'privacyUrl' => $event['privacy_url'], 'qrScriptUrl' => esc_url_raw( MI_PLUGIN_URL . 'assets/qrcode-generator-2.0.4.js?ver=2.0.4' ) );
+		$payment_config = MI_Public_Balance::payment_config( $event_id );
+		$config['payNowCardUrl'] = in_array( 'CARD', (array) ( $event['payment_methods'] ?? array() ), true ) ? esc_url_raw( $payment_config['cardUrl'] ?? '', array( 'https' ) ) : '';
 		$formatted_date = self::formatted_event_date( $event['event_starts_at'] );
 		$formatted_opens = self::formatted_event_date( $event['opens_at'] );
 		$formatted_closes = self::formatted_event_date( $event['closes_at'] );
@@ -3302,13 +3336,17 @@ final class MI_Shortcode {
 					<?php if ( count( $event['ticket_types'] ) === 1 && (int) $ticket['max_per_order'] === 1 ) : ?><div class="mi-registration__ticket"><strong>Iscrizione per una persona</strong><input type="hidden" max="1" value="1" data-mi-ticket="<?php echo esc_attr( $ticket['code'] ); ?>"></div><?php else : ?><label class="mi-registration__ticket"><span><strong>Seleziona la quantità</strong></span><span class="mi-registration__quantity"><select data-mi-ticket="<?php echo esc_attr( $ticket['code'] ); ?>" data-mi-ticket-max="<?php echo esc_attr( $maximum ); ?>" aria-label="Quantità <?php echo esc_attr( $ticket['name'] ); ?>"><?php for ( $quantity = 0; $quantity <= $maximum; $quantity++ ) : ?><option value="<?php echo esc_attr( $quantity ); ?>" <?php selected( 1, $quantity ); ?>><?php echo esc_html( $quantity ); ?></option><?php endfor; ?></select></span></label><?php endif; ?><?php endforeach; ?></div>
 					<?php $order_options = array_values( array_filter( $event['options'], static function ( $option ) { return 'ORDER' === ( $option['scope'] ?? '' ); } ) ); if ( $order_options ) : ?><fieldset class="mi-registration__options"><legend>Opzioni per l’ordine</legend><?php foreach ( $order_options as $option ) : ?><label><span><?php echo esc_html( $option['name'] ); ?><?php if ( in_array( $event['pricing_mode'], array( 'FIXED', 'CALCULATED' ), true ) && (int) $option['price_cents'] > 0 ) : ?> · <?php echo esc_html( number_format_i18n( $option['price_cents'] / 100, 2 ) ); ?> €<?php endif; ?></span><input type="number" min="0" max="<?php echo esc_attr( $option['max_quantity'] ); ?>" value="0" data-mi-order-option="<?php echo esc_attr( $option['code'] ); ?>"></label><?php endforeach; ?></fieldset><?php endif; ?>
 				</section>
-				<?php $waitlist_email_required = $event['availability']['full'] && $event['waitlist_enabled']; $buyer_email_required = $waitlist_email_required || ! empty( $event['marketing_enabled'] ); ?>
-				<section class="mi-registration__step" data-mi-step="2" aria-labelledby="<?php echo esc_attr( $instance_id ); ?>-step-2" hidden><h2 id="<?php echo esc_attr( $instance_id ); ?>-step-2" tabindex="-1">Informazioni di contatto</h2><div class="mi-registration__grid mi-registration__contact"><label>Nome *<input name="buyerFirstName" maxlength="80" autocomplete="given-name" required></label><label>Cognome *<input name="buyerLastName" maxlength="80" autocomplete="family-name" required></label><label>Indirizzo email<?php echo $buyer_email_required ? ' *' : ''; ?><input name="buyerEmail" type="email" maxlength="254" <?php echo $buyer_email_required ? 'required ' : ''; ?>autocomplete="email"><?php if ( ! empty( $event['marketing_enabled'] ) ) : ?><small class="mi-registration__field-help">Necessaria per il referente di questo evento</small><?php elseif ( $waitlist_email_required ) : ?><small class="mi-registration__field-help">Necessaria per ricevere la proposta quando si libera un posto.</small><?php endif; ?></label><label>Telefono cellulare *<input name="buyerPhone" type="tel" maxlength="32" autocomplete="tel" placeholder="+39 …" required><small class="mi-registration__field-help">Inserire il prefisso internazionale, per esempio +39.</small></label></div><h3 data-mi-participants-heading>Prenotazione</h3><div class="mi-registration__participants" data-mi-participants></div></section>
+				<?php $waitlist_email_required = $event['availability']['full'] && $event['waitlist_enabled']; $paid_email_required = in_array( $event['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ); $buyer_email_required = $waitlist_email_required || $paid_email_required || ! empty( $event['marketing_enabled'] ); ?>
+				<section class="mi-registration__step" data-mi-step="2" aria-labelledby="<?php echo esc_attr( $instance_id ); ?>-step-2" hidden><h2 id="<?php echo esc_attr( $instance_id ); ?>-step-2" tabindex="-1">Informazioni di contatto</h2><div class="mi-registration__grid mi-registration__contact"><label>Nome *<input name="buyerFirstName" maxlength="80" autocomplete="given-name" required></label><label>Cognome *<input name="buyerLastName" maxlength="80" autocomplete="family-name" required></label><label>Indirizzo email<?php echo $buyer_email_required ? ' *' : ''; ?><input name="buyerEmail" type="email" maxlength="254" <?php echo $buyer_email_required ? 'required ' : ''; ?>autocomplete="email"><?php if ( ! empty( $event['marketing_enabled'] ) ) : ?><small class="mi-registration__field-help">Necessaria per il referente di questo evento</small><?php elseif ( $waitlist_email_required ) : ?><small class="mi-registration__field-help">Necessaria per ricevere la proposta quando si libera un posto.</small><?php elseif ( $paid_email_required ) : ?><small class="mi-registration__field-help">Necessaria per ricevere importi, scadenze e modalità di pagamento.</small><?php endif; ?></label><label>Telefono cellulare *<input name="buyerPhone" type="tel" maxlength="32" autocomplete="tel" placeholder="+39 …" required><small class="mi-registration__field-help">Inserire il prefisso internazionale, per esempio +39.</small></label></div><h3 data-mi-participants-heading>Prenotazione</h3><div class="mi-registration__participants" data-mi-participants></div></section>
 				<section class="mi-registration__step" data-mi-step="3" aria-labelledby="<?php echo esc_attr( $instance_id ); ?>-step-3" hidden><h2 id="<?php echo esc_attr( $instance_id ); ?>-step-3" tabindex="-1">Conferma</h2><div class="mi-registration__honeypot" aria-hidden="true"><label>Lascia vuoto <input name="website" tabindex="-1" autocomplete="off"></label></div><label class="mi-registration__consent"><input name="privacyAccepted" type="checkbox" required> <span>Ho letto l’<?php if ( $config['privacyUrl'] ) : ?><a href="<?php echo esc_url( $config['privacyUrl'] ); ?>" target="_blank" rel="noopener noreferrer">informativa privacy</a><?php else : ?>informativa privacy<?php endif; ?></span></label><?php if ( $event['marketing_enabled'] ) : ?><label class="mi-registration__consent"><input name="marketingAccepted" type="checkbox"> <span>Desidero ricevere informazioni su eventi simili via email. (consenso revocabile)</span></label><?php endif; ?></section>
 				<p class="mi-registration__error" data-mi-error role="alert" tabindex="-1" hidden></p>
 				<div class="mi-registration__action-bar"><div aria-live="polite"><small>Selezione</small><strong data-mi-sticky-summary>Nessuna iscrizione</strong></div><div class="mi-registration__actions"><button class="mi-registration__back" type="button" data-mi-back hidden>Indietro</button><button class="mi-registration__next" type="button" data-mi-next>Continua</button><button class="mi-registration__submit" type="submit" hidden>Invia iscrizione</button></div></div>
 			</form><div class="mi-registration__success" data-mi-success role="status" tabindex="-1" hidden></div><?php endif; ?>
-		</section><?php return ob_get_clean();
+		</section><?php
+		$markup = ob_get_clean();
+		$submit_placeholder = '<button class="mi-registration__submit" type="submit" hidden>Invia iscrizione</button>';
+		$payment_choices = '<div class="mi-registration__pay-later-group" data-mi-pay-later-group hidden><button class="mi-registration__submit mi-registration__pay-later" type="submit" data-mi-pay-choice="PAY_LATER">Iscriviti e paga dopo</button><p class="mi-registration__pay-later-note" data-mi-pay-later-note>Nell’email di conferma troverà le scadenze e le modalità di pagamento della quota.</p></div><button class="mi-registration__submit mi-registration__pay-now" type="submit" data-mi-pay-choice="PAY_NOW" hidden>Iscriviti e paga <span data-mi-pay-now-amount>0,00 €</span> <span data-mi-pay-now-purpose>per la quota</span></button><button class="mi-registration__submit" data-mi-standard-submit type="submit" hidden>Invia iscrizione</button>';
+		return str_replace( $submit_placeholder, $payment_choices, $markup );
 	}
 
 	private static function formatted_event_date( $value ) {
@@ -3347,6 +3385,7 @@ final class MI_Shortcode {
 		return $messages[ $state ] ?? 'Le iscrizioni non sono disponibili.';
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-site-performance.php =====
 <?php
 
@@ -3399,6 +3438,7 @@ final class MI_Site_Performance {
 		return class_exists( 'MI_Portal_PWA' ) && MI_Portal_PWA::is_portal();
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-spedizione-email.php =====
 <?php
 
@@ -4484,3 +4524,4 @@ final class MI_Spedizione_Email {
 		exit;
 	}
 }
+

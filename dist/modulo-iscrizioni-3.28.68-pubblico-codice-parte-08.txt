@@ -260,6 +260,7 @@ final class MI_Travel_Crews extends MI_Travel {
 		$notices[$key]['management'][(int) $row['participant_id']] = array( 'participant_id' => (int) $row['participant_id'], 'name' => trim( $row['first_name'] . ' ' . $row['last_name'] ) );
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-travel.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
@@ -977,11 +978,11 @@ class MI_Travel {
 		$custom_text = ! empty( $saved['text'] );
 		$html = preg_replace( '~(<p\b[^>]*>Buongiorno [^<>]+)\.</p>~u', '$1,</p>', $snapshot['html'], 1 );
 		$text = preg_replace( '~^(Buongiorno [^\r\n]+)\.(?=\s|$)~u', '$1,', $snapshot['testo'], 1 );
-		$html = preg_replace_callback( '~[Ll]’iscrizione a <strong>' . preg_quote( esc_html( $title ), '~' ) . '</strong> è stata registrata\.</p>~u', static function () use ( $title, $count, $list ) {
-			return 'abbiamo registrato l’iscrizione a <strong>' . esc_html( $title ) . '</strong> per <strong>' . $count . ' persone</strong>:</p>' . $list;
+		$html = preg_replace_callback( '~(?:[Ll]’iscrizione a|la sua iscrizione al) <strong>' . preg_quote( esc_html( $title ), '~' ) . '</strong> è stata registrata\.(?: Siamo felici che abbia scelto di partecipare\.)?</p>~u', static function () use ( $title, $count, $list ) {
+			return 'la sua iscrizione al <strong>' . esc_html( $title ) . '</strong> è stata registrata. Siamo felici che abbia scelto di partecipare. Sono incluse <strong>' . $count . ' persone</strong>:</p>' . $list;
 		}, $html, 1, $html_matches );
-		$text = preg_replace_callback( '~[Ll]’iscrizione a ' . preg_quote( $title, '~' ) . ' è stata registrata\.(?=\r?\n|$)~u', static function () use ( $title, $count, $text_list ) {
-			return 'abbiamo registrato l’iscrizione a ' . $title . ' per ' . $count . ' persone:' . $text_list;
+		$text = preg_replace_callback( '~(?:[Ll]’iscrizione a|la sua iscrizione al) ' . preg_quote( $title, '~' ) . ' è stata registrata\.(?: Siamo felici che abbia scelto di partecipare\.)?(?=\r?\n|$)~u', static function () use ( $title, $count, $text_list ) {
+			return 'la sua iscrizione al ' . $title . ' è stata registrata. Siamo felici che abbia scelto di partecipare. Sono incluse ' . $count . ' persone:' . $text_list;
 		}, $text, 1, $text_matches );
 		if ( ! $html_matches ) $html .= '<p><strong>Persone che viaggiano nella stessa auto</strong></p>' . $list;
 		if ( ! $text_matches ) $text .= "\n\nPersone che viaggiano nella stessa auto:" . $text_list;
@@ -2605,6 +2606,7 @@ class MI_Travel {
 		echo '</tbody></table></div></details>';
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-web-push.php =====
 <?php
 
@@ -2990,6 +2992,7 @@ final class MI_Web_Push {
 		echo '<script defer src="' . esc_url( $script_url ) . '"></script>';
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-workspace-client.php =====
 <?php
 
@@ -3188,6 +3191,7 @@ final class MI_Workspace_Client {
 		return empty( $value ) || array_keys( $value ) === range( 0, count( $value ) - 1 );
 	}
 }
+
 ===== modulo-iscrizioni/includes/class-mi-workspace-settings.php =====
 <?php
 
@@ -3317,12 +3321,13 @@ final class MI_Workspace_Settings {
 		return add_query_arg( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'page' => 'mi-workspace', 'mi_esito' => $result ), admin_url( 'edit.php' ) );
 	}
 }
+
 ===== modulo-iscrizioni/modulo-iscrizioni.php =====
 <?php
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.63
+ * Version: 3.28.68
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -3331,7 +3336,7 @@ final class MI_Workspace_Settings {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.63' );
+define( 'MI_VERSION', '3.28.68' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -3409,12 +3414,6 @@ add_action( 'mi_promote_available_places', static function ( $event_id ) {
 } );
 MI_Plugin::instance()->boot();
 
-
-
-
-
-
-
 ===== modulo-iscrizioni/public-balance-config.example.json =====
 {
   "iban": "",
@@ -3422,6 +3421,7 @@ MI_Plugin::instance()->boot();
   "cardUrl": "",
   "contact": ""
 }
+
 ===== modulo-iscrizioni/README.md =====
 # Modulo Iscrizioni
 
@@ -3467,11 +3467,13 @@ In creazione o configurazione del gruppo, apri **Link permanenti per le iscrizio
 Nella creazione o modifica completa dell'evento, scegli il link del gruppo nel **controllo finale**, accanto al link individuale dell'evento. La domanda è **Da quale link del gruppo sarà raggiungibile questo evento?**: con una sola categoria disponibile viene proposta automaticamente; con più categorie serve una scelta. Il campo non compare quando il gruppo non usa link permanenti. Il link apre il prossimo evento pubblicato della categoria, mantenendolo disponibile per tutta la giornata di inizio. La data usata è quella pubblicata. Il modulo dell'evento conserva la gestione attuale delle iscrizioni, comprese quelle non ancora aperte. Quando non ci sono prossimi eventi pubblici, appare la pagina di attesa.
 
 Gli indirizzi salvati sono riservati e possono essere disattivati e riattivati. Un eventuale vecchio redirect del server sullo stesso percorso deve essere rimosso dopo la configurazione: il plugin gestisce il percorso tramite WordPress e non modifica il `.htaccess`. Le normali regole WordPress devono restare attive. Eventuali cache esterne devono escludere questi percorsi.
+
 ===== modulo-iscrizioni/templates/pagina-iscrizione-concentrata.php =====
 <?php
 /** Modello essenziale privo della navigazione del tema. */
 defined( 'ABSPATH' ) || exit;
 ?><!doctype html><html <?php language_attributes(); ?>><head><meta charset="<?php bloginfo( 'charset' ); ?>"><meta name="viewport" content="width=device-width, initial-scale=1"><?php wp_head(); ?></head><body <?php body_class( 'mi-focused-page' ); ?>><?php wp_body_open(); ?><main class="mi-focused-page__main" id="contenuto-principale"><?php while ( have_posts() ) : the_post(); the_content(); endwhile; ?></main><?php wp_footer(); ?></body></html>
+
 ===== modulo-iscrizioni/templates/portal-payment-report.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
@@ -3519,6 +3521,7 @@ $payments_url = add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_portal
 	</div>
 	<?php self::render_pagination( $page, $per_page, $total_rows ); ?>
 </section>
+
 ===== modulo-iscrizioni/templates/public-balance.php =====
 
 
@@ -3591,24 +3594,41 @@ $payments_url = add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_portal
 
       <div id="summaryBox" aria-live="polite">Inserisci cognome per iniziare</div>
 
+      <section id="financialSummary" class="financial-summary" aria-live="polite" hidden>
+        <h3>Situazione dei pagamenti</h3>
+        <div class="financial-row"><span>Quota totale</span><strong id="totOpzioni">—</strong></div>
+        <div class="financial-row"><span>Già versato</span><strong id="versatoEffettivo">—</strong></div>
+        <div class="financial-row" id="rowCaparraDue"><span>Caparra ancora da versare</span><strong id="caparraDaVersare">—</strong></div>
+        <div class="financial-row" id="rowSaldo"><span>Saldo da versare</span><strong id="quotaSaldo">—</strong></div>
+        <p id="nextDeadlineRow" class="next-deadline" hidden><strong>Prossima scadenza:</strong> <span id="nextDeadlineText"></span></p>
+      </section>
+
       <!-- Dettaglio dei costi, disponibile su richiesta e inizialmente chiuso. -->
       <details id="breakdownBox">
         <summary>Dettaglio dei costi</summary>
         <div class="breakdown-content">
           <div id="costLines"></div>
-          <div class="breakdown-row total"><span>Totale</span><span id="totOpzioni">—</span></div>
           <div class="breakdown-row caparra" id="rowCaparra"><span>Caparra versata</span><span id="caparraVersata">—</span></div>
-          <div class="breakdown-row" id="rowCaparraDue"><span>Caparra da versare</span><span id="caparraDaVersare">—</span></div>
-          <div class="breakdown-row" id="rowSaldo"><span>Saldo da versare</span><span id="quotaSaldo">—</span></div>
-          <div class="breakdown-row caparra"><span>Versato (esclusi rimborsi effettuati)</span><span id="versatoEffettivo">—</span></div>
         </div>
       </details>
 
       <!-- Saldo finale -->
       <div id="totalBox">
-        <span id="totalBoxLabel">Totale da versare:</span>
+        <span id="totalBoxLabel">Importo ancora da versare:</span>
         <span id="saldoDaVersare">€ —</span>
       </div>
+
+      <section id="paymentMethodsSection" class="payment-methods" hidden>
+        <h3>Come versare</h3>
+        <div id="bankPaymentDetails" hidden>
+          <p><strong>Bonifico bancario</strong></p>
+          <p>Intestatario: <strong id="paymentHolder"></strong></p>
+          <p class="payment-iban-line">IBAN: <strong id="paymentIban"></strong> <button type="button" class="secondary" id="copyPaymentIban">Copia IBAN</button></p>
+          <p>Causale: <strong id="paymentReference"></strong> <button type="button" class="secondary" id="copyPaymentReference">Copia causale</button></p>
+        </div>
+        <div id="cardPaymentDetails" hidden><p><strong>Pagamento con carta</strong></p><p>Può pagare sulla pagina Tinaba usando lo stesso importo e la causale indicati sopra.</p><a id="cardPaymentLink" class="secondary" target="_blank" rel="noopener noreferrer">Apri la pagina Tinaba</a></div>
+        <p id="paymentContactDetails" hidden>Per concordare il pagamento in contanti, contatti la segreteria.</p>
+      </section>
 
       <!-- Indirizzo email per il riepilogo, visibile dopo il caricamento della prenotazione -->
       <div id="emailSection" style="display:none; margin-top:14px;">
@@ -3787,3 +3807,4 @@ $payments_url = add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_portal
 </div>
 
 <!-- ═════════════════════════════════════════ JAVASCRIPT ═══════════════════════════════════════ -->
+
