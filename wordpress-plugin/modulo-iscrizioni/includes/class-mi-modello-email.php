@@ -974,7 +974,7 @@ final class MI_Modello_Email {
 		if ( $payment_required && in_array( 'BANK_TRANSFER', $method_codes, true ) ) {
 			$instructions[] = $iban && $holder
 				? 'Per il bonifico usi l’IBAN ' . $iban . ', intestato a ' . $holder . '. Indichi come causale ' . sanitize_text_field( (string) $order_code ) . '.'
-				: 'Per le coordinate del bonifico, contatti la segreteria prima di effettuare il versamento.';
+				: 'Bonifico: per le coordinate bancarie, contatti la segreteria prima di effettuare il versamento.';
 		}
 		if ( $payment_required && in_array( 'CARD', $method_codes, true ) ) {
 			$instructions[] = $card_url ? 'Per pagare con carta, apra il collegamento Tinaba riportato qui sotto.' : 'Per pagare con carta, chieda il collegamento alla segreteria.';
