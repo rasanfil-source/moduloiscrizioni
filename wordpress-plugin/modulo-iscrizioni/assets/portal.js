@@ -602,6 +602,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	}
     const economic = form.querySelector('[data-mi-economic]');
     const payment = form.querySelector('[data-mi-payment]');
+	const balancePhoneSetting = form.querySelector('[data-mi-balance-phone-setting]');
+	const balancePhoneCheck = form.querySelector('[name="balance_phone_check"]');
 	const reopenedPaymentSetting = form.querySelector('[data-mi-reopened-payment-setting]');
 	const reopenedPaymentHours = form.querySelector('[name="reopened_payment_hours"]');
 	let deposit = form.querySelector('[data-mi-deposit]');
@@ -647,7 +649,9 @@ document.addEventListener('DOMContentLoaded', () => {
 	depositFixed?.querySelector('input')?.addEventListener('input', updateDeposit);
 	const economicLabel = economic?.closest('label');
     const updateEconomic = () => {
-	  const paidEvent = pricing?.value !== 'ZERO';
+	  const paidEvent = Boolean(pricing && ['FIXED', 'CALCULATED'].includes(pricing.value));
+	  if (balancePhoneSetting) balancePhoneSetting.hidden = !paidEvent;
+	  if (balancePhoneCheck) balancePhoneCheck.disabled = !paidEvent;
 	  if (economicLabel) economicLabel.hidden = !paidEvent;
 	  const collects = paidEvent && ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(economic?.value);
       if (payment) payment.hidden = !collects;

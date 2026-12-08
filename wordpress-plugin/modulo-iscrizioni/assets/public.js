@@ -672,7 +672,8 @@
       updateCapacityChoice();
       const quantity = totalQuantity();
 	  const participantsHeading = form.querySelector('[data-mi-participants-heading]');
-	  if (participantsHeading) participantsHeading.textContent = config.event.travel?.enabled ? 'Partecipanti' : quantity > 1 ? 'Prenotazioni' : 'Prenotazione';
+	  const hasCalculatedServiceChoices = config.event.pricing_mode === 'CALCULATED' && (config.event.options || []).some((option) => option.scope === 'TICKET');
+	  if (participantsHeading) participantsHeading.textContent = hasCalculatedServiceChoices ? 'Scegli i servizi per ogni partecipante' : config.event.travel?.enabled ? 'Partecipanti' : quantity > 1 ? 'Prenotazioni' : 'Prenotazione';
       renderEconomicSummary();
 	  updateStickySummary();
       participantsRoot.replaceChildren();
@@ -712,6 +713,7 @@
 		  .filter((field) => !String(field.key || '').startsWith('custom_'))
 		  .forEach((field) => grid.append(configuredParticipantField(field, previous.fields?.[field.key] || '', index, allRequired || index === 0)));
 		const answerFields = participantFields.filter((field) => String(field.key || '').startsWith('custom_'));
+		appendParticipantOptionGroups(grid, (config.event.options || []).filter((option) => option.scope === 'TICKET'), previous, index);
 		if (answerFields.length) {
 		  const answers = document.createElement('fieldset');
 		  answers.className = 'mi-registration__answers';
@@ -723,7 +725,6 @@
 		  answers.append(answersLegend, answersGrid);
 		  grid.append(answers);
 		}
-		appendParticipantOptionGroups(grid, (config.event.options || []).filter((option) => option.scope === 'TICKET'), previous, index);
 
         row.append(legend, grid);
 		participantsRoot.append(row);

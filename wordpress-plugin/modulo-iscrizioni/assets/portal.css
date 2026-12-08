@@ -528,3 +528,4 @@
 .mi-wizard-progress button{flex:0 0 auto;min-height:40px;padding:8px 12px;border:1px solid var(--line,#d7dde6);border-radius:999px;background:#fff;color:var(--ink,#172033);font:inherit;scroll-snap-align:start}
 .mi-wizard-progress button[aria-current="step"]{border-color:var(--navy,#17224a);background:var(--navy,#17224a);color:#fff}
 .mi-wizard-progress button:disabled{opacity:.55}
+.mi-wizard-transport-note{margin:12px 0 0;padding:12px 14px;border:1px solid var(--line,#d7dde6);border-left:4px solid var(--info,#164b85);border-radius:8px;background:var(--info-light,#e8f0fe);color:var(--ink,#172033)}.mi-wizard-transport-note p{margin:.35rem 0 0;color:inherit}
