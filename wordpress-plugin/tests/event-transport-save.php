@@ -34,6 +34,7 @@ class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activ
 class MI_Access {static function can_access_event(...$args){return true;}static function can_access_activity(...$args){return true;}}
 class MI_Extra_Services {static function parse($raw){return [];}}
 class MI_Shortcode {static function validate_public_slug(...$args){return '';}static function save_public_slug(...$args){return true;}}
+class MI_Modello_Email {static function valida_testo_portale(...$args){return true;}}
 class MI_Field_Schema {
  static function sanitize_operational_profile($v){return $v;}
  static function sanitize_configuration(...$args){return ['profile'=>'CUSTOM','enabled'=>[],'required'=>[]];}
