@@ -46,7 +46,8 @@ test('il modello operativo dell evento è scelto in WordPress e consegnato a Wor
   assert.match(portal, /_mi_operational_profile/);
   assert.match(projection, /resolved_operational_profile/);
   assert.doesNotMatch(portalJs, /name="operational_profile"|Vista iniziale della segreteria/);
-  assert.match(portal, /\$_POST\['operational_profile'\] \?\? 'AUTOMATICO'/);
+  assert.match(portal, /\$operational_profile_default = \$existing_event_id \? get_post_meta\( \$existing_event_id, '_mi_operational_profile', true \) : \( \$copy_id \? get_post_meta\( \$copy_id, '_mi_operational_profile', true \) : 'AUTOMATICO' \)/);
+  assert.match(portal, /\$_POST\['operational_profile'\] \?\? \$operational_profile_default/);
   assert.match(projection, /'modalita_prezzo' => \$schema\['pricing'\]/);
   assert.match(projection, /workspace_event_schema/);
 });
@@ -1559,7 +1560,7 @@ test('il wizard crea una bozza completa e mostra collegamenti espliciti', async 
   assert.match(portal, /Apri l’anteprima del modulo di iscrizione/);
   assert.match(script, /data-mi-review/);
   assert.match(script, /data-mi-pricing/);
-  assert.match(portal, /name="starts_at"[\s\S]*placeholder="gg\/mm\/aaaa hh:mm"/);
+  assert.match(portal, /type="datetime-local" name="starts_at"/);
   assert.match(portal, /La data di inizio non può essere precedente a oggi/);
   assert.match(portal, /start_date->format\( 'Y-m-d' \) < current_time\( 'Y-m-d' \)/);
   assert.match(portal, /\$close_date <= \$open_date/);
@@ -2404,7 +2405,8 @@ test('la coerenza temporale impedisce nuove scadenze passate e segnala quelle gi
 	assert.match(portalScript, /validateWizardRelations = updateDateLimits/);
 	assert.match(portalScript, /const formatItalianDateInput = \(field\) =>/);
 	assert.match(portalScript, /field\.value\.replace\(\/\\D\/g, ''\)\.slice\(0, 12\)/);
-	assert.match(portalScript, /formatItalianDateInput\(field\); enforceFourDigitYear\(field\); updateDateLimits\(\)/);
+	assert.match(portalScript, /field\.addEventListener\('input',\s*\(\) => \{\s*if \(field === travelDeadlineField\) \{\s*formatItalianDateInput\(field\);\s*enforceFourDigitYear\(field\);\s*\}\s*updateDateLimits\(\);/);
+	assert.match(portalScript, /parseLocalDateTime/);
 	assert.match(portalScript, /dateFields\.forEach[\s\S]*field\.addEventListener\('input',[\s\S]*updateDateLimits\(\)/);
 	assert.match(portalScript, /form\.addEventListener\('submit',[\s\S]*validateWizardRelations\(\)/);
 });
@@ -2426,18 +2428,20 @@ test('il percorso guidato limita le persone comprese in una prenotazione', async
 	assert.match(publicScript, /max: input\.max/);
 });
 
-test('il wizard limita l anno delle date a quattro cifre', async () => {
+test('il wizard usa i selettori data e ora e valida gli anni', async () => {
   const portal = await read('includes/class-mi-portal.php');
   const script = await read('assets/portal.js');
-  assert.equal((portal.match(/maxlength="16"/g) || []).length, 4);
-  assert.equal((portal.match(/placeholder="gg\/mm\/aaaa hh:mm"/g) || []).length, 4);
+  const wizardStart = portal.indexOf('<form class="mi-event-wizard"');
+  assert.notEqual(wizardStart, -1);
+  const wizard = portal.slice(wizardStart);
+  assert.equal((wizard.match(/type="datetime-local" name="(?:opens_at|closes_at|starts_at|ends_at)"/g) || []).length, 4);
+  assert.doesNotMatch(wizard, /placeholder="gg\/mm\/aaaa hh:mm"/);
   assert.match(portal, /function valid_portal_date/);
   assert.match(portal, /function normalize_portal_date/);
   assert.match(portal, /anno di quattro cifre/);
   assert.match(script, /enforceFourDigitYear/);
   assert.match(script, /slice\(0, 4\)/);
-  assert.match(script, /formato gg\/mm\/aaaa hh:mm/);
-  assert.match(script, /parseItalianDate/);
+  assert.match(script, /parseLocalDateTime/);
   assert.match(script, /dieci anni nel futuro/);
   assert.match(portal, /modify\( '\+10 years' \)/);
 });
@@ -2481,7 +2485,7 @@ test('le azioni sensibili verificano capability e ambito sul server', async () =
   assert.match(portal, /function handle_event_management_action[\s\S]*current_user_can\( 'mi_manage_events' \)[\s\S]*MI_Access::can_access_event/);
   assert.match(portal, /function handle_communication_action[\s\S]*current_user_can\( 'mi_manage_communications' \)[\s\S]*MI_Access::can_access_event/);
   assert.match(portal, /\$required_capability = \$existing_event_id \? 'mi_manage_events' : 'mi_create_events'/);
-  assert.match(portal, /Gruppo non accessibile/);
+  assert.match(portal, /Scegli un gruppo organizzatore accessibile\./);
   assert.match(access, /function event_ids[\s\S]*mi_assigned_event_manager[\s\S]*_mi_event_scope/);
   assert.match(access, /scope_event_list[\s\S]*\$scope = self::event_ids\( \$user_id \)[\s\S]*post__in/);
 });
