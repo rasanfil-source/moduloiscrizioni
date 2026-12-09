@@ -732,7 +732,7 @@ foreach([false,true] as $extendBooking){
  $conversionLabel=$extendBooking?'Con estensione':'Senza estensione';$companionName='Conversione '.$conversionLabel.' B';
  $ownGroupPayload=$groupPayload;$ownGroupPayload['participants'][0]['first_name']='Conversione '.$conversionLabel.' A';$ownGroupPayload['participants'][0]['last_name']='Prova';$ownGroupPayload['participants'][1]['first_name']=$companionName;$ownGroupPayload['participants'][1]['last_name']='Prova';$ownGroupPayload['travel_booking']=['mode'=>'OWN'];
  $ownGroup=MI_Registration_Service::create(159,$ownGroupPayload,bin2hex(random_bytes(16)),false,'TEST',true);
- check_travel(!is_wp_error($ownGroup),'Autonomous group fixture failed');
+ check_travel(!is_wp_error($ownGroup),'Autonomous group fixture failed: '.json_encode($ownGroup));
  $ownDriver=travel_row($ownGroup);$ownRegistration=$ownDriver['registration_id'];
  $ownPeople=$wpdb->get_results($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE registration_id=%d ORDER BY participant_id',$ownRegistration));
  $otherPerson=$ownPeople[1];$forms=[];MI_Travel::management_details(159,$ownRegistration,$forms);
