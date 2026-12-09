@@ -14,11 +14,11 @@ final class MI_Registration_Service {
 	 */
 	public static function reopened_payment_deadline( array $registration, $now = null ) {
 		$now = null === $now ? time() : (int) $now;
-		$deadline = trim( (string) ( $registration['payment_deadline_at'] ?? '' ) );
+		$deadline = self::trim_datetime_input( $registration['payment_deadline_at'] ?? '' );
 		$deadline_timestamp = '' === $deadline ? false : strtotime( $deadline . ' UTC' );
 		$snapshot = json_decode( (string) ( $registration['snapshot_json'] ?? '' ), true );
 		$event_snapshot = is_array( $snapshot ) ? (array) ( $snapshot['event'] ?? array() ) : array();
-		$common_deadline = trim( (string) ( $event_snapshot['payment_deadline_at'] ?? '' ) );
+		$common_deadline = self::trim_datetime_input( $event_snapshot['payment_deadline_at'] ?? '' );
 		$reservation_minutes = min( 10080, absint( $event_snapshot['reservation_minutes'] ?? 0 ) );
 		// Le versioni precedenti potevano trasformare un termine mancante in 48 ore.
 		// Il riepilogo originario distingue quel timer artificiale da una scadenza comune.
@@ -45,7 +45,7 @@ final class MI_Registration_Service {
 	private static function has_payment_deadline_source( array $registration ) {
 		$snapshot = json_decode( (string) ( $registration['snapshot_json'] ?? '' ), true );
 		$event = is_array( $snapshot ) ? (array) ( $snapshot['event'] ?? array() ) : array();
-		if ( trim( (string) ( $event['payment_deadline_at'] ?? '' ) ) || absint( $event['reservation_minutes'] ?? 0 ) > 0 ) return true;
+		if ( self::trim_datetime_input( $event['payment_deadline_at'] ?? '' ) || absint( $event['reservation_minutes'] ?? 0 ) > 0 ) return true;
 		if ( empty( $registration['id'] ) ) return false;
 		global $wpdb;
 		$accepted = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='WAITLIST_ACCEPTED' LIMIT 1", (int) $registration['id'] ) );
@@ -314,7 +314,7 @@ final class MI_Registration_Service {
 		$opens = self::local_datetime( $opens_input );
 		$closes = self::local_datetime( self::effective_registration_closing( $event ) );
 		$economic_mode = strtoupper( (string) ( $event['economic_mode'] ?? '' ) );
-		$payment_deadline_input = trim( (string) ( $event['payment_deadline_at'] ?? '' ) );
+		$payment_deadline_input = self::trim_datetime_input( $event['payment_deadline_at'] ?? '' );
 		if ( $payment_deadline_input && in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
 			$payment_closes = self::local_datetime( $payment_deadline_input );
 			if ( ! $payment_closes ) return 'MISCONFIGURED';
@@ -337,9 +337,9 @@ final class MI_Registration_Service {
 
 	/** Restituisce la chiusura effettiva: quella impostata oppure il termine comune, se precedente. */
 	public static function effective_registration_closing( $event ) {
-		$closing_input = trim( (string) ( $event['closes_at'] ?? '' ) );
+		$closing_input = self::trim_datetime_input( $event['closes_at'] ?? '' );
 		$economic_mode = strtoupper( (string) ( $event['economic_mode'] ?? '' ) );
-		$payment_deadline_input = trim( (string) ( $event['payment_deadline_at'] ?? '' ) );
+		$payment_deadline_input = self::trim_datetime_input( $event['payment_deadline_at'] ?? '' );
 		if ( ! $payment_deadline_input || ! in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) return $closing_input;
 		$closing = self::local_datetime( $closing_input );
 		$payment_closes = self::local_datetime( $payment_deadline_input );
@@ -367,11 +367,11 @@ final class MI_Registration_Service {
 		if ( ! in_array( $mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) return true;
 		$starts = self::local_datetime( $event['event_starts_at'] ?? '' );
 		if ( ! $starts ) return new WP_Error( 'mi_payment_deadline_start', 'Inserisci una data di inizio valida prima di impostare le scadenze di pagamento.' );
-		$opens_input = trim( (string) ( $event['opens_at'] ?? '' ) );
+		$opens_input = self::trim_datetime_input( $event['opens_at'] ?? '' );
 		$opens = '' !== $opens_input ? self::local_datetime( $opens_input ) : null;
-		$full_input = trim( (string) ( $event['payment_deadline_full_at'] ?? $event['payment_deadline_at'] ?? '' ) );
-		$deposit_input = trim( (string) ( $event['payment_deadline_deposit_at'] ?? $event['payment_deadline_at'] ?? '' ) );
-		$balance_input = trim( (string) ( $event['payment_deadline_balance_at'] ?? '' ) );
+		$full_input = self::trim_datetime_input( $event['payment_deadline_full_at'] ?? $event['payment_deadline_at'] ?? '' );
+		$deposit_input = self::trim_datetime_input( $event['payment_deadline_deposit_at'] ?? $event['payment_deadline_at'] ?? '' );
+		$balance_input = self::trim_datetime_input( $event['payment_deadline_balance_at'] ?? '' );
 		$deadlines = array();
 		if ( 'FULL_PAYMENT' === $mode ) {
 			if ( ! $require_all && '' === $full_input ) return true;
@@ -2346,7 +2346,7 @@ final class MI_Registration_Service {
 
 	/** Scadenza comune dei pagamenti dell’evento, convertita dal fuso locale a UTC. Null indica che non è impostata; false che è malformata. */
 	private static function common_payment_deadline_timestamp( $event ) {
-		$deadline = trim( (string) ( $event['payment_deadline_at'] ?? '' ) );
+		$deadline = self::trim_datetime_input( $event['payment_deadline_at'] ?? '' );
 		if ( '' === $deadline ) return null;
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $deadline ) ) return false;
 		$timezone = function_exists( 'wp_timezone' ) ? wp_timezone() : new DateTimeZone( 'UTC' );
@@ -2452,6 +2452,11 @@ final class MI_Registration_Service {
 		if ( empty( $event['waitlist_fast'] ) || ! $starts ) return $hours;
 		$remaining = $starts->getTimestamp() - $now;
 		return $hours / ( $remaining <= 3 * DAY_IN_SECONDS ? 4 : ( $remaining <= 7 * DAY_IN_SECONDS ? 2 : 1 ) );
+	}
+
+	private static function trim_datetime_input( $value ) {
+		// Trim whitespace without consuming NUL/control bytes that strict parsing must reject.
+		return trim( (string) $value, " \t\n\r" );
 	}
 
 	private static function local_datetime( $value ) {
