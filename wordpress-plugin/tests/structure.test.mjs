@@ -2127,10 +2127,12 @@ test('l’esito distingue lo stato dell’iscrizione e resta visibile fino a Ter
   assert.match(publicScript, /'PENDING_PAYMENT' \? 'Iscrizione ricevuta'/);
   assert.match(publicScript, /Riferimento: /);
   assert.match(publicScript, /finish\.textContent = 'Termina'/);
+  assert.match(publicScript, /if \(paymentLink\) completionActions\.append\(paymentLink\)[\s\S]*completionActions\.append\(finish\)/);
   assert.doesNotMatch(publicScript, /La pagina successiva si aprirà automaticamente tra|completionTimer/);
+  assert.doesNotMatch(publicScript, /mi-registration__pay-now-notice/);
   assert.match(publicCss, /\.mi-registration__success \{[^}]*font-weight: 400/);
-  assert.match(publicCss, /\.mi-registration__completion\{[^}]*justify-content:space-between/);
-  assert.match(publicCss, /@media\(max-width:640px\)\{\.mi-registration__completion\{[^}]*flex-direction:column/);
+  assert.match(publicCss, /\.mi-registration__completion-actions\{display:flex;flex-direction:column;align-items:stretch/);
+  assert.match(publicCss, /@media\(min-width:768px\)\{\.mi-registration__completion-actions\{flex-direction:row;align-items:center;justify-content:space-between/);
 });
 
 test('il cambio servizi non richiede né mostra un motivo', async () => {

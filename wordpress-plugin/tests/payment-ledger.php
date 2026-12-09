@@ -1,6 +1,7 @@
 <?php
 // Eseguire con PHP CLI e mbstring; nessuna connessione al sito.
 define('ABSPATH', __DIR__);
+require __DIR__ . '/payment-receipt-email-stub.php';
 function wp_timezone() { return new DateTimeZone('Europe/Rome'); }
 function sanitize_text_field($v) { return strip_tags((string)$v); }
 function sanitize_textarea_field($v) { return strip_tags((string)$v); }

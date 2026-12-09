@@ -30,6 +30,7 @@ function wp_die($message, ...$args) { throw new RuntimeException('ACCESS_BLOCKED
 class AuditMutationReached extends RuntimeException {}
 function wp_insert_user($data) { $GLOBALS['audit_insert_attempt'] = $data; throw new AuditMutationReached('Scrittura intercettata: nessun utente creato.'); }
 class MI_Portal_Payments { static function allowed() { return true; } }
+require __DIR__.'/payment-receipt-email-stub.php';
 
 $auditIncludes = __DIR__.'/../modulo-iscrizioni/includes/';
 require $auditIncludes.'class-mi-access.php';

@@ -1,6 +1,7 @@
 <?php
 // La fixture modifica esclusivamente il database sintetico mi_ledger_test sulla porta 33317.
 define('ABSPATH',__DIR__);define('ARRAY_A','ARRAY_A');
+require_once __DIR__.'/payment-receipt-email-stub.php';
 function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function sanitize_text_field($v){return trim(preg_replace('/[\r\n\t ]+/',' ',strip_tags((string)$v)));}
 function sanitize_textarea_field($v){return trim(strip_tags((string)$v));}
@@ -17,7 +18,7 @@ class MI_Registration_Service {static function validate_options(...$args){return
 class DatabaseAdapter {
  function esc_like($value){return addcslashes($value,'_%\\');}
  public $prefix='wp_',$last_error='',$insert_id=0,$db;
- function __construct(){mysqli_report(MYSQLI_REPORT_OFF);$this->db=new mysqli('127.0.0.1','root','local-ledger-test-only','',33317);if($this->db->connect_errno)throw new RuntimeException('Database locale non disponibile');}
+ function __construct(){$port=(int)(getenv('MI_TEST_DB_PORT')?:33317);mysqli_report(MYSQLI_REPORT_OFF);$this->db=new mysqli('127.0.0.1','root','local-ledger-test-only','',$port);if($this->db->connect_errno)throw new RuntimeException('Database locale non disponibile');}
  function prepare($sql,...$args){$i=0;return preg_replace_callback('/%[ds]/',function($m)use(&$i,$args){$v=$args[$i++];return $m[0]==='%d'?(string)(int)$v:"'".$this->db->real_escape_string($v)."'";},$sql);}
  function query($sql){$r=$this->db->query($sql);$this->last_error=$this->db->error;return $r===false?false:($r===true?$this->db->affected_rows:$r);}
  function get_row($sql,$mode){$r=$this->query($sql);return $r instanceof mysqli_result?$r->fetch_assoc():null;}
