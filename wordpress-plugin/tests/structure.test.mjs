@@ -125,12 +125,13 @@ test('la pubblicazione mostra attesa ed esito vicino al comando senza duplicare 
   assert.doesNotMatch(portal, /self::event_outputs_panel\( \$event_id \);\s*\}\s*echo '<\/div>'/);
   assert.match(shortcode, /Quante persone vuoi iscrivere\?<\/h2>/);
   assert.match(shortcode, /<small>Seleziona la quantità<\/small>/);
-  assert.match(shortcode, /<select data-mi-ticket=.*data-mi-ticket-max=/);
-  assert.match(shortcode, /for \( \$quantity = 0; \$quantity <= \$maximum; \$quantity\+\+ \)/);
-  assert.match(shortcode, /selected\( \$default_quantity, \$quantity \)/);
+  assert.doesNotMatch(shortcode, /<select data-mi-ticket/);
+  assert.match(shortcode, /data-mi-quantity-delta="-1"[\s\S]*?<output data-mi-quantity-value[\s\S]*?data-mi-quantity-delta="1"/);
+  assert.match(shortcode, /Iscrizione per una persona/);
+  assert.match(shortcode, /data-mi-ticket-max=/);
   const publicScript = await read('assets/public.js');
   assert.match(publicScript, /max: input\.getAttribute\('max'\) \|\| input\.dataset\.miTicketMax/);
-  assert.match(publicScript, /input\.addEventListener\(input\.tagName === 'SELECT' \? 'change' : 'input', renderParticipants\)/);
+  assert.match(publicScript, /input\.addEventListener\('change', \(\) => \{\s*updateQuantityControl\(input\);\s*renderParticipants\(\);/);
 });
 
 test('gli avvisi evento raggiungono segreteria, gruppo e operatore assegnato', async () => {

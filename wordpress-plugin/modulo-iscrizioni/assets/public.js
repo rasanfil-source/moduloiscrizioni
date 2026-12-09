@@ -84,8 +84,10 @@
 	  const inputs = [...root.querySelectorAll('[data-mi-ticket]')];
 	  if (capacity.types.length === 1) {
 	    const input = inputs.find(input => input.dataset.miTicket === capacity.types[0].code);
-	    input.value = String(capacity.available);renderParticipants();input.focus();
-	  } else inputs.find(input => Number(input.value) > 0)?.focus();
+	    input.value = String(capacity.available);
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      input.closest('.mi-registration__quantity')?.querySelector('button:not(:disabled)')?.focus();
+	  } else inputs.find(input => Number(input.value) > 0)?.closest('.mi-registration__quantity')?.querySelector('button:not(:disabled)')?.focus();
 	});
 	waitlistChoice.addEventListener('change', () => { if (waitlistChoice.dataset.miErrorShown === '1') updateFieldError(waitlistChoice); });
 	function updateContactEmailRequirement() {
@@ -1118,32 +1120,32 @@
       return svg;
     }
 
-    root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
-      input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', renderParticipants);
-      if (input.tagName !== 'SELECT') return;
+    function updateQuantityControl(input) {
       const controls = input.closest('.mi-registration__quantity');
-      const buttons = [-1, 1].map((delta) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'mi-registration__quantity-button';
-        button.textContent = delta < 0 ? '−' : '+';
-        button.setAttribute('aria-label', (delta < 0 ? 'Diminuisci: ' : 'Aumenta: ') + input.getAttribute('aria-label'));
+      if (!controls) return;
+      const value = Number(input.value);
+      controls.querySelector('[data-mi-quantity-value]').textContent = String(value);
+      controls.querySelector('[data-mi-quantity-delta="-1"]').disabled = value <= 0;
+      controls.querySelector('[data-mi-quantity-delta="1"]').disabled = value >= Number(input.dataset.miTicketMax);
+    }
+
+    root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
+      const controls = input.closest('.mi-registration__quantity');
+      if (!controls) return;
+      controls.querySelectorAll('[data-mi-quantity-delta]').forEach(button => {
         button.addEventListener('click', () => {
-          const index = input.selectedIndex + delta;
-          if (index < 0 || index >= input.options.length) return;
-          input.selectedIndex = index;
+          const value = Number(input.value) + Number(button.dataset.miQuantityDelta);
+          if (value < 0 || value > Number(input.dataset.miTicketMax)) return;
+          const keepFocus = button === document.activeElement;
+          input.value = String(value);
           input.dispatchEvent(new Event('change', { bubbles: true }));
+          if (keepFocus && button.disabled) controls.querySelector('button:not(:disabled)')?.focus();
         });
-        return button;
       });
-      const update = () => {
-        buttons[0].disabled = input.selectedIndex <= 0;
-        buttons[1].disabled = input.selectedIndex >= input.options.length - 1;
-      };
-      controls.prepend(buttons[0]);
-      controls.append(buttons[1]);
-      input.addEventListener('change', update);
-      update();
+      input.addEventListener('change', () => {
+        updateQuantityControl(input);
+        renderParticipants();
+      });
     });
 
     if (!config.preview && config.eventEndpoint) {
@@ -1505,9 +1507,12 @@
       for (const { key, source } of contactFields) {
         if (source && typeof draft.contact?.[key] === 'string') source.value = draft.contact[key];
       }
-      root.querySelectorAll('select[data-mi-ticket]').forEach((input) => {
-        const value = String(draft.tickets?.[input.dataset.miTicket] ?? '');
-        if ([...input.options].some(option => option.value === value)) input.value = value;
+      root.querySelectorAll('[data-mi-ticket][data-mi-ticket-max]').forEach((input) => {
+        const value = draft.tickets?.[input.dataset.miTicket];
+        if (Number.isInteger(value) && value >= 0 && value <= Number(input.dataset.miTicketMax)) {
+          input.value = String(value);
+          updateQuantityControl(input);
+        }
       });
       root.querySelectorAll('[data-mi-order-option]').forEach(input => {
         const amount = Number(draft.orderOptions?.[input.dataset.miOrderOption] || 0);
@@ -1525,13 +1530,6 @@
     const restoredDraft = restoreDraft();
     renderParticipants(Boolean(restoredDraft));
     if (restoredDraft) {
-      root.querySelectorAll('select[data-mi-ticket]').forEach(input => {
-        const buttons = input.closest('.mi-registration__quantity').querySelectorAll('button');
-        if (buttons.length === 2) {
-          buttons[0].disabled = input.selectedIndex <= 0;
-          buttons[1].disabled = input.selectedIndex >= input.options.length - 1;
-        }
-      });
       updateCapacityChoice();
     }
     const restoredStep = restoredDraft && totalQuantity() > 0 && (selectionCapacity()?.fits ?? true)
