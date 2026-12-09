@@ -619,7 +619,8 @@ foreach (['TOGETHER'=>155,'EXPIRE'=>156] as $decision=>$eventId) {
  $GLOBALS['meta'][$eventId]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_capacity'=>1,'_mi_waitlist_enabled'=>'1'];
  $seat=MI_Registration_Service::create($eventId,$singlePayload,bin2hex(random_bytes(16)));
  $pair=MI_Registration_Service::create($eventId,$choicePayload,bin2hex(random_bytes(16)));
- $next=MI_Registration_Service::create($eventId,array_replace($singlePayload,['waitlist_accepted'=>true]),bin2hex(random_bytes(16)));
+ $nextPayload=$singlePayload;$nextPayload['participants'][0]['first_name']='Seconda in coda';$nextPayload['participants'][0]['last_name']='Prova posti';$nextPayload['waitlist_accepted']=true;
+ $next=MI_Registration_Service::create($eventId,$nextPayload,bin2hex(random_bytes(16)));
  check_travel($seat['status']==='CONFIRMED'&&$pair['status']==='WAITLISTED'&&$next['status']==='WAITLISTED','Invalid queue fixture');
  $seatId=$wpdb->get_var($wpdb->prepare('SELECT id FROM wp_mi_registrations WHERE order_code=%s',$seat['order_code']));
  MI_Registration_Service::cancel_registration($seatId,'TEST',true,false);
