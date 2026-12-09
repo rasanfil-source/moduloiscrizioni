@@ -176,3 +176,37 @@
     gap: .35rem .75rem;
   }
 }
+
+.mi-registration__step-count { margin: .75rem 0 0; text-align: center; color: var(--mi-muted); font-size: .875rem; }
+.mi-registration--compact .mi-registration__hero { min-height: 0; background: #f4f7f9; }
+.mi-registration--compact .mi-registration__hero-content { padding: 1.15rem clamp(1rem, 5vw, 2rem); color: var(--mi-ink); }
+.mi-registration--compact .mi-registration__cover,
+.mi-registration--compact .mi-registration__logo,
+.mi-registration--compact .mi-registration__hero::after { display: none; }
+.mi-registration--compact .mi-registration__title { font-size: clamp(1.35rem, 4vw, 1.75rem); color: var(--mi-ink); }
+.mi-registration--compact .mi-registration__eyebrow,
+.mi-registration--compact .mi-registration__lead { color: var(--mi-muted); }
+.mi-registration--compact .mi-registration__facts { margin-top: .5rem; gap: .35rem 1rem; }
+.mi-registration__programme { margin-top: .75rem; }
+.mi-registration__programme summary,
+.mi-registration__participant-identity summary { cursor: pointer; min-height: 44px; padding-block: .6rem; font-weight: 650; }
+.mi-registration__participant-identity { grid-column: 1 / -1; }
+.mi-registration__quantity { flex-direction: row; align-items: center; gap: .35rem; }
+.mi-registration .mi-registration__quantity-button { min-width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--mi-border); background: #fff; color: var(--mi-primary-dark); }
+.mi-registration__service-options .mi-registration__option-choice { cursor: pointer; }
+.mi-registration__service-options .mi-registration__option-choice:has(input:checked) { border-color: var(--mi-primary); background: #eff4f9; }
+.mi-registration__price-preview { margin-top: 1.25rem; }
+.mi-registration__price-preview ul { padding: 0; list-style: none; }
+.mi-registration__price-preview li { display: flex; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--mi-border); }
+.mi-registration__price-preview li strong { white-space: nowrap; }
+.mi-registration__step h2 { font-size: clamp(1.5rem, 4vw, 1.75rem); }
+.mi-registration__step h3 { font-size: 1.18rem; }
+@media (max-width: 390px) {
+  .mi-registration__ticket { flex-wrap: wrap; }
+  .mi-registration__action-bar { position: static; }
+  .mi-registration__grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.mi-registration__edit-summary { justify-self: start; margin-top: .65rem; }
+
+.mi-registration__draft-notice { padding: .65rem .85rem; border-radius: 8px; background: #edf5fb; line-height: 1.5; }

@@ -51,6 +51,15 @@
 	  if (key !== capacitySelectionKey) waitlistChoice.checked = false;
 	  capacitySelectionKey = key;
 	  const capacity = selectionCapacity();
+	  const remainingLabel = root.querySelector('[data-mi-remaining]');
+	  if (remainingLabel) {
+	    const remaining = Number(config.event.availability?.remaining);
+	    if (Number.isFinite(remaining)) {
+	      remainingLabel.textContent = remaining === 0 ? 'Posti ordinari esauriti'
+	        : remaining === 1 ? 'Rimane 1 posto'
+	        : remaining <= 5 ? 'Rimangono ' + remaining + ' posti' : remaining + ' posti ancora disponibili';
+	    }
+	  }
 	  const needsChoice = Boolean(capacity?.quantity && !capacity.fits);
 	  capacityNotice.hidden = !needsChoice;
 	  waitlistChoice.disabled = !needsChoice || !capacity.canWait;
@@ -108,6 +117,10 @@
 	let currentStep = 1;
     let requestKey = makeRequestKey();
     let participantValues = [];
+    const draftKey = 'mi-public-draft-v1:' + config.event.id + ':' + root.id + (config.preview ? ':preview' : '');
+    const draftLifetime = 30 * 60 * 1000;
+    let draftStarted = false;
+    let draftFinished = false;
     let bookingTravel;
     function travelForRow(row) {
       const choice = globalThis.MITravel?.capture(participantsRoot) || bookingTravel;
@@ -359,14 +372,14 @@
       } else if (mode === 'FULL_PAYMENT') {
         economicSummary.querySelector('[data-mi-initial-label]').textContent = 'Versamento previsto:';
         economicSummary.querySelector('[data-mi-initial]').textContent = formatCurrency(total);
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Il modulo registra l’iscrizione; il versamento sarà registrato manualmente dall’organizzazione.';
+        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'L’iscrizione viene registrata prima del pagamento. Puoi pagare subito con carta, se disponibile, oppure seguire le istruzioni nell’email.';
       } else if (mode === 'DEPOSIT_BALANCE') {
 		const fixedDeposit = config.event.deposit_mode === 'FIXED';
 		const initial = fixedDeposit ? fixedDepositEstimate(total) : Math.round(total * Number(config.event.deposit_percentage || 30) / 100);
 		economicSummary.querySelector('[data-mi-initial-label]').textContent = fixedDeposit ? 'Caparra fissa:' : `Caparra (${config.event.deposit_percentage}%):`;
         economicSummary.querySelector('[data-mi-initial]').textContent = formatCurrency(initial);
         economicSummary.querySelector('[data-mi-balance]').textContent = formatCurrency(total - initial);
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Il modulo registra gli importi previsti; i versamenti saranno registrati manualmente dall’organizzazione.';
+        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Il primo versamento è la caparra. Nell’email troverai le istruzioni e le scadenze per la caparra e il saldo.';
       } else {
         economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Importo informativo: nessun versamento viene richiesto dal modulo.';
       }
@@ -376,9 +389,9 @@
 	function updateStickySummary() {
 	  const quantity = totalQuantity();
 	  if (!stickySummary) return;
-	  const quantityLabel = quantity === 1 ? '1 iscrizione' : `${quantity} iscrizioni`;
+	  const quantityLabel = quantity === 1 ? '1 partecipante selezionato' : `${quantity} partecipanti selezionati`;
 	  const total = totalCents();
-	  stickySummary.textContent = quantity ? `${quantityLabel}${currentStep >= 2 && total > 0 ? ` · ${formatCurrency(total)}` : ''}` : 'Nessuna iscrizione';
+	  stickySummary.textContent = quantity ? `${quantityLabel}${currentStep >= 2 && total > 0 ? ` · ${formatCurrency(total)}` : ''}` : 'Nessun partecipante selezionato';
 	  root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
 		input.closest('.mi-registration__ticket')?.classList.toggle('is-selected', Number(input.value) > 0);
 	  });
@@ -386,7 +399,15 @@
 
 	function showStep(step, focusHeading = true) {
 	  prefillFirstBookingFromContact();
+	  const previousStep = currentStep;
 	  currentStep = Math.min(3, Math.max(1, step));
+	  if (previousStep === 1 || currentStep === 1) {
+	    const programme = root.querySelector('.mi-registration__programme');
+	    if (programme) programme.open = currentStep === 1;
+	  }
+	  root.classList.toggle('mi-registration--compact', currentStep > 1);
+	  const stepCount = root.querySelector('[data-mi-step-count]');
+	  if (stepCount) stepCount.textContent = `Passaggio ${currentStep} di 3`;
 	  const payLaterGroup = root.querySelector('[data-mi-pay-later-group]');
 	  if (currentStep === 3 && payLaterGroup) payLaterGroup.after(backButton);
 	  else nextButton.before(backButton);
@@ -397,12 +418,15 @@
 		if (itemStep === currentStep) item.setAttribute('aria-current', 'step');
 		else item.removeAttribute('aria-current');
 		item.classList.toggle('is-complete', itemStep < currentStep);
+        const marker = item.querySelector('span');
+        if (marker) marker.textContent = itemStep < currentStep ? '✓' : String(itemStep);
 	  });
 	  backButton.hidden = currentStep === 1;
 	  nextButton.hidden = currentStep === 3;
 	  updatePaymentChoiceButtons();
-	  nextButton.textContent = currentStep === 2 ? 'Vai alla conferma' : 'Continua';
+	  nextButton.textContent = currentStep === 2 ? 'Rivedi l’iscrizione' : 'Continua con i dati';
 	  updateStickySummary();
+	  saveDraft();
 	  if (focusHeading) steps[currentStep - 1]?.querySelector('h2')?.focus();
 	}
 
@@ -531,7 +555,9 @@
         selected.forEach(({ option, quantity, cost: optionCost }) => {
           line(section, `${option.name}${quantity > 1 ? ` × ${quantity}` : ''}`, formatCurrency(optionCost));
         });
-        line(section, 'Totale partecipante', subtotal > 0 ? formatCurrency(subtotal) : 'Gratuito');
+        if (participantCosts.length > 1 || subtotal !== total) {
+          line(section, 'Totale partecipante', subtotal > 0 ? formatCurrency(subtotal) : 'Gratuito');
+        }
         parent.append(section);
       };
       const renderTotals = (parent, showOrderDetails = false) => {
@@ -599,6 +625,12 @@
         } else if (!samePerson) participantCosts.forEach(({ participant }) => line(summary, 'Partecipante', `${participant.firstName} ${participant.lastName}`));
         renderTotals(summary, true);
       }
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'mi-registration__back mi-registration__edit-summary';
+      edit.textContent = 'Modifica dati e servizi';
+      edit.addEventListener('click', () => showStep(2));
+      summary.append(edit);
     }
 
 	function currentStepIsValid() {
@@ -647,7 +679,9 @@
 	    field.removeAttribute('aria-invalid');
 	  }
 	  if (error) {
-	    error.textContent = invalid ? field.validationMessage : '';
+	    error.textContent = invalid
+	      ? (field.type === 'email' && field.validity.typeMismatch ? 'Controlla l’indirizzo email. Usa un formato come nome@esempio.it.' : field.validationMessage)
+	      : '';
 	    error.hidden = !invalid;
 	  }
 	}
@@ -709,8 +743,8 @@
 	  });
     }
 
-    function renderParticipants() {
-      captureParticipants();
+    function renderParticipants(restore = false) {
+      if (restore !== true) captureParticipants();
       updateCapacityChoice();
       const quantity = totalQuantity();
 	  const participantsHeading = form.querySelector('[data-mi-participants-heading]');
@@ -745,10 +779,27 @@
 		legend.textContent = config.event.travel?.enabled ? `Partecipante ${index + 1}` : quantity > 1 ? `Prenotazione ${index + 1}` : 'Prenotazione';
         const grid = document.createElement('div');
         grid.className = 'mi-registration__grid';
-        grid.append(
+        const names = [
           participantField('Nome', 'given-name', 'firstName', previous.firstName || '', index),
           participantField('Cognome', 'family-name', 'lastName', previous.lastName || '', index)
-        );
+        ];
+        if (quantity === 1 && buyerFirstName && buyerLastName) {
+          const identity = document.createElement('details');
+          identity.className = 'mi-registration__participant-identity';
+          const summary = document.createElement('summary');
+          summary.textContent = 'Iscrivi un’altra persona?';
+          const nameFields = document.createElement('div');
+          nameFields.className = 'mi-registration__grid';
+          nameFields.append(...names);
+          identity.append(summary, nameFields);
+          identity.open = Boolean(
+            (previous.firstName && previous.firstName !== buyerFirstName.value.trim()) ||
+            (previous.lastName && previous.lastName !== buyerLastName.value.trim())
+          );
+          grid.append(identity);
+        } else {
+          grid.append(...names);
+        }
 		const allRequired = config.event.participant_extra_scope === 'ALL';
 		const participantFields = config.event.participant_fields || [];
 		participantFields
@@ -1065,7 +1116,54 @@
 
     root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
       input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', renderParticipants);
+      if (input.tagName !== 'SELECT') return;
+      const controls = input.closest('.mi-registration__quantity');
+      const buttons = [-1, 1].map((delta) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mi-registration__quantity-button';
+        button.textContent = delta < 0 ? '−' : '+';
+        button.setAttribute('aria-label', (delta < 0 ? 'Diminuisci: ' : 'Aumenta: ') + input.getAttribute('aria-label'));
+        button.addEventListener('click', () => {
+          const index = input.selectedIndex + delta;
+          if (index < 0 || index >= input.options.length) return;
+          input.selectedIndex = index;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        return button;
+      });
+      const update = () => {
+        buttons[0].disabled = input.selectedIndex <= 0;
+        buttons[1].disabled = input.selectedIndex >= input.options.length - 1;
+      };
+      controls.prepend(buttons[0]);
+      controls.append(buttons[1]);
+      input.addEventListener('change', update);
+      update();
     });
+
+    if (!config.preview && config.eventEndpoint) {
+      let refreshing = false;
+      const refreshAvailability = async () => {
+        if (refreshing || document.hidden || form.hidden) return;
+        refreshing = true;
+        try {
+          const response = await fetch(config.eventEndpoint, { cache: 'no-store' });
+          if (!response.ok) return;
+          const event = await response.json();
+          if (!event.availability) return;
+          config.event.availability = event.availability;
+          updateCapacityChoice();
+          updateStickySummary();
+          renderEconomicSummary();
+        } catch { /* Il salvataggio verifica comunque i posti disponibili. */ }
+        finally { refreshing = false; }
+      };
+      window.addEventListener('focus', refreshAvailability);
+      root.addEventListener('change', (event) => {
+        if (event.target.matches('[data-mi-ticket]')) void refreshAvailability();
+      });
+    }
     root.querySelectorAll('[data-mi-order-option]').forEach((input) => {
       input.addEventListener('input', () => { renderEconomicSummary(); updateStickySummary(); });
     });
@@ -1154,6 +1252,8 @@
         return;
       }
 
+      draftStarted = true;
+      saveDraft();
       const paymentChoice = event.submitter?.dataset.miPayChoice === 'PAY_NOW' ? 'PAY_NOW' : 'PAY_LATER';
       let paymentWindow = null;
 	  if (paymentChoice === 'PAY_NOW' && config.payNowCardUrl) {
@@ -1252,6 +1352,8 @@
 		  paymentWindow.close();
 		}
 		paymentWindow = null;
+        draftFinished = true;
+        clearDraft();
         form.hidden = true;
         root.querySelector('[data-mi-waitlist-closing]')?.remove();
         successBox.hidden = false;
@@ -1269,7 +1371,12 @@
 			? `${result.replayed && recordedPaymentChoice !== paymentChoice ? `La richiesta era già registrata: abbiamo mantenuto la scelta “${recordedPaymentChoice === 'PAY_NOW' ? 'Iscriviti e paga' : 'Iscriviti e paga dopo'}”. ` : ''}${pendingPaymentConfirmation(confirmationName, result.economic_summary, recordedPaymentChoice)}`
 			: '';
         if (result.status === 'WAITLISTED' || result.status === 'PENDING_PAYMENT' || result.status === 'TRAVEL_PENDING') {
-          successBox.textContent = successText;
+          const heading = document.createElement('h2');
+          heading.className = 'mi-registration__success-heading';
+          heading.textContent = result.status === 'PENDING_PAYMENT' ? 'Iscrizione ricevuta' : 'Richiesta ricevuta';
+          const message = document.createElement('p');
+          message.textContent = successText;
+          successBox.replaceChildren(heading, message);
         } else {
           const successHeading = document.createElement('h2');
           successHeading.className = 'mi-registration__success-heading';
@@ -1286,6 +1393,10 @@
           }
           successBox.replaceChildren(successHeading, successMessage);
         }
+        const registrationDetails = document.createElement('p');
+        const quantity = totalQuantity();
+        registrationDetails.textContent = [config.event.title, quantity === 1 ? '1 partecipante' : quantity + ' partecipanti', result.order_code ? 'Riferimento: ' + result.order_code : ''].filter(Boolean).join(' · ');
+        successBox.append(registrationDetails);
 		if (shouldOpenCardPayment) {
 		  const paymentNotice = document.createElement('p');
 		  paymentNotice.className = 'mi-registration__pay-now-notice';
@@ -1338,26 +1449,13 @@
         finish.className = 'mi-registration__finish';
         finish.href = completionUrl;
         finish.textContent = 'Termina';
-        let seconds = 15;
-		const keepPaymentInstructionsVisible = result.status === 'PENDING_PAYMENT';
-		const keepResultVisible = keepPaymentInstructionsVisible || identifierDisplayed;
-		countdown.textContent = keepPaymentInstructionsVisible
-		  ? (identifierDisplayed ? 'Riceverai per email il riepilogo delle scadenze e le modalità di pagamento. Il codice resta disponibile in questa pagina.' : 'Riceverà per email il riepilogo delle scadenze e le modalità di pagamento.')
-		  : (identifierDisplayed ? 'Il codice resta disponibile in questa pagina. Usa «Termina» quando hai finito.' : 'La pagina successiva si aprirà automaticamente tra ' + seconds + ' secondi.');
-        completion.append(countdown, finish);
+        const paymentPending = result.status === 'PENDING_PAYMENT';
+        countdown.textContent = paymentPending
+          ? 'Riceverai per email il riepilogo delle scadenze e le modalità di pagamento.'
+          : (identifierDisplayed ? 'Il codice resta disponibile in questa pagina. Usa «Termina» quando hai finito.' : '');
+        if (countdown.textContent) completion.append(countdown);
+        completion.append(finish);
         successBox.append(completion);
-		const completionTimer = keepResultVisible ? null : window.setInterval(() => {
-          seconds -= 1;
-		  countdown.textContent = `La pagina successiva si aprirà automaticamente tra ${seconds} ${seconds === 1 ? 'secondo' : 'secondi'}.`;
-          if (seconds <= 0) {
-            window.clearInterval(completionTimer);
-            window.location.assign(completionUrl);
-          }
-		}, 1000);
-		if (completionTimer) {
-		  finish.addEventListener('click', () => window.clearInterval(completionTimer));
-		  window.addEventListener('pagehide', () => window.clearInterval(completionTimer), { once: true });
-		}
       } catch (error) {
 		if (typeof paymentWindow !== 'undefined' && paymentWindow && !paymentWindow.closed) paymentWindow.close();
         showError(error.message || 'Invio non riuscito. Riprova.');
@@ -1368,7 +1466,98 @@
       }
     });
 
-    renderParticipants();
-	showStep(1, false);
+    function clearDraft() {
+      try { sessionStorage.removeItem(draftKey); } catch { /* Il browser può bloccare la memoria della scheda. */ }
+    }
+
+    function saveDraft() {
+      if (!draftStarted || draftFinished || form.hidden) return;
+      captureParticipants();
+      const contact = Object.fromEntries(contactFields.map(({ key, source }) => [key, source?.value || '']));
+      try {
+        sessionStorage.setItem(draftKey, JSON.stringify({
+          savedAt: Date.now(),
+          step: currentStep,
+          requestKey,
+          contact,
+          tickets: ticketSelection(),
+          orderOptions: orderOptionSelection(),
+          participants: participantValues,
+          travel: bookingTravel,
+          manualContact: [...contactCopies].map(([key, fields]) => [key, [...fields]]),
+        }));
+      } catch { /* L’iscrizione resta utilizzabile anche senza memoria della scheda. */ }
+    }
+
+    function restoreDraft() {
+      let draft;
+      try { draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null'); } catch { return null; }
+      if (!draft) return null;
+      if (!Number.isFinite(draft.savedAt) || draft.savedAt > Date.now() ||
+          Date.now() - draft.savedAt > draftLifetime || !Array.isArray(draft.participants)) {
+        clearDraft();
+        return null;
+      }
+      for (const { key, source } of contactFields) {
+        if (source && typeof draft.contact?.[key] === 'string') source.value = draft.contact[key];
+      }
+      root.querySelectorAll('select[data-mi-ticket]').forEach((input) => {
+        const value = String(draft.tickets?.[input.dataset.miTicket] ?? '');
+        if ([...input.options].some(option => option.value === value)) input.value = value;
+      });
+      root.querySelectorAll('[data-mi-order-option]').forEach(input => {
+        const amount = Number(draft.orderOptions?.[input.dataset.miOrderOption] || 0);
+        if (Number.isInteger(amount) && amount >= 0 && amount <= Number(input.max)) input.value = String(amount);
+      });
+      participantValues = draft.participants;
+      if (draft.travel && typeof draft.travel === 'object') bookingTravel = draft.travel;
+      if (typeof draft.requestKey === 'string' && /^[a-z0-9-]{16,64}$/i.test(draft.requestKey)) requestKey = draft.requestKey;
+      for (const entry of Array.isArray(draft.manualContact) ? draft.manualContact : []) {
+        if (Array.isArray(entry) && Array.isArray(entry[1])) contactCopies.set(entry[0], new Map(entry[1]));
+      }
+      return draft;
+    }
+
+    const restoredDraft = restoreDraft();
+    renderParticipants(Boolean(restoredDraft));
+    if (restoredDraft) {
+      root.querySelectorAll('select[data-mi-ticket]').forEach(input => {
+        const buttons = input.closest('.mi-registration__quantity').querySelectorAll('button');
+        if (buttons.length === 2) {
+          buttons[0].disabled = input.selectedIndex <= 0;
+          buttons[1].disabled = input.selectedIndex >= input.options.length - 1;
+        }
+      });
+      updateCapacityChoice();
+    }
+    const restoredStep = restoredDraft && totalQuantity() > 0 && (selectionCapacity()?.fits ?? true)
+      ? Math.min(3, Math.max(1, Number(restoredDraft.step) || 1)) : 1;
+    showStep(restoredStep, false);
+    draftStarted = Boolean(restoredDraft);
+    if (restoredDraft) {
+      const notice = document.createElement('p');
+      notice.className = 'mi-registration__draft-notice';
+      notice.textContent = 'Abbiamo recuperato i dati inseriti. Controllali prima di inviare l’iscrizione. ';
+      const discard = document.createElement('button');
+      discard.type = 'button';
+      discard.className = 'mi-registration__back';
+      discard.textContent = 'Ricomincia';
+      discard.addEventListener('click', () => {
+        if (!window.confirm('Vuoi cancellare i dati recuperati e ricominciare?')) return;
+        draftFinished = true;
+        clearDraft();
+        window.location.reload();
+      });
+      notice.append(discard);
+      form.prepend(notice);
+    }
+    for (const type of ['input', 'change']) {
+      form.addEventListener(type, (event) => {
+        if (!event.target.matches('input, select, textarea')) return;
+        draftStarted = true;
+        saveDraft();
+      });
+    }
+    window.addEventListener('pagehide', saveDraft);
   });
 }());
