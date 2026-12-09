@@ -219,7 +219,64 @@ document.addEventListener('DOMContentLoaded', () => {
       type.addEventListener('change', updateOptions);
       updateOptions();
     });
+    const questions = [...form.querySelectorAll('.mi-custom-question')];
+    const addQuestion = form.querySelector('[data-mi-add-question]');
+    if (addQuestion) {
+      let visible = Math.max(1, ...questions.map((row, i) => row.querySelector('[name="custom_question_label[]"]').value.trim() ? i + 1 : 0));
+      const showQuestions = () => {
+        questions.forEach((row, i) => { row.hidden = i >= visible; });
+        addQuestion.hidden = visible >= questions.length;
+      };
+      addQuestion.addEventListener('click', () => {
+        visible++;
+        showQuestions();
+        questions[visible - 1]?.querySelector('[name="custom_question_label[]"]')?.focus();
+      });
+      showQuestions();
+      form.addEventListener('change', () => {
+        const filled = questions.findLastIndex(row => row.querySelector('[name="custom_question_label[]"]').value.trim()) + 1;
+        if (filled > visible) { visible = filled; showQuestions(); }
+      });
+    }
     const steps = [...form.querySelectorAll('.mi-wizard-step')];
+    const paymentStep = steps.findIndex(step => step.dataset.miStep === 'payments');
+    const paymentFields = form.querySelector('[data-mi-payment-fields]');
+    let skipPayments = false;
+    let previewId = 0;
+    let paymentIssues = [];
+    const refreshPayments = async () => {
+      const requestId = ++previewId;
+      if (form.elements.namedItem('pricing_mode')?.value === 'ZERO') {
+        skipPayments = true;
+        paymentIssues = [];
+        if (paymentFields) paymentFields.disabled = true;
+        return true;
+      }
+      if (paymentFields) paymentFields.disabled = false;
+      const data = new FormData(form);
+      data.delete('cover_image');
+      data.set('action', 'mi_wizard_payment_preview');
+      if (paymentFields) paymentFields.disabled = skipPayments;
+      try {
+        const response = await fetch(form.dataset.miPaymentPreview, {method: 'POST', body: data});
+        const result = await response.json();
+        if (requestId !== previewId || !result.success) return false;
+        skipPayments = !result.data.positive;
+        paymentIssues = result.data.issues;
+        if (paymentFields) paymentFields.disabled = skipPayments;
+        return true;
+      } catch {
+        if (requestId === previewId) paymentIssues = ['Verifica dei pagamenti non disponibile. I controlli saranno ripetuti al salvataggio.'];
+        return false;
+      }
+    };
+    const goTo = async (target, direction = 1) => {
+      if (target >= paymentStep) await refreshPayments();
+      index = skipPayments && target === paymentStep ? target + direction : target;
+      validateWizardRelations();
+      show();
+      scrollToWizardStart();
+    };
     const progress = document.createElement('nav');
     progress.className = 'mi-wizard-progress';
     progress.setAttribute('aria-label', 'Passaggi della configurazione evento');
@@ -229,7 +286,7 @@ document.addEventListener('DOMContentLoaded', () => {
       button.type = 'button';
       const title = step.querySelector('h2')?.textContent.trim() || 'Passaggio';
       button.textContent = `${stepIndex + 1}. ${title}`;
-      button.addEventListener('click', () => { index = stepIndex; show(); scrollToWizardStart(); });
+      button.addEventListener('click', () => goTo(stepIndex));
       progress.append(button);
       return button;
     });
@@ -237,10 +294,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const back = form.querySelector('[data-mi-back]');
     const next = form.querySelector('[data-mi-next]');
     const save = form.querySelector('button[type="submit"]');
-	const economicStep = form.querySelector('[data-mi-pricing]')?.closest('.mi-wizard-step');
-	const economicChangeDetected = form.elements.namedItem('economic_change_detected');
+	const economicSteps = [...form.querySelectorAll('[data-mi-step=quotes], [data-mi-step=transport], [data-mi-step=payments]')];
 	const economicChangeConfirmed = form.elements.namedItem('economic_change_confirmed');
-	const economicSnapshot = () => JSON.stringify([...(economicStep?.querySelectorAll('input,select,textarea') || [])].map((field) => ({
+	const economicSnapshot = () => JSON.stringify([...economicSteps.flatMap(step => [...step.querySelectorAll('input,select,textarea')])].map((field) => ({
 		name: field.name,
 		type: field.type,
 		value: field.value,
@@ -251,10 +307,10 @@ document.addEventListener('DOMContentLoaded', () => {
 	let initialEconomicSnapshot = null;
 	// Lo snapshot si acquisisce dopo aver renderizzato i campi dinamici e prima del ripristino.
 	const resetEconomicConfirmation = () => {
-		if (economicChangeDetected) economicChangeDetected.value = '0';
+
 		if (economicChangeConfirmed) economicChangeConfirmed.value = '0';
 	};
-	['input', 'change'].forEach((eventName) => economicStep?.addEventListener(eventName, resetEconomicConfirmation));
+	['input', 'change'].forEach((eventName) => economicSteps.forEach(step => step.addEventListener(eventName, resetEconomicConfirmation)));
 	let validateWizardRelations = () => {};
     if (save) next.parentElement.append(save);
 	const backUrl = form.dataset.miBackUrl || '';
@@ -342,6 +398,7 @@ document.addEventListener('DOMContentLoaded', () => {
         step.classList.toggle('is-active', stepIndex === index);
         const progressButton = progressButtons[stepIndex];
         if (progressButton) {
+          progressButton.hidden = skipPayments && stepIndex === paymentStep;
           progressButton.setAttribute('aria-current', stepIndex === index ? 'step' : 'false');
           progressButton.classList.toggle('is-current', stepIndex === index);
         }
@@ -364,7 +421,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		  const lines = [value('title'), `Inizio: ${value('starts_at')}`, `Chiusura iscrizioni: ${effectiveClosingText()}`, `Posti all’evento: ${value('capacity')}`, `Massimo per prenotazione: ${bookingLimit}`, `Lista d’attesa per partecipare all’evento: ${form.querySelector('[data-mi-waitlist]')?.checked ? 'attiva' : 'non attiva'}`];
 		  const pricingChoice = form.querySelector('[data-mi-pricing]');
 		  const paymentSettings = form.querySelector('[data-mi-payment]');
-		  const paymentApplicable = ['FIXED', 'CALCULATED'].includes(pricingChoice?.value) && paymentSettings && !paymentSettings.hidden;
+		  const paymentApplicable = !skipPayments && ['FIXED', 'CALCULATED'].includes(pricingChoice?.value) && paymentSettings && !paymentSettings.hidden;
 		  const economicMode = form.querySelector('[data-mi-economic]')?.value;
 		  if (paymentApplicable && economicMode === 'FULL_PAYMENT') lines.push(`Pagamento unico entro: ${value('full_payment_deadline_at')}`);
 		  if (paymentApplicable && economicMode === 'DEPOSIT_BALANCE') lines.push(`Caparra entro: ${value('deposit_payment_deadline_at')}`, `Saldo entro: ${value('balance_payment_deadline_at')}`);
@@ -372,7 +429,19 @@ document.addEventListener('DOMContentLoaded', () => {
 		  if (pricingChoice) lines.push(`Quote: ${pricingChoice.selectedOptions[0].textContent.trim()}`);
 		  if (pricingChoice?.value === 'CALCULATED' && form.querySelector('[data-mi-bus-enabled]')?.checked) lines.push('Pullman: si applicano i supplementi delle tratte scelte.');
 		  if (category?.value && !category.disabled) lines.push(`Link del gruppo: ${category.selectedOptions[0].textContent.trim()}`, category.selectedOptions[0].dataset.address || '');
-		  review.replaceChildren(...lines.map((text, lineIndex) => { const node = document.createElement(lineIndex ? 'span' : 'strong'); node.textContent = text; return node; }));
+		  lines.push(...paymentIssues);
+          review.replaceChildren(...lines.map((text, lineIndex) => { const node = document.createElement(lineIndex ? 'span' : 'strong'); node.textContent = text; return node; }));
+          const edits = document.createElement('div');
+          steps.slice(0, -1).forEach((step, stepIndex) => {
+            if (skipPayments && stepIndex === paymentStep) return;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'mi-secondary';
+            button.textContent = 'Modifica ' + step.querySelector('h2').textContent.toLowerCase();
+            button.addEventListener('click', () => goTo(stepIndex));
+            edits.append(button);
+          });
+          review.append(edits);
 		}
 		renderConfirmationPreview();
       }
@@ -388,9 +457,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	  const fields = [...steps[index].querySelectorAll('input, select, textarea')].filter((field) => !field.disabled);
       if (fields.some((field) => !field.reportValidity())) return;
 	  if (coverImage && steps[index].contains(coverImage) && !validateCoverImage()) return;
-      index = Math.min(steps.length - 1, index + 1);
-      show();
-	  scrollToWizardStart();
+      void goTo(Math.min(steps.length - 1, index + 1));
     };
     next.addEventListener('click', advance);
     back.addEventListener('click', () => {
@@ -398,9 +465,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		window.location.assign(backUrl);
 		return;
 	  }
-      index = Math.max(0, index - 1);
-      show();
-	  scrollToWizardStart();
+      void goTo(Math.max(0, index - 1), -1);
     });
 form.addEventListener('submit', (event) => {
       validateWizardRelations();
@@ -412,9 +477,13 @@ form.addEventListener('submit', (event) => {
       const invalid = [...form.elements].find((field) => !field.disabled && field.validity && !field.validity.valid);
       if (!invalid) {
 		if (form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot()) {
-			const confirmed = window.confirm('Hai modificato quote o condizioni di pagamento. Le iscrizioni già salvate mantengono gli importi registrati; le nuove condizioni si applicheranno alle nuove iscrizioni. Vuoi salvare?');
+			const pricing = form.elements.namedItem('pricing_mode');
+            const modeImpact = pricing?.value !== 'CALCULATED' && pricing?.querySelector('option[value="CALCULATED"]')?.defaultSelected
+              ? ' Servizi a scelta, tipi di alloggio e tratte del pullman configurati nel wizard non saranno più proposti.'
+              : '';
+            const confirmed = window.confirm('Hai modificato quote o condizioni di pagamento. Le iscrizioni già salvate mantengono gli importi registrati. Le nuove condizioni si applicheranno alle nuove iscrizioni.' + modeImpact + ' Vuoi salvare?');
 			if (!confirmed) { event.preventDefault(); return; }
-			if (economicChangeDetected) economicChangeDetected.value = '1';
+
 			if (economicChangeConfirmed) economicChangeConfirmed.value = '1';
 		}
 		try { sessionStorage.setItem(wizardRestoreStorageKey, JSON.stringify(captureWizardState())); } catch (_) {}
@@ -661,19 +730,10 @@ form.addEventListener('submit', (event) => {
     const fixedPrice = form.querySelector('[data-mi-fixed-price-input]');
     const participationFee = form.querySelector('[data-mi-participation-fee]');
     const participationPrice = form.querySelector('[data-mi-participation-price]');
-    const pricingLabel = pricing?.closest('label');
     const serviceFees = [...form.querySelectorAll('.mi-service-fee')];
     const serviceIntroduction = serviceFees.length ? [serviceFees[0].previousElementSibling, serviceFees[0].previousElementSibling?.previousElementSibling] : [];
 	const servicePricingNodes = [overnight?.closest('label'), rooms, ...serviceIntroduction, form.querySelector('[data-mi-accessory-enabled]')?.closest('label'), participationFee].filter(Boolean);
-    if (pricingLabel && overnight?.closest('label')) {
-	  pricingLabel.firstChild.textContent = 'Come sono determinate le quote?';
-	  const step = overnight.closest('.mi-wizard-step');
-	  step?.insertBefore(pricingLabel, form.querySelector('[data-mi-bus-services]') || overnight.closest('label'));
-	  const pricingHelp = form.querySelector('#mi-pricing-help');
-	  if (pricingHelp) pricingLabel.after(pricingHelp);
-	  if (fixedFee && pricingHelp) pricingHelp.after(fixedFee);
-	  if (participationFee && fixedFee) fixedFee.after(participationFee);
-	}
+
     const economic = form.querySelector('[data-mi-economic]');
     const payment = form.querySelector('[data-mi-payment]');
 	const fullPaymentDeadline = form.querySelector('[data-mi-full-payment-deadline]');
@@ -689,7 +749,7 @@ form.addEventListener('submit', (event) => {
 	  if (picker) picker.disabled = !visible;
 	};
 	const updatePaymentDeadlines = () => {
-	  const paidEvent = pricing && ['FIXED', 'CALCULATED'].includes(pricing.value);
+	  const paidEvent = !skipPayments && pricing && ['FIXED', 'CALCULATED'].includes(pricing.value);
 	  const mode = paidEvent ? economic?.value : '';
 	  syncDeadlineField(fullPaymentDeadline, mode === 'FULL_PAYMENT');
 	  syncDeadlineField(depositPaymentDeadline, mode === 'DEPOSIT_BALANCE');
@@ -778,10 +838,7 @@ form.addEventListener('submit', (event) => {
 	  if (economicLabel) economicLabel.hidden = !paidEvent;
 	  const collects = paidEvent && ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(economic?.value);
       if (payment) payment.hidden = !collects;
-	  const pricedServiceInputs = Array.from(form.querySelectorAll('input[name="participation_price"],input[name^="accommodation_price["],input[name^="service_price["],input[name="bus_route_price[]"],input[name="extra_service_price[]"]'));
-	  const hasServicePrice = pricedServiceInputs.some((input) => !input.disabled && Number(String(input.value).replace(',', '.')) > 0);
-	  const hasFixedPrice = pricing?.value === 'FIXED' && Number(String(fixedPrice?.value || '').replace(',', '.')) > 0;
-	  const showReopenedHours = collects && (hasFixedPrice || (pricing?.value === 'CALCULATED' && hasServicePrice));
+	  const showReopenedHours = collects && !skipPayments;
 	  if (reopenedPaymentSetting) reopenedPaymentSetting.hidden = !showReopenedHours;
 	  if (reopenedPaymentHours) reopenedPaymentHours.disabled = !showReopenedHours;
       if (deposit) deposit.hidden = economic?.value !== 'DEPOSIT_BALANCE';
@@ -925,6 +982,7 @@ form.addEventListener('submit', (event) => {
       field.setCustomValidity(date > latest ? 'La data dell’evento non può essere oltre dieci anni nel futuro.' : '');
     };
     const firstPaymentDeadline = () => {
+      if (skipPayments) return null;
       if (!['FIXED', 'CALCULATED'].includes(form.querySelector('[data-mi-pricing]')?.value) || form.querySelector('[data-mi-payment]')?.hidden) return null;
       const mode = form.querySelector('[data-mi-economic]')?.value;
       const name = mode === 'DEPOSIT_BALANCE' ? 'deposit_payment_deadline_at' : (mode === 'FULL_PAYMENT' ? 'full_payment_deadline_at' : '');
@@ -985,6 +1043,7 @@ form.addEventListener('submit', (event) => {
 	updatePricing();
     updateDateLimits();
     show();
+    if (index >= paymentStep) void goTo(index);
   }
 
   const portalSwitcher = document.querySelector('.mi-portal-switcher');

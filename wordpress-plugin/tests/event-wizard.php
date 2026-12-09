@@ -1,4 +1,5 @@
 <?php
+function admin_url($path=''){return '/wp-admin/'.$path;}
 define('ABSPATH',__DIR__);
 function absint($v){return abs((int)$v);}function sanitize_key($v){return preg_replace('/[^a-z0-9_-]/','',strtolower($v));}
 function get_post($id){return $id===42?(object)['ID'=>42,'post_type'=>'mi_event','post_status'=>'publish','post_title'=>'Modello','post_content'=>'']:(in_array($id,[12,13,14],true)?(object)['ID'=>$id,'post_type'=>'mi_activity','post_title'=>'Gruppo '.$id]:null);}
@@ -51,10 +52,10 @@ preg_match_all('/<span class="mi-portal-eyebrow">(\d+) di 9<\/span>/', $html, $n
 check_wizard($numbers[1]===['1','2','3','4','5','6','7','8','9'],'Wizard numbering is inconsistent');
 $services_step='';
 if(preg_match_all('/<section class="mi-wizard-step"[^>]*>.*?<\/section>/s',$html,$wizard_steps)){
- foreach($wizard_steps[0] as $step) if(str_contains($step,'<h2>Servizi e quote')&&str_contains($step,'name="bus_route_code[]"')){$services_step=$step;break;}
+ foreach($wizard_steps[0] as $step) if(str_contains($step,'<h2>Spostamenti')&&str_contains($step,'name="bus_route_code[]"')){$services_step=$step;break;}
 }
-check_wizard(strpos($html,'data-mi-transport-step')>strpos($html,'name="capacity"')&&$services_step!=='','Event dates must precede shared rides; organized transfers belong in services and pricing');
-check_wizard(strpos($html,'name="group_link"')>strpos($html,'9 di 9')&&strpos($html,'name="group_link"')<strpos($html,'name="public_slug"'),'Group link must be beside the individual event link');
+check_wizard(strpos($html,'data-mi-transport-step')>strpos($html,'name="capacity"')&&$services_step!=='','Event dates must precede shared rides; organized transfers belong in Transport');
+check_wizard(strpos($html,'name="group_link"')>strpos($html,'8 di 9')&&strpos($html,'name="group_link"')<strpos($html,'name="public_slug"'),'Group link must be beside the individual event link');
 check_wizard(substr_count($html,'name="travel_enabled"')===1&&substr_count($html,'data-mi-bus-routes>')===1,'Transport controls duplicated');
 check_wizard(str_contains($html,'value="Oggetto copiato"'),'Email not copied');
 foreach(['opens_at','closes_at','starts_at','ends_at','full_payment_deadline_at','deposit_payment_deadline_at','balance_payment_deadline_at'] as $date_field){
