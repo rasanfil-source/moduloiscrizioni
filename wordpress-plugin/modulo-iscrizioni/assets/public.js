@@ -327,7 +327,13 @@
 	  if (payNowButton) payNowButton.hidden = !visible || !config.payNowCardUrl;
 	  if (payLaterButton) payLaterButton.hidden = !visible;
 	  if (payLaterGroup) payLaterGroup.hidden = !visible;
-	  if (payLaterNote) payLaterNote.hidden = !visible;
+	  if (payLaterNote) {
+	    payLaterNote.hidden = !visible;
+	    if (visible) {
+	      const reserved = totalQuantity() === 1 ? 'Il posto viene riservato subito' : 'I posti vengono riservati subito';
+	      payLaterNote.textContent = reserved + ' fino alla scadenza del primo versamento. Riceverai per email le istruzioni per pagare.';
+	    }
+	  }
 	  if (submitButton) {
 		submitButton.hidden = currentStep !== 3 || visible;
 		submitButton.textContent = isWaitlistSelection() ? 'Invia richiesta di lista d’attesa' : 'Invia iscrizione';
@@ -680,7 +686,7 @@
 	  }
 	  if (error) {
 	    error.textContent = invalid
-	      ? (field.type === 'email' && field.validity.typeMismatch ? 'Controlla l’indirizzo email. Usa un formato come nome@esempio.it.' : field.validationMessage)
+	      ? (field.type === 'email' && field.validity.typeMismatch ? 'Controlla che l’indirizzo email contenga la @ e un dominio valido.' : field.validationMessage)
 	      : '';
 	    error.hidden = !invalid;
 	  }
@@ -747,9 +753,7 @@
       if (restore !== true) captureParticipants();
       updateCapacityChoice();
       const quantity = totalQuantity();
-	  const participantsHeading = form.querySelector('[data-mi-participants-heading]');
 	  const hasCalculatedServiceChoices = config.event.pricing_mode === 'CALCULATED' && (config.event.options || []).some((option) => option.scope === 'TICKET');
-	  if (participantsHeading) participantsHeading.textContent = config.event.travel?.enabled ? 'Partecipanti' : quantity > 1 ? 'Prenotazioni' : 'Prenotazione';
       renderEconomicSummary();
 	  updateStickySummary();
       participantsRoot.replaceChildren();
@@ -776,7 +780,7 @@
         row.dataset.miTicketType = ticket.code;
         row.dataset.miTicketIndex = String(ticket.position);
         const legend = document.createElement('legend');
-		legend.textContent = config.event.travel?.enabled ? `Partecipante ${index + 1}` : quantity > 1 ? `Prenotazione ${index + 1}` : 'Prenotazione';
+		legend.textContent = `Partecipante ${index + 1}`;
         const grid = document.createElement('div');
         grid.className = 'mi-registration__grid';
         const names = [
@@ -787,7 +791,7 @@
           const identity = document.createElement('details');
           identity.className = 'mi-registration__participant-identity';
           const summary = document.createElement('summary');
-          summary.textContent = 'Iscrivi un’altra persona?';
+          summary.textContent = 'Il partecipante è una persona diversa dal referente?';
           const nameFields = document.createElement('div');
           nameFields.className = 'mi-registration__grid';
           nameFields.append(...names);

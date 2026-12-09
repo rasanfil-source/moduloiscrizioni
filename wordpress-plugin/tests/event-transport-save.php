@@ -50,13 +50,14 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-amount.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-portal.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-group-links.php';
 function transport_check($ok,$message){if(!$ok)throw new RuntimeException($message);}
-function transport_save($mode,$enabled=true,$overrides=[], $tickets=[]){
+function transport_save($mode,$enabled=true,$overrides=[], $tickets=[], $priorMode=null){
  $GLOBALS['transport_writes']=0;
  $GLOBALS['transport_meta']=['_mi_activity_id'=>12,'_mi_custom_participant_fields'=>[],'_mi_options'=>[
   ['code'=>'pullman-old','name'=>'Pullman precedente','category'=>'pullman','scope'=>'TICKET','price_cents'=>9900],
   ['code'=>'external','name'=>'Opzione avanzata','scope'=>'TICKET','price_cents'=>300]
  ]];
  $GLOBALS['transport_meta']['_mi_ticket_types']=$tickets;
+ if($priorMode!==null)$GLOBALS['transport_meta']['_mi_pricing_mode']=$priorMode;
  $start=(new DateTimeImmutable('+4 days',wp_timezone()))->format('d/m/Y H:i');
  $close=(new DateTimeImmutable('+1 day',wp_timezone()))->format('d/m/Y H:i');
  $paymentDeadline=in_array($mode,['FIXED','CALCULATED'],true)?(new DateTimeImmutable('+2 days',wp_timezone()))->format('d/m/Y H:i'):'';
@@ -78,6 +79,8 @@ foreach(['ZERO','FIXED','CALCULATED'] as $mode){
  $saved=transport_save($mode,false);
  transport_check(array_keys($saved)===['external']&&$GLOBALS['transport_meta']['_mi_bus_assignment_enabled']==='0','Pullman disattivato ancora presente: '.$mode);
 }
+$changed=transport_save('FIXED',true,[],[],'CALCULATED');
+transport_check(isset($changed['external'])&&!isset($changed['pullman-old']),'La modifica esplicita da quota calcolata non ha rimosso la tratta del wizard');
 $saved=transport_save('CALCULATED',true,['bus_route_code'=>[''],'bus_route_id'=>[''],'bus_route_price'=>['0']]);
 transport_check(count($saved)===2&&count(array_filter($saved,fn($o)=>($o['name']??'')==='Pullman'))===1,'Tratta gratuita senza descrizione non salvata');
 foreach(['','-1','abc'] as $price){
@@ -97,7 +100,7 @@ transport_save('ZERO',true,['closes_at'=>'','starts_at'=>$midnight->modify('+1 d
 transport_check($GLOBALS['transport_meta']['_mi_registration_closes_at']===$midnight->modify('+1 day -30 minutes')->format('Y-m-d\TH:i'),'Chiusura non segue la nuova data');
 transport_save('ZERO');transport_check($GLOBALS['transport_meta']['_mi_registration_closes_auto']==='0','Scadenza esplicita trattata come automatica');
 $resume=new ReflectionMethod(MI_Portal::class,'draft_initial_step');
-$GLOBALS['transport_meta']=['_mi_capacity'=>30];transport_check($resume->invoke(null,42)===3,'Bozza incompleta non ripresa da Date e posti');
+$GLOBALS['transport_meta']=['_mi_capacity'=>30];transport_check($resume->invoke(null,42)===2,'Bozza incompleta non ripresa da Date e posti');
 $GLOBALS['transport_meta']+=['_mi_event_starts_at'=>'2027-11-02T12:00','_mi_registration_closes_at'=>'2027-11-01T12:00'];
 transport_check($resume->invoke(null,42)===8,'Bozza completa non ripresa dal controllo finale');
 echo "PASS transport save: free/fixed/calculated bus pricing, explicit removal, preserved advanced options, anonymous free route, validation before writes and draft resume.\n";

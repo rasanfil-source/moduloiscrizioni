@@ -694,7 +694,15 @@ final class MI_Portal {
 		return $snapshot;
 	}
 
+	/** Una tratta esistente si rimuove solo se il wizard gestisce il pullman o se cambia una modalità calcolata già salvata. */
+	private static function wizard_manages_bus_options( $event_id, $pricing_mode, $transport_settings_present, $wizard_transport_marker ) {
+		if ( $transport_settings_present ) return true;
+		return $wizard_transport_marker && 'CALCULATED' !== $pricing_mode
+			&& 'CALCULATED' === get_post_meta( $event_id, '_mi_pricing_mode', true );
+	}
+
 	private static function wizard_priced_options( $event_id, $pricing_mode, array $accommodations, array $extra_services, $transport_settings_present, $bus_requested ) {
+		$manage_bus_options = self::wizard_manages_bus_options( $event_id, $pricing_mode, $transport_settings_present, isset( $_POST['transport_settings_present'] ) );
 		$service_labels = array( 'colazione' => 'Colazione', 'assicurazione-disdetta' => 'Assicurazione disdetta', 'assicurazione-sanitaria' => 'Assicurazione sanitaria', 'pranzo' => 'Pranzo', 'rimborso-spese' => 'Rimborso spese' );
 		$service_options = array();
 		foreach ( $service_labels as $service_code => $service_label ) {
@@ -745,7 +753,7 @@ final class MI_Portal {
 		foreach ( $existing_options as $option ) {
 			if ( ! is_array( $option ) ) continue;
 			$code = sanitize_key( $option['code'] ?? '' );
-			if ( 0 === strpos( $code, 'extra-' ) || ( isset( $_POST['transport_settings_present'] ) && ( 'pullman' === $code || 0 === strpos( $code, 'pullman-' ) ) ) ) $managed_option_codes[] = $code;
+			if ( 0 === strpos( $code, 'extra-' ) || ( $manage_bus_options && ( 'pullman' === $code || 0 === strpos( $code, 'pullman-' ) ) ) ) $managed_option_codes[] = $code;
 		}
 		$managed_option_codes = array_values( array_unique( array_map( 'sanitize_key', $managed_option_codes ) ) );
 		$unmanaged_options = array_values( array_filter( $existing_options, static function ( $option ) use ( $managed_option_codes ) { return is_array( $option ) && ! in_array( sanitize_key( $option['code'] ?? '' ), $managed_option_codes, true ); } ) );
@@ -802,6 +810,7 @@ final class MI_Portal {
 			}
 			foreach ( $extra_services as $extra_service ) $add_portal_price( $extra_service );
 		}
+		$manage_bus_options = self::wizard_manages_bus_options( $existing_event_id, $portal_pricing_mode, $transport_settings_present, isset( $request['transport_settings_present'] ) );
 		$existing_options = (array) get_post_meta( $existing_event_id, '_mi_options', true );
 		$managed_option_codes = array_merge(
 			array( 'colazione', 'assicurazione-disdetta', 'assicurazione-sanitaria', 'pranzo', 'rimborso-spese' ),
@@ -812,7 +821,7 @@ final class MI_Portal {
 		foreach ( $existing_options as $option ) {
 			if ( ! is_array( $option ) ) continue;
 			$code = sanitize_key( $option['code'] ?? '' );
-			if ( 0 === strpos( $code, 'extra-' ) || ( $transport_settings_present && ( 'pullman' === $code || 0 === strpos( $code, 'pullman-' ) ) ) ) $managed_option_codes[] = $code;
+			if ( 0 === strpos( $code, 'extra-' ) || ( $manage_bus_options && ( 'pullman' === $code || 0 === strpos( $code, 'pullman-' ) ) ) ) $managed_option_codes[] = $code;
 		}
 		foreach ( $existing_options as $option ) {
 			if ( ! is_array( $option ) || in_array( sanitize_key( $option['code'] ?? '' ), $managed_option_codes, true ) ) continue;

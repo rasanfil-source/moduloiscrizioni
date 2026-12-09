@@ -1,6 +1,6 @@
 # Distribuzioni conservate
 
-9 dicembre 2026. Dopo la distribuzione 3.28.87, la finestra ordinaria di conservazione comprende i rilasci 3.28.83–3.28.87. I rilasci precedenti fuori finestra sono stati rimossi insieme a ZIP, checksum, esportazioni, note e script; i numeri restano assegnati e non vanno riutilizzati. Conservare le 3.28.55 e 3.28.56 come copie di sicurezza richieste dall'utente.
+9 dicembre 2026. Dopo la distribuzione 3.28.88, la finestra ordinaria di conservazione comprende i rilasci 3.28.84–3.28.88. I rilasci precedenti fuori finestra sono stati rimossi insieme a ZIP, checksum, esportazioni, note e script; i numeri restano assegnati e non vanno riutilizzati. Conservare le 3.28.55 e 3.28.56 come copie di sicurezza richieste dall'utente.
 
 Su richiesta dell'utente dell'8 dicembre 2026, la 3.28.55 e la 3.28.56 sono anche copie di sicurezza per tornare alla versione precedente se la valutazione delle modifiche recenti non è soddisfacente. Conservarle oltre la finestra ordinaria, senza sovrascrivere o ricreare gli archivi: mantenere per entrambe le varianti locale e pubblica, i checksum e le relative note/script di rilascio. Rimuoverle solo su richiesta esplicita dell'utente.
 
