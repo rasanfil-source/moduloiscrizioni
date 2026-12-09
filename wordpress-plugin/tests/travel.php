@@ -282,7 +282,7 @@ check_travel((int)$GLOBALS['meta'][162]['_mi_published_revision_id']===$capacity
 MI_Registration_Service::promote_available_places(162,false);
 $previousStatus = $wpdb->get_var($wpdb->prepare('SELECT status FROM wp_mi_registrations WHERE order_code=%s',$nextWaiting['order_code']));
 check_travel($previousStatus==='WAITLIST_OFFERED','An existing compatible waiter was not promoted after capacity publication');
-$incoming = MI_Registration_Service::create(162,$makeHistoryPayload(1,true),bin2hex(random_bytes(16)));
+$incoming = MI_Registration_Service::create(162,$makeHistoryPayload(1,true,'Nuovo'),bin2hex(random_bytes(16)));
 check_travel($incoming['status']==='WAITLISTED','Il nuovo posto spetta al candidato compatibile già in coda');
 $pastDue=gmdate('Y-m-d H:i:s',time()-300);
 $expiredSnapshot=json_decode($historyParent['snapshot_json'],true);
