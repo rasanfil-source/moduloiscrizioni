@@ -23,7 +23,8 @@
 	const payLaterNote = root.querySelector('[data-mi-pay-later-note]');
 	const submissionButtons = [payLaterButton, payNowButton, submitButton].filter(Boolean);
     const activeSubmitButton = () => submissionButtons.find((button) => !button.hidden) || submitButton;
-    const economicSummary = root.querySelector('[data-mi-economic-summary]');
+    const paymentInstructions = root.querySelector('[data-mi-payment-instructions]');
+    const copyAmountTemplate = root.querySelector('[data-mi-copy-amount-template]');
 	const buyerFirstName = form.elements.namedItem('buyerFirstName');
 	const buyerLastName = form.elements.namedItem('buyerLastName');
 	const buyerEmail = form.elements.namedItem('buyerEmail');
@@ -93,13 +94,13 @@
 	function updateContactEmailRequirement() {
 	  if (!buyerEmail) return;
 	  const paymentRequired=['FULL_PAYMENT','DEPOSIT_BALANCE'].includes(config.event.economic_mode);
-	  const required=paymentRequired || Boolean(config.event.marketing_enabled) || isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
+	  const required=Boolean(participantEmail?.required) || paymentRequired || Boolean(config.event.marketing_enabled) || isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
 	    const travel = travelForRow(row);return travel?.mode === 'NEED' || (travel?.mode === 'DRIVER' && Number(travel.seats) > 0);
 	  });
 	  buyerEmail.required=required;
 	  const emailLabel = buyerEmail.closest('label');
 	  if (emailLabel?.firstChild?.nodeType === Node.TEXT_NODE) emailLabel.firstChild.textContent = `Indirizzo email${required ? ' *' : ''}`;
-	  const missingEmailMessage=config.event.marketing_enabled?'Per questo evento è necessario indicare l’email del referente; la scelta di ricevere informazioni future resta facoltativa.':paymentRequired?'Indica un indirizzo email per ricevere la conferma, gli importi e le modalità di pagamento.':'Serve un indirizzo email per ricevere le comunicazioni relative alla lista d’attesa o ai passaggi auto.';
+	  const missingEmailMessage=config.event.marketing_enabled?'Per questo evento è necessario indicare l’email del referente; la scelta di ricevere informazioni future resta facoltativa.':paymentRequired?'Indica un indirizzo email per ricevere la conferma, gli importi e le modalità di pagamento.':'Inserisci l’indirizzo email del primo partecipante.';
 	  buyerEmail.setCustomValidity(required&&!buyerEmail.value.trim()?missingEmailMessage:'');
 	  if (buyerEmail.dataset.miErrorShown === '1') updateFieldError(buyerEmail);
 	}
@@ -141,21 +142,21 @@
       return row === first ? choice : {mode:'OWN'};
     }
 	const contactFields = [
-	  {key:'firstName', selector:'[data-mi-first-name]', source:buyerFirstName},
-	  {key:'lastName', selector:'[data-mi-last-name]', source:buyerLastName},
-	  {key:'email', selector:'[data-mi-participant-field="email"]', source:buyerEmail},
-	  {key:'phone', selector:'[data-mi-participant-field="phone"]', source:buyerPhone}
+	  { key: 'firstName', source: buyerFirstName },
+	  { key: 'lastName', source: buyerLastName },
+	  { key: 'email', source: buyerEmail },
+	  { key: 'phone', source: buyerPhone },
 	];
-	const contactCopies = new Map();
-	const participantKey = row => `${row.dataset.miTicketType}:${row.dataset.miTicketIndex}`;
-	const comparableContact = (key, value) => key === 'phone' ? core.normalizePhone(value) : String(value || '').trim();
-	function contactCopyState(row, key, input) {
-	  const rowKey = participantKey(row);
-	  if (!contactCopies.has(rowKey)) contactCopies.set(rowKey, new Map());
-	  const state = contactCopies.get(rowKey);
-	  if (!state.has(key)) state.set(key, {manual:Boolean(input.value), value:input.value});
-	  return state.get(key);
+	const contactLabels = contactFields.map(({ source }) => source?.closest('label')).filter(Boolean);
+	const participantFields = config.event.participant_fields || [];
+	const participantEmail = participantFields.find(field => field.key === 'email');
+	const emailRequiredForAll = config.event.participant_extra_scope === 'ALL' && Boolean(participantEmail?.required);
+	if (buyerFirstName) buyerFirstName.dataset.miFirstName = '';
+	if (buyerLastName) buyerLastName.dataset.miLastName = '';
+	for (const { key, source } of contactFields.slice(2)) {
+	  if (source && participantFields.some(field => field.key === key)) source.dataset.miParticipantField = key;
 	}
+
 	function updateParticipantLegend(row) {
 	  const legend = row.querySelector('legend');
 	  const name = ['[data-mi-first-name]', '[data-mi-last-name]']
@@ -164,34 +165,11 @@
 	    legend.textContent = legend.dataset.miParticipantHeading + (name ? ' — ' + name : '');
 	  }
 	}
-	function prefillFirstBookingFromContact() {
-	  const firstParticipant = participantsRoot.querySelector('.mi-registration__participant');
-	  if (!firstParticipant) return;
-	  for (const {key, selector, source} of contactFields) {
-	    const input = firstParticipant.querySelector(selector);
-	    if (!input || !source) continue;
-	    const state = contactCopyState(firstParticipant, key, input);
-	    // Conserva anche valori inseriti dall'autocompletamento senza eventi input/change.
-	    if (comparableContact(key, input.value) !== comparableContact(key, state.value)) state.manual = true;
-	    if (state.manual) continue;
-	    input.value = source.value.trim();
-	    state.value = input.value;
-	    if (input.type === 'tel') validatePhoneField(input);
-	    else if (input.dataset.miErrorShown === '1') updateFieldError(input);
-	  }
-	  updateParticipantLegend(firstParticipant);
-	}
 	for (const type of ['input', 'change']) participantsRoot.addEventListener(type, (event) => {
-	  const field = contactFields.find(item => event.target.matches(item.selector));
 	  const row = event.target.closest('.mi-registration__participant');
-	  if (field && row) {
-	    contactCopyState(row, field.key, event.target).manual = true;
-	    if (field.key === 'firstName' || field.key === 'lastName') updateParticipantLegend(row);
-	  }
+	  if (row && event.target.matches('[data-mi-first-name], [data-mi-last-name]')) updateParticipantLegend(row);
 	});
-	participantsRoot.addEventListener('focusin', prefillFirstBookingFromContact);
 	preparePhoneField(buyerPhone);
-	for (const {source} of contactFields) for (const type of ['input', 'change', 'blur']) source?.addEventListener(type, prefillFirstBookingFromContact);
 
 	function validatePhoneField(input, reveal = false, normalize = false) {
 	  if (!input) return true;
@@ -363,64 +341,47 @@
       });
     }
 
-    function renderEconomicSummary() {
-      if (!economicSummary) return;
-      const total = totalCents();
-      economicSummary.hidden = total <= 0;
-      const mode = config.event.economic_mode;
-      const initialRow = economicSummary.querySelector('[data-mi-initial-row]');
-      const copyAmount = initialRow.querySelector('[data-mi-payment-copy]');
-      const amountDue = mode === 'DEPOSIT_BALANCE'
-        ? (config.event.deposit_mode === 'FIXED' ? fixedDepositEstimate(total) : Math.round(total * Number(config.event.deposit_percentage || 30) / 100))
-        : total;
-      copyAmount.hidden = amountDue <= 0 || !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode);
-      copyAmount.dataset.miPaymentCopy = (amountDue / 100).toFixed(2).replace('.', ',');
-      const balanceRow = economicSummary.querySelector('[data-mi-balance-row]');
-      const paymentMethodsRow = economicSummary.querySelector('[data-mi-payment-methods-row]');
-      const paymentLabels = { BANK_TRANSFER: 'Bonifico', CARD: 'Carta', CASH: 'Contante' };
-      const paymentMethods = (config.event.payment_methods || []).map((method) => paymentLabels[method]).filter(Boolean);
-      initialRow.hidden = !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode);
-      if (balanceRow) balanceRow.hidden = mode !== 'DEPOSIT_BALANCE';
-      paymentMethodsRow.hidden = !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode) || paymentMethods.length === 0;
-      economicSummary.querySelector('[data-mi-payment-methods]').textContent = paymentMethods.join(', ');
-      if (isWaitlistSelection()) {
-        initialRow.hidden = paymentMethodsRow.hidden = true;
-        if (balanceRow) balanceRow.hidden = true;
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = total > 0 ? 'Quota indicativa per la richiesta in lista d’attesa. Nessun pagamento prima della proposta e della sua accettazione.' : 'Richiesta in lista d’attesa: la partecipazione non è ancora confermata.';
-      } else if (travelPending()) {
-        initialRow.hidden = paymentMethodsRow.hidden = true;
-        if (balanceRow) balanceRow.hidden = true;
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Quota prevista dell’evento. Nessun pagamento è richiesto finché non sono assegnati tutti i passaggi necessari.';
-      } else if (mode === 'FULL_PAYMENT') {
-        economicSummary.querySelector('[data-mi-initial-label]').textContent = 'Importo da versare:';
-        economicSummary.querySelector('[data-mi-initial]').textContent = formatCurrency(total);
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'L’iscrizione viene registrata prima del pagamento. Puoi pagare subito con carta, se disponibile, oppure seguire le istruzioni nell’email.';
-      } else if (mode === 'DEPOSIT_BALANCE') {
-		const fixedDeposit = config.event.deposit_mode === 'FIXED';
-		const initial = fixedDeposit ? fixedDepositEstimate(total) : Math.round(total * Number(config.event.deposit_percentage || 30) / 100);
-		economicSummary.querySelector('[data-mi-initial-label]').textContent = fixedDeposit ? 'Caparra fissa:' : `Caparra (${config.event.deposit_percentage}%):`;
-        economicSummary.querySelector('[data-mi-initial]').textContent = formatCurrency(initial);
-        economicSummary.querySelector('[data-mi-balance]').textContent = formatCurrency(total - initial);
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Il primo versamento è la caparra. Nell’email troverai le istruzioni e le scadenze per la caparra e il saldo.';
-      } else {
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Importo informativo: nessun versamento viene richiesto dal modulo.';
+    function renderPaymentInstructions() {
+      updatePaymentChoiceButtons();
+      if (!paymentInstructions) return;
+      let text = '';
+      if (totalCents() > 0 && !isWaitlistSelection() && !travelPending()) {
+        const mode = config.event.economic_mode;
+        if (['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode)) {
+          const methods = config.event.payment_methods || [];
+          const later = [];
+          if (methods.includes('BANK_TRANSFER')) later.push('con bonifico');
+          if (methods.includes('CASH')) later.push('in contanti');
+          const immediateCard = methods.includes('CARD') && Boolean(config.payNowCardUrl);
+          const deposit = mode === 'DEPOSIT_BALANCE';
+          if (immediateCard) {
+            const now = deposit ? 'Puoi versare subito la caparra con carta' : 'Puoi pagare subito con carta';
+            const payLater = deposit ? 'versarla dopo' : 'pagare dopo';
+            text = now + ' oppure ' + payLater + ' ' + (later.length ? later.join(' o ') : 'con carta') + '.';
+          } else if (later.length) {
+            text = (deposit ? 'Puoi versare la caparra ' : 'Puoi pagare ') + later.join(' o ') + '.';
+          }
+          if (text) text += ' Se paghi dopo, riceverai le istruzioni per email.';
+        } else if (mode === 'PRICE_ONLY') {
+          text = 'L’importo è informativo. Il modulo non richiede un pagamento.';
+        }
       }
-	  updatePaymentChoiceButtons();
+      paymentInstructions.textContent = text;
+      paymentInstructions.hidden = !text;
     }
 
 	function updateStickySummary() {
 	  const quantity = totalQuantity();
 	  if (!stickySummary) return;
-	  const quantityLabel = quantity === 1 ? '1 partecipante selezionato' : `${quantity} partecipanti selezionati`;
+	  const quantityLabel = quantity === 1 ? '1 persona' : `${quantity} persone`;
 	  const total = totalCents();
-	  stickySummary.textContent = quantity ? `${quantityLabel}${currentStep >= 2 && total > 0 ? ` · ${formatCurrency(total)}` : ''}` : 'Nessun partecipante selezionato';
+	  stickySummary.textContent = quantity ? `${quantityLabel}${currentStep >= 2 && total > 0 ? ` · ${formatCurrency(total)}` : ''}` : 'Nessuna persona selezionata';
 	  root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
 		input.closest('.mi-registration__ticket')?.classList.toggle('is-selected', Number(input.value) > 0);
 	  });
 	}
 
 	function showStep(step, focusHeading = true) {
-	  prefillFirstBookingFromContact();
 	  const previousStep = currentStep;
 	  currentStep = Math.min(3, Math.max(1, step));
 	  if (previousStep === 1 || currentStep === 1) {
@@ -445,8 +406,8 @@
 	  });
 	  backButton.hidden = currentStep === 1;
 	  nextButton.hidden = currentStep === 3;
-	  updatePaymentChoiceButtons();
-	  nextButton.textContent = currentStep === 2 ? 'Rivedi l’iscrizione' : 'Continua con i dati';
+	  renderPaymentInstructions();
+	  nextButton.textContent = currentStep === 2 ? 'Rivedi l’iscrizione' : 'Continua';
 	  updateStickySummary();
 	  saveDraft();
 	  if (focusHeading) steps[currentStep - 1]?.querySelector('h2')?.focus();
@@ -459,7 +420,7 @@
         summary = document.createElement('div');
         summary.dataset.miConfirmationSummary = '';
         summary.className = 'mi-registration__confirmation-summary';
-        steps[2].querySelector('h2').after(summary);
+        (steps[2].querySelector('[data-mi-review-intro]') || steps[2].querySelector('h2')).after(summary);
       }
       summary.replaceChildren();
       if (isWaitlistSelection()) {
@@ -478,6 +439,7 @@
         detail.textContent = value;
         row.append(label, detail);
         parent.append(row);
+        return row;
       };
       const buyerName = [buyerFirstName.value, buyerLastName.value].filter(Boolean).join(' ');
       const total = totalCents();
@@ -538,9 +500,9 @@
       const singleQuotaOnly = participantCosts.length > 0
         && participantCosts.every(({ base, selected }) => base === participantCosts[0].base && selected.length === 0)
         && selectedOrderOptions.length === 0;
-      const deposit = !travelPending() && total > 0 && config.event.economic_mode === 'DEPOSIT_BALANCE'
-		? (config.event.deposit_mode === 'FIXED' ? Math.min(total, core.fixedDepositCents(participantCosts.map(({ subtotal }) => subtotal), selectedOrderOptions.reduce((sum, item) => sum + item.cost, 0), Number(config.event.deposit_fixed_cents) || 0)) : Math.round(total * Number(config.event.deposit_percentage || 30) / 100))
-        : 0;
+      const amountDue = paymentAmountCents();
+      const deposit = !isWaitlistSelection() && !travelPending() && config.event.economic_mode === 'DEPOSIT_BALANCE'
+        ? amountDue : 0;
       const optionCategory = (option) => {
         const code = String(option.code || ''), name = String(option.name || ''), category = String(option.category || '');
         if (code.startsWith('alloggio-') || category === 'alloggio') return 'alloggio';
@@ -582,13 +544,30 @@
         }
         parent.append(section);
       };
-      const renderTotals = (parent, showOrderDetails = false) => {
+      const canCopyAmount = amountDue > 0 && !isWaitlistSelection() && !travelPending()
+        && ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(config.event.economic_mode);
+      const addCopyAmount = (row) => {
+        if (!canCopyAmount || !copyAmountTemplate) return;
+        const amount = row.lastElementChild;
+        const tools = document.createElement('span');
+        tools.className = 'mi-registration__amount-tools';
+        row.dataset.miPaymentCopyGroup = '';
+        amount.dataset.miPaymentCopyValue = '';
+        const controls = copyAmountTemplate.content.cloneNode(true);
+        controls.querySelector('[data-mi-payment-copy]').dataset.miPaymentCopy = (amountDue / 100).toFixed(2).replace('.', ',');
+        tools.append(amount, controls);
+        row.append(tools);
+      };
+      const renderTotals = (parent, showOrderDetails = false, primary = false) => {
         if (showOrderDetails) selectedOrderOptions.forEach(({ option, quantity, cost }) => line(parent, `${option.name}${quantity > 1 ? ` × ${quantity}` : ''}`, formatCurrency(cost)));
         else if (selectedOrderOptions.length) line(parent, 'Voci comuni', formatCurrency(selectedOrderOptions.reduce((sum, item) => sum + item.cost, 0)));
-        line(parent, 'Totale iscrizione', total > 0 ? formatCurrency(total) : 'Gratuito', true);
+        const totalRow = line(parent, 'Totale iscrizione', total > 0 ? formatCurrency(total) : 'Gratuito', true);
         if (deposit > 0) {
-          line(parent, 'Caparra', formatCurrency(deposit), true);
-          line(parent, 'Saldo', formatCurrency(total - deposit), true);
+          const depositRow = line(parent, 'Caparra da versare', formatCurrency(deposit), true);
+          line(parent, 'Saldo successivo', formatCurrency(total - deposit), true);
+          if (primary) addCopyAmount(depositRow);
+        } else if (primary && config.event.economic_mode === 'FULL_PAYMENT') {
+          addCopyAmount(totalRow);
         }
       };
       if (participantCosts.length > 1 && total > 0) {
@@ -624,7 +603,7 @@
         });
         const totals = document.createElement('div');
         totals.className = 'mi-registration__booking-totals';
-        renderTotals(totals);
+        renderTotals(totals, false, true);
         overview.append(title, bookingName, list, totals);
         summary.append(overview);
         if (!singleQuotaOnly) {
@@ -645,18 +624,11 @@
         if (!singleQuotaOnly) {
           participantCosts.forEach((cost) => renderParticipantDetail(summary, cost));
         } else if (!samePerson) participantCosts.forEach(({ participant }) => line(summary, 'Partecipante', `${participant.firstName} ${participant.lastName}`));
-        renderTotals(summary, true);
+        renderTotals(summary, true, true);
       }
-      const edit = document.createElement('button');
-      edit.type = 'button';
-      edit.className = 'mi-registration__back mi-registration__edit-summary';
-      edit.textContent = 'Modifica dati e servizi';
-      edit.addEventListener('click', () => showStep(2));
-      summary.append(edit);
     }
 
 	function currentStepIsValid() {
-	  prefillFirstBookingFromContact();
 	  updateCapacityChoice();
 	  errorBox.hidden = true;
 	  const capacity = selectionCapacity();
@@ -734,7 +706,6 @@
 	  if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !singleLineField(field)) return;
 	  event.preventDefault();
 	  if (event.repeat) return;
-	  prefillFirstBookingFromContact();
 	  if (field.type === 'tel') validatePhoneField(field, true, true);
 	  if (field.willValidate && !field.validity.valid) { revealInvalidField(field); return; }
 	  const section = field.closest('[data-mi-step]');
@@ -747,7 +718,6 @@
 	});
 
     function captureParticipants() {
-      prefillFirstBookingFromContact();
       bookingTravel = globalThis.MITravel?.capture(participantsRoot) || bookingTravel;
 	  const previousValues = participantValues;
       participantValues = Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).map((row) => {
@@ -770,11 +740,10 @@
       updateCapacityChoice();
       const quantity = totalQuantity();
 	  const hasCalculatedServiceChoices = config.event.pricing_mode === 'CALCULATED' && (config.event.options || []).some((option) => option.scope === 'TICKET');
-      renderEconomicSummary();
+      renderPaymentInstructions();
 	  updateStickySummary();
       participantsRoot.replaceChildren();
       if (!quantity) {
-        contactCopies.clear();
         const hint = document.createElement('p');
         hint.className = 'mi-registration__hint';
         hint.textContent = 'Seleziona almeno una iscrizione.';
@@ -786,8 +755,6 @@
         const selected = ticketSelection()[ticket.code] || 0;
         for (let position = 1; position <= selected; position += 1) tickets.push({ ...ticket, position });
       });
-      const activeKeys = new Set(tickets.map(ticket => `${ticket.code}:${ticket.position}`));
-      for (const key of contactCopies.keys()) if (!activeKeys.has(key)) contactCopies.delete(key);
       tickets.forEach((ticket, index) => {
         const key = `${ticket.code}:${ticket.position}`;
         const previous = participantValues.find((value) => value.key === key) || {};
@@ -800,32 +767,24 @@
         legend.dataset.miParticipantHeading = legend.textContent;
         const grid = document.createElement('div');
         grid.className = 'mi-registration__grid';
-        const names = [
-          participantField('Nome', 'given-name', 'firstName', previous.firstName || '', index),
-          participantField('Cognome', 'family-name', 'lastName', previous.lastName || '', index)
-        ];
-        if (index === 0 && buyerFirstName && buyerLastName) {
-          const identity = document.createElement('details');
-          identity.className = 'mi-registration__participant-identity';
-          const summary = document.createElement('summary');
-          summary.textContent = 'Il partecipante è una persona diversa dal referente?';
-          const nameFields = document.createElement('div');
-          nameFields.className = 'mi-registration__grid';
-          nameFields.append(...names);
-          identity.append(summary, nameFields);
-          identity.open = Boolean(
-            (previous.firstName && previous.firstName !== buyerFirstName.value.trim()) ||
-            (previous.lastName && previous.lastName !== buyerLastName.value.trim())
-          );
-          grid.append(identity);
+        if (index === 0) {
+          if (quantity > 1 && !emailRequiredForAll) {
+            const contactHint = document.createElement('p');
+            contactHint.className = 'mi-registration__field-help mi-registration__participant-contact-hint';
+            contactHint.textContent = 'Riferimento per i contatti';
+            grid.append(contactHint);
+          }
+          grid.append(...contactLabels);
         } else {
-          grid.append(...names);
+          grid.append(
+            participantField('Nome', 'given-name', 'firstName', previous.firstName || '', index),
+            participantField('Cognome', 'family-name', 'lastName', previous.lastName || '', index)
+          );
         }
-		const allRequired = config.event.participant_extra_scope === 'ALL';
-		const participantFields = config.event.participant_fields || [];
-		participantFields
-		  .filter((field) => !String(field.key || '').startsWith('custom_'))
-		  .forEach((field) => grid.append(configuredParticipantField(field, previous.fields?.[field.key] || '', index, allRequired || index === 0)));
+        const allRequired = config.event.participant_extra_scope === 'ALL';
+        participantFields
+          .filter(field => !String(field.key || '').startsWith('custom_') && (index !== 0 || !['email', 'phone'].includes(field.key)))
+          .forEach(field => grid.append(configuredParticipantField(field, previous.fields?.[field.key] || '', index, allRequired || index === 0)));
 		const answerFields = participantFields.filter((field) => String(field.key || '').startsWith('custom_'));
 		const participantOptions = (config.event.options || []).filter((option) => option.scope === 'TICKET');
 		if (hasCalculatedServiceChoices && participantOptions.length) {
@@ -868,9 +827,8 @@
         const party = [...participantsRoot.querySelectorAll('.mi-registration__participant')].map((row,index) => ({key:row.dataset.miTicketType+':'+row.dataset.miTicketIndex,label:([row.querySelector('[data-mi-first-name]').value,row.querySelector('[data-mi-last-name]').value].filter(Boolean).join(' ') || 'Partecipante '+(index+1))}));
         participantsRoot.append(globalThis.MITravel.render({...config,travelEventWaitlist:isWaitlistSelection()}, bookingTravel, 'booking', party));
       }
-	  prefillFirstBookingFromContact();
       prepareFieldNavigation();
-      renderEconomicSummary();
+      renderPaymentInstructions();
       updateStickySummary();
 	  updateContactEmailRequirement();
     }
@@ -1001,7 +959,7 @@
             text.textContent = 'Non desidero alloggio';
             checkbox.addEventListener('change', () => {
               if (checkbox.checked) choices.querySelectorAll('[data-mi-choice-group="alloggio"]').forEach((input) => { input.checked = false; });
-              renderEconomicSummary(); updateStickySummary();
+              renderPaymentInstructions(); updateStickySummary();
             });
             none.append(checkbox, text);
             choices.append(none);
@@ -1013,7 +971,7 @@
           clear.textContent = `Nessuna scelta: ${choiceGroup}`;
           clear.addEventListener('click', () => {
             choices.querySelectorAll('[data-mi-choice-group]').forEach((input) => { if (input.dataset.miChoiceGroup === choiceGroup) input.checked = false; });
-            renderEconomicSummary(); updateStickySummary();
+            renderPaymentInstructions(); updateStickySummary();
           });
           choices.append(clear);
         });
@@ -1051,7 +1009,7 @@
       label.dataset.serviceCategory = option.category || (isAccommodation ? 'alloggio' : (String(option.code).startsWith('pullman') ? 'pullman' : (option.code === 'pranzo' ? 'pranzo' : (option.code === 'colazione' || String(option.code).startsWith('assicurazione-') ? 'supplemento' : 'altro'))));
       input.addEventListener(isAccommodation || isSingleChoice ? 'change' : 'input', () => {
         if(choiceGroup==='alloggio'&&input.checked){const none=input.closest('.mi-registration__service-group')?.querySelector('[data-mi-no-accommodation]');if(none)none.checked=false;}
-        renderEconomicSummary();updateStickySummary();
+        renderPaymentInstructions();updateStickySummary();
       });
       const content = document.createElement('span');
       content.className = 'mi-registration__option-content';
@@ -1179,7 +1137,7 @@
           config.event.availability = event.availability;
           updateCapacityChoice();
           updateStickySummary();
-          renderEconomicSummary();
+          renderPaymentInstructions();
         } catch { /* Il salvataggio verifica comunque i posti disponibili. */ }
         finally { refreshing = false; }
       };
@@ -1189,7 +1147,7 @@
       });
     }
     root.querySelectorAll('[data-mi-order-option]').forEach((input) => {
-      input.addEventListener('input', () => { renderEconomicSummary(); updateStickySummary(); });
+      input.addEventListener('input', () => { renderPaymentInstructions(); updateStickySummary(); });
     });
 
     let accommodationNotice = null;
@@ -1237,7 +1195,7 @@
       accommodationNotice?.remove();
     });
     participantsRoot.addEventListener('change', () => {
-      renderEconomicSummary();
+      renderPaymentInstructions();
       updateContactEmailRequirement();
     });
 	nextButton.addEventListener('click', () => {
@@ -1250,7 +1208,6 @@
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      prefillFirstBookingFromContact();
       errorBox.hidden = true;
 	  if (config.preview) {
 		showError('Questa è un’anteprima riservata: nessuna iscrizione è stata inviata.');
@@ -1508,7 +1465,6 @@
           orderOptions: orderOptionSelection(),
           participants: participantValues,
           travel: bookingTravel,
-          manualContact: [...contactCopies].map(([key, fields]) => [key, [...fields]]),
         }));
       } catch { /* L’iscrizione resta utilizzabile anche senza memoria della scheda. */ }
     }
@@ -1537,11 +1493,14 @@
         if (Number.isInteger(amount) && amount >= 0 && amount <= Number(input.max)) input.value = String(amount);
       });
       participantValues = draft.participants;
+      if (draft.manualContact && participantValues[0]) {
+        const first = participantValues[0];
+        if (buyerFirstName && first.firstName) buyerFirstName.value = first.firstName;
+        if (buyerLastName && first.lastName) buyerLastName.value = first.lastName;
+      }
       if (draft.travel && typeof draft.travel === 'object') bookingTravel = draft.travel;
       if (typeof draft.requestKey === 'string' && /^[a-z0-9-]{16,64}$/i.test(draft.requestKey)) requestKey = draft.requestKey;
-      for (const entry of Array.isArray(draft.manualContact) ? draft.manualContact : []) {
-        if (Array.isArray(entry) && Array.isArray(entry[1])) contactCopies.set(entry[0], new Map(entry[1]));
-      }
+
       return draft;
     }
 

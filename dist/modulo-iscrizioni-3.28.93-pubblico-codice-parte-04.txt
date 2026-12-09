@@ -2601,6 +2601,26 @@ button.secondary:hover:not(:disabled){background:#f8fafc;border-color:#94a3b8}
 :focus-visible{outline:3px solid rgba(51,122,183,.38);outline-offset:3px}
 @media(max-width:900px){.layout{grid-template-columns:1fr}.page{padding:22px 14px 150px}aside{position:static}.balance-header{padding:0}.person-card{padding:18px}}
 
+.financial-summary #totalBox {
+  margin: .35rem 0 0;
+  padding: .8rem 0 .25rem;
+  border: 0;
+  border-top: 1px solid #dfe4e8;
+  border-radius: 0;
+  background: transparent;
+  color: var(--mi-ink,#172433);
+  box-shadow: none;
+  gap: .75rem;
+  align-items: baseline;
+}
+.financial-summary #totalBox #saldoDaVersare {
+  color: var(--mi-ink,#172433);
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.financial-summary .financial-row strong { text-align: end; font-variant-numeric: tabular-nums; }
+
 ===== modulo-iscrizioni/assets/public-balance.js =====
 
 'use strict';
@@ -3546,7 +3566,10 @@ function showAmounts(result,lines) {
   setTextFlash('totOpzioni',formatEuro(result.total/100));setTextFlash('caparraVersata',formatEuro((result.depositPaid||0)/100));
   setTextFlash('caparraDaVersare',formatEuro((result.depositDue||0)/100));setTextFlash('quotaSaldo',formatEuro((result.saldoDue||0)/100));
   setTextFlash('versatoEffettivo',formatEuro(result.paid/100));setTextFlash('saldoDaVersare',formatEuro(result.balance/100));
-  document.getElementById('rowCaparra').style.display=result.deposit?'':'none';document.getElementById('rowCaparraDue').style.display=result.deposit?'':'none';document.getElementById('rowSaldo').style.display=result.deposit?'':'none';
+  const hasBothInstalments = Boolean(result.deposit && result.depositDue > 0 && result.saldoDue > 0);
+  document.getElementById('rowCaparra').style.display = result.deposit && result.depositPaid > 0 ? '' : 'none';
+  document.getElementById('rowCaparraDue').style.display = hasBothInstalments ? '' : 'none';
+  document.getElementById('rowSaldo').style.display = hasBothInstalments ? '' : 'none';
   financialSummary.hidden=false;
   const deadlineRow=document.getElementById('nextDeadlineRow');const deadlineText=document.getElementById('nextDeadlineText');
   let deadlineValue='';let deadlineLabel='';
@@ -3652,7 +3675,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 .mi-registration__ticket.is-selected { border-color: var(--mi-primary); box-shadow: 0 0 0 2px rgba(196,59,47,.12),0 5px 18px rgba(23,36,51,.06); }
 .mi-registration__ticket > span:first-child { display: grid; gap: .25rem; }.mi-registration__ticket strong { font-size: 1.05rem; }.mi-registration__ticket small { color: var(--mi-primary-dark); font-weight: 750; }
 .mi-registration__quantity { display: flex; align-items: center; gap: .7rem; color: var(--mi-muted); font-size: .8rem; font-weight: 700; }.mi-registration__quantity :is(input,select) { width: 5rem !important; margin: 0 !important; text-align: center; }
-.mi-registration__economic-summary { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 12px; background: #f4f7f9; }.mi-registration__economic-summary p { display: flex; justify-content: space-between; gap: 1rem; margin: .3rem 0; }.mi-registration__economic-summary small { color: var(--mi-muted); }
+
 .mi-registration__participant { padding: 1.25rem; border: 1px solid var(--mi-border); border-radius: 14px; }.mi-registration__participant legend { padding: 0 .35rem; font-weight: 800; }
 .mi-registration__grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
 .mi-registration label { color: var(--mi-ink); font-weight: 650; }.mi-registration input,.mi-registration select,.mi-registration textarea { display: block; width: 100%; min-height: 48px; margin-top: .4rem; padding: .7rem .8rem; border: 1px solid #aeb9c3; border-radius: 9px; background: #fff; color: var(--mi-ink); font: inherit; }.mi-registration textarea { resize: vertical; }
@@ -3720,12 +3743,6 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 .mi-registration__answers-grid textarea{min-height:60px;resize:vertical}.mi-registration__participant-service-heading{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:.45rem;margin:.75rem 0 .1rem;text-align:center;font-size:1.12rem;color:var(--mi-ink,#172334)}.mi-registration__participant-service-icon{width:1.15em;height:1.15em;flex:none}.mi-registration__pay-now-notice{margin:1rem 0 .5rem;line-height:1.5}.mi-registration__pay-now-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:0 0 .5rem;padding:.7rem 1.15rem;border-radius:9px;background:var(--mi-primary);color:#fff!important;font-weight:800;text-decoration:none}.mi-registration__pay-now-link:hover{background:var(--mi-primary-dark)}.mi-registration__pay-now-link:focus-visible{outline:3px solid var(--mi-ink);outline-offset:3px}.mi-registration__service-groups{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:start;gap:.85rem}.mi-registration__service-groups .mi-registration__service-group{grid-column:auto;margin:0;padding:.8rem;border:1px solid #ccd7e1;border-radius:12px}.mi-registration__service-groups .mi-registration__service-group>legend{padding:0 .4rem}.mi-registration__service-groups .mi-registration__service-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.6rem}@media(max-width:640px){.mi-registration__service-groups{grid-template-columns:1fr}}
 .mi-registration__next,.mi-registration__submit,.mi-registration__finish,.mi-registration__payment-link,.mi-registration__pay-now-link{color:var(--mi-primary-contrast,#fff)!important}@media(max-width:640px){.mi-registration__action-bar{gap:.35rem;padding:.4rem .55rem}.mi-registration__action-bar>div:first-child{line-height:1.2}.mi-registration__action-bar small{font-size:.72rem}.mi-registration__action-bar strong{font-size:.82rem}.mi-registration__actions button{min-height:40px;padding:.45rem .65rem}}
 
-.mi-registration__economic-summary p {
-  align-items: baseline;
-}
-.mi-registration__economic-summary p > strong {
-  text-align: end;
-}
 .mi-registration__amount-tools {
   display: grid;
   grid-template-columns: max-content auto;
@@ -3781,9 +3798,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
   .mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) {
     flex-basis: 100%;
   }
-  .mi-registration__economic-summary p {
-    gap: .35rem .75rem;
-  }
+
 }
 
 .mi-registration__step-count { margin: .75rem 0 0; text-align: center; color: var(--mi-muted); font-size: .875rem; }
@@ -3816,9 +3831,26 @@ if (desktopShortcut) desktopShortcut.style.display = '';
   .mi-registration__grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-.mi-registration__edit-summary { justify-self: start; margin-top: .65rem; }
-
 .mi-registration__draft-notice { padding: .65rem .85rem; border-radius: 8px; background: #edf5fb; line-height: 1.5; }
+
+.mi-registration__quantity output { min-width: 2ch; text-align: center; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+.mi-registration__service-options .mi-registration__option-choice--with-caption {
+  align-items: start;
+}
+.mi-registration__option-choice--with-caption .mi-registration__option-price {
+  line-height: 1.25;
+}
+.mi-registration__service-options .mi-registration__option-choice--with-caption input:is([type="checkbox"], [type="radio"]) {
+  margin-top: .08em;
+}
+
+.mi-registration__participant > legend { max-width: 100%; color: var(--mi-ink,#172334); overflow-wrap: anywhere; }
+
+.mi-registration__confirmation-summary p > span:last-child,
+.mi-registration__confirmation-summary p > strong:last-child { font-variant-numeric: tabular-nums; }
+
+.mi-registration__participant-contact-hint { grid-column: 1 / -1; margin: 0; }
 
 ===== modulo-iscrizioni/assets/public.js =====
 (function () {
@@ -3846,7 +3878,8 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	const payLaterNote = root.querySelector('[data-mi-pay-later-note]');
 	const submissionButtons = [payLaterButton, payNowButton, submitButton].filter(Boolean);
     const activeSubmitButton = () => submissionButtons.find((button) => !button.hidden) || submitButton;
-    const economicSummary = root.querySelector('[data-mi-economic-summary]');
+    const paymentInstructions = root.querySelector('[data-mi-payment-instructions]');
+    const copyAmountTemplate = root.querySelector('[data-mi-copy-amount-template]');
 	const buyerFirstName = form.elements.namedItem('buyerFirstName');
 	const buyerLastName = form.elements.namedItem('buyerLastName');
 	const buyerEmail = form.elements.namedItem('buyerEmail');
@@ -3907,20 +3940,22 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	  const inputs = [...root.querySelectorAll('[data-mi-ticket]')];
 	  if (capacity.types.length === 1) {
 	    const input = inputs.find(input => input.dataset.miTicket === capacity.types[0].code);
-	    input.value = String(capacity.available);renderParticipants();input.focus();
-	  } else inputs.find(input => Number(input.value) > 0)?.focus();
+	    input.value = String(capacity.available);
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      input.closest('.mi-registration__quantity')?.querySelector('button:not(:disabled)')?.focus();
+	  } else inputs.find(input => Number(input.value) > 0)?.closest('.mi-registration__quantity')?.querySelector('button:not(:disabled)')?.focus();
 	});
 	waitlistChoice.addEventListener('change', () => { if (waitlistChoice.dataset.miErrorShown === '1') updateFieldError(waitlistChoice); });
 	function updateContactEmailRequirement() {
 	  if (!buyerEmail) return;
 	  const paymentRequired=['FULL_PAYMENT','DEPOSIT_BALANCE'].includes(config.event.economic_mode);
-	  const required=paymentRequired || Boolean(config.event.marketing_enabled) || isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
+	  const required=Boolean(participantEmail?.required) || paymentRequired || Boolean(config.event.marketing_enabled) || isWaitlistSelection() && Boolean(config.event.waitlist_enabled) || Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).some(row => {
 	    const travel = travelForRow(row);return travel?.mode === 'NEED' || (travel?.mode === 'DRIVER' && Number(travel.seats) > 0);
 	  });
 	  buyerEmail.required=required;
 	  const emailLabel = buyerEmail.closest('label');
 	  if (emailLabel?.firstChild?.nodeType === Node.TEXT_NODE) emailLabel.firstChild.textContent = `Indirizzo email${required ? ' *' : ''}`;
-	  const missingEmailMessage=config.event.marketing_enabled?'Per questo evento è necessario indicare l’email del referente; la scelta di ricevere informazioni future resta facoltativa.':paymentRequired?'Indica un indirizzo email per ricevere la conferma, gli importi e le modalità di pagamento.':'Serve un indirizzo email per ricevere le comunicazioni relative alla lista d’attesa o ai passaggi auto.';
+	  const missingEmailMessage=config.event.marketing_enabled?'Per questo evento è necessario indicare l’email del referente; la scelta di ricevere informazioni future resta facoltativa.':paymentRequired?'Indica un indirizzo email per ricevere la conferma, gli importi e le modalità di pagamento.':'Inserisci l’indirizzo email del primo partecipante.';
 	  buyerEmail.setCustomValidity(required&&!buyerEmail.value.trim()?missingEmailMessage:'');
 	  if (buyerEmail.dataset.miErrorShown === '1') updateFieldError(buyerEmail);
 	}
@@ -3962,45 +3997,34 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       return row === first ? choice : {mode:'OWN'};
     }
 	const contactFields = [
-	  {key:'firstName', selector:'[data-mi-first-name]', source:buyerFirstName},
-	  {key:'lastName', selector:'[data-mi-last-name]', source:buyerLastName},
-	  {key:'email', selector:'[data-mi-participant-field="email"]', source:buyerEmail},
-	  {key:'phone', selector:'[data-mi-participant-field="phone"]', source:buyerPhone}
+	  { key: 'firstName', source: buyerFirstName },
+	  { key: 'lastName', source: buyerLastName },
+	  { key: 'email', source: buyerEmail },
+	  { key: 'phone', source: buyerPhone },
 	];
-	const contactCopies = new Map();
-	const participantKey = row => `${row.dataset.miTicketType}:${row.dataset.miTicketIndex}`;
-	const comparableContact = (key, value) => key === 'phone' ? core.normalizePhone(value) : String(value || '').trim();
-	function contactCopyState(row, key, input) {
-	  const rowKey = participantKey(row);
-	  if (!contactCopies.has(rowKey)) contactCopies.set(rowKey, new Map());
-	  const state = contactCopies.get(rowKey);
-	  if (!state.has(key)) state.set(key, {manual:Boolean(input.value), value:input.value});
-	  return state.get(key);
+	const contactLabels = contactFields.map(({ source }) => source?.closest('label')).filter(Boolean);
+	const participantFields = config.event.participant_fields || [];
+	const participantEmail = participantFields.find(field => field.key === 'email');
+	const emailRequiredForAll = config.event.participant_extra_scope === 'ALL' && Boolean(participantEmail?.required);
+	if (buyerFirstName) buyerFirstName.dataset.miFirstName = '';
+	if (buyerLastName) buyerLastName.dataset.miLastName = '';
+	for (const { key, source } of contactFields.slice(2)) {
+	  if (source && participantFields.some(field => field.key === key)) source.dataset.miParticipantField = key;
 	}
-	function prefillFirstBookingFromContact() {
-	  const firstParticipant = participantsRoot.querySelector('.mi-registration__participant');
-	  if (!firstParticipant) return;
-	  for (const {key, selector, source} of contactFields) {
-	    const input = firstParticipant.querySelector(selector);
-	    if (!input || !source) continue;
-	    const state = contactCopyState(firstParticipant, key, input);
-	    // Conserva anche valori inseriti dall'autocompletamento senza eventi input/change.
-	    if (comparableContact(key, input.value) !== comparableContact(key, state.value)) state.manual = true;
-	    if (state.manual) continue;
-	    input.value = source.value.trim();
-	    state.value = input.value;
-	    if (input.type === 'tel') validatePhoneField(input);
-	    else if (input.dataset.miErrorShown === '1') updateFieldError(input);
+
+	function updateParticipantLegend(row) {
+	  const legend = row.querySelector('legend');
+	  const name = ['[data-mi-first-name]', '[data-mi-last-name]']
+	    .map(selector => row.querySelector(selector)?.value.trim()).filter(Boolean).join(' ');
+	  if (legend?.dataset.miParticipantHeading) {
+	    legend.textContent = legend.dataset.miParticipantHeading + (name ? ' — ' + name : '');
 	  }
 	}
 	for (const type of ['input', 'change']) participantsRoot.addEventListener(type, (event) => {
-	  const field = contactFields.find(item => event.target.matches(item.selector));
 	  const row = event.target.closest('.mi-registration__participant');
-	  if (field && row) contactCopyState(row, field.key, event.target).manual = true;
+	  if (row && event.target.matches('[data-mi-first-name], [data-mi-last-name]')) updateParticipantLegend(row);
 	});
-	participantsRoot.addEventListener('focusin', prefillFirstBookingFromContact);
 	preparePhoneField(buyerPhone);
-	for (const {source} of contactFields) for (const type of ['input', 'change', 'blur']) source?.addEventListener(type, prefillFirstBookingFromContact);
 
 	function validatePhoneField(input, reveal = false, normalize = false) {
 	  if (!input) return true;
@@ -4091,7 +4115,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 		return `Iscrizione registrata a nome di ${name}. Quota totale: ${formatCurrency(total)}. ${choice} Saldo successivo: ${formatCurrency(balance)}. Le scadenze e le modalità di pagamento sono indicate nell’email di conferma.`;
 	  }
 	  const choice = paymentChoice === 'PAY_NOW' ? `Ha scelto di versare subito ${formatCurrency(due || total)}.` : 'Ha scelto di versare in seguito.';
-	  return `Iscrizione registrata a nome di ${name}. Quota da versare: ${formatCurrency(total)}. ${choice} Le scadenze e le modalità di pagamento sono indicate nell’email di conferma.`;
+	  return `Iscrizione registrata a nome di ${name}. Quota da versare: ${formatCurrency(total)}. ${choice} La scadenza e le modalità di pagamento sono indicate nell’email di conferma.`;
 	}
 
 	function localDateWithYearOffset(yearOffset = 0) {
@@ -4154,7 +4178,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	    payLaterNote.hidden = !visible;
 	    if (visible) {
 	      const reserved = totalQuantity() === 1 ? 'Il posto viene riservato subito' : 'I posti vengono riservati subito';
-	      payLaterNote.textContent = reserved + ' fino alla scadenza del primo versamento. Riceverai per email le istruzioni per pagare.';
+	      payLaterNote.textContent = reserved + '. Nell’email troverai le istruzioni e la scadenza per il versamento.';
 	    }
 	  }
 	  if (submitButton) {
@@ -4172,62 +4196,47 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       });
     }
 
-    function renderEconomicSummary() {
-      if (!economicSummary) return;
-      const total = totalCents();
-      economicSummary.hidden = total <= 0;
-      const mode = config.event.economic_mode;
-      const initialRow = economicSummary.querySelector('[data-mi-initial-row]');
-      const copyAmount = initialRow.querySelector('[data-mi-payment-copy]');
-      const amountDue = mode === 'DEPOSIT_BALANCE'
-        ? (config.event.deposit_mode === 'FIXED' ? fixedDepositEstimate(total) : Math.round(total * Number(config.event.deposit_percentage || 30) / 100))
-        : total;
-      copyAmount.hidden = amountDue <= 0 || !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode);
-      copyAmount.dataset.miPaymentCopy = (amountDue / 100).toFixed(2).replace('.', ',');
-      const balanceRow = economicSummary.querySelector('[data-mi-balance-row]');
-      const paymentMethodsRow = economicSummary.querySelector('[data-mi-payment-methods-row]');
-      const paymentLabels = { BANK_TRANSFER: 'Bonifico', CARD: 'Carta', CASH: 'Contante' };
-      const paymentMethods = (config.event.payment_methods || []).map((method) => paymentLabels[method]).filter(Boolean);
-      initialRow.hidden = !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode);
-      balanceRow.hidden = mode !== 'DEPOSIT_BALANCE';
-      paymentMethodsRow.hidden = !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode) || paymentMethods.length === 0;
-      economicSummary.querySelector('[data-mi-payment-methods]').textContent = paymentMethods.join(', ');
-      if (isWaitlistSelection()) {
-        initialRow.hidden = balanceRow.hidden = paymentMethodsRow.hidden = true;
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = total > 0 ? 'Quota indicativa per la richiesta in lista d’attesa. Nessun pagamento prima della proposta e della sua accettazione.' : 'Richiesta in lista d’attesa: la partecipazione non è ancora confermata.';
-      } else if (travelPending()) {
-        initialRow.hidden = balanceRow.hidden = paymentMethodsRow.hidden = true;
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Quota prevista dell’evento. Nessun pagamento è richiesto finché non sono assegnati tutti i passaggi necessari.';
-      } else if (mode === 'FULL_PAYMENT') {
-        economicSummary.querySelector('[data-mi-initial-label]').textContent = 'Versamento previsto:';
-        economicSummary.querySelector('[data-mi-initial]').textContent = formatCurrency(total);
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'L’iscrizione viene registrata prima del pagamento. Puoi pagare subito con carta, se disponibile, oppure seguire le istruzioni nell’email.';
-      } else if (mode === 'DEPOSIT_BALANCE') {
-		const fixedDeposit = config.event.deposit_mode === 'FIXED';
-		const initial = fixedDeposit ? fixedDepositEstimate(total) : Math.round(total * Number(config.event.deposit_percentage || 30) / 100);
-		economicSummary.querySelector('[data-mi-initial-label]').textContent = fixedDeposit ? 'Caparra fissa:' : `Caparra (${config.event.deposit_percentage}%):`;
-        economicSummary.querySelector('[data-mi-initial]').textContent = formatCurrency(initial);
-        economicSummary.querySelector('[data-mi-balance]').textContent = formatCurrency(total - initial);
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Il primo versamento è la caparra. Nell’email troverai le istruzioni e le scadenze per la caparra e il saldo.';
-      } else {
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Importo informativo: nessun versamento viene richiesto dal modulo.';
+    function renderPaymentInstructions() {
+      updatePaymentChoiceButtons();
+      if (!paymentInstructions) return;
+      let text = '';
+      if (totalCents() > 0 && !isWaitlistSelection() && !travelPending()) {
+        const mode = config.event.economic_mode;
+        if (['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode)) {
+          const methods = config.event.payment_methods || [];
+          const later = [];
+          if (methods.includes('BANK_TRANSFER')) later.push('con bonifico');
+          if (methods.includes('CASH')) later.push('in contanti');
+          const immediateCard = methods.includes('CARD') && Boolean(config.payNowCardUrl);
+          const deposit = mode === 'DEPOSIT_BALANCE';
+          if (immediateCard) {
+            const now = deposit ? 'Puoi versare subito la caparra con carta' : 'Puoi pagare subito con carta';
+            const payLater = deposit ? 'versarla dopo' : 'pagare dopo';
+            text = now + ' oppure ' + payLater + ' ' + (later.length ? later.join(' o ') : 'con carta') + '.';
+          } else if (later.length) {
+            text = (deposit ? 'Puoi versare la caparra ' : 'Puoi pagare ') + later.join(' o ') + '.';
+          }
+          if (text) text += ' Se paghi dopo, riceverai le istruzioni per email.';
+        } else if (mode === 'PRICE_ONLY') {
+          text = 'L’importo è informativo. Il modulo non richiede un pagamento.';
+        }
       }
-	  updatePaymentChoiceButtons();
+      paymentInstructions.textContent = text;
+      paymentInstructions.hidden = !text;
     }
 
 	function updateStickySummary() {
 	  const quantity = totalQuantity();
 	  if (!stickySummary) return;
-	  const quantityLabel = quantity === 1 ? '1 partecipante selezionato' : `${quantity} partecipanti selezionati`;
+	  const quantityLabel = quantity === 1 ? '1 persona' : `${quantity} persone`;
 	  const total = totalCents();
-	  stickySummary.textContent = quantity ? `${quantityLabel}${currentStep >= 2 && total > 0 ? ` · ${formatCurrency(total)}` : ''}` : 'Nessun partecipante selezionato';
+	  stickySummary.textContent = quantity ? `${quantityLabel}${currentStep >= 2 && total > 0 ? ` · ${formatCurrency(total)}` : ''}` : 'Nessuna persona selezionata';
 	  root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
 		input.closest('.mi-registration__ticket')?.classList.toggle('is-selected', Number(input.value) > 0);
 	  });
 	}
 
 	function showStep(step, focusHeading = true) {
-	  prefillFirstBookingFromContact();
 	  const previousStep = currentStep;
 	  currentStep = Math.min(3, Math.max(1, step));
 	  if (previousStep === 1 || currentStep === 1) {
@@ -4252,8 +4261,8 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	  });
 	  backButton.hidden = currentStep === 1;
 	  nextButton.hidden = currentStep === 3;
-	  updatePaymentChoiceButtons();
-	  nextButton.textContent = currentStep === 2 ? 'Rivedi l’iscrizione' : 'Continua con i dati';
+	  renderPaymentInstructions();
+	  nextButton.textContent = currentStep === 2 ? 'Rivedi l’iscrizione' : 'Continua';
 	  updateStickySummary();
 	  saveDraft();
 	  if (focusHeading) steps[currentStep - 1]?.querySelector('h2')?.focus();
@@ -4266,7 +4275,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         summary = document.createElement('div');
         summary.dataset.miConfirmationSummary = '';
         summary.className = 'mi-registration__confirmation-summary';
-        steps[2].querySelector('h2').after(summary);
+        (steps[2].querySelector('[data-mi-review-intro]') || steps[2].querySelector('h2')).after(summary);
       }
       summary.replaceChildren();
       if (isWaitlistSelection()) {
@@ -4285,6 +4294,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         detail.textContent = value;
         row.append(label, detail);
         parent.append(row);
+        return row;
       };
       const buyerName = [buyerFirstName.value, buyerLastName.value].filter(Boolean).join(' ');
       const total = totalCents();
@@ -4345,9 +4355,9 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       const singleQuotaOnly = participantCosts.length > 0
         && participantCosts.every(({ base, selected }) => base === participantCosts[0].base && selected.length === 0)
         && selectedOrderOptions.length === 0;
-      const deposit = !travelPending() && total > 0 && config.event.economic_mode === 'DEPOSIT_BALANCE'
-		? (config.event.deposit_mode === 'FIXED' ? Math.min(total, core.fixedDepositCents(participantCosts.map(({ subtotal }) => subtotal), selectedOrderOptions.reduce((sum, item) => sum + item.cost, 0), Number(config.event.deposit_fixed_cents) || 0)) : Math.round(total * Number(config.event.deposit_percentage || 30) / 100))
-        : 0;
+      const amountDue = paymentAmountCents();
+      const deposit = !isWaitlistSelection() && !travelPending() && config.event.economic_mode === 'DEPOSIT_BALANCE'
+        ? amountDue : 0;
       const optionCategory = (option) => {
         const code = String(option.code || ''), name = String(option.name || ''), category = String(option.category || '');
         if (code.startsWith('alloggio-') || category === 'alloggio') return 'alloggio';
@@ -4389,13 +4399,30 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         }
         parent.append(section);
       };
-      const renderTotals = (parent, showOrderDetails = false) => {
+      const canCopyAmount = amountDue > 0 && !isWaitlistSelection() && !travelPending()
+        && ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(config.event.economic_mode);
+      const addCopyAmount = (row) => {
+        if (!canCopyAmount || !copyAmountTemplate) return;
+        const amount = row.lastElementChild;
+        const tools = document.createElement('span');
+        tools.className = 'mi-registration__amount-tools';
+        row.dataset.miPaymentCopyGroup = '';
+        amount.dataset.miPaymentCopyValue = '';
+        const controls = copyAmountTemplate.content.cloneNode(true);
+        controls.querySelector('[data-mi-payment-copy]').dataset.miPaymentCopy = (amountDue / 100).toFixed(2).replace('.', ',');
+        tools.append(amount, controls);
+        row.append(tools);
+      };
+      const renderTotals = (parent, showOrderDetails = false, primary = false) => {
         if (showOrderDetails) selectedOrderOptions.forEach(({ option, quantity, cost }) => line(parent, `${option.name}${quantity > 1 ? ` × ${quantity}` : ''}`, formatCurrency(cost)));
         else if (selectedOrderOptions.length) line(parent, 'Voci comuni', formatCurrency(selectedOrderOptions.reduce((sum, item) => sum + item.cost, 0)));
-        line(parent, 'Totale', total > 0 ? formatCurrency(total) : 'Gratuito', true);
+        const totalRow = line(parent, 'Totale iscrizione', total > 0 ? formatCurrency(total) : 'Gratuito', true);
         if (deposit > 0) {
-          line(parent, 'Caparra', formatCurrency(deposit), true);
-          line(parent, 'Saldo', formatCurrency(total - deposit), true);
+          const depositRow = line(parent, 'Caparra da versare', formatCurrency(deposit), true);
+          line(parent, 'Saldo successivo', formatCurrency(total - deposit), true);
+          if (primary) addCopyAmount(depositRow);
+        } else if (primary && config.event.economic_mode === 'FULL_PAYMENT') {
+          addCopyAmount(totalRow);
         }
       };
       if (participantCosts.length > 1 && total > 0) {
@@ -4431,7 +4458,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         });
         const totals = document.createElement('div');
         totals.className = 'mi-registration__booking-totals';
-        renderTotals(totals);
+        renderTotals(totals, false, true);
         overview.append(title, bookingName, list, totals);
         summary.append(overview);
         if (!singleQuotaOnly) {
@@ -4452,18 +4479,11 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         if (!singleQuotaOnly) {
           participantCosts.forEach((cost) => renderParticipantDetail(summary, cost));
         } else if (!samePerson) participantCosts.forEach(({ participant }) => line(summary, 'Partecipante', `${participant.firstName} ${participant.lastName}`));
-        renderTotals(summary, true);
+        renderTotals(summary, true, true);
       }
-      const edit = document.createElement('button');
-      edit.type = 'button';
-      edit.className = 'mi-registration__back mi-registration__edit-summary';
-      edit.textContent = 'Modifica dati e servizi';
-      edit.addEventListener('click', () => showStep(2));
-      summary.append(edit);
     }
 
 	function currentStepIsValid() {
-	  prefillFirstBookingFromContact();
 	  updateCapacityChoice();
 	  errorBox.hidden = true;
 	  const capacity = selectionCapacity();
@@ -4541,7 +4561,6 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	  if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !singleLineField(field)) return;
 	  event.preventDefault();
 	  if (event.repeat) return;
-	  prefillFirstBookingFromContact();
 	  if (field.type === 'tel') validatePhoneField(field, true, true);
 	  if (field.willValidate && !field.validity.valid) { revealInvalidField(field); return; }
 	  const section = field.closest('[data-mi-step]');
@@ -4554,7 +4573,6 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	});
 
     function captureParticipants() {
-      prefillFirstBookingFromContact();
       bookingTravel = globalThis.MITravel?.capture(participantsRoot) || bookingTravel;
 	  const previousValues = participantValues;
       participantValues = Array.from(participantsRoot.querySelectorAll('.mi-registration__participant')).map((row) => {
@@ -4577,11 +4595,10 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       updateCapacityChoice();
       const quantity = totalQuantity();
 	  const hasCalculatedServiceChoices = config.event.pricing_mode === 'CALCULATED' && (config.event.options || []).some((option) => option.scope === 'TICKET');
-      renderEconomicSummary();
+      renderPaymentInstructions();
 	  updateStickySummary();
       participantsRoot.replaceChildren();
       if (!quantity) {
-        contactCopies.clear();
         const hint = document.createElement('p');
         hint.className = 'mi-registration__hint';
         hint.textContent = 'Seleziona almeno una iscrizione.';
@@ -4593,8 +4610,6 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         const selected = ticketSelection()[ticket.code] || 0;
         for (let position = 1; position <= selected; position += 1) tickets.push({ ...ticket, position });
       });
-      const activeKeys = new Set(tickets.map(ticket => `${ticket.code}:${ticket.position}`));
-      for (const key of contactCopies.keys()) if (!activeKeys.has(key)) contactCopies.delete(key);
       tickets.forEach((ticket, index) => {
         const key = `${ticket.code}:${ticket.position}`;
         const previous = participantValues.find((value) => value.key === key) || {};
@@ -4604,34 +4619,27 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         row.dataset.miTicketIndex = String(ticket.position);
         const legend = document.createElement('legend');
 		legend.textContent = `Partecipante ${index + 1}`;
+        legend.dataset.miParticipantHeading = legend.textContent;
         const grid = document.createElement('div');
         grid.className = 'mi-registration__grid';
-        const names = [
-          participantField('Nome', 'given-name', 'firstName', previous.firstName || '', index),
-          participantField('Cognome', 'family-name', 'lastName', previous.lastName || '', index)
-        ];
-        if (quantity === 1 && buyerFirstName && buyerLastName) {
-          const identity = document.createElement('details');
-          identity.className = 'mi-registration__participant-identity';
-          const summary = document.createElement('summary');
-          summary.textContent = 'Il partecipante è una persona diversa dal referente?';
-          const nameFields = document.createElement('div');
-          nameFields.className = 'mi-registration__grid';
-          nameFields.append(...names);
-          identity.append(summary, nameFields);
-          identity.open = Boolean(
-            (previous.firstName && previous.firstName !== buyerFirstName.value.trim()) ||
-            (previous.lastName && previous.lastName !== buyerLastName.value.trim())
-          );
-          grid.append(identity);
+        if (index === 0) {
+          if (quantity > 1 && !emailRequiredForAll) {
+            const contactHint = document.createElement('p');
+            contactHint.className = 'mi-registration__field-help mi-registration__participant-contact-hint';
+            contactHint.textContent = 'Riferimento per i contatti';
+            grid.append(contactHint);
+          }
+          grid.append(...contactLabels);
         } else {
-          grid.append(...names);
+          grid.append(
+            participantField('Nome', 'given-name', 'firstName', previous.firstName || '', index),
+            participantField('Cognome', 'family-name', 'lastName', previous.lastName || '', index)
+          );
         }
-		const allRequired = config.event.participant_extra_scope === 'ALL';
-		const participantFields = config.event.participant_fields || [];
-		participantFields
-		  .filter((field) => !String(field.key || '').startsWith('custom_'))
-		  .forEach((field) => grid.append(configuredParticipantField(field, previous.fields?.[field.key] || '', index, allRequired || index === 0)));
+        const allRequired = config.event.participant_extra_scope === 'ALL';
+        participantFields
+          .filter(field => !String(field.key || '').startsWith('custom_') && (index !== 0 || !['email', 'phone'].includes(field.key)))
+          .forEach(field => grid.append(configuredParticipantField(field, previous.fields?.[field.key] || '', index, allRequired || index === 0)));
 		const answerFields = participantFields.filter((field) => String(field.key || '').startsWith('custom_'));
 		const participantOptions = (config.event.options || []).filter((option) => option.scope === 'TICKET');
 		if (hasCalculatedServiceChoices && participantOptions.length) {
@@ -4667,15 +4675,15 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 		}
 
         row.append(legend, grid);
+        updateParticipantLegend(row);
 		participantsRoot.append(row);
       });
       if (config.event.travel?.enabled) {
         const party = [...participantsRoot.querySelectorAll('.mi-registration__participant')].map((row,index) => ({key:row.dataset.miTicketType+':'+row.dataset.miTicketIndex,label:([row.querySelector('[data-mi-first-name]').value,row.querySelector('[data-mi-last-name]').value].filter(Boolean).join(' ') || 'Partecipante '+(index+1))}));
         participantsRoot.append(globalThis.MITravel.render({...config,travelEventWaitlist:isWaitlistSelection()}, bookingTravel, 'booking', party));
       }
-	  prefillFirstBookingFromContact();
       prepareFieldNavigation();
-      renderEconomicSummary();
+      renderPaymentInstructions();
       updateStickySummary();
 	  updateContactEmailRequirement();
     }
@@ -4806,7 +4814,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
             text.textContent = 'Non desidero alloggio';
             checkbox.addEventListener('change', () => {
               if (checkbox.checked) choices.querySelectorAll('[data-mi-choice-group="alloggio"]').forEach((input) => { input.checked = false; });
-              renderEconomicSummary(); updateStickySummary();
+              renderPaymentInstructions(); updateStickySummary();
             });
             none.append(checkbox, text);
             choices.append(none);
@@ -4818,7 +4826,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
           clear.textContent = `Nessuna scelta: ${choiceGroup}`;
           clear.addEventListener('click', () => {
             choices.querySelectorAll('[data-mi-choice-group]').forEach((input) => { if (input.dataset.miChoiceGroup === choiceGroup) input.checked = false; });
-            renderEconomicSummary(); updateStickySummary();
+            renderPaymentInstructions(); updateStickySummary();
           });
           choices.append(clear);
         });
@@ -4856,7 +4864,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       label.dataset.serviceCategory = option.category || (isAccommodation ? 'alloggio' : (String(option.code).startsWith('pullman') ? 'pullman' : (option.code === 'pranzo' ? 'pranzo' : (option.code === 'colazione' || String(option.code).startsWith('assicurazione-') ? 'supplemento' : 'altro'))));
       input.addEventListener(isAccommodation || isSingleChoice ? 'change' : 'input', () => {
         if(choiceGroup==='alloggio'&&input.checked){const none=input.closest('.mi-registration__service-group')?.querySelector('[data-mi-no-accommodation]');if(none)none.checked=false;}
-        renderEconomicSummary();updateStickySummary();
+        renderPaymentInstructions();updateStickySummary();
       });
       const content = document.createElement('span');
       content.className = 'mi-registration__option-content';
@@ -4864,13 +4872,15 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       name.className = 'mi-registration__option-name';
       const originalName = String(option.name || '');
       name.textContent = visualGroup === 'alloggio' ? originalName.replace(/^Alloggio\s*:\s*/i, '') : (visualGroup === 'trasferimento' ? originalName.replace(/^Pullman\s*[-–—:]?\s*/i, '') : originalName);
-      if (visualGroup === 'trasferimento' && /^Pullman\b/i.test(originalName)) {
+      if (!name.textContent) name.textContent = originalName;
+      content.append(name);
+      if (visualGroup === 'trasferimento' && name.textContent !== originalName && /^Pullman\b/i.test(originalName)) {
+        label.classList.add('mi-registration__option-choice--with-caption');
         const descriptor = document.createElement('small');
         descriptor.className = 'mi-registration__option-descriptor';
         descriptor.textContent = 'Pullman';
         content.append(descriptor);
       }
-      content.append(name);
       label.append(input, content);
       if (Number(option.price_cents) > 0) {
         const price = document.createElement('span');
@@ -4941,32 +4951,32 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       return svg;
     }
 
-    root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
-      input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', renderParticipants);
-      if (input.tagName !== 'SELECT') return;
+    function updateQuantityControl(input) {
       const controls = input.closest('.mi-registration__quantity');
-      const buttons = [-1, 1].map((delta) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'mi-registration__quantity-button';
-        button.textContent = delta < 0 ? '−' : '+';
-        button.setAttribute('aria-label', (delta < 0 ? 'Diminuisci: ' : 'Aumenta: ') + input.getAttribute('aria-label'));
+      if (!controls) return;
+      const value = Number(input.value);
+      controls.querySelector('[data-mi-quantity-value]').textContent = String(value);
+      controls.querySelector('[data-mi-quantity-delta="-1"]').disabled = value <= 0;
+      controls.querySelector('[data-mi-quantity-delta="1"]').disabled = value >= Number(input.dataset.miTicketMax);
+    }
+
+    root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
+      const controls = input.closest('.mi-registration__quantity');
+      if (!controls) return;
+      controls.querySelectorAll('[data-mi-quantity-delta]').forEach(button => {
         button.addEventListener('click', () => {
-          const index = input.selectedIndex + delta;
-          if (index < 0 || index >= input.options.length) return;
-          input.selectedIndex = index;
+          const value = Number(input.value) + Number(button.dataset.miQuantityDelta);
+          if (value < 0 || value > Number(input.dataset.miTicketMax)) return;
+          const keepFocus = button === document.activeElement;
+          input.value = String(value);
           input.dispatchEvent(new Event('change', { bubbles: true }));
+          if (keepFocus && button.disabled) controls.querySelector('button:not(:disabled)')?.focus();
         });
-        return button;
       });
-      const update = () => {
-        buttons[0].disabled = input.selectedIndex <= 0;
-        buttons[1].disabled = input.selectedIndex >= input.options.length - 1;
-      };
-      controls.prepend(buttons[0]);
-      controls.append(buttons[1]);
-      input.addEventListener('change', update);
-      update();
+      input.addEventListener('change', () => {
+        updateQuantityControl(input);
+        renderParticipants();
+      });
     });
 
     if (!config.preview && config.eventEndpoint) {
@@ -4982,7 +4992,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
           config.event.availability = event.availability;
           updateCapacityChoice();
           updateStickySummary();
-          renderEconomicSummary();
+          renderPaymentInstructions();
         } catch { /* Il salvataggio verifica comunque i posti disponibili. */ }
         finally { refreshing = false; }
       };
@@ -4992,7 +5002,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       });
     }
     root.querySelectorAll('[data-mi-order-option]').forEach((input) => {
-      input.addEventListener('input', () => { renderEconomicSummary(); updateStickySummary(); });
+      input.addEventListener('input', () => { renderPaymentInstructions(); updateStickySummary(); });
     });
 
     let accommodationNotice = null;
@@ -5040,7 +5050,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       accommodationNotice?.remove();
     });
     participantsRoot.addEventListener('change', () => {
-      renderEconomicSummary();
+      renderPaymentInstructions();
       updateContactEmailRequirement();
     });
 	nextButton.addEventListener('click', () => {
@@ -5053,7 +5063,6 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      prefillFirstBookingFromContact();
       errorBox.hidden = true;
 	  if (config.preview) {
 		showError('Questa è un’anteprima riservata: nessuna iscrizione è stata inviata.');
@@ -5311,7 +5320,6 @@ if (desktopShortcut) desktopShortcut.style.display = '';
           orderOptions: orderOptionSelection(),
           participants: participantValues,
           travel: bookingTravel,
-          manualContact: [...contactCopies].map(([key, fields]) => [key, [...fields]]),
         }));
       } catch { /* L’iscrizione resta utilizzabile anche senza memoria della scheda. */ }
     }
@@ -5328,33 +5336,32 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       for (const { key, source } of contactFields) {
         if (source && typeof draft.contact?.[key] === 'string') source.value = draft.contact[key];
       }
-      root.querySelectorAll('select[data-mi-ticket]').forEach((input) => {
-        const value = String(draft.tickets?.[input.dataset.miTicket] ?? '');
-        if ([...input.options].some(option => option.value === value)) input.value = value;
+      root.querySelectorAll('[data-mi-ticket][data-mi-ticket-max]').forEach((input) => {
+        const value = draft.tickets?.[input.dataset.miTicket];
+        if (Number.isInteger(value) && value >= 0 && value <= Number(input.dataset.miTicketMax)) {
+          input.value = String(value);
+          updateQuantityControl(input);
+        }
       });
       root.querySelectorAll('[data-mi-order-option]').forEach(input => {
         const amount = Number(draft.orderOptions?.[input.dataset.miOrderOption] || 0);
         if (Number.isInteger(amount) && amount >= 0 && amount <= Number(input.max)) input.value = String(amount);
       });
       participantValues = draft.participants;
+      if (draft.manualContact && participantValues[0]) {
+        const first = participantValues[0];
+        if (buyerFirstName && first.firstName) buyerFirstName.value = first.firstName;
+        if (buyerLastName && first.lastName) buyerLastName.value = first.lastName;
+      }
       if (draft.travel && typeof draft.travel === 'object') bookingTravel = draft.travel;
       if (typeof draft.requestKey === 'string' && /^[a-z0-9-]{16,64}$/i.test(draft.requestKey)) requestKey = draft.requestKey;
-      for (const entry of Array.isArray(draft.manualContact) ? draft.manualContact : []) {
-        if (Array.isArray(entry) && Array.isArray(entry[1])) contactCopies.set(entry[0], new Map(entry[1]));
-      }
+
       return draft;
     }
 
     const restoredDraft = restoreDraft();
     renderParticipants(Boolean(restoredDraft));
     if (restoredDraft) {
-      root.querySelectorAll('select[data-mi-ticket]').forEach(input => {
-        const buttons = input.closest('.mi-registration__quantity').querySelectorAll('button');
-        if (buttons.length === 2) {
-          buttons[0].disabled = input.selectedIndex <= 0;
-          buttons[1].disabled = input.selectedIndex >= input.options.length - 1;
-        }
-      });
       updateCapacityChoice();
     }
     const restoredStep = restoredDraft && totalQuantity() > 0 && (selectionCapacity()?.fits ?? true)

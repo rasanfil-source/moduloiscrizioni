@@ -123,8 +123,8 @@ test('la pubblicazione mostra attesa ed esito vicino al comando senza duplicare 
   assert.match(portalJs, /Sto creando il foglio Google e pubblicando l.evento/);
   assert.match(portal, /event_outputs_panel\( \$selected \);\s*self::notice\(\);/);
   assert.doesNotMatch(portal, /self::event_outputs_panel\( \$event_id \);\s*\}\s*echo '<\/div>'/);
-  assert.match(shortcode, /Quante persone vuoi iscrivere\?<\/h2>/);
-  assert.match(shortcode, /<small>Seleziona la quantità<\/small>/);
+  assert.match(shortcode, /Iscrizioni<\/h2>/);
+  assert.match(shortcode, /Seleziona la quantità/);
   assert.doesNotMatch(shortcode, /<select data-mi-ticket/);
   assert.match(shortcode, /data-mi-quantity-delta="-1"[\s\S]*?<output data-mi-quantity-value[\s\S]*?data-mi-quantity-delta="1"/);
   assert.match(shortcode, /Iscrizione per una persona/);
@@ -320,15 +320,15 @@ test('il percorso pubblico è progressivo e dispone di un modello concentrato', 
   assert.match(shortcode, /data-mi-step="3"/);
   assert.match(shortcode, /theme_page_templates/);
   assert.match(script, /showStep/);
-	assert.match(script, /prefillFirstBookingFromContact/);
+	assert.match(script, /if \(index === 0\) \{[\s\S]*?grid\.append\(\.\.\.contactLabels\)/);
 	assert.doesNotMatch(script, /buyerEdited\.firstName/);
 	assert.doesNotMatch(script, /Qualche dato aggiuntivo/);
 	assert.doesNotMatch(script, /data-mi-required-when-open/);
   assert.match(script, /input\.required = true/);
   assert.match(script, /participant_extra_scope === 'ALL'/);
 	assert.doesNotMatch(script, /identityDetailField/);
-	assert.match(script, /data-mi-participant-field="email"/);
-	assert.match(script, /data-mi-participant-field="phone"/);
+	assert.match(script, /\{ key: 'email', source: buyerEmail \}/);
+	assert.match(script, /\{ key: 'phone', source: buyerPhone \}/);
   assert.match(template, /wp_head/);
   assert.doesNotMatch(template, /get_header|get_sidebar/);
 });
@@ -344,7 +344,7 @@ test('nome e cognome sono obbligatori per tutti; i dati aggiuntivi seguono l’a
 test('la barra mobile è compatta e non sovraccarica il riepilogo', async () => {
 	const shortcode = await read('includes/class-mi-shortcode.php');
 	const style = await read('assets/public.css');
-	assert.match(shortcode, /data-mi-economic-summary/);
+	assert.match(shortcode, /data-mi-payment-instructions/);
 	assert.match(style, /align-items: baseline/);
 	assert.match(style, /min-height: 44px/);
 });
@@ -893,8 +893,8 @@ test('la gestione economica distingue i quattro casi senza attivare riscossioni'
 
 test('la caparra fissa del riepilogo usa la ripartizione individuale', async () => {
   const script = await read('assets/public.js');
-  assert.match(script, /fixedDeposit \? fixedDepositEstimate\(total\)/);
-  assert.match(script, /core\.fixedDepositCents\(participantCosts\.map\(\(\{ subtotal \}\)/);
+  assert.match(script, /deposit_mode === 'FIXED'\s*\? fixedDepositEstimate\(total\)/);
+  assert.match(script, /core\.fixedDepositCents\(personTotals, sharedTotal, fixed\)/);
 });
 
 test('la pubblicazione richiede una configurazione economica coerente', async () => {
@@ -912,7 +912,7 @@ test('la gratuità è visibile e compatibile soltanto con la sola iscrizione', a
   const shortcode = await read('includes/class-mi-shortcode.php');
   const admin = await read('includes/class-mi-admin.php');
   const script = await read('assets/admin.js');
-  assert.match(shortcode, /data-mi-step="2"(?:(?!data-mi-step="3")[\s\S])*?Dati e servizi<\/h2><h3>Dati del referente<\/h3>/);
+  assert.match(shortcode, /data-mi-step="2"(?:(?!data-mi-step="3")[\s\S])*?Dati e servizi<\/h2><div class="mi-registration__contact" hidden>/);
   assert.match(admin, /registration_only_price/);
   assert.match(admin, /array\(\s*'NONE',\s*'ZERO'\s*\)/);
 	assert.match(admin, /“Gratuito” richiede “Nessun pagamento previsto”/);
@@ -1018,7 +1018,7 @@ test('consenso futuro e approvazioni tecniche hanno il corretto livello di inter
 	assert.match(service, /\$event\['marketing_enabled'\].{0,240}! is_email\( \$buyer\['email'\] \)/s);
 	assert.match(service, /\$marketing_accepted = ! empty\( \$event\['marketing_enabled'\] \) && true === \( \$payload\['marketing_accepted'\] \?\? false \);/);
 	assert.doesNotMatch(eventType, /name="mi_high_impact_approved"/);
-	assert.match(shortcode, /Necessaria per il referente di questo evento/);
+	assert.match(shortcode, /Necessaria per ricevere le comunicazioni sull’iscrizione/);
 	assert.doesNotMatch(shortcode, /Necessaria per il referente di questo evento; la scelta di ricevere informazioni su eventi simili resta facoltativa/);
 	assert.match(shortcode, /Desidero ricevere informazioni su eventi simili via email \(facoltativo\)/);
 	assert.doesNotMatch(shortcode, /name="marketingAccepted" type="checkbox" required/);
@@ -1276,16 +1276,16 @@ test('il modulo conserva i calcoli economici senza mostrarli nel primo passaggio
   const firstStep = shortcode.match(/<section[^>]*data-mi-step="1"[\s\S]*?(?=<section[^>]*data-mi-step="2")/)?.[0];
   const review = shortcode.match(/<section[^>]*data-mi-step="3"[\s\S]*?<\/section>/)?.[0];
   assert.ok(firstStep);
-  assert.doesNotMatch(firstStep, /data-mi-economic-summary/);
-  assert.match(review, /data-mi-economic-summary hidden/);
+  assert.doesNotMatch(firstStep, /data-mi-payment-instructions/);
+  assert.match(review, /data-mi-payment-instructions hidden/);
   assert.doesNotMatch(shortcode, /Fonti ammesse/);
-  assert.match(script, /renderEconomicSummary/);
+  assert.match(script, /renderPaymentInstructions/);
   assert.match(script, /deposit_percentage/);
   assert.match(script, /deposit_mode === 'FIXED'/);
   assert.match(script, /deposit_fixed_cents/);
   assert.match(script, /Quota da versare/);
-  assert.match(script, /L’iscrizione viene registrata prima del pagamento/);
-  assert.match(script, /Il primo versamento è la caparra/);
+  assert.match(script, /Puoi pagare subito con carta/);
+  assert.match(script, /Caparra da versare/);
   assert.doesNotMatch(script, /stripe|paypal|checkout/i);
 });
 
@@ -1350,11 +1350,11 @@ test('il nome storico della tipologia resta una stringa', async () => {
 
 test('il riepilogo mostra i metodi di pagamento ammessi', async () => {
   const script = await read('assets/public.js');
-  assert.match(script, /BANK_TRANSFER:\s*'Bonifico'/);
-  assert.match(script, /CARD:\s*'Carta'/);
-  assert.match(script, /CASH:\s*'Contante'/);
+  assert.match(script, /methods\.includes\('BANK_TRANSFER'\).*'con bonifico'/);
+  assert.match(script, /methods\.includes\('CARD'\) && Boolean\(config\.payNowCardUrl\)/);
+  assert.match(script, /methods\.includes\('CASH'\).*'in contanti'/);
   assert.match(script, /payment_methods \|\| \[\]/);
-  assert.match(script, /paymentMethods\.join/);
+  assert.match(script, /later\.join/);
 });
 
 test('la replica Workspace include il riepilogo economico storico', async () => {
@@ -1988,8 +1988,8 @@ test('la conferma multipersona anticipa il riepilogo e richiude il dettaglio dei
   assert.match(script, /compactDescription\(cost\)/);
   assert.match(script, /detailsSummary\.textContent = 'Dettaglio dei costi'/);
   assert.match(script, /line\(parent, 'Totale iscrizione'/);
-  assert.match(script, /line\(parent, 'Caparra'/);
-  assert.match(script, /line\(parent, 'Saldo'/);
+  assert.match(script, /line\(parent, 'Caparra da versare'/);
+  assert.match(script, /line\(parent, 'Saldo successivo'/);
   assert.match(css, /\.mi-registration__booking-overview/);
   assert.match(css, /\.mi-registration__booking-overview li\{display:grid;grid-template-columns:minmax\(0,1fr\) auto/);
   assert.match(css, /\.mi-registration__booking-totals/);
@@ -2094,7 +2094,7 @@ test('la scheda partecipante resta sobria, compatta e senza dicitura richiesto',
 test('le domande personalizzate sono distinte dai dati anagrafici nel modulo pubblico', async () => {
   const publicScript = await read('assets/public.js');
   const publicCss = await read('assets/public.css');
-  assert.match(publicScript, /filter\(\(field\) => !String\(field\.key \|\| ''\)\.startsWith\('custom_'\)\)/);
+  assert.match(publicScript, /filter\(field => !String\(field\.key \|\| ''\)\.startsWith\('custom_'\) &&/);
   assert.match(publicScript, /const answerFields = participantFields\.filter/);
   assert.match(publicScript, /answers\.className = 'mi-registration__answers'/);
   assert.match(publicScript, /answersLegend\.textContent = 'Domande per la partecipazione'/);

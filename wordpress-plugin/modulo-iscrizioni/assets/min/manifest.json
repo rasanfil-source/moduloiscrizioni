@@ -106,13 +106,13 @@
   },
   "public.css": {
     "file": "min/public.css",
-    "source": "b74242c4ceb08bda52effa97d0549a1c6ec0acba9a7bc2cc79b184135f46f1c5",
-    "hash": "f83f4e587584571ecdef9ef69ddb543822e5a788a7c501c23908da08a8a8a5e5"
+    "source": "d818fe1a6c82d3c082bfaaa991b09d1af79b2746f0b9f67f0bade0d077448706",
+    "hash": "f501ecbbc27f336ae10d03c41b8b134b0f3066f28b9bd802ccdbd1f413586f32"
   },
   "public.js": {
     "file": "min/public.js",
-    "source": "4fcf9b20bdb505b98462c1f79cbdaa0bcaf0981dfd001580a513f9db3c314f88",
-    "hash": "71681c1c33bbfd04f32cc4eb2512373bc9f294851700f622da2b1ecd72742077"
+    "source": "dab4a8471fb0c4494ae2ecb54a950085232da243f019dddef05e5db5b4ac589e",
+    "hash": "d32862097bfdfe76ca5dad543d8bbf718b860b9a49b2435049993dad0c2abad7"
   },
   "qrcode-generator-2.0.4.js": {
     "file": "min/qrcode-generator-2.0.4.js",
