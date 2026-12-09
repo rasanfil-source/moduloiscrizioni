@@ -645,7 +645,8 @@ foreach(['BOOKING'=>157,'PERSON'=>158] as $action=>$eventId){
  $GLOBALS['meta'][$eventId]=['_mi_published_revision_id'=>$wpdb->insert_id,'_mi_capacity'=>1,'_mi_waitlist_enabled'=>'1'];
  $seat=MI_Registration_Service::create($eventId,$singlePayload,bin2hex(random_bytes(16)));
  $pair=MI_Registration_Service::create($eventId,$choicePayload,bin2hex(random_bytes(16)));
- $next=MI_Registration_Service::create($eventId,array_replace($singlePayload,['waitlist_accepted'=>true]),bin2hex(random_bytes(16)));
+ $nextPayload=$singlePayload;$nextPayload['participants'][0]['first_name']='Seconda in coda';$nextPayload['participants'][0]['last_name']='Prova posti';$nextPayload['waitlist_accepted']=true;
+ $next=MI_Registration_Service::create($eventId,$nextPayload,bin2hex(random_bytes(16)));
  MI_Registration_Service::cancel_registration($wpdb->get_var($wpdb->prepare('SELECT id FROM wp_mi_registrations WHERE order_code=%s',$seat['order_code'])),'TEST',true,false);
  $offer=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE order_code=%s',$pair['order_code']));
  check_travel(!empty($offer['waitlist_partial_type']),'Missing partial fixture');
