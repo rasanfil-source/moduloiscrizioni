@@ -101,7 +101,7 @@
           <p class="payment-iban-line">IBAN: <strong id="paymentIban"></strong> <button type="button" class="secondary" id="copyPaymentIban">Copia IBAN</button></p>
           <p>Causale: <strong id="paymentReference"></strong> <button type="button" class="secondary" id="copyPaymentReference">Copia causale</button></p>
         </div>
-        <div id="cardPaymentDetails" hidden><p><strong>Pagamento con carta</strong></p><p>Può pagare sulla pagina Tinaba usando lo stesso importo e la causale indicati sopra.</p><a id="cardPaymentLink" class="secondary" target="_blank" rel="noopener noreferrer">Apri la pagina Tinaba</a></div>
+        <div id="cardPaymentDetails" hidden><p><strong>Pagamento con carta</strong></p><p>Può pagare sulla pagina Banca Profilo usando lo stesso importo e la causale indicati sopra.</p><a id="cardPaymentLink" class="secondary" target="_blank" rel="noopener noreferrer">Apri la pagina Banca Profilo</a></div>
         <p id="paymentContactDetails" hidden>Per concordare il pagamento in contanti, contatti la segreteria.</p>
       </section>
 
@@ -120,8 +120,7 @@
 
       <!-- Azioni dopo la conferma: pagamento con carta -->
       <div id="actionSection" style="display:none; margin-top:12px;">
-        <button class="secondary" id="payBtn" type="button" disabled
-          style="background:#e67e22; border-color:#e67e22; margin-top:0;">
+        <button class="secondary" id="payBtn" type="button" disabled>
           Paga con carta
         </button>
       </div>
@@ -259,22 +258,19 @@
                   letter-spacing:.4px; margin-bottom:10px;">Coordinate per il bonifico</div>
       <div class="popup-field">
         <span class="popup-field-label">IBAN</span>
-        <span class="popup-field-value" id="ibanValue"
-              style="font-family:monospace; font-size:10px; letter-spacing:.2px;">
+        <span class="popup-field-value popup-iban" id="ibanValue">
           <?php echo esc_html( $config['iban'] ); ?>
         </span>
         <button type="button" class="popup-btn-copy" onclick="copyPopupField('ibanValue',this)">📋</button>
       </div>
       <div class="popup-field">
         <span class="popup-field-label">Intestatario</span>
-        <span class="popup-field-value" style="font-size:10px;"><?php echo esc_html( $config['holder'] ); ?></span>
+        <span class="popup-field-value"><?php echo esc_html( $config['holder'] ); ?></span>
       </div>
     </div>
 
     <div class="popup-actions" style="margin-top:16px;">
-      <button type="button" class="popup-btn-dismiss" id="ibanCloseBtn"
-              style="width:100%; background:#3182ce; color:#fff; border-color:#3182ce;
-                     font-weight:600; font-size:1rem;">
+      <button type="button" class="popup-btn-dismiss" id="ibanCloseBtn" style="width:100%;">
         Chiudi
       </button>
     </div>

@@ -255,7 +255,7 @@
       for(const [label,action] of menuItems){
         const option=document.createElement('button');option.type='button';option.role='menuitem';option.textContent=label;
         option.onclick=async()=>{
-          if(action==='cancel'&&!window.confirm('Annullare la partecipazione di '+name+'? Si applicano le regole di annullamento e le relative comunicazioni.'+(['FULL_PAYMENT','DEPOSIT_BALANCE'].includes(tile.dataset.economicMode)?'\n\nL’annullamento non riduce automaticamente gli importi. Verifica il dovuto; eventuali rimborsi si registrano separatamente.':'')))return;
+          if(action==='cancel'&&!window.confirm('Annullare la partecipazione di '+name+'? Se ha già pagato, controlla Pagamenti per l’eventuale rimborso.'))return;
           if(action==='own'&&!window.confirm(tile.dataset.ownReconcile==='1'?'Rimuovere il collegamento alla precedente auto per '+name+' e avvisare le persone interessate?':'Liberare il posto in auto di '+name+' e avvisare le persone interessate?'))return;
           if(pending)return;
           pending=true;menu.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Aggiornamento in corso…';

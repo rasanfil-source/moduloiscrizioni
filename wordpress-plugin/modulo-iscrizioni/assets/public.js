@@ -12,7 +12,6 @@
     if (!form) return;
     // Misura il tempo dalla reale inizializzazione nel browser. Il timestamp
     // inserito nell'HTML può diventare vecchio se una cache serve la pagina.
-    const startedAt = performance.now();
 
     const participantsRoot = root.querySelector('[data-mi-participants]');
     const errorBox = root.querySelector('[data-mi-error]');
@@ -87,8 +86,11 @@
 	    const travel = travelForRow(row);return travel?.mode === 'NEED' || (travel?.mode === 'DRIVER' && Number(travel.seats) > 0);
 	  });
 	  buyerEmail.required=required;
+	  const emailLabel = buyerEmail.closest('label');
+	  if (emailLabel?.firstChild?.nodeType === Node.TEXT_NODE) emailLabel.firstChild.textContent = `Indirizzo email${required ? ' *' : ''}`;
 	  const missingEmailMessage=config.event.marketing_enabled?'Per questo evento è necessario indicare l’email del referente; la scelta di ricevere informazioni future resta facoltativa.':paymentRequired?'Indica un indirizzo email per ricevere la conferma, gli importi e le modalità di pagamento.':'Serve un indirizzo email per ricevere le comunicazioni relative alla lista d’attesa o ai passaggi auto.';
 	  buyerEmail.setCustomValidity(required&&!buyerEmail.value.trim()?missingEmailMessage:'');
+	  if (buyerEmail.dataset.miErrorShown === '1') updateFieldError(buyerEmail);
 	}
 	buyerEmail?.addEventListener('input',updateContactEmailRequirement);
 	if (config.event.special_requests_enabled) {
@@ -250,10 +252,10 @@
 		const deposit = Math.min(total, due);
 		const balance = Math.max(0, total - deposit);
 		const choice = paymentChoice === 'PAY_NOW' ? `Ha scelto di versare subito ${formatCurrency(deposit)} di caparra.` : `Ha scelto di versare la caparra in seguito.`;
-		return `Iscrizione registrata a nome di ${name}. Quota totale: ${formatCurrency(total)}. ${choice} Saldo successivo: ${formatCurrency(balance)}. Le scadenze e le modalità di pagamento sono indicate nell’email di conferma; il pagamento sarà registrato dopo la verifica della segreteria.`;
+		return `Iscrizione registrata a nome di ${name}. Quota totale: ${formatCurrency(total)}. ${choice} Saldo successivo: ${formatCurrency(balance)}. Le scadenze e le modalità di pagamento sono indicate nell’email di conferma.`;
 	  }
 	  const choice = paymentChoice === 'PAY_NOW' ? `Ha scelto di versare subito ${formatCurrency(due || total)}.` : 'Ha scelto di versare in seguito.';
-	  return `Iscrizione registrata a nome di ${name}. Quota da versare: ${formatCurrency(total)}. ${choice} Le scadenze e le modalità di pagamento sono indicate nell’email di conferma; il pagamento sarà registrato dopo la verifica della segreteria.`;
+	  return `Iscrizione registrata a nome di ${name}. Quota da versare: ${formatCurrency(total)}. ${choice} Le scadenze e le modalità di pagamento sono indicate nell’email di conferma.`;
 	}
 
 	function localDateWithYearOffset(yearOffset = 0) {
@@ -318,7 +320,7 @@
 		submitButton.textContent = isWaitlistSelection() ? 'Invia richiesta di lista d’attesa' : 'Invia iscrizione';
 	  }
 	  const amount = payNowButton?.querySelector('[data-mi-pay-now-amount]');
-	  if (amount) amount.textContent = formatCurrency(paymentAmountCents());
+	  if (amount) amount.textContent = formatCurrency(paymentAmountCents()) + (config.event.economic_mode === 'DEPOSIT_BALANCE' ? ' di caparra' : '');
 	}
 
     function travelPending() {
@@ -596,6 +598,10 @@
 	  errorBox.hidden = true;
 	  const capacity = selectionCapacity();
 	  if (currentStep === 1 && capacity?.quantity && !capacity.fits && !capacity.canWait) { showError(capacityDetails.textContent);capacityNotice.focus();return false; }
+	  if (currentStep === 1 && totalQuantity() > 20) {
+		showError('Puoi includere al massimo 20 persone nella stessa iscrizione.');
+		return false;
+	  }
 	  if (currentStep === 1 && totalQuantity() < 1) {
 		showError('Seleziona almeno una iscrizione per continuare.');
 		return false;
@@ -648,6 +654,7 @@
 	  const step = field.closest('[data-mi-step]');
 	  const index = steps.indexOf(step);
 	  if (index >= 0 && currentStep !== index + 1) showStep(index + 1, false);
+	  field.closest('details')?.setAttribute('open', '');
 	  updateFieldError(field);
 	  field.focus({ preventScroll: true });
 	  field.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
@@ -743,7 +750,20 @@
 		if (hasCalculatedServiceChoices && participantOptions.length) {
 		  const servicesHeading = document.createElement('h3');
 		  servicesHeading.className = 'mi-registration__participant-service-heading';
-		  servicesHeading.textContent = 'Scegli i servizi';
+		  const servicesIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+		  servicesIcon.setAttribute('viewBox', '0 0 24 24');
+		  servicesIcon.setAttribute('class', 'mi-registration__participant-service-icon');
+		  servicesIcon.setAttribute('aria-hidden', 'true');
+		  servicesIcon.setAttribute('focusable', 'false');
+		  servicesIcon.setAttribute('fill', 'none');
+		  servicesIcon.setAttribute('stroke', 'currentColor');
+		  servicesIcon.setAttribute('stroke-width', '1.8');
+		  servicesIcon.setAttribute('stroke-linecap', 'round');
+		  servicesIcon.setAttribute('stroke-linejoin', 'round');
+		  const servicesIconPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+		  servicesIconPath.setAttribute('d', 'm3.5 6 1.5 1.5L7.5 5M10 6h10M3.5 12l1.5 1.5L7.5 11M10 12h10M3.5 18l1.5 1.5L7.5 17M10 18h10');
+		  servicesIcon.appendChild(servicesIconPath);
+		  servicesHeading.append(servicesIcon, document.createTextNode('Scegli i servizi'));
 		  grid.append(servicesHeading);
 		}
 		appendParticipantOptionGroups(grid, participantOptions, previous, index);
@@ -1126,10 +1146,22 @@
       }
 
       const paymentChoice = event.submitter?.dataset.miPayChoice === 'PAY_NOW' ? 'PAY_NOW' : 'PAY_LATER';
+      let paymentWindow = null;
+	  if (paymentChoice === 'PAY_NOW' && config.payNowCardUrl) {
+		try {
+		  paymentWindow = window.open('about:blank', '_blank');
+		  if (paymentWindow) {
+			paymentWindow.document.title = 'Pagamento';
+			paymentWindow.document.body.textContent = 'Iscrizione in registrazione. Attendi l’apertura della pagina di pagamento.';
+		  }
+		} catch (popupError) {
+		  if (paymentWindow && !paymentWindow.closed) paymentWindow.close();
+		  paymentWindow = null;
+		}
+	  }
       submissionButtons.forEach((button) => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
       const formData = new FormData(form);
       const payload = {
-        elapsed_seconds: Math.floor((performance.now() - startedAt) / 1000),
         website: formData.get('website') || '',
         privacy_accepted: formData.get('privacyAccepted') === 'on',
 		waitlist_accepted: waitlistChoice.checked && !waitlistChoice.disabled,
@@ -1149,18 +1181,37 @@
       };
 
       try {
-        const response = await fetch(config.endpoint, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Idempotency-Key': requestKey
-		},
-          body: JSON.stringify(payload)
-        });
-        const result = await response.json();
+        const sendRegistrationRequest = async () => {
+          const response = await fetch(config.endpoint, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Idempotency-Key': requestKey
+            },
+            body: JSON.stringify(payload)
+          });
+          let result;
+          try { result = await response.json(); }
+          catch (_) { throw new Error('La risposta del server non è leggibile. La richiesta potrebbe essere stata registrata: premi di nuovo «Invia» per verificarla in sicurezza.'); }
+          if (!result || typeof result !== 'object') throw new Error('La risposta del server non è leggibile. La richiesta potrebbe essere stata registrata: premi di nuovo «Invia» per verificarla in sicurezza.');
+          return { response, result };
+        };
+        let requestResult = await sendRegistrationRequest();
+        let response = requestResult.response;
+        let result = requestResult.result;
+        if (!response.ok && result.code === 'mi_duplicate_participant' && !payload.confirm_duplicate) {
+          if (window.confirm(result.message + '\n\nSe è una persona diversa con lo stesso nome, puoi continuare.')) {
+            payload.confirm_duplicate = true;
+            requestResult = await sendRegistrationRequest();
+            response = requestResult.response;
+            result = requestResult.result;
+          } else {
+            throw new Error('Invio annullato. Puoi modificare i dati delle persone e riprovare.');
+          }
+        }
         if (!response.ok) {
-          if (result.code === 'mi_registration_conflict' && config.event.travel?.enabled) {
+          if (['mi_registration_conflict', 'mi_travel_driver'].includes(result.code) && config.event.travel?.enabled) {
             showStep(2, false);
             participantsRoot.querySelector('[data-mi-travel]')?.dispatchEvent(new Event('mi-refresh-rides'));
           }
@@ -1174,19 +1225,30 @@
 		const recordedPaymentChoice = ['PAY_NOW', 'PAY_LATER'].includes(result.economic_summary?.payment_choice)
 		  ? result.economic_summary.payment_choice
 		  : paymentChoice;
-		if (result.status === 'PENDING_PAYMENT' && recordedPaymentChoice === 'PAY_NOW' && config.payNowCardUrl) {
-		  window.location.assign(config.payNowCardUrl);
-		  return;
+		const shouldOpenCardPayment = result.status === 'PENDING_PAYMENT' && recordedPaymentChoice === 'PAY_NOW' && Boolean(config.payNowCardUrl);
+		let paymentPageOpened = false;
+		if (shouldOpenCardPayment && paymentWindow && !paymentWindow.closed) {
+		  try {
+			paymentWindow.opener = null;
+			paymentWindow.location.replace(config.payNowCardUrl);
+			paymentPageOpened = true;
+		  } catch (popupError) {
+			if (!paymentWindow.closed) paymentWindow.close();
+		  }
+		} else if (paymentWindow && !paymentWindow.closed) {
+		  paymentWindow.close();
 		}
+		paymentWindow = null;
         form.hidden = true;
         root.querySelector('[data-mi-waitlist-closing]')?.remove();
         successBox.hidden = false;
+		submissionButtons.forEach((button) => { button.disabled = false; button.removeAttribute('aria-busy'); });
 		const confirmationEmail = String(formData.get('buyerEmail') || '').trim();
 		const confirmationName = [formData.get('buyerFirstName'), formData.get('buyerLastName')]
 		  .map((value) => String(value || '').trim())
 		  .filter(Boolean)
 		  .join(' ');
-		const successText = result.status === 'TRAVEL_PENDING'
+		let successText = result.status === 'TRAVEL_PENDING'
           ? 'Richiesta registrata: la partecipazione è subordinata al passaggio. Il posto all’evento è riservato fino al termine dei passaggi e non è richiesto alcun pagamento durante l’attesa. Riceverà per email il collegamento per gestire gli spostamenti.'
           : result.status === 'WAITLISTED'
 		  ? `Richiesta inserita in lista d’attesa. Riceverai gli aggiornamenti alla casella: ${confirmationEmail}`
@@ -1211,6 +1273,21 @@
           }
           successBox.replaceChildren(successHeading, successMessage);
         }
+		if (shouldOpenCardPayment) {
+		  const paymentNotice = document.createElement('p');
+		  paymentNotice.className = 'mi-registration__pay-now-notice';
+		  paymentNotice.textContent = paymentPageOpened
+			? 'La pagina per pagare con carta si è aperta in un’altra scheda. Se non la trovi, usa il collegamento qui sotto.'
+			: 'Per completare il pagamento con carta, apri la pagina qui sotto.';
+		  const paymentLink = document.createElement('a');
+		  paymentLink.className = 'mi-registration__pay-now-link';
+		  paymentLink.href = config.payNowCardUrl;
+		  paymentLink.target = '_blank';
+		  paymentLink.rel = 'noopener noreferrer';
+		  paymentLink.textContent = 'Apri la pagina di pagamento';
+		  successBox.append(paymentNotice, paymentLink);
+		}
+        let identifierDisplayed = false;
         if (config.event.identifier_display === 'QR') {
 		  try {
 			await ensureQrGenerator();
@@ -1222,6 +1299,7 @@
 			qrBox.setAttribute('aria-label', 'Codice QR dell’iscrizione');
 			qrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 4 });
 			successBox.appendChild(qrBox);
+			identifierDisplayed = true;
 		  } catch (qrError) {
 			// L'iscrizione è già salvata: un problema grafico non deve mai
 			// trasformare il successo del server in un falso errore di invio.
@@ -1231,6 +1309,7 @@
 		  barcodeBox.className = 'mi-registration__barcode';
 		  barcodeBox.appendChild(createBarcode(result.order_code));
 		  successBox.appendChild(barcodeBox);
+		  identifierDisplayed = true;
         }
         successBox.focus();
         let completionUrl = config.homeUrl || '/';
@@ -1248,12 +1327,13 @@
         finish.textContent = 'Termina';
         let seconds = 15;
 		const keepPaymentInstructionsVisible = result.status === 'PENDING_PAYMENT';
+		const keepResultVisible = keepPaymentInstructionsVisible || identifierDisplayed;
 		countdown.textContent = keepPaymentInstructionsVisible
-		  ? 'Riceverà per email il riepilogo delle scadenze e le modalità di pagamento.'
-		  : `La pagina successiva si aprirà automaticamente tra ${seconds} secondi.`;
+		  ? (identifierDisplayed ? 'Riceverai per email il riepilogo delle scadenze e le modalità di pagamento. Il codice resta disponibile in questa pagina.' : 'Riceverà per email il riepilogo delle scadenze e le modalità di pagamento.')
+		  : (identifierDisplayed ? 'Il codice resta disponibile in questa pagina. Usa «Termina» quando hai finito.' : 'La pagina successiva si aprirà automaticamente tra ' + seconds + ' secondi.');
         completion.append(countdown, finish);
         successBox.append(completion);
-		const completionTimer = keepPaymentInstructionsVisible ? null : window.setInterval(() => {
+		const completionTimer = keepResultVisible ? null : window.setInterval(() => {
           seconds -= 1;
 		  countdown.textContent = `La pagina successiva si aprirà automaticamente tra ${seconds} ${seconds === 1 ? 'secondo' : 'secondi'}.`;
           if (seconds <= 0) {
@@ -1266,6 +1346,7 @@
 		  window.addEventListener('pagehide', () => window.clearInterval(completionTimer), { once: true });
 		}
       } catch (error) {
+		if (typeof paymentWindow !== 'undefined' && paymentWindow && !paymentWindow.closed) paymentWindow.close();
         showError(error.message || 'Invio non riuscito. Riprova.');
 		submissionButtons.forEach((button) => { button.disabled = false; button.removeAttribute('aria-busy'); });
 		updatePaymentChoiceButtons();

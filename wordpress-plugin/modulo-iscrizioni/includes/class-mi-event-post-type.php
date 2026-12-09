@@ -553,7 +553,10 @@ final class MI_Event_Post_Type {
 		if ( ! current_user_can( 'edit_post', $post_id ) || ! MI_Access::can_access_event( $post_id ) ) {
 			return;
 		}
-		MI_Registration_Service::ensure_published_revision( $post_id, true );
+		$revision = MI_Registration_Service::ensure_published_revision( $post_id, true );
+		if ( is_wp_error( $revision ) || ! $revision ) {
+			update_post_meta( $post_id, '_mi_needs_republish', '1' );
+		}
 	}
 
 	public static function event_columns( $columns ) {

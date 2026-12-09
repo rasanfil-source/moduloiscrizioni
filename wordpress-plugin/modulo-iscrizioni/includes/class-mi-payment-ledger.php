@@ -22,7 +22,7 @@ final class MI_Payment_Ledger {
 		if ( ! $ids ) return array();
 		$id_list = implode( ',', $ids );
 		$stored = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id IN ({$id_list})", ARRAY_A );
-		if ( $wpdb->last_error ) throw new RuntimeException( 'Prenotazioni non disponibili. Riprova.' );
+		if ( $wpdb->last_error ) throw new RuntimeException( 'Iscrizioni non disponibili. Riprova.' );
 		$people = $wpdb->get_results( "SELECT id,registration_id,ticket_type_code,first_name,last_name,options_json,status,deposit_due_cents FROM {$wpdb->prefix}mi_participants WHERE registration_id IN ({$id_list}) ORDER BY registration_id,id", ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti non disponibili. Riprova.' );
 		$items = $wpdb->get_results( "SELECT registration_id,ticket_type_code,unit_price_cents FROM {$wpdb->prefix}mi_registration_items WHERE registration_id IN ({$id_list}) ORDER BY registration_id,id", ARRAY_A );
@@ -66,7 +66,7 @@ final class MI_Payment_Ledger {
 		if ( ! $date || $date->format( 'Y-m-d' ) !== $raw_date || $date->format( 'Y' ) < '1000' ) throw new InvalidArgumentException( 'Data effettiva non valida.' );
 		if ( $date > new DateTimeImmutable( 'today', wp_timezone() ) ) throw new InvalidArgumentException( 'La data effettiva del pagamento non può essere futura.' );
 		$id = (string) ( $input['request_id'] ?? '' );
-		if ( ! preg_match( '/^wp_[1-9][0-9]*_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iD', $id ) ) throw new InvalidArgumentException( 'Identificativo del movimento non valido.' );
+		if ( ! preg_match( '/^wp_[1-9][0-9]*_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iD', $id ) ) throw new InvalidArgumentException( 'Richiesta non valida. Riprova.' );
 		$reference = mb_substr( sanitize_text_field( $input['riferimento'] ?? '' ), 0, 120 );
 		$note = mb_substr( sanitize_textarea_field( $input['nota'] ?? '' ), 0, 500 );
 		if ( self::contains_card( $reference ) || self::contains_card( $note ) ) throw new InvalidArgumentException( 'Non inserire numeri completi di carta.' );
@@ -93,8 +93,8 @@ final class MI_Payment_Ledger {
 				$returned_people[$person] = ( $returned_people[$person] ?? 0 ) + (int) $part['amount_cents'];
 			}
 		}
-		if ( ! $source ) throw new InvalidArgumentException( 'Seleziona un incasso della stessa prenotazione.' );
-		if ( $payment['amount_cents'] > (int) $source['amount_cents'] - $returned ) throw new InvalidArgumentException( 'Il movimento supera la parte non ancora restituita dell’incasso selezionato.' );
+		if ( ! $source ) throw new InvalidArgumentException( 'Seleziona un incasso della stessa iscrizione.' );
+		if ( $payment['amount_cents'] > (int) $source['amount_cents'] - $returned ) throw new InvalidArgumentException( 'L’importo supera quanto resta da restituire del pagamento selezionato.' );
 		$source_people = json_decode( $source['participant_allocations_json'] ?? '[]', true ) ?: array();
 		if ( ! $source_people ) return; // Gli incassi storici possono non avere attribuzioni individuali.
 		$available = array();
@@ -106,7 +106,7 @@ final class MI_Payment_Ledger {
 		if ( ! $allocations ) throw new InvalidArgumentException( 'Seleziona la persona inclusa nell’incasso di riferimento.' );
 		foreach ( $allocations as $part ) {
 			$person = (int) $part['participant_id'];
-			if ( (int) $part['amount_cents'] > ( $available[$person] ?? 0 ) - ( $returned_people[$person] ?? 0 ) ) throw new InvalidArgumentException( 'Il movimento supera la quota della persona nell’incasso selezionato.' );
+			if ( (int) $part['amount_cents'] > ( $available[$person] ?? 0 ) - ( $returned_people[$person] ?? 0 ) ) throw new InvalidArgumentException( 'L’importo supera la quota ancora disponibile per questa persona.' );
 		}
 	}
 	private static function contains_card( $value ) {
@@ -128,9 +128,9 @@ final class MI_Payment_Ledger {
 	public static function detail( $id ) {
 		global $wpdb;
 		$r = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $id ), ARRAY_A );
-		if ( ! $r || ! MI_Access::can_access_event( (int) $r['event_id'] ) ) return new WP_Error( 'mi_payment_forbidden', 'Prenotazione non accessibile.' );
+		if ( ! $r || ! MI_Access::can_access_event( (int) $r['event_id'] ) ) return new WP_Error( 'mi_payment_forbidden', 'Iscrizione non accessibile.' );
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d ORDER BY effective_at,id", $id ), ARRAY_A );
-		if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_read', 'Movimenti non disponibili. Riprova.' );
+		if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_read', 'Pagamenti e rimborsi non disponibili. Riprova.' );
 		$paid = 0; $movements = array();
 		foreach ( $rows as $p ) {
 			$amount = ( 'REFUND' === $p['transaction_kind'] ? -1 : 1 ) * (int) $p['amount_cents']; $paid += $amount;
@@ -172,13 +172,13 @@ final class MI_Payment_Ledger {
 		try {
 			$r = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id=%d FOR UPDATE", $id ), ARRAY_A );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Lettura non riuscita.' );
-			if ( ! $r || ! MI_Access::can_access_event( (int) $r['event_id'] ) ) throw new InvalidArgumentException( 'Prenotazione non accessibile.' );
+			if ( ! $r || ! MI_Access::can_access_event( (int) $r['event_id'] ) ) throw new InvalidArgumentException( 'Iscrizione non accessibile.' );
 			$old = $wpdb->get_row( $wpdb->prepare( "SELECT id,request_hash FROM {$wpdb->prefix}mi_payments WHERE origin_channel='WORDPRESS' AND origin_id=%s", $payment['origin_id'] ), ARRAY_A );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica richiesta non riuscita.' );
 			if ( $old ) {
-				if ( ! hash_equals( (string) $old['request_hash'], $payment['request_hash'] ) ) throw new InvalidArgumentException( 'Identificativo già usato per un movimento diverso.' );
+				if ( ! hash_equals( (string) $old['request_hash'], $payment['request_hash'] ) ) throw new InvalidArgumentException( 'Identificativo già usato per un’operazione diversa.' );
 				$wpdb->query( 'ROLLBACK' );
-				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'message' => 'Movimento già registrato.', 'payment_id' => (int) $old['id'] );
+				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'message' => 'Operazione già registrata.', 'payment_id' => (int) $old['id'] );
 			}
 			$paid = self::net_paid( $id ); $amount = $payment['amount_cents']; $incoming = 'PAYMENT' === $payment['transaction_kind'];
 			$history = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d ORDER BY id", $id ), ARRAY_A );
@@ -191,13 +191,13 @@ final class MI_Payment_Ledger {
 				if ( ! is_array( $participant_ids ) ) throw new InvalidArgumentException( 'Seleziona la persona a cui attribuire il rimborso o storno.' );
 				$payment['participant_allocations_json'] = wp_json_encode( MI_Payment_People::refund_plan( $individual, $participant_ids, $amount ) );
 			}
-			if ( $incoming && ! in_array( $r['status'], array( 'PENDING_PAYMENT', 'CONFIRMED' ), true ) ) throw new InvalidArgumentException( 'Questa prenotazione non può ricevere incassi.' );
+			if ( $incoming && ! in_array( $r['status'], array( 'PENDING_PAYMENT', 'CONFIRMED' ), true ) ) throw new InvalidArgumentException( 'Questa iscrizione non può ricevere pagamenti.' );
 			self::validate_reversal( $payment, $history );
 			if ( $incoming && (int) $r['total_cents'] < 1 ) throw new InvalidArgumentException( 'L’evento non prevede pagamenti.' );
 			// plan() ha già verificato l'importo sulle sole persone selezionate.
 			if ( ! $incoming && $amount > max( 0, $paid ) ) throw new InvalidArgumentException( 'Il rimborso o storno supera quanto versato.' );
 			$payment['created_at'] = current_time( 'mysql', true );
-			if ( false === $wpdb->insert( $wpdb->prefix . 'mi_payments', $payment ) ) throw new RuntimeException( 'Movimento non salvato.' );
+			if ( false === $wpdb->insert( $wpdb->prefix . 'mi_payments', $payment ) ) throw new RuntimeException( 'Operazione non salvata. Riprova.' );
 			$payment_id = (int) $wpdb->insert_id; $paid += $incoming ? $amount : -$amount;
 			$status = $r['status']; $changes = array( 'workspace_status' => 'PENDING', 'workspace_attempts' => 0, 'workspace_next_attempt_at' => null, 'workspace_last_error' => 'payment_changed', 'workspace_revision' => (int) $r['workspace_revision'] + 1 );
 			if ( in_array( $status, array( 'PENDING_PAYMENT', 'CONFIRMED' ), true ) ) {
@@ -228,6 +228,6 @@ final class MI_Payment_Ledger {
 		}
 		// La coda persistente è già stata salvata nella transazione: un errore del cron non annulla l'incasso.
 		try { MI_Registration_Service::accoda_iscrizione_workspace( $id ); } catch ( Throwable $e ) {}
-		return array( 'ok' => true, 'saved' => true, 'payment_id' => $payment_id, 'message' => 'Movimento registrato. Il foglio Google si aggiornerà in differita.' );
+		return array( 'ok' => true, 'saved' => true, 'payment_id' => $payment_id, 'message' => 'Operazione registrata. Il foglio Google si aggiornerà in automatico; potrebbero volerci alcuni istanti.' );
 	}
 }

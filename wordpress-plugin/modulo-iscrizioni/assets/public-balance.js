@@ -6,9 +6,9 @@ const GAS_ENDPOINT = MIBalance.endpoint;
 
 const FETCH_TIMEOUT_MS       = 15000; // scrittura foglio (operazione veloce)
 const FETCH_TIMEOUT_EMAIL_MS = 35000; // invio email + adempimenti (più lenta)
-const TINABA_URL = MIBalance.cardUrl;
+const CARD_PAYMENT_URL = MIBalance.cardUrl;
 const CAN_PAY_CARD = MIBalance.methods.includes('CARD') && (() => {
-  try { return new URL(TINABA_URL).protocol === 'https:'; } catch { return false; }
+  try { return new URL(CARD_PAYMENT_URL).protocol === 'https:'; } catch { return false; }
 })();
 
 
@@ -912,8 +912,8 @@ document.getElementById('copyPaymentReference')?.addEventListener('click', async
   catch{prompt('Copia manualmente la causale:',value)}
 });
 
-function openTinaba() {
-  if (CAN_PAY_CARD) window.open(TINABA_URL, '_blank', 'noopener,noreferrer');
+function openCardPayment() {
+  if (CAN_PAY_CARD) window.open(CARD_PAYMENT_URL, '_blank', 'noopener,noreferrer');
 }
 
 function onGlobalEnterShortcut(e) {
@@ -995,7 +995,7 @@ btnAdd.addEventListener('click', addPersonCard);
 btnCalc.addEventListener('click', confermaEInvia);
 btnCalcDesktop?.addEventListener('click', confermaEInvia);
 btnPay.addEventListener('click', openPayPopup);
-document.getElementById('popupOpenBtn')?.addEventListener('click', openTinaba);
+document.getElementById('popupOpenBtn')?.addEventListener('click', openCardPayment);
 document.getElementById('ibanCloseBtn')?.addEventListener('click', closeModal);
 document.addEventListener('keydown', onGlobalEnterShortcut);
 

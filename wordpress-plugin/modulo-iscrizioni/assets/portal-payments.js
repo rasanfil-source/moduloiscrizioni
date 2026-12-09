@@ -2,8 +2,9 @@
 function init(root) {
   if(root.dataset.ready)return;root.dataset.ready='1';
   const el = selector => root.querySelector(selector);
-  const search = el('#mi-payment-search'), results = el('[data-results]');
+  const search = el('#mi-payment-search'), results = el('[data-results]'), eventFilter = el('[data-payment-event]'), reportLink = el('[data-payment-report]');
   const status = el('[data-status]'), searchStatus = el('#mi-payment-search-status');
+  const pendingSection=el('[data-pending-section]'), pendingList=el('[data-pending-list]'), pendingStatus=el('[data-pending-status]');
   const form = el('[data-payment-form]'), fields = el('[data-payment-fields]');
   const save = el('[data-save]'), next = el('[data-new]'), error = el('#mi-payment-error');
   const searchFields = el('[data-search-fields]'), retryDetail = el('[data-retry-detail]');
@@ -18,7 +19,7 @@ function init(root) {
   }
   const ids=new Map();root.querySelectorAll('[id]').forEach(element=>{const previous=element.id;const next=previous+'-'+crypto.randomUUID();ids.set(previous,next);element.id=next;});
   root.querySelectorAll('[for],[aria-describedby],[aria-labelledby]').forEach(element=>{for(const attribute of ['for','aria-describedby','aria-labelledby'])if(element.hasAttribute(attribute))element.setAttribute(attribute,element.getAttribute(attribute).split(/\s+/).map(id=>ids.get(id)||id).join(' '));});
-  let generation = 0, timer, controller, selected = null, pending = null, busy = false, foundCount=0;
+  let generation = 0, timer, hintTimer, controller, pendingController, queueGeneration=0, pendingItems=[], selected = null, pending = null, busy = false, foundCount=0;
   const publishDraft=()=>{root.dataset.paymentDraft='1';searchFields.disabled=true;root.closest('[data-mi-management]')?.querySelectorAll('form').forEach(other=>{if(other!==form)other.querySelectorAll('input,select,textarea,button').forEach(control=>{if(!control.disabled){control.dataset.paymentLocked='1';control.disabled=true;}});});};
   form.addEventListener('input',publishDraft);form.addEventListener('change',publishDraft);
   window.addEventListener('beforeunload',e=>{if(root.isConnected&&(pending||busy||root.dataset.paymentDraft==='1')){e.preventDefault();e.returnValue='';}});
@@ -38,7 +39,7 @@ function init(root) {
     reversal.closest('label').hidden=field('tipo').value==='INCASSO';
   }
   const unlock=()=>{delete root.dataset.paymentDraft;searchFields.disabled=false;root.closest('[data-mi-management]')?.querySelectorAll('[data-payment-locked]').forEach(control=>{control.disabled=false;delete control.dataset.paymentLocked;});};
-  const discard=document.createElement('button');discard.type='button';discard.textContent='Svuota la bozza del movimento';form.querySelector('.mi-payment-actions').append(discard);
+  const discard=document.createElement('button');discard.type='button';discard.textContent='Svuota la bozza del pagamento';form.querySelector('.mi-payment-actions').append(discard);
   discard.onclick=()=>{if(busy||pending){say('Verifica l’esito della registrazione prima di svuotare il modulo.',true);return;}form.reset();unlock();if(selected)choose(selected);};
   const money = cents => (Number(cents) / 100).toLocaleString('it-IT', {style:'currency', currency:'EUR'});
   const amountCents = value => {
@@ -133,9 +134,9 @@ function init(root) {
   function showHistory(movements) {
     const host=el('[data-payment-history]');host.replaceChildren();
     if(embedded){host.hidden=true;return;}
-    const title=document.createElement('h3');title.textContent='Movimenti registrati';host.append(title);
-    if(!movements.length){const p=document.createElement('p');p.textContent='Nessun movimento registrato.';host.append(p);return;}
-    const scroll=document.createElement('div');scroll.className='mi-payment-history-scroll';scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Movimenti registrati');
+    const title=document.createElement('h3');title.textContent='Pagamenti e rimborsi registrati';host.append(title);
+    if(!movements.length){const p=document.createElement('p');p.textContent='Nessun pagamento o rimborso registrato.';host.append(p);return;}
+    const scroll=document.createElement('div');scroll.className='mi-payment-history-scroll';scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Pagamenti e rimborsi registrati');
     const table=document.createElement('table');table.className='mi-payment-history-table';const head=table.createTHead().insertRow();
     for(const label of ['Data','Tipo','Importo','Metodo','Riferimento','Operatore','Nota','Persone']){const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th);}
     const body=table.createTBody();
@@ -143,47 +144,76 @@ function init(root) {
     scroll.append(table);host.append(scroll);
   }
   function invalidate() {
-    clearTimeout(timer); controller?.abort(); generation++;
+    clearTimeout(timer); clearTimeout(hintTimer); controller?.abort(); generation++;
     selected = null; form.hidden = true; retryDetail.hidden = true; results.replaceChildren();
     say(''); error.textContent = '';
   }
-  async function find(page=1) {
-    const query = search.value.trim();
-    if (query.length < 2) { searchStatus.textContent = 'Digita almeno due caratteri.'; return; }
-    const ticket = generation;
-    controller = new AbortController();
-    searchStatus.textContent = 'Ricerca in corso…';
-    try {
-      const data = await request('search', {query,page,event_id:root.dataset.event||0}, controller.signal);
-      if (ticket !== generation) return;
-      if(page===1){results.replaceChildren();foundCount=0;}else results.querySelector('[data-more-payments]')?.remove();
-      for (const p of data.prenotazioni) {
-        const button = document.createElement('button');
-        button.type = 'button'; button.className = 'mi-payment-choice';
-        const name = document.createElement('strong'), detail = document.createElement('small');
-        name.textContent = p.nome; detail.textContent = p.evento + (p.partecipanti?.length>1?' · '+p.partecipanti.length+' persone nella prenotazione':'');
-        button.append(name, detail); button.addEventListener('click', () => choose(p));
-        results.append(button);
-      }
-      foundCount+=data.prenotazioni.length;
-      if(data.has_more){const more=document.createElement('button');more.type='button';more.dataset.morePayments='1';more.textContent='Mostra altre 30 prenotazioni';more.onclick=()=>{more.disabled=true;find(page+1).finally(()=>{more.disabled=false;});};results.append(more);}
-      searchStatus.textContent = foundCount ? foundCount + (foundCount===1?' prenotazione trovata.':' prenotazioni trovate.') : 'Nessuna prenotazione trovata nelle iniziative a cui hai accesso.';
-    } catch (e) {
-      if (ticket !== generation) return;
-      searchStatus.textContent = 'Ricerca non riuscita. Premi Invio nel campo per riprovare. ' + (e.name === 'AbortError' ? 'Tempo di attesa esaurito.' : e.message);
-    }
+  function normalize(value){return String(value||'').toLocaleLowerCase('it-IT').normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+  function appendChoice(p, host, queue=false) {
+    const button=document.createElement('button');button.type='button';button.className='mi-payment-choice';
+    const name=document.createElement('strong'),detail=document.createElement('small');name.textContent=p.nome;
+    detail.textContent=p.evento+' · Codice '+p.codice+(p.partecipanti?.length>1?' · '+p.partecipanti.length+' persone nell’iscrizione':'');
+    button.append(name,detail);
+    if(queue){const due=document.createElement('span');due.className='mi-payment-choice__due';due.textContent=(p.importo_da_verificare?'Da verificare: ':'Da incassare: ')+money(p.importo_da_incassare||0)+' · Scadenza: '+(p.scadenza||'non indicata');button.append(due);}
+    if(p.stato_iscrizione){const state=document.createElement('span');state.className='mi-payment-choice__status';state.textContent=p.stato_iscrizione+(p.annullati?.length?': '+p.annullati.join(', '):'');button.append(state);}
+    if(!queue&&p.azioni?.length){const actions=document.createElement('span');actions.className='mi-payment-choice__actions';for(const action of p.azioni){const badge=document.createElement('span');badge.className='mi-payment-choice__action mi-payment-choice__action--'+action.codice;badge.textContent=action.etichetta+': '+money(action.importo_centesimi);actions.append(badge);}button.append(actions);}
+    button.addEventListener('click',()=>choose(p));host.append(button);
   }
+  function renderPending(query='') {
+    if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder)return;
+    const normalized=normalize(query);
+    if(normalized.length>=2){pendingSection.hidden=true;return;}
+    pendingSection.hidden=false;pendingList.replaceChildren();
+    const shown=normalized?pendingItems.filter(p=>normalize([p.nome,p.evento,p.codice].join(' ')).includes(normalized)):pendingItems;
+    shown.forEach(p=>appendChoice(p,pendingList,true));
+    if(!pendingItems.length)pendingStatus.textContent='Nessun pagamento da incassare per l’attività selezionata.';
+    else if(normalized&&!shown.length)pendingStatus.textContent='Nessuna corrispondenza tra le iscrizioni mostrate.';
+    else pendingStatus.textContent=pendingItems.length===6?'Mostro le 6 iscrizioni aperte da più tempo.':'Le iscrizioni sono ordinate dalla più vecchia.';
+  }
+  async function loadPending() {
+    if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder)return;
+    const ticket=++queueGeneration;pendingController?.abort();pendingController=new AbortController();pendingItems=[];
+    pendingSection.hidden=search.value.trim().length>=2;pendingStatus.classList.remove('mi-portal-error');pendingStatus.textContent='Caricamento…';pendingList.replaceChildren();
+    try{const data=await request('pending',{event_id:root.dataset.event||0},pendingController.signal);if(ticket!==queueGeneration)return;pendingStatus.classList.remove('mi-portal-error');pendingItems=data.iscrizioni||[];renderPending(search.value.trim());}
+    catch(e){if(ticket!==queueGeneration)return;pendingStatus.textContent='Elenco non disponibile. Puoi usare la ricerca.';pendingStatus.classList.add('mi-portal-error');}
+  }
+  function updateSearch() {
+    const query=search.value.trim(),length=query.length;
+    clearTimeout(hintTimer);results.replaceChildren();
+    if(length>=2){pendingSection&&(pendingSection.hidden=true);searchStatus.textContent='Ricerca…';timer=setTimeout(find,300);return;}
+    renderPending(query);searchStatus.textContent='';
+    if(length===1)hintTimer=setTimeout(()=>{if(search.value.trim().length===1)searchStatus.textContent='Digita un altro carattere per cercare.';},650);
+  }
+  async function find(offset=0) {
+    const query=search.value.trim();
+    if(query.length<2){searchStatus.textContent='';return;}
+    const ticket=generation;controller=new AbortController();searchStatus.textContent='Ricerca in corso…';
+    try{
+      const data=await request('search',{query,offset,event_id:root.dataset.event||0},controller.signal);
+      if(ticket!==generation)return;
+      const items=data.iscrizioni||[];
+      if(offset===0){results.replaceChildren();foundCount=0;}else results.querySelector('[data-more-payments]')?.remove();
+      items.forEach(p=>appendChoice(p,results));foundCount+=items.length;
+      if(data.has_more){const more=document.createElement('button');more.type='button';more.dataset.morePayments='1';more.textContent='Mostra altre 30 iscrizioni';more.onclick=()=>{more.disabled=true;find(data.next_offset).finally(()=>{more.disabled=false;});};results.append(more);}
+      searchStatus.textContent=foundCount?foundCount+(foundCount===1?' iscrizione trovata.':' iscrizioni trovate.'):'Nessun risultato: controlla il nome o prova con il telefono, l’email o il codice.';
+    }catch(e){if(ticket!==generation)return;searchStatus.textContent='Ricerca non riuscita. Premi Invio nel campo per riprovare. '+(e.name==='AbortError'?'Tempo di attesa esaurito.':e.message);}
+  }
+  eventFilter.addEventListener('change',()=>{
+    root.dataset.event=eventFilter.value||'0';
+    if(reportLink){const url=new URL(reportLink.href,window.location.href);url.searchParams.set('payment_event_id',root.dataset.event);url.searchParams.set('mi_portal_event',root.dataset.event);reportLink.href=url.href;}
+    invalidate();updateSearch();loadPending();
+  });
   async function choose(p) {
     controller?.abort(); const ticket = ++generation;
     controller = new AbortController(); selected = p; form.hidden = true; retryDetail.hidden = true;
-    results.replaceChildren(); say('Caricamento del saldo aggiornato…');
+    results.replaceChildren(); if(pendingSection)pendingSection.hidden=true; say('Caricamento del saldo aggiornato…');
     try {
       const data = await request('detail', {registration_id:p.id}, controller.signal);
       if (ticket !== generation) return;
       const r = data.saldo;
       el('[data-person]').textContent = p.nome;
       el('[data-event]').textContent = r.evento;
-      el('[data-order]').textContent = 'Prenotazione ' + p.codice;
+      el('[data-order]').textContent = 'Iscrizione ' + p.codice;
       el('[data-total]').textContent = money(r.totale);
       el('[data-paid]').textContent = money(r.versato);
       el('[data-balance]').textContent = money(r.residuo);
@@ -194,7 +224,7 @@ function init(root) {
       save.hidden = false; save.disabled = false; save.textContent = 'Registra pagamento'; next.hidden = true;
       showPeople(r.individual,p.matched_participant_ids||[]);
       pending = null; error.textContent = ''; form.hidden = false;
-      say(embedded?'':'Saldo aggiornato. Compila il movimento e verifica i dati prima di registrare.');
+      say(embedded?'':'Saldo aggiornato. Compila i dati del pagamento o del rimborso e controllali prima di registrare.');
       if(!root.dataset.registrationId)field('importo').focus();
     } catch (e) {
       if (ticket !== generation) return;
@@ -202,18 +232,14 @@ function init(root) {
       retryDetail.hidden = false;
     }
   }
-  search.addEventListener('input', e => {
-    invalidate(); el('[data-clear]').hidden = !search.value;
-    searchStatus.textContent = search.value.trim().length < 2 ? 'Digita almeno due caratteri.' : 'Ricerca…';
-    if (!e.isComposing) timer = setTimeout(find, 300);
-  });
-  search.addEventListener('compositionend', () => { clearTimeout(timer); timer = setTimeout(find, 300); });
+  search.addEventListener('input',e=>{invalidate();el('[data-clear]').hidden=!search.value;if(!e.isComposing)updateSearch();});
+  search.addEventListener('compositionend',()=>{invalidate();updateSearch();});
   search.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); invalidate(); find(); }
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); invalidate(); if(search.value.trim().length>=2)find(); }
   });
   el('[data-clear]').addEventListener('click', () => {
     search.value = ''; invalidate(); el('[data-clear]').hidden = true;
-    searchStatus.textContent = 'Digita almeno due caratteri.'; search.focus();
+    updateSearch(); search.focus();
   });
   retryDetail.addEventListener('click', () => { if (selected) choose(selected); });
   field('tipo').addEventListener('change', () => { if(reversal){reversal.closest('label').hidden=field('tipo').value==='INCASSO';reversal.value='';}field('importo').setCustomValidity('');save.disabled=false;showPeople(individual,matchedPeople); });
@@ -237,12 +263,12 @@ function init(root) {
       if(individual&&(field('tipo').value==='INCASSO'||individual.requires_refund_allocation))pending.participant_ids=JSON.stringify([...peopleBox.querySelectorAll('input:checked')].map(input=>Number(input.value)));
     }
     busy = true; fields.disabled = true; searchFields.disabled = true; save.disabled = true;
-    form.setAttribute('aria-busy','true'); error.textContent = ''; say('Registrazione in corso…');
+    form.setAttribute('aria-busy','true'); error.textContent = ''; say('Salvataggio in corso…');
     try {
       const data = await request('save', pending);
       if (!data.saved) {
         pending = null; fields.disabled = false; searchFields.disabled = true;
-        error.textContent = data.message; say('Movimento non registrato. Correggi i dati oppure seleziona di nuovo la prenotazione per aggiornare il saldo.', true);
+        error.textContent = data.message; say('Operazione non registrata. Correggi i dati oppure seleziona di nuovo l’iscrizione per aggiornare il saldo.', true);
         field('importo').focus(); return;
       }
       document.dispatchEvent(new Event('mi:operational-saved'));
@@ -250,16 +276,15 @@ function init(root) {
       try { const updated=await request('detail',{registration_id:selected.id});const r=updated.saldo;el('[data-total]').textContent=money(r.totale);el('[data-paid]').textContent=money(r.versato);el('[data-balance]').textContent=money(r.residuo);showHistory(r.movimenti||[]);showDeposit(r);root.dispatchEvent(new CustomEvent('mi:payment-updated',{bubbles:true,detail:r})); } catch(e) { say(data.message+' Saldo e storico richiedono un aggiornamento.');root.dispatchEvent(new CustomEvent('mi:payment-updated',{bubbles:true,detail:null})); }
        next.hidden = false; next.focus();
     } catch (e) {
-      say('Esito non ricevuto. Mantieni aperta questa pagina e premi Riprova registrazione: lo stesso movimento non verrà duplicato. ' + (e.name === 'AbortError' ? 'Tempo di attesa esaurito.' : e.message), true);
+      say('Non abbiamo ricevuto conferma. Lascia aperta la pagina e premi «Riprova registrazione»: verificheremo l’esito senza duplicare l’operazione.' + (e.name === 'AbortError' ? ' La risposta sta tardando.' : ''), true);
       save.textContent = 'Riprova registrazione';
     } finally { busy = false; save.disabled = false; form.removeAttribute('aria-busy'); }
   });
-  if(root.dataset.registrationId){searchFields.hidden=true;choose({id:Number(root.dataset.registrationId),nome:root.dataset.buyer,codice:root.dataset.order});}else if(root.dataset.initialOrder){search.value=root.dataset.initialOrder;find();}
+  if(root.dataset.registrationId){searchFields.hidden=true;choose({id:Number(root.dataset.registrationId),nome:root.dataset.buyer,codice:root.dataset.order});}else if(root.dataset.initialOrder){if(pendingSection)pendingSection.hidden=true;search.value=root.dataset.initialOrder;el('[data-clear]').hidden=false;find();}else{loadPending();search.focus({preventScroll:true});}
   next.addEventListener('click', () => {
     if(root.dataset.registrationId){choose({id:Number(root.dataset.registrationId),nome:root.dataset.buyer,codice:root.dataset.order});return;}
     searchFields.disabled = false; fields.disabled = false; search.value = '';
-    el('[data-clear]').hidden = true; invalidate(); form.reset();
-    searchStatus.textContent = 'Digita almeno due caratteri.'; search.focus();
+    el('[data-clear]').hidden = true; invalidate(); form.reset();updateSearch();loadPending();search.focus({preventScroll:true});
   });
 }
 const scan=()=>document.querySelectorAll('[data-mi-payments]').forEach(init);

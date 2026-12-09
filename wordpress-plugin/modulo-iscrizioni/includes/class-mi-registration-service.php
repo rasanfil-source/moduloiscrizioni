@@ -155,22 +155,28 @@ final class MI_Registration_Service {
 		// configurazione corrente.
 		if ( ! $allow_unpublished ) {
 			$revision = self::published_revision_row( $event_id );
-			if ( ! $revision ) $revision = self::ensure_published_revision( $event_id, true );
+			$needs_republish = '1' === (string) get_post_meta( $event_id, '_mi_needs_republish', true );
+			if ( ! $revision || $needs_republish ) {
+				$revision = self::ensure_published_revision( $event_id, true );
+				if ( is_wp_error( $revision ) ) return self::published_revision_unavailable();
+			}
 			if ( ! $revision ) {
-				return new WP_Error( 'mi_event_revision_unavailable', 'La revisione pubblicata non è disponibile. Riprova più tardi.', array( 'status' => 503 ) );
+				return self::published_revision_unavailable();
 			}
 			$revision_config = json_decode( (string) $revision['config_json'], true );
 			if ( is_array( $revision_config ) && ( empty( $revision_config['privacy_url'] ) || empty( $revision_config['privacy_policy_version'] ) || empty( $revision_config['privacy_consent_id'] ) ) ) {
 				$revision = self::ensure_published_revision( $event_id, true );
+				if ( is_wp_error( $revision ) ) return self::published_revision_unavailable();
 				$revision_config = $revision ? json_decode( (string) $revision['config_json'], true ) : null;
 			}
 			if ( ! is_array( $revision_config ) ) {
-				return new WP_Error( 'mi_event_revision_unavailable', 'La revisione pubblicata non è disponibile. Riprova più tardi.', array( 'status' => 503 ) );
+				return self::published_revision_unavailable();
 			}
 			if ( ! empty( $revision_config['marketing_enabled'] ) && ! isset( $revision_config['activity_id'] ) ) {
 				$revision_config['activity_id'] = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
 				$revision_config['activity'] = get_the_title( $revision_config['activity_id'] );
 			}
+			$revision_config['options'] = self::visible_options( $revision_config['options'] ?? array(), $revision_config['pricing_mode'] ?? '' );
 			$revision_config['revision'] = array( 'id' => (int) $revision['id'], 'number' => (int) $revision['revision_number'], 'hash' => (string) $revision['config_hash'] );
 			return $include_availability ? self::with_availability( $revision_config ) : $revision_config;
 		}
@@ -246,7 +252,7 @@ final class MI_Registration_Service {
 			'payment_deadline_balance_at' => (string) get_post_meta( $event_id, '_mi_balance_deadline_at', true ),
 			'identifier_display' => in_array( strtoupper( (string) get_post_meta( $event_id, '_mi_identifier_display', true ) ), array( 'NONE', 'TEXT', 'QR', 'BARCODE' ), true ) ? strtoupper( (string) get_post_meta( $event_id, '_mi_identifier_display', true ) ) : 'TEXT',
 			'ticket_types'     => array_values( $ticket_types ),
-			'options'          => array_values( array_filter( (array) get_post_meta( $event_id, '_mi_options', true ), 'is_array' ) ),
+			'options'          => self::visible_options( get_post_meta( $event_id, '_mi_options', true ), get_post_meta( $event_id, '_mi_pricing_mode', true ) ),
 			'data_profile'     => $field_configuration['profile'],
 			'participant_fields'=> array_merge( MI_Field_Schema::public_fields( $field_configuration ), MI_Field_Schema::sanitize_custom_fields( get_post_meta( $event_id, '_mi_custom_participant_fields', true ) ) ),
 			'participant_extra_scope' => 'ALL' === strtoupper( (string) get_post_meta( $event_id, '_mi_participant_extra_scope', true ) ) ? 'ALL' : 'ONE',
@@ -261,6 +267,21 @@ final class MI_Registration_Service {
 			'marketing_consent_id' => (string) get_post_meta( $event_id, '_mi_marketing_consent_id', true ),
 		);
 		return self::with_availability( $public_event );
+	}
+
+	/** In ZERO/FIXED le voci extra-* e le tratte pullman non sono esposte né conteggiate. */
+	private static function visible_options( $options, $pricing_mode ) {
+		$options = array_values( array_filter( (array) $options, 'is_array' ) );
+		if ( ! in_array( strtoupper( (string) $pricing_mode ), array( 'ZERO', 'FIXED' ), true ) ) return $options;
+		return array_values( array_filter( $options, static function ( $option ) {
+			$code = sanitize_key( $option['code'] ?? '' );
+			$is_bus_route = 'pullman' === $code || 0 === strpos( $code, 'pullman-' ) || 'pullman' === sanitize_key( $option['category'] ?? '' );
+			return ! $is_bus_route && 0 !== strpos( $code, 'extra-' );
+		} ) );
+	}
+
+	private static function published_revision_unavailable() {
+		return new WP_Error( 'mi_event_revision_unavailable', 'Le iscrizioni sono temporaneamente non disponibili. Riprova tra poco.', array( 'status' => 503 ) );
 	}
 
 	private static function with_availability( $event ) {
@@ -427,6 +448,25 @@ final class MI_Registration_Service {
 
 	public static function create( $event_id, $payload, $idempotency_key, $allow_unpublished = false, $audit_actor = 'PUBLIC_FORM', $trusted_operator = false ) {
 		$event_id = absint( $event_id );
+		global $wpdb;
+		if ( ! $event_id ) return new WP_Error( 'mi_event_missing', 'Evento non disponibile.', array( 'status' => 404 ) );
+		$preflight_post = get_post( $event_id );
+		if ( ! $preflight_post || MI_Event_Post_Type::EVENT_TYPE !== $preflight_post->post_type ) return new WP_Error( 'mi_event_missing', 'Evento non disponibile.', array( 'status' => 404 ) );
+		$idempotency_key = preg_replace( '/[^a-zA-Z0-9_-]/', '', (string) $idempotency_key );
+		if ( strlen( $idempotency_key ) < 16 || strlen( $idempotency_key ) > 64 ) {
+			return new WP_Error( 'mi_idempotency', 'Identificativo richiesta non valido.', array( 'status' => 400 ) );
+		}
+		$registrations_table = $wpdb->prefix . 'mi_registrations';
+		$replay_preflight = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$registrations_table} WHERE event_id=%d AND idempotency_key=%s LIMIT 1", $event_id, $idempotency_key ) );
+		if ( ! $replay_preflight ) {
+			if ( ! $trusted_operator && ! empty( $payload['website'] ) ) return new WP_Error( 'mi_spam', 'Richiesta non valida.', array( 'status' => 400 ) );
+			$buyer = self::validate_buyer( $payload['buyer'] ?? array() );
+			if ( is_wp_error( $buyer ) ) return $buyer;
+			if ( ! $allow_unpublished && ! $trusted_operator ) {
+				$rate_limit = self::consume_registration_rate_limit( $event_id, $buyer['email'] ?: $buyer['phone'] );
+				if ( is_wp_error( $rate_limit ) ) return $rate_limit;
+			}
+		}
 		$owns_event_lease = false;
 		if ( class_exists( 'MI_Event_Deletion' ) ) {
 			$already_held = MI_Event_Deletion::has_lease( $event_id );
@@ -437,12 +477,6 @@ final class MI_Registration_Service {
 				return $lease;
 			}
 		}
-		global $wpdb;
-		$idempotency_key = preg_replace( '/[^a-zA-Z0-9_-]/', '', (string) $idempotency_key );
-		if ( strlen( $idempotency_key ) < 16 || strlen( $idempotency_key ) > 64 ) {
-			return new WP_Error( 'mi_idempotency', 'Identificativo richiesta non valido.', array( 'status' => 400 ) );
-		}
-		$registrations_table = $wpdb->prefix . 'mi_registrations';
 		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
 		if ( $existing ) {
 			$replay_error = self::check_replay_payload( $existing, $payload );
@@ -465,15 +499,6 @@ final class MI_Registration_Service {
 			return new WP_Error( 'mi_registration_closed', 'Le iscrizioni non sono aperte.', array( 'status' => 409 ) );
 		}
 
-		if ( ! $trusted_operator && ! empty( $payload['website'] ) ) {
-			return new WP_Error( 'mi_spam', 'Richiesta non valida.', array( 'status' => 400 ) );
-		}
-		$started_at = isset( $payload['started_at'] ) ? absint( $payload['started_at'] ) : 0;
-		$elapsed = isset( $payload['elapsed_seconds'] ) ? (int) $payload['elapsed_seconds'] : time() - $started_at;
-		if ( ! $trusted_operator && ( $elapsed < 2 || $elapsed > DAY_IN_SECONDS ) ) {
-			return new WP_Error( 'mi_form_timing', 'Aggiorna la pagina e riprova.', array( 'status' => 400 ) );
-		}
-
 		$selection = self::validate_selection( $event, $payload['tickets'] ?? array() );
 		if ( is_wp_error( $selection ) ) {
 			return $selection;
@@ -485,10 +510,6 @@ final class MI_Registration_Service {
 		$participants = self::validate_participants( $payload['participants'] ?? array(), $selection, $event['participant_fields'], $event['options'] ?? array(), $event['participant_extra_scope'] ?? 'ONE' );
 		if ( is_wp_error( $participants ) ) {
 			return $participants;
-		}
-		$buyer = self::validate_buyer( $payload['buyer'] ?? array() );
-		if ( is_wp_error( $buyer ) ) {
-			return $buyer;
 		}
 		if ( ( ! empty( $event['marketing_enabled'] ) || in_array( $event['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) && ! is_email( $buyer['email'] ) ) {
 			return new WP_Error( 'mi_buyer_email_required', 'Per inviare la conferma con importi e modalità di pagamento è necessario indicare un indirizzo email valido del referente.', array( 'status' => 400 ) );
@@ -509,11 +530,6 @@ final class MI_Registration_Service {
 			return new WP_Error( 'mi_marketing_misconfigured', 'Le comunicazioni su future iniziative non sono configurate correttamente. Salva nuovamente l’evento oppure disattiva questa opzione.', array( 'status' => 409 ) );
 		}
 		$marketing_accepted = ! empty( $event['marketing_enabled'] ) && true === ( $payload['marketing_accepted'] ?? false );
-		if ( ! $allow_unpublished && ! $trusted_operator ) {
-			$rate_limit = self::consume_registration_rate_limit( $event_id, $buyer['email'] ?: $buyer['phone'] );
-			if ( is_wp_error( $rate_limit ) ) return $rate_limit;
-		}
-
 		$counters_table = $wpdb->prefix . 'mi_event_counters';
 		$ticket_counters_table = $wpdb->prefix . 'mi_ticket_counters';
 		$items_table = $wpdb->prefix . 'mi_registration_items';
@@ -536,6 +552,7 @@ final class MI_Registration_Service {
 			if ( ! $counter ) {
 				throw new RuntimeException( 'Contatore non disponibile.' );
 			}
+			$now = current_time( 'mysql', true );
 			// Un'altra richiesta con la stessa chiave può essersi conclusa durante l'attesa del lock evento.
 			// Una lettura bloccante la rileva anche con REPEATABLE READ prima di verificare capienza e date.
 			$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s FOR UPDATE", $event_id, $idempotency_key ), ARRAY_A );
@@ -551,6 +568,30 @@ final class MI_Registration_Service {
 			if ( ! $allow_unpublished && 'OPEN' !== self::registration_time_state( $event ) ) {
 				$wpdb->query( 'ROLLBACK' );
 				return new WP_Error( 'mi_registration_closed', 'Le iscrizioni sono state chiuse. Aggiorna la pagina.', array( 'status' => 409 ) );
+			}
+			if ( empty( $payload['confirm_duplicate'] ) ) {
+				$seen = array();
+				foreach ( $participants as $participant ) {
+					$first = trim( (string) $participant['first_name'] );
+					$last = trim( (string) $participant['last_name'] );
+					$key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $first . '|' . $last, 'UTF-8' ) : strtolower( $first . '|' . $last );
+					$duplicate = isset( $seen[ $key ] );
+					if ( ! $duplicate ) {
+						$duplicate = (bool) $wpdb->get_var( $wpdb->prepare(
+							"SELECT 1 FROM {$participants_table} p JOIN {$registrations_table} r ON r.id = p.registration_id
+							 WHERE r.event_id = %d AND p.status = 'ACTIVE'
+							   AND r.status IN ('PENDING_PAYMENT','CONFIRMED','WAITLISTED','WAITLIST_OFFERED','TRAVEL_PENDING')
+							   AND p.first_name = %s AND p.last_name = %s LIMIT 1",
+							$event_id, $first, $last
+						) );
+						if ( $wpdb->last_error ) throw new RuntimeException( 'Controllo duplicati non riuscito.' );
+					}
+					$seen[ $key ] = true;
+					if ( $duplicate ) {
+						$wpdb->query( 'ROLLBACK' );
+						return new WP_Error( 'mi_duplicate_participant', sprintf( '%s %s risulta già iscritto/a a questo evento. Se è una persona diversa con lo stesso nome puoi confermare l’iscrizione.', $first, $last ), array( 'status' => 409 ) );
+					}
+				}
 			}
 			$ticket_counts = array();
 			foreach ( $selection['items'] as $item ) {
@@ -623,8 +664,17 @@ final class MI_Registration_Service {
 				$payment_choice = $requested_payment_choice;
 			}
 			$economic_summary['payment_choice'] = $payment_choice;
-			$order_code = self::generate_order_code( $event_id, $event['title'] );
+			$now = current_time( 'mysql', true );
+			if ( ! $allow_unpublished && 'OPEN' !== self::registration_time_state( $event ) ) {
+				$wpdb->query( 'ROLLBACK' );
+				return new WP_Error( 'mi_registration_closed', 'Le iscrizioni sono state chiuse. Aggiorna la pagina.', array( 'status' => 409 ) );
+			}
 			$expires_at = self::registration_expiry( $event, $status, $now );
+			if ( $expires_at && $expires_at <= $now ) {
+				$wpdb->query( 'ROLLBACK' );
+				return new WP_Error( 'mi_payment_deadline_passed', 'Il termine per il pagamento è trascorso: non è più possibile iscriversi online a questo evento. Contatta la segreteria.', array( 'status' => 409 ) );
+			}
+			$order_code = self::generate_order_code( $event_id, $event['title'] );
 			$revision = (array) ( $event['revision'] ?? array() );
 			$accepted_at = current_time( 'mysql', true );
 			$snapshot = self::build_order_snapshot( $event, $selection, $participants, $order_options, $buyer, $economic_summary, $status, $accepted_at, $marketing_accepted, $special_requests );
@@ -1162,6 +1212,9 @@ final class MI_Registration_Service {
 		elseif ( $paid > 0 ) $payment_label = 'Versamento parziale ricevuto';
 		else $payment_label = 'DEPOSIT_BALANCE' === $registration['economic_mode'] && $deposit_due > 0 ? 'Caparra ancora da versare' : 'Pagamento ancora da completare';
 		return array(
+			'event_id'         => (int) $registration['event_id'],
+			'buyer_first_name' => (string) $registration['buyer_first_name'],
+			'buyer_last_name'  => (string) $registration['buyer_last_name'],
 			'order_code'       => (string) $registration['order_code'],
 			'event_title'      => get_the_title( (int) $registration['event_id'] ),
 			'status'           => $status_labels[ $registration['status'] ] ?? sanitize_text_field( (string) $registration['status'] ),

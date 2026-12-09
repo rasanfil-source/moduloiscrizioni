@@ -194,8 +194,8 @@ final class MI_Modello_Email {
 			'internal_recipients' => array(),
 			'subject'   => 'Iscrizione confermata — {{evento.titolo}}',
 			'preheader' => 'La sua iscrizione è stata registrata. Qui trova quota, scadenze e modalità di pagamento.',
-			'html'      => '<p style="margin:0 0 16px;">Buongiorno {{sottoscrittore.nome}},</p><p style="margin:0 0 20px;">la sua iscrizione al <strong>{{evento.titolo}}</strong> è stata registrata. Siamo felici che abbia scelto di partecipare.</p><p style="margin:0 0 20px;"><strong>Quando:</strong> {{evento.data}}<br><strong>Destinazione:</strong> {{evento.luogo}}</p><p style="margin:0 0 20px;">{{pagamento.riepilogo}}</p><p style="margin:0 0 20px;">{{pagamento.scelta}}</p><p style="margin:0 0 20px;">{{pagamento.istruzioni}}</p><p style="margin:0 0 20px;"><strong>Scadenze:</strong> {{pagamento.scadenza}}<br><strong>Causale:</strong> {{pagamento.causale}}</p><p style="margin:0 0 20px;"><a href="{{pagamento.link_carta}}" style="color:#294c6a;text-decoration:underline;">Paga con carta su Tinaba</a></p><p style="margin:0 0 20px;">Per consultare i dettagli dell’iniziativa, usi il collegamento alla pagina dell’evento qui sotto.</p><p style="margin:0 0 20px;">Se i suoi programmi dovessero cambiare, può annullare la sua iscrizione usando il collegamento qui sotto.</p><p style="margin:0 0 20px;">Le consigliamo di conservare questa email per ritrovare facilmente i collegamenti.</p>',
-			'text'      => "Buongiorno {{sottoscrittore.nome}},\n\nla sua iscrizione al {{evento.titolo}} è stata registrata. Siamo felici che abbia scelto di partecipare.\n\nQuando: {{evento.data}}\nDestinazione: {{evento.luogo}}\n\n{{pagamento.riepilogo}}\n\n{{pagamento.scelta}}\n\n{{pagamento.istruzioni}}\n\nScadenze: {{pagamento.scadenza}}\nCausale: {{pagamento.causale}}\n\nPaga con carta su Tinaba: {{pagamento.link_carta}}\n\nPer consultare i dettagli dell’iniziativa: Visita la pagina dell’evento.\n\nSe i suoi programmi dovessero cambiare, può annullare la sua iscrizione.\n\nLe consigliamo di conservare questa email per ritrovare facilmente i collegamenti.",
+			'html'      => '<p style="margin:0 0 16px;">Buongiorno {{sottoscrittore.nome}},</p><p style="margin:0 0 20px;">la sua iscrizione al <strong>{{evento.titolo}}</strong> è stata registrata. Siamo felici che abbia scelto di partecipare.</p><p style="margin:0 0 20px;"><strong>Quando:</strong> {{evento.data}}<br><strong>Destinazione:</strong> {{evento.luogo}}</p><p style="margin:0 0 20px;">{{pagamento.riepilogo}}</p><p style="margin:0 0 20px;">{{pagamento.scelta}}</p><p style="margin:0 0 20px;">{{pagamento.istruzioni}}</p><p style="margin:0 0 20px;"><strong>Scadenze:</strong> {{pagamento.scadenza}}<br><strong>Causale:</strong> {{pagamento.causale}}</p><p style="margin:0 0 20px;"><a href="{{pagamento.link_carta}}" style="color:#294c6a;text-decoration:underline;">Paga con carta su Banca Profilo</a></p><p style="margin:0 0 20px;">Per consultare i dettagli dell’iniziativa, usi il collegamento alla pagina dell’evento qui sotto.</p><p style="margin:0 0 20px;">Se i suoi programmi dovessero cambiare, può annullare la sua iscrizione usando il collegamento qui sotto.</p><p style="margin:0 0 20px;">Le consigliamo di conservare questa email per ritrovare facilmente i collegamenti.</p>',
+			'text'      => "Buongiorno {{sottoscrittore.nome}},\n\nla sua iscrizione al {{evento.titolo}} è stata registrata. Siamo felici che abbia scelto di partecipare.\n\nQuando: {{evento.data}}\nDestinazione: {{evento.luogo}}\n\n{{pagamento.riepilogo}}\n\n{{pagamento.scelta}}\n\n{{pagamento.istruzioni}}\n\nScadenze: {{pagamento.scadenza}}\nCausale: {{pagamento.causale}}\n\nPaga con carta su Banca Profilo: {{pagamento.link_carta}}\n\nPer consultare i dettagli dell’iniziativa: Visita la pagina dell’evento.\n\nSe i suoi programmi dovessero cambiare, può annullare la sua iscrizione.\n\nLe consigliamo di conservare questa email per ritrovare facilmente i collegamenti.",
 			'footer'    => 'A presto,',
 		);
 		$saved = get_post_meta( $event_id, '_mi_email_template', true );
@@ -409,8 +409,8 @@ final class MI_Modello_Email {
 			$settings['text'] = self::rimuovi_riferimenti_pagamento_gratuito( $settings['text'] );
 		}
 		if ( empty( $values['{{pagamento.link_carta}}'] ) ) {
-			$settings['html'] = (string) preg_replace( '#<p\b[^>]*>\s*<a\s+href="\{\{pagamento\.link_carta\}\}"[^>]*>Paga con carta su Tinaba</a>\s*</p>#iu', '', $settings['html'] );
-			$settings['text'] = (string) preg_replace( '/^Paga con carta su Tinaba:[\t ]*\{\{pagamento\.link_carta\}\}[\t ]*(?:\r?\n)?/imu', '', $settings['text'] );
+			$settings['html'] = (string) preg_replace( '#<p\b[^>]*>\s*<a\s+href="\{\{pagamento\.link_carta\}\}"[^>]*>Paga con carta su (?:Banca Profilo|Tinaba)</a>\s*</p>#iu', '', $settings['html'] );
+			$settings['text'] = (string) preg_replace( '/^Paga con carta su (?:Banca Profilo|Tinaba):[\t ]*\{\{pagamento\.link_carta\}\}[\t ]*(?:\r?\n)?/imu', '', $settings['text'] );
 		}
 		$confirmed = 'Confermata' === ( $values['{{ordine.stato}}'] ?? '' );
 		$pending_payment = 'Da pagare' === ( $values['{{ordine.stato}}'] ?? '' );
@@ -979,7 +979,7 @@ final class MI_Modello_Email {
 				: 'Bonifico: per le coordinate bancarie, contatti la segreteria prima di effettuare il versamento.';
 		}
 		if ( $payment_required && in_array( 'CARD', $method_codes, true ) ) {
-			$instructions[] = $card_url ? 'Per pagare con carta, apra il collegamento Tinaba riportato qui sotto.' : 'Per pagare con carta, chieda il collegamento alla segreteria.';
+			$instructions[] = $card_url ? 'Per pagare con carta, apra il collegamento indicato qui sotto.' : 'Per pagare con carta, chieda il collegamento alla segreteria.';
 		}
 		if ( $payment_required && in_array( 'CASH', $method_codes, true ) ) $instructions[] = 'Per il contante, concordi la consegna con la segreteria.';
 		if ( ! $payment_required ) {

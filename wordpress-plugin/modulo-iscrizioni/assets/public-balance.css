@@ -741,6 +741,8 @@
     font-size: 1.05rem;
   }
 
+  .popup-field-value.popup-iban { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1rem; letter-spacing: .02em; }
+
   .popup-btn-copy {
     background: none;
     border: 1px solid #cbd5e0;
@@ -869,9 +871,10 @@ input[type="text"]:focus,input[type="email"]:focus{border-color:var(--mi-blue);b
 button{min-height:42px;border-radius:9px;font-weight:700}
 button.primary,.popup-btn-confirm{background:var(--mi-ink);border-color:var(--mi-ink)}
 button.primary:hover,.popup-btn-confirm:hover{background:#252d58;border-color:#252d58}
-button.secondary{color:var(--mi-ink);border-color:#aab8ca}
+button.secondary{color:var(--mi-ink);border-color:#aab8ca;background:#fff}
+button.secondary:hover:not(:disabled){background:#f8fafc;border-color:#94a3b8}
 #btnAddPerson{color:var(--mi-blue);border:1px solid var(--mi-blue);background:#fff}
-#totalBox{border-top-color:var(--mi-ink);color:var(--mi-ink)}
+#totalBox{border-top-color:var(--mi-ink);color:#fff}
 .promemoria-bozza,#breakdownBox{background:#f8fafc;border-color:var(--mi-line)}
 .status.ok{color:var(--mi-success);background:#ecfdf3}.status.error{color:var(--mi-danger);background:#fef3f2}
 .popup-overlay{background:rgba(15,23,42,.58)}.popup-box{border:1px solid var(--mi-line);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24)}

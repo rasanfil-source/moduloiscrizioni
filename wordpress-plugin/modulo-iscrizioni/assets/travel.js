@@ -1,6 +1,18 @@
 (function () {
   'use strict';
   const money = cents => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(cents / 100);
+  function localDateTime(value) {
+    const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+    if (!match) return null;
+    const [, year, month, day, hour, minute] = match;
+    const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+    return date.getFullYear() === Number(year) && date.getMonth() === Number(month) - 1 && date.getDate() === Number(day) && date.getHours() === Number(hour) && date.getMinutes() === Number(minute) ? date : null;
+  }
+  function displayedDateTime(value) {
+    const match = String(value || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/);
+    if (!match) return null;
+    return localDateTime(`${match[3]}-${match[2]}-${match[1]}T${match[4]}:${match[5]}`);
+  }
   function capture(row) {
     const host = row.querySelector('[data-mi-travel]');
     if (!host) return undefined;
@@ -102,7 +114,8 @@
         }
         if (party.length === 1 && available.length) {
           const label=document.createElement('label');label.className='mi-registration__travel-checkbox mi-registration__travel-offer mi-registration__travel-none';
-          const input=document.createElement('input');input.type='radio';input.name='mi-single-ride';input.dataset.travel='ride_none';input.checked=!selected.size;
+          const stillAvailable = available.some(ride => selected.has(String(ride.id) + ':' + (ride.route_key || '')));
+          const input=document.createElement('input');input.type='radio';input.name='mi-single-ride';input.dataset.travel='ride_none';input.checked=!stillAvailable;
           label.append(input,document.createTextNode('Nessun passaggio: entra in attesa'));rides.append(label);
         }
         host.dataset.travelAvailability = 'ready';
@@ -139,6 +152,14 @@
       price.required = driving && offeringSeats;
       priceField.hidden = !offeringSeats;
       departure.required = recordsDeparture;
+      const departureAt = displayedDateTime(departure.value);
+      const travelDeadline = localDateTime(config.event.travel.deadline);
+      const eventStarts = localDateTime(config.event.event_starts_at);
+      departure.setCustomValidity(!recordsDeparture || !departure.value ? '' : !departureAt
+        ? 'Inserisca una data valida nel formato gg/mm/aaaa hh:mm.'
+        : !travelDeadline || !eventStarts || departureAt <= travelDeadline || departureAt > eventStarts
+          ? 'La partenza deve essere successiva al termine dei passaggi e non oltre l’inizio dell’evento.'
+          : '');
       seats.setCustomValidity(mode.value === 'DRIVER' && Number(seats.value) > 0 && host.dataset.travelAvailability !== 'ready' ? 'Riprovi a verificare la disponibilità del servizio passaggi.' : '');
       const selectedSeats = Array.from(host.querySelectorAll('[data-travel="ride_offer"]:checked')).reduce((sum, input) => sum + Number(input.dataset.seats || 0), 0);
       const unassigned = Math.max(0, (party.length || 1) - selectedSeats);
@@ -165,6 +186,7 @@
       fallback.closest('label').hidden = mode.value !== 'NEED';
     }
     mode.addEventListener('change', () => { availabilityError='';selectionNotice='';update(); if (mode.value === 'NEED') load(); });
+    departure.addEventListener('input', update);
     seats.addEventListener('change', update); rides.addEventListener('change', (event) => {
       selectionNotice='';
       if(party.length>1&&event.target.matches('[data-travel="ride_offer"]')&&event.target.checked){

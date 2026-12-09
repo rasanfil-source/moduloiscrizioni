@@ -84,10 +84,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (select.selectedOptions[0] && select.selectedOptions[0].disabled) select.value = '';
       const available = Array.from(select.options).filter(option => option.value && !option.disabled);
       if (!select.value && available.length === 1) select.value = available[0].value;
-      select.required = available.length > 0;
-      select.disabled = !available.length;
+      const permanent = select.form.querySelector('[name="event_link_mode"]:checked')?.value === 'PERMANENT';
+      select.required = permanent && available.length > 0;
+      select.disabled = !permanent || !available.length;
       const panel = select.closest('[data-mi-event-group-link-panel]');
-      if (panel) panel.hidden = !available.length;
+      if (panel) panel.hidden = !permanent || !available.length;
       const address = panel?.querySelector('[data-mi-event-group-link-address]');
       if (address) address.textContent = select.selectedOptions[0]?.dataset.address || '';
     };
@@ -148,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const fields = {};
       let fileSelected = false;
       [...form.elements].forEach((field) => {
-        if (!field.name || ['mi_portal_action', 'mi_portal_nonce', 'event_id'].includes(field.name)) return;
+        if (!field.name || ['mi_portal_action', 'mi_portal_nonce', 'event_id', 'event_edit_version', 'economic_change_detected', 'economic_change_confirmed'].includes(field.name)) return;
         if (field.type === 'file') { fileSelected = fileSelected || Boolean(field.files?.length); return; }
         if (!fields[field.name]) fields[field.name] = [];
         const state = { value: field.value };
@@ -156,7 +157,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (field.tagName === 'SELECT' && field.multiple) state.selected = [...field.selectedOptions].map((option) => option.value);
         fields[field.name].push(state);
       });
-      return { fields, fileSelected };
+      return { fields, fileSelected, step: index };
     };
     const restoreWizardState = () => {
       if (!wizardRestoreRequested) { try { sessionStorage.removeItem(wizardRestoreStorageKey); } catch (_) {} return; }
@@ -193,6 +194,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const status = form.querySelector('[data-mi-image-status]');
         if (status) status.textContent = 'Per sicurezza, seleziona di nuovo il file immagine: il browser non può ripristinarlo.';
       }
+      if (Number.isInteger(state?.step)) {
+        index = Math.min(steps.length - 1, Math.max(0, state.step));
+        show();
+      }
     };
     if (!form.elements.namedItem('operational_profile')) {
       const profileField = document.createElement('input');
@@ -200,7 +205,7 @@ document.addEventListener('DOMContentLoaded', () => {
       profileField.value = form.dataset.miOperationalProfile || 'AUTOMATICO';
       form.prepend(profileField);
     }
-    restoreWizardState();
+
     form.querySelectorAll('.mi-custom-question').forEach((row) => {
       const type = row.querySelector('select[name="custom_question_type[]"]');
       const options = row.querySelector('[data-mi-custom-question-options]');
@@ -232,6 +237,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const back = form.querySelector('[data-mi-back]');
     const next = form.querySelector('[data-mi-next]');
     const save = form.querySelector('button[type="submit"]');
+	const economicStep = form.querySelector('[data-mi-pricing]')?.closest('.mi-wizard-step');
+	const economicChangeDetected = form.elements.namedItem('economic_change_detected');
+	const economicChangeConfirmed = form.elements.namedItem('economic_change_confirmed');
+	const economicSnapshot = () => JSON.stringify([...(economicStep?.querySelectorAll('input,select,textarea') || [])].map((field) => ({
+		name: field.name,
+		type: field.type,
+		value: field.value,
+		checked: field.type === 'checkbox' || field.type === 'radio' ? field.checked : null,
+		selected: field.tagName === 'SELECT' && field.multiple ? [...field.selectedOptions].map((option) => option.value) : null,
+		disabled: field.disabled,
+	})));
+	let initialEconomicSnapshot = null;
+	// Lo snapshot si acquisisce dopo aver renderizzato i campi dinamici e prima del ripristino.
+	const resetEconomicConfirmation = () => {
+		if (economicChangeDetected) economicChangeDetected.value = '0';
+		if (economicChangeConfirmed) economicChangeConfirmed.value = '0';
+	};
+	['input', 'change'].forEach((eventName) => economicStep?.addEventListener(eventName, resetEconomicConfirmation));
 	let validateWizardRelations = () => {};
     if (save) next.parentElement.append(save);
 	const backUrl = form.dataset.miBackUrl || '';
@@ -301,7 +324,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		'{{pagamento.istruzioni}}': 'IBAN, intestatario e modalità disponibili',
 		'{{pagamento.scadenza}}': 'Scadenza del versamento',
 		'{{pagamento.causale}}': 'Codice da indicare nella causale',
-		'{{pagamento.link_carta}}': 'Collegamento alla pagina Tinaba',
+		'{{pagamento.link_carta}}': 'Collegamento per pagare con carta',
 	  };
 	  const fill = (value) => Object.entries(replacements).reduce((result, [placeholder, replacement]) => result.split(placeholder).join(replacement), value);
 	  subjectPreview.textContent = fill(subjectInput.value);
@@ -339,11 +362,13 @@ document.addEventListener('DOMContentLoaded', () => {
 		  if (busChoice?.checked && !busChoice.disabled) transports.push('Trasferimenti organizzati in pullman');
 		  const category = form.querySelector('[data-mi-event-group-link]');
 		  const lines = [value('title'), `Inizio: ${value('starts_at')}`, `Chiusura iscrizioni: ${effectiveClosingText()}`, `Posti all’evento: ${value('capacity')}`, `Massimo per prenotazione: ${bookingLimit}`, `Lista d’attesa per partecipare all’evento: ${form.querySelector('[data-mi-waitlist]')?.checked ? 'attiva' : 'non attiva'}`];
-		  const economicMode = form.querySelector('[data-mi-economic]')?.value;
-		  if (economicMode === 'FULL_PAYMENT') lines.push(`Pagamento unico entro: ${value('full_payment_deadline_at')}`);
-		  if (economicMode === 'DEPOSIT_BALANCE') lines.push(`Caparra entro: ${value('deposit_payment_deadline_at')}`, `Saldo entro: ${value('balance_payment_deadline_at')}`);
-		  if (transports.length) lines.splice(5, 0, 'Come ci si organizza per arrivare: ' + transports.join(' e '));
 		  const pricingChoice = form.querySelector('[data-mi-pricing]');
+		  const paymentSettings = form.querySelector('[data-mi-payment]');
+		  const paymentApplicable = ['FIXED', 'CALCULATED'].includes(pricingChoice?.value) && paymentSettings && !paymentSettings.hidden;
+		  const economicMode = form.querySelector('[data-mi-economic]')?.value;
+		  if (paymentApplicable && economicMode === 'FULL_PAYMENT') lines.push(`Pagamento unico entro: ${value('full_payment_deadline_at')}`);
+		  if (paymentApplicable && economicMode === 'DEPOSIT_BALANCE') lines.push(`Caparra entro: ${value('deposit_payment_deadline_at')}`, `Saldo entro: ${value('balance_payment_deadline_at')}`);
+		  if (transports.length) lines.splice(5, 0, 'Come ci si organizza per arrivare: ' + transports.join(' e '));
 		  if (pricingChoice) lines.push(`Quote: ${pricingChoice.selectedOptions[0].textContent.trim()}`);
 		  if (pricingChoice?.value === 'CALCULATED' && form.querySelector('[data-mi-bus-enabled]')?.checked) lines.push('Pullman: si applicano i supplementi delle tratte scelte.');
 		  if (category?.value && !category.disabled) lines.push(`Link del gruppo: ${category.selectedOptions[0].textContent.trim()}`, category.selectedOptions[0].dataset.address || '');
@@ -377,13 +402,28 @@ document.addEventListener('DOMContentLoaded', () => {
       show();
 	  scrollToWizardStart();
     });
-	form.addEventListener('submit', (event) => {
-	  validateWizardRelations();
+form.addEventListener('submit', (event) => {
+      validateWizardRelations();
+      if (index < steps.length - 1) {
+        event.preventDefault();
+        advance();
+        return;
+      }
       const invalid = [...form.elements].find((field) => !field.disabled && field.validity && !field.validity.valid);
-      if (!invalid) { try { sessionStorage.setItem(wizardRestoreStorageKey, JSON.stringify(captureWizardState())); } catch (_) {} return; }
+      if (!invalid) {
+		if (form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot()) {
+			const confirmed = window.confirm('Hai modificato quote o condizioni di pagamento. Le iscrizioni già salvate mantengono gli importi registrati; le nuove condizioni si applicheranno alle nuove iscrizioni. Vuoi salvare?');
+			if (!confirmed) { event.preventDefault(); return; }
+			if (economicChangeDetected) economicChangeDetected.value = '1';
+			if (economicChangeConfirmed) economicChangeConfirmed.value = '1';
+		}
+		try { sessionStorage.setItem(wizardRestoreStorageKey, JSON.stringify(captureWizardState())); } catch (_) {}
+		return;
+	  }
       event.preventDefault();
       const invalidStep = steps.findIndex((step) => step.contains(invalid));
       if (invalidStep >= 0) index = invalidStep;
+      event.target.closest('details')?.setAttribute('open', '');
       show();
       invalid.reportValidity();
     });
@@ -392,6 +432,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const invalidStep = steps.findIndex((step) => step.contains(event.target));
       if (invalidStep < 0) return;
       index = invalidStep;
+      event.target.closest('details')?.setAttribute('open', '');
       show();
     }, true);
     save?.addEventListener('click', () => validateWizardRelations());
@@ -418,6 +459,20 @@ document.addEventListener('DOMContentLoaded', () => {
 	};
 	form.querySelector('[name="activity_id"]')?.addEventListener('change', updateLogoGroupLabel);
 	updateLogoGroupLabel();
+	// Non mostrare un recapito email che il backend non salva.
+	form.querySelector('[name="event_email_contact"]')?.closest('label')?.remove();
+	const bindEmailAppearanceToggle = (name) => {
+	  const checkbox = form.querySelector(`[name="${name}"]`);
+	  const panel = checkbox?.closest('label')?.nextElementSibling;
+	  if (!checkbox || !panel) return;
+	  const update = () => {
+	    panel.hidden = !checkbox.checked;
+	    panel.querySelectorAll('input,select,textarea').forEach((field) => { field.disabled = !checkbox.checked; });
+	  };
+	  checkbox.addEventListener('change', update);
+	  update();
+	};
+	['event_email_identity_enabled', 'event_email_colors_enabled', 'event_email_banner_enabled'].forEach(bindEmailAppearanceToggle);
 	const waitlist = form.querySelector('[data-mi-waitlist]');
 	const waitlistOffers = form.querySelectorAll('[data-mi-waitlist-offer]');
 	const waitlistCapacity = form.querySelector('[data-mi-waitlist-capacity]');
@@ -433,6 +488,14 @@ document.addEventListener('DOMContentLoaded', () => {
 	updateWaitlist();
 	const bookingLimit = form.querySelector('[data-mi-booking-limit]');
 	const bookingLimitValue = form.querySelector('[data-mi-booking-limit-value]');
+	if (form.dataset.miBookingLimitSupported === '0' && bookingLimit) {
+	  bookingLimit.hidden = true;
+	  bookingLimit.querySelectorAll('input').forEach((input) => { input.disabled = true; });
+	  const note = document.createElement('p');
+	  note.className = 'mi-portal-muted';
+	  note.textContent = 'Questo evento usa limiti distinti per tipo di biglietto. Il wizard li conserva; per modificarli usa l’editor WordPress.';
+	  bookingLimit.after(note);
+	}
 	const updateBookingLimit = () => {
 	  const multiple = bookingLimit?.querySelector('[name="booking_limit_mode"]:checked')?.value === 'MULTIPLE';
 	  if (bookingLimitValue) bookingLimitValue.hidden = !multiple;
@@ -521,6 +584,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	const transportNone = form.querySelector('[data-mi-transport-none]');
 	const updateBusRoutes = () => {
 	  const active = pricing?.value === 'CALCULATED';
+      if (!active && busEnabled) busEnabled.checked = false;
 	  const extra = form.querySelector('[data-mi-extra-services]');
 	  if(extra){extra.hidden=!active;extra.querySelectorAll('input,select').forEach(input=>{input.disabled=!active;});}
 	  const panel = form.querySelector('[data-mi-bus-services]');
@@ -565,7 +629,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	  updateBusRoutes();
 	};
 	transportNone?.addEventListener('change', () => {
-	  if (transportNone.checked) { if (travelEnabled) travelEnabled.checked = false; }
+	  if (transportNone.checked) { if (travelEnabled) travelEnabled.checked = false; if (busEnabled) busEnabled.checked = false; }
 	  updateTransport();
 	});
 	busEnabled?.addEventListener('change', updateTransport);
@@ -615,6 +679,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	const fullPaymentDeadline = form.querySelector('[data-mi-full-payment-deadline]');
 	const depositPaymentDeadline = form.querySelector('[data-mi-deposit-payment-deadline]');
 	const balancePaymentDeadline = form.querySelector('[data-mi-balance-payment-deadline]');
+	const initialPaymentDeadlines = new Map([fullPaymentDeadline, depositPaymentDeadline, balancePaymentDeadline].filter(Boolean).map((label) => [label.querySelector('[data-mi-date-picker]'), label.querySelector('[data-mi-date-picker]')?.value || '']));
 	const syncDeadlineField = (label, visible) => {
 	  if (!label) return;
 	  const field = label.querySelector('[data-mi-payment-deadline-display]');
@@ -632,13 +697,32 @@ document.addEventListener('DOMContentLoaded', () => {
 	  const depositDate = depositPaymentDeadline?.querySelector('[data-mi-date-picker]');
 	  const balanceDate = balancePaymentDeadline?.querySelector('[data-mi-date-picker]');
 	  const balanceDisplay = balancePaymentDeadline?.querySelector('[data-mi-payment-deadline-display]');
+	  const startsAt = form.querySelector('[name="starts_at"]')?.value || '';
+	  const opensAt = form.querySelector('[name="opens_at"]')?.value || '';
+	  const now = Date.now();
+	  [[fullPaymentDeadline, mode === 'FULL_PAYMENT'], [depositPaymentDeadline, mode === 'DEPOSIT_BALANCE'], [balancePaymentDeadline, mode === 'DEPOSIT_BALANCE']].forEach(([label, visible]) => {
+		const field = label?.querySelector('[data-mi-payment-deadline-display]');
+		const picker = label?.querySelector('[data-mi-date-picker]');
+		if (!field || !picker) return;
+		let message = '';
+		if (visible && picker.value) {
+			const parsed = new Date(picker.value).getTime();
+			if (!Number.isFinite(parsed)) message = 'Inserisci una scadenza valida.';
+			else if (startsAt && picker.value > startsAt) message = 'La scadenza deve essere uguale o precedente all’inizio dell’evento.';
+			else if (opensAt && picker.value <= opensAt) message = 'La scadenza deve essere successiva all’apertura delle iscrizioni.';
+			else if (picker.value !== initialPaymentDeadlines.get(picker) && parsed <= now) message = 'La nuova scadenza deve essere futura.';
+		}
+		field.setCustomValidity(message);
+	  });
 	  if (depositDate && balanceDate) {
 	    const bothSet = depositDate.value && balanceDate.value;
 	    const validBalance = !balanceDisplay?.value || Boolean(parseItalianDate(balanceDisplay.value));
-	    balanceDisplay?.setCustomValidity(!validBalance ? 'Inserisci una data e un’ora valide.' : (bothSet && balanceDate.value <= depositDate.value ? 'La scadenza del saldo deve essere successiva a quella della caparra.' : ''));
+	    const balanceDeadlineMessage = balanceDisplay?.validationMessage || '';
+	    balanceDisplay?.setCustomValidity(balanceDeadlineMessage || (!validBalance ? 'Inserisci una data e un’ora valide.' : (bothSet && balanceDate.value <= depositDate.value ? 'La scadenza del saldo deve essere successiva a quella della caparra.' : '')));
 	  }
 	};
 	[fullPaymentDeadline, depositPaymentDeadline, balancePaymentDeadline].forEach((label) => label?.querySelector('[data-mi-payment-deadline-display]')?.addEventListener('change', updatePaymentDeadlines));
+	form.querySelectorAll('[name="starts_at"], [name="opens_at"]').forEach((field) => field.addEventListener('change', updatePaymentDeadlines));
 	const balancePhoneSetting = form.querySelector('[data-mi-balance-phone-setting]');
 	const balancePhoneCheck = form.querySelector('[name="balance_phone_check"]');
 	const reopenedPaymentSetting = form.querySelector('[data-mi-reopened-payment-setting]');
@@ -664,6 +748,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	const depositMode = form.querySelector('select[name="deposit_mode"]');
 	const depositPercentage = form.querySelector('[data-mi-deposit-percentage]');
 	const depositFixed = form.querySelector('[data-mi-deposit-fixed]');
+	initialEconomicSnapshot = economicSnapshot();
+	restoreWizardState();
 	const updateDeposit = () => {
 	  const fixed = depositMode?.value === 'FIXED';
 	  const plan = pricing?.value !== 'ZERO' && economic?.value === 'DEPOSIT_BALANCE';
@@ -735,9 +821,9 @@ document.addEventListener('DOMContentLoaded', () => {
 	  if (paidPlaceholders) paidPlaceholders.hidden = freeEvent;
 	  renderConfirmationPreview();
 	};
-    pricing?.addEventListener('change', updatePricing);
+    pricing?.addEventListener('change', () => { updatePricing(); updateDateLimits(); });
     form.querySelector('[data-mi-accessory-enabled]')?.addEventListener('change', updatePricing);
-    economic?.addEventListener('change', updateEconomic);
+    economic?.addEventListener('change', () => { updateEconomic(); updateDateLimits(); });
 	form.addEventListener('input', (event) => { if (event.target.matches('input[name="fixed_price"],input[name="participation_price"],input[name^="accommodation_price["],input[name^="service_price["],input[name="bus_route_price[]"],input[name="extra_service_price[]"]')) updateEconomic(); });
 	form.addEventListener('change', (event) => { if (event.target.matches('input[name="fixed_price"],input[name="participation_price"],input[name^="accommodation_price["],input[name^="service_price["],input[name="bus_route_price[]"],input[name="extra_service_price[]"],input[name="overnight"],[data-mi-accommodation],[data-mi-service-fee]')) updateEconomic(); });
 	depositMode?.addEventListener('change', updateDeposit);
@@ -838,17 +924,30 @@ document.addEventListener('DOMContentLoaded', () => {
       latest.setFullYear(latest.getFullYear() + 10);
       field.setCustomValidity(date > latest ? 'La data dell’evento non può essere oltre dieci anni nel futuro.' : '');
     };
+    const firstPaymentDeadline = () => {
+      if (!['FIXED', 'CALCULATED'].includes(form.querySelector('[data-mi-pricing]')?.value) || form.querySelector('[data-mi-payment]')?.hidden) return null;
+      const mode = form.querySelector('[data-mi-economic]')?.value;
+      const name = mode === 'DEPOSIT_BALANCE' ? 'deposit_payment_deadline_at' : (mode === 'FULL_PAYMENT' ? 'full_payment_deadline_at' : '');
+      const raw = name ? form.querySelector('[name="' + name + '"]')?.value : '';
+      return raw ? parseLocalDateTime(raw) : null;
+    };
+    const originalCloseValue = closesAt?.value ?? '';
+    const originalFirstDeadline = firstPaymentDeadline()?.getTime() ?? null;
     const effectiveClosingDate = () => {
       if (closesAt?.value) return parseDateField(closesAt);
       const start = parseDateField(startsAt);
-      if (start) start.setMinutes(start.getMinutes() - 30);
-      return start;
+      if (!start) return null;
+      start.setMinutes(start.getMinutes() - 30);
+      const first = firstPaymentDeadline();
+      return first && first < start && first >= new Date() ? first : start;
     };
     const effectiveClosingText = () => {
       const date = effectiveClosingDate();
       if (!date) return 'Da definire';
       const pad = value => String(value).padStart(2, '0');
-      return pad(date.getDate())+'/'+pad(date.getMonth()+1)+'/'+date.getFullYear()+' '+pad(date.getHours())+':'+pad(date.getMinutes())+(closesAt?.value ? '' : ' (automatica)');
+      const start = parseDateField(startsAt);
+      const loweredByPayment = !closesAt?.value && start && date.getTime() < start.getTime() - 30 * 60000;
+      return pad(date.getDate())+'/'+pad(date.getMonth()+1)+'/'+date.getFullYear()+' '+pad(date.getHours())+':'+pad(date.getMinutes())+(closesAt?.value ? '' : (loweredByPayment ? ' (automatica: alla scadenza del pagamento)' : ' (automatica)'));
     };
     const updateDateLimits = () => {
       dateFields.forEach((field) => validateFourDigitYear(field));
@@ -870,7 +969,11 @@ document.addEventListener('DOMContentLoaded', () => {
         else if(deadline&&start&&deadline>=start)travelDeadline.setCustomValidity('Il termine dei passaggi deve precedere l’inizio dell’evento.');
       }
       if (start && end && end < start) endsAt.setCustomValidity('La conclusione deve essere uguale o successiva all’inizio dell’evento.');
-      if (opening && closing && closing <= opening) closesAt.setCustomValidity('La chiusura deve essere successiva all’apertura delle iscrizioni.');
+      const firstDeadline = firstPaymentDeadline();
+      const legacyDatesUnchanged = (closesAt?.value ?? '') === originalCloseValue && (firstDeadline?.getTime() ?? null) === originalFirstDeadline;
+      if (closesAt?.value && closing && firstDeadline && closing > firstDeadline && !legacyDatesUnchanged) closesAt.setCustomValidity('La chiusura non può essere successiva alla scadenza di pagamento.');
+      else if (!closesAt?.value && firstDeadline && opening && firstDeadline <= opening) closesAt.setCustomValidity('La scadenza di pagamento cade prima dell’apertura delle iscrizioni.');
+      else if (opening && closing && closing <= opening) closesAt.setCustomValidity('La chiusura deve essere successiva all’apertura delle iscrizioni.');
       if (lateRegistrationNotice) lateRegistrationNotice.hidden = !(closing && start && start < closing);
       updatePaymentDeadlines();
     };
@@ -1055,10 +1158,21 @@ document.addEventListener('DOMContentLoaded', () => {
 		const startsAt = quickForm.querySelector('[name="starts_at"]');
 		const closesAt = quickForm.querySelector('[name="closes_at"]');
 		const endsAt = quickForm.querySelector('[name="ends_at"]');
+		const initialCloseValue = closesAt?.value ?? '';
 		const updateLateRegistrationNotice = () => {
 			if (endsAt) endsAt.setCustomValidity(endsAt.value && startsAt?.value && new Date(endsAt.value) < new Date(startsAt.value) ? 'La conclusione deve essere uguale o successiva all’inizio dell’evento.' : '');
-			if (!lateRegistrationNotice || !startsAt?.value || !closesAt?.value) return;
-			lateRegistrationNotice.hidden = new Date(closesAt.value) <= new Date(startsAt.value);
+			const deadline = quickForm.dataset.miFirstDeadline ? new Date(quickForm.dataset.miFirstDeadline) : null;
+			const close = closesAt?.value ? new Date(closesAt.value) : null;
+			const changedManualClose = Boolean(close && closesAt.value !== initialCloseValue);
+			if (closesAt) closesAt.setCustomValidity(changedManualClose && deadline && !Number.isNaN(deadline.getTime()) && close > deadline ? 'La chiusura non può essere successiva alla scadenza di pagamento.' : '');
+			const start = startsAt?.value ? new Date(startsAt.value) : null;
+			let effectiveClose = close;
+			if (!effectiveClose && start) {
+				effectiveClose = new Date(start);
+				effectiveClose.setMinutes(effectiveClose.getMinutes() - 30);
+				if (deadline && !Number.isNaN(deadline.getTime()) && deadline < effectiveClose && deadline >= new Date()) effectiveClose = deadline;
+			}
+			if (lateRegistrationNotice) lateRegistrationNotice.hidden = !(effectiveClose && start && effectiveClose > start);
 		};
 		const updateSubmitVisibility = () => {
 			submit.hidden = quickEventFormSnapshot(quickForm) === initialSnapshot;
@@ -1126,11 +1240,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	const maximum = Math.max(1, Number(field.dataset.miMaxLines) || 6);
 	field.addEventListener('input', () => {
 	  const lines = field.value.split(/\r?\n/);
-	  if (lines.length <= maximum) return;
-	  field.value = lines.slice(0, maximum).join('\n');
-	  field.setCustomValidity('Puoi inserire al massimo ' + maximum + ' righe.');
-	  field.reportValidity();
-	  window.setTimeout(() => field.setCustomValidity(''), 1200);
+	  field.setCustomValidity(lines.length > maximum ? 'Puoi inserire al massimo ' + maximum + ' righe.' : '');
 	});
   });
 

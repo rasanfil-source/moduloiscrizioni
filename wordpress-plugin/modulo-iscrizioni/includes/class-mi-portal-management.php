@@ -56,8 +56,8 @@ final class MI_Portal_Management {
 				$result = MI_Registration_Service::cancel_participant( $id, 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
 				if ( ! is_wp_error( $result ) ) {
 					$message = 'Partecipazione annullata.';
-					if ( in_array( $person['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $message .= ' Verifica il dovuto: l’annullamento non riduce automaticamente gli importi. Eventuali rimborsi si registrano separatamente.';
-					$result = array( 'message' => $message . ' L’allineamento dei fogli può richiedere qualche istante.' );
+					if ( in_array( $person['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $message .= ' Controlla Pagamenti per eventuali rimborsi da registrare.';
+					$result = array( 'message' => $message );
 				}
 			} elseif ( 'correct_origin' === sanitize_key( $_POST['crew_action'] ?? '' ) ) {
 				if ( ! class_exists( 'MI_Travel_Crews', false ) ) require_once __DIR__ . '/class-mi-travel-crews.php';
@@ -147,19 +147,14 @@ final class MI_Portal_Management {
 				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'message' => 'Collegamento precedente revocato. Il nuovo invio al referente è stato accodato.' );
 			} elseif ( 'cancel_registration' === $operation ) {
 				$result = MI_Registration_Service::cancel_registration( (int) $row['id'], 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
-				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'saved' => true, 'message' => 'Prenotazione annullata. L’allineamento dei fogli può richiedere qualche istante.' );
+				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'saved' => true, 'message' => 'Prenotazione annullata. Controlla Pagamenti per eventuali rimborsi da registrare.' );
 			} elseif ( 'cancel' === $operation ) {
 				$participant_id = absint( $_POST['participant_id'] ?? 0 );
 				$belongs = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d", $participant_id, $row['id'] ) );
 				if ( ! $belongs ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
 				$result = MI_Registration_Service::cancel_participant( $participant_id, 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
 				if ( ! is_wp_error( $result ) ) {
-					$message = 'Partecipazione annullata.';
-					if ( in_array( $row['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
-						$message .= ' Verifica il dovuto e usa «Rettifica il dovuto» se necessario: l’annullamento non riduce automaticamente gli importi. Eventuali rimborsi si registrano separatamente.';
-					}
-					$message .= ' L’allineamento dei fogli può richiedere qualche istante.';
-					$result = array( 'ok' => true, 'saved' => true, 'message' => $message );
+					$result = array( 'ok' => true, 'saved' => true, 'message' => 'Partecipazione annullata. Controlla Pagamenti per eventuali rimborsi da registrare.' );
 				}
 			} elseif ( in_array( $operation, array( 'participant', 'room_save', 'room_delete', 'request_review', 'attendance', 'adjust_due', 'identity_link', 'change_options' ), true ) ) {
 				$request_id = sanitize_text_field( wp_unslash( $_POST['request_id'] ?? '' ) );

@@ -2,6 +2,12 @@
 .mi-payments .mi-payment-choice{padding-block:12px;box-shadow:none}
 .mi-payments .mi-payment-choice strong{font-weight:var(--fw-medium,600);color:var(--ink,#172033);font-size:1rem}
 .mi-payments .mi-payment-choice small{font-weight:var(--fw-regular,400);color:var(--muted,#657084);font-size:.875rem;line-height:1.5;margin-top:6px}
+.mi-payments .mi-payment-choice__status{display:block;margin-top:8px;color:#7a3a22;font-weight:650;font-size:.82rem}
+.mi-payments .mi-payment-choice__actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.mi-payments .mi-payment-choice__action{display:inline-flex;align-items:center;padding:4px 8px;border:1px solid #d6e0ed;border-radius:999px;background:#f3f7fc;color:#243f69;font-size:.78rem;font-weight:700;line-height:1.3}
+.mi-payments .mi-payment-choice__action--rimborso,.mi-payments .mi-payment-choice__action--rimborso-verifica{border-color:#e4c5bd;background:#fff5f2;color:#8f3326}
+.mi-payments .mi-payment-choice__action--importo-verifica{border-color:#ead6a9;background:#fff9e9;color:#765500}
+.mi-payments [data-payment-event]{margin-bottom:16px}
 .mi-payments .mi-payment-summary{border-radius:14px;box-shadow:none}
 .mi-payments .mi-payment-totals p{color:var(--muted,#657084);font-size:.875rem}
 .mi-payments .mi-payment-totals strong{color:var(--ink,#172033);font-weight:var(--fw-medium,600);margin-top:4px}
@@ -51,3 +57,24 @@
   .mi-payments .mi-payment-grid { grid-template-columns:minmax(0,1fr); gap:16px; }
   .mi-payments .mi-payment-actions button { min-width:0; width:100%; }
 }
+.mi-portal[data-mi-portal-scope="reserved"] .mi-payments{box-sizing:border-box;width:100%;max-width:100%}
+.mi-payments :is(input:not([type=checkbox]):not([type=hidden]),select,textarea){border-color:#66758b}
+.mi-payments .mi-payment-search{display:block;margin:0 0 8px}
+.mi-payment-search__control{display:flex;align-items:center;gap:8px;min-height:50px;padding:0 6px 0 12px;border:1px solid #66758b;border-radius:10px;background:#fff}
+.mi-payment-search__control:focus-within{outline:3px solid var(--focus,#244fc2);outline-offset:2px}
+.mi-payment-search__control>svg{width:20px;height:20px;flex:0 0 20px;fill:none;stroke:#40516a;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mi-payments .mi-payment-search__control input{flex:1;min-width:0;min-height:46px;margin:0;padding:9px 0;border:0!important;border-radius:0;background:transparent;box-shadow:none;outline:0!important}
+.mi-payment-search__control input::-webkit-search-cancel-button{-webkit-appearance:none}
+.mi-payment-search__control [data-clear]{display:grid;width:44px;height:44px;flex:0 0 44px;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:var(--ink,#172033);cursor:pointer}
+.mi-payment-search__control [data-clear]:hover{background:#edf1f7}
+.mi-payment-search__control [data-clear] svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.mi-payment-event-help{margin:6px 0 20px;font-size:.875rem;line-height:1.45}
+.mi-payment-pending{margin:22px 0 24px;padding:16px 0 0;border-top:1px solid var(--line,#d7dde6)}
+.mi-payment-pending h3{margin:0 0 4px;font-size:1.1rem}
+.mi-payment-pending__intro{margin:0 0 12px;color:#526176;font-size:.875rem}
+.mi-payment-pending [data-pending-status]{margin:8px 0;color:#526176;font-size:.875rem}
+.mi-payment-pending [data-pending-status]:empty,#mi-payment-search-status:empty{display:none}
+.mi-payment-choice__due{display:block;margin-top:8px;color:#172033;font-size:.9rem;font-weight:650;font-variant-numeric:tabular-nums}
+.mi-payment-tools{margin:24px 0 0;text-align:right;font-size:.875rem}
+.mi-payment-tools a{color:var(--navy,#17224a);text-underline-offset:3px}
+.mi-payment-tools a:hover{color:var(--focus,#244fc2)}
