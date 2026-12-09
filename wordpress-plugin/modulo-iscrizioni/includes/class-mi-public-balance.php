@@ -7,13 +7,11 @@ require_once __DIR__ . '/class-mi-iban.php';
 
 /** Flusso pubblico per consultare e aggiornare le scelte dei partecipanti. */
 final class MI_Public_Balance {
-	private const DEFAULT_CARD_PAYMENT_URL = 'https://crowdfunding.bancaprofilo.it/donate-with-card/1011480';
-
 	private static function normalize_card_url( $url ) {
 		$url = esc_url_raw( (string) $url, array( 'https' ) );
 		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
 		$is_legacy_card_url = 'tinaba.it' === $host || ( strlen( $host ) > 10 && '.tinaba.it' === substr( $host, -10 ) );
-		return '' === $url || $is_legacy_card_url ? self::DEFAULT_CARD_PAYMENT_URL : $url;
+		return $is_legacy_card_url ? '' : $url;
 	}
 
 	private static function phone_enabled( $event ) {

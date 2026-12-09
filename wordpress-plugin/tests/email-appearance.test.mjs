@@ -31,6 +31,8 @@ assert.match(portal, /_mi_email_style/);
 assert.match(portal, /group_email_identity_enabled/);
 assert.match(model, /mi_email_event_banner_enabled/);
 assert.match(portal, /function event_email_appearance_fields/);
-assert.match(portal, /str_replace\( '<details class="mi-confirmation-email">'/);
+assert.match(portal, /name="event_email_style_present"/);
+assert.match(portal, /name="event_email_identity_enabled"/);
+assert.match(portal, /name="event_email_colors_enabled"/);
 
 console.log('Gerarchia grafica e separazione istituzionale verificate.');

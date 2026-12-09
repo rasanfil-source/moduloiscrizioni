@@ -8,13 +8,11 @@ require_once __DIR__ . '/class-mi-iban.php';
 
 /** Flusso pubblico per consultare e aggiornare le scelte dei partecipanti. */
 final class MI_Public_Balance {
-	private const DEFAULT_CARD_PAYMENT_URL = 'https://crowdfunding.bancaprofilo.it/donate-with-card/1011480';
-
 	private static function normalize_card_url( $url ) {
 		$url = esc_url_raw( (string) $url, array( 'https' ) );
 		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
 		$is_legacy_card_url = 'tinaba.it' === $host || ( strlen( $host ) > 10 && '.tinaba.it' === substr( $host, -10 ) );
-		return '' === $url || $is_legacy_card_url ? self::DEFAULT_CARD_PAYMENT_URL : $url;
+		return $is_legacy_card_url ? '' : $url;
 	}
 
 	private static function phone_enabled( $event ) {
@@ -3413,12 +3411,12 @@ final class MI_Shortcode {
 		nocache_headers();
 		header( 'X-Robots-Tag: noindex, nofollow, noarchive', true );
 		show_admin_bar( false );
-		self::render_focused_document( $content );
+		self::render_focused_document( $content, get_the_title( $event_id ) );
 		exit;
 	}
 
-	private static function render_focused_document( $content ) {
-		$page_title = get_bloginfo( 'name' ) . ' — Iscrizione evento';
+	private static function render_focused_document( $content, $event_title = '' ) {
+		$page_title = get_bloginfo( 'name' ) . ( $event_title ? ' — Iscrizione: ' . $event_title : ' — Iscrizione evento' );
 		?><!doctype html><html <?php language_attributes(); ?>><head><meta charset="<?php bloginfo( 'charset' ); ?>"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title><?php echo esc_html( $page_title ); ?></title><?php wp_print_styles( 'mi-public' ); ?></head><body class="mi-focused-page"><main class="mi-focused-page__main"><?php echo $content; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML protetto dal renderer. ?></main><?php wp_print_scripts( array( 'mi-core', 'mi-public' ) ); ?></body></html><?php
 	}
 
@@ -3472,7 +3470,7 @@ final class MI_Shortcode {
 		$formatted_opens = self::formatted_event_date( $event['opens_at'] );
 		$formatted_closes = self::formatted_event_date( MI_Registration_Service::effective_registration_closing( $event ) );
 		ob_start(); ?>
-		<section id="<?php echo esc_attr( $instance_id ); ?>" class="mi-registration" style="--mi-primary:<?php echo esc_attr( $event['accent_color'] ); ?>;--mi-primary-dark:<?php echo esc_attr( self::darken_color( $event['accent_color'] ) ); ?>" data-mi-config="<?php echo esc_attr( wp_json_encode( $config ) ); ?>">
+		<section id="<?php echo esc_attr( $instance_id ); ?>" class="mi-registration" style="--mi-primary:<?php echo esc_attr( $event['accent_color'] ); ?>;--mi-primary-dark:<?php echo esc_attr( self::darken_color( $event['accent_color'] ) ); ?>;--mi-primary-contrast:<?php echo esc_attr( self::contrast_color( $event['accent_color'] ) ); ?>" data-mi-config="<?php echo esc_attr( wp_json_encode( $config ) ); ?>">
 			<?php if ( $is_preview ) : ?><p class="mi-registration__preview-notice" role="status">Anteprima riservata: puoi provare tutti i passaggi, ma nessuna iscrizione verrà inviata.</p><?php endif; ?>
 			<header class="mi-registration__hero<?php echo $event['cover_image'] ? ' mi-registration__hero--with-image' : ''; ?>">
 				<?php if ( $event['cover_image'] ) : ?><img class="mi-registration__cover" src="<?php echo esc_url( $event['cover_image'] ); ?>" alt="<?php echo esc_attr( $event['cover_image_alt'] ?: $event['title'] ); ?>"><?php endif; ?>
@@ -3485,7 +3483,7 @@ final class MI_Shortcode {
 			</header>
 			<?php if ( 'OPEN' !== $config['state'] ) : ?><p class="mi-registration__notice" role="status"><?php echo esc_html( self::state_message( $config['state'], $formatted_opens, $event ) ); ?></p><?php else : ?>
 			<?php if ( $event['availability']['full'] && $event['waitlist_enabled'] && $event['availability']['waitlist_remaining'] > 0 ) : ?><p class="mi-registration__availability mi-registration__availability--waitlist" role="status"><span><strong>Posti ordinari esauriti.</strong> Puoi inviare la richiesta: sarà inserita in lista d’attesa (ancora <?php echo esc_html( (string) $event['availability']['waitlist_remaining'] ); ?> <?php echo 1 === (int) $event['availability']['waitlist_remaining'] ? 'posto' : 'posti'; ?>).</span><?php if ( $formatted_closes ) : ?><small data-mi-waitlist-closing>Richieste aperte fino a <?php echo esc_html( $formatted_closes ); ?>.</small><?php endif; ?></p><?php elseif ( ! empty( $event['availability_count_visible'] ) ) : ?><p class="mi-registration__availability" role="status"><span><strong><?php echo esc_html( (string) $event['availability']['remaining'] ); ?> posti disponibili</strong> su <?php echo esc_html( (string) $event['availability']['capacity'] ); ?>.</span><?php if ( $formatted_closes ) : ?><small>Iscrizioni aperte fino a <?php echo esc_html( $formatted_closes ); ?>.</small><?php endif; ?></p><?php elseif ( $formatted_closes ) : ?><p class="mi-registration__availability" role="status"><small>Iscrizioni aperte fino a <?php echo esc_html( $formatted_closes ); ?>.</small></p><?php endif; ?>
-			<nav class="mi-registration__progress" aria-label="Avanzamento iscrizione"><ol><li aria-current="step" data-mi-progress="1"><span>1</span> Iscrizioni</li><li data-mi-progress="2"><span>2</span> Informazioni</li><li data-mi-progress="3"><span>3</span> Conferma</li></ol></nav>
+			<nav class="mi-registration__progress" aria-label="Avanzamento iscrizione"><ol><li aria-current="step" data-mi-progress="1"><span>1</span> Iscrizioni</li><li data-mi-progress="2"><span>2</span> Informazioni</li><li data-mi-progress="3"><span>3</span> Conferma</li></ol></nav><aside class="mi-registration__economic-summary" data-mi-economic-summary><p><span>Totale</span><strong data-mi-total>0,00 €</strong></p><p data-mi-initial-row><span data-mi-initial-label>Versamento previsto:</span><strong data-mi-initial>0,00 €</strong></p><p data-mi-balance-row hidden><span>Saldo successivo:</span><strong data-mi-balance>0,00 €</strong></p><p data-mi-payment-methods-row hidden><span>Modalità di pagamento:</span><strong data-mi-payment-methods></strong></p><small data-mi-economic-note></small></aside>
 			<form class="mi-registration__form" novalidate>
 				<section class="mi-registration__step" data-mi-step="1" aria-labelledby="<?php echo esc_attr( $instance_id ); ?>-step-1"><h2 id="<?php echo esc_attr( $instance_id ); ?>-step-1" tabindex="-1">Iscrizioni</h2>
 					<div class="mi-registration__tickets"><?php foreach ( $event['ticket_types'] as $ticket ) : ?><?php $type_availability = $event['availability']['ticket_types'][ $ticket['code'] ] ?? array(); $type_remaining = $type_availability['remaining'] ?? null; $maximum = ( $event['waitlist_enabled'] || null === $type_remaining ) ? $ticket['max_per_order'] : min( $ticket['max_per_order'], $type_remaining ); if ( $maximum <= 0 ) continue; $default_quantity = 1 === count( $event['ticket_types'] ) ? 1 : 0; $ticket_price_cents = 'FIXED' === $event['pricing_mode'] ? (int) $event['fixed_price_cents'] : ( 'CALCULATED' === $event['pricing_mode'] ? (int) $ticket['price_cents'] : 0 ); ?>
@@ -3522,7 +3520,7 @@ final class MI_Shortcode {
 		show_admin_bar( false );
 		$content = self::render( array( 'event' => $event_id, 'anteprima' => 1 ) );
 		nocache_headers();
-		self::render_focused_document( $content );
+		self::render_focused_document( $content, get_the_title( $event_id ) );
 		exit;
 	}
 
@@ -3532,6 +3530,17 @@ final class MI_Shortcode {
 		$green = max( 0, (int) round( hexdec( substr( $color, 3, 2 ) ) * .72 ) );
 		$blue = max( 0, (int) round( hexdec( substr( $color, 5, 2 ) ) * .72 ) );
 		return sprintf( '#%02x%02x%02x', $red, $green, $blue );
+	}
+
+	private static function contrast_color( $color ) {
+		$color = sanitize_hex_color( $color ) ?: '#c43b2f';
+		$channels = array( hexdec( substr( $color, 1, 2 ) ), hexdec( substr( $color, 3, 2 ) ), hexdec( substr( $color, 5, 2 ) ) );
+		$linear = array_map( static function ( $channel ) {
+			$value = $channel / 255;
+			return $value <= .04045 ? $value / 12.92 : pow( ( $value + .055 ) / 1.055, 2.4 );
+		}, $channels );
+		$luminance = .2126 * $linear[0] + .7152 * $linear[1] + .0722 * $linear[2];
+		return $luminance > .179 ? '#172433' : '#ffffff';
 	}
 
 	private static function state_message( $state, $formatted_opens = '', array $event = array() ) {

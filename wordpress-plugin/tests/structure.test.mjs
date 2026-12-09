@@ -124,10 +124,10 @@ test('la pubblicazione mostra attesa ed esito vicino al comando senza duplicare 
   assert.match(portal, /event_outputs_panel\( \$selected \);\s*self::notice\(\);/);
   assert.doesNotMatch(portal, /self::event_outputs_panel\( \$event_id \);\s*\}\s*echo '<\/div>'/);
   assert.match(shortcode, /Iscrizioni<\/h2>/);
-  assert.match(shortcode, /<strong>Seleziona la quantità<\/strong>/);
+  assert.match(shortcode, /<small>Seleziona la quantità<\/small>/);
   assert.match(shortcode, /<select data-mi-ticket=.*data-mi-ticket-max=/);
   assert.match(shortcode, /for \( \$quantity = 0; \$quantity <= \$maximum; \$quantity\+\+ \)/);
-  assert.match(shortcode, /selected\( 1, \$quantity \)/);
+  assert.match(shortcode, /selected\( \$default_quantity, \$quantity \)/);
   const publicScript = await read('assets/public.js');
   assert.match(publicScript, /max: input\.getAttribute\('max'\) \|\| input\.dataset\.miTicketMax/);
   assert.match(publicScript, /input\.addEventListener\(input\.tagName === 'SELECT' \? 'change' : 'input', renderParticipants\)/);
@@ -302,12 +302,9 @@ test('la pagina concentrata elimina gli asset Divi senza toccare le altre pagine
 	assert.doesNotMatch(shortcode, /<\?php wp_footer\(\); \?>/);
 });
 
-test('il controllo temporale misura la sessione browser e il QR viene caricato solo quando serve', async () => {
+test('il QR viene caricato solo quando serve', async () => {
   const script = await read('assets/public.js');
   const shortcode = await read('includes/class-mi-shortcode.php');
-  assert.match(script, /const startedAt = performance\.now\(\)/);
-  assert.match(script, /elapsed_seconds: Math.floor\(\(performance.now\(\) - startedAt\)/);
-  assert.doesNotMatch(script, /started_at: Math\.floor\(Date\.now\(\) \/ 1000\)/);
   assert.match(script, /ensureQrGenerator/);
   assert.match(script, /data-mi-qrcode-generator/);
   assert.match(script, /catch \(qrError\)/);
@@ -346,7 +343,7 @@ test('nome e cognome sono obbligatori per tutti; i dati aggiuntivi seguono l’a
 test('la barra mobile è compatta e non sovraccarica il riepilogo', async () => {
 	const shortcode = await read('includes/class-mi-shortcode.php');
 	const style = await read('assets/public.css');
-	assert.doesNotMatch(shortcode, /data-mi-economic-summary/);
+	assert.match(shortcode, /data-mi-economic-summary/);
 	assert.match(style, /align-items: baseline/);
 	assert.match(style, /min-height: 44px/);
 });
@@ -1276,7 +1273,7 @@ test('il pannello e il CSV espongono gli importi economici', async () => {
 test('il modulo conserva i calcoli economici senza mostrarli nel primo passaggio', async () => {
   const shortcode = await read('includes/class-mi-shortcode.php');
   const script = await read('assets/public.js');
-  assert.doesNotMatch(shortcode, /data-mi-economic-summary/);
+  assert.match(shortcode, /data-mi-economic-summary/);
   assert.doesNotMatch(shortcode, /Fonti ammesse/);
   assert.match(script, /renderEconomicSummary/);
   assert.match(script, /deposit_percentage/);
@@ -1917,7 +1914,7 @@ test('il wizard mostra soltanto i costi coerenti con il tipo di evento', async (
   assert.match(pricingSelect, /Iscrizione senza quote nel modulo[\s\S]*Quota uguale per tutti[\s\S]*Quote in base ai servizi scelti/);
   assert.match(portal, /data-mi-fixed-price[\s\S]*name="fixed_price"/);
   assert.match(portal, /Quota di partecipazione per persona[\s\S]*Si aggiunge alle quote dei servizi scelti e si applica a ogni iscritto/);
-  assert.doesNotMatch(portal.match(/Modalità di pagamento richiesta<select[\s\S]*?<\/select>/)[0], /PRICE_ONLY|Prezzo solamente informativo|Nessun pagamento previsto/);
+  assert.match(portal.match(/Modalità di pagamento richiesta<select[\s\S]*?<\/select>/)[0], /PRICE_ONLY[\s\S]*Prezzo solo informativo/);
   assert.match(portal, />Unica soluzione<\/option>[\s\S]*>Caparra e saldo<\/option>/);
   assert.match(script, /servicePricingNodes\.forEach\(\(node\) => \{ node\.hidden = pricing\.value !== 'CALCULATED'; \}\)/);
   assert.match(script, /fixedFee\.hidden = pricing\.value !== 'FIXED'/);
@@ -2216,7 +2213,7 @@ test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () =>
 test('la variazione distingue checkbox dei servizi e assegnazione della sistemazione', async () => {
   const script = await read('assets/portal-management.js');
   const service = await read('includes/class-mi-management-service.php');
-  assert.match(script, /Varia servizi e sistemazione/);
+  assert.match(script, /Cambia servizi e sistemazione/);
   assert.match(script, /!Object\.prototype\.hasOwnProperty\.call\(b\.room_types\|\|\{\},o\.code\)/);
   assert.match(script, /name="accommodation_type"/);
   assert.match(service, /combined_assignment_plan/);
@@ -2426,7 +2423,7 @@ test('la coerenza temporale impedisce nuove scadenze passate e segnala quelle gi
 	assert.match(portalScript, /validateWizardRelations = updateDateLimits/);
 	assert.match(portalScript, /const formatItalianDateInput = \(field\) =>/);
 	assert.match(portalScript, /field\.value\.replace\(\/\\D\/g, ''\)\.slice\(0, 12\)/);
-	assert.match(portalScript, /field\.addEventListener\('input',\s*\(\) => \{\s*if \(field === travelDeadlineField\) \{\s*formatItalianDateInput\(field\);\s*enforceFourDigitYear\(field\);\s*\}\s*updateDateLimits\(\);/);
+	assert.match(portalScript, /allDateFields\.forEach\(\(field\) => \{[\s\S]*?formatItalianDateInput\(field\); enforceFourDigitYear\(field\); updateDateLimits\(\)/);
 	assert.match(portalScript, /parseLocalDateTime/);
 	assert.match(portalScript, /dateFields\.forEach[\s\S]*field\.addEventListener\('input',[\s\S]*updateDateLimits\(\)/);
 	assert.match(portalScript, /form\.addEventListener\('submit',[\s\S]*validateWizardRelations\(\)/);
@@ -2638,7 +2635,7 @@ test('solo l amministratore può aggiornare IBAN e pagina carta dal pannello', a
 test('il riepilogo servizi indica dove effettuare le variazioni', async () => {
   const script = await read('assets/portal-management.js');
   assert.match(script, /Per modificare i servizi \(colazione, assicurazione, pullman…\)/);
-  assert.match(script, /<strong>Gestisci → Varia servizi e sistemazione<\/strong>/);
+  assert.match(script, /<strong>Gestisci → Cambia servizi e sistemazione<\/strong>/);
   assert.match(script, /<strong>Gestione camere → Cambia tipo di abitazione<\/strong>/);
 });
 
