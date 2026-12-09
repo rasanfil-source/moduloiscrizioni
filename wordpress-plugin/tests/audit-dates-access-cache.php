@@ -2,6 +2,7 @@
 // Casi dimostrativi dell'analisi esterna, senza WordPress né database attivo.
 define( 'ABSPATH', __DIR__ ); define( 'ARRAY_A', 'ARRAY_A' ); define( 'HOUR_IN_SECONDS', 3600 );
 class WP_Error { public function __construct( public $code, public $message ) {} }
+function is_wp_error( $value ) { return $value instanceof WP_Error; }
 function absint( $value ) { return abs( (int) $value ); }
 function wp_timezone() { return new DateTimeZone( 'Europe/Rome' ); }
 function get_current_user_id() { return 1; }
