@@ -21,8 +21,8 @@
   },
   "core.js": {
     "file": "min/core.js",
-    "source": "7e517939128eae6ed62e6519aed1c529d52044bd3b7f21bc0e006efb76da92c1",
-    "hash": "a7c79f400cad8afb8f915011433caac84a2e202c35a6a02673e921faded4dba8"
+    "source": "c3149c237667469fb3b258d91277b77e74c24afdb36155cf05a3d3b519e0f9cd",
+    "hash": "bed350aceabac27d5a8271b1d3e1569a163289e31b0f461286935645aba46359"
   },
   "crew-board.css": {
     "file": "min/crew-board.css",
@@ -106,13 +106,13 @@
   },
   "public.css": {
     "file": "min/public.css",
-    "source": "afac0ef4585bab35616a7f7dc9c2aa48446387e6df56e30e9e3bbc87ee66deff",
-    "hash": "d60bcaa22a655f96eb83eff02c3ffc802f3452483fb14c47eed0a98c784c25c8"
+    "source": "4c45a33593db5c84b97290d1f823ba1eb236a9c55d858a5b5221f341228fecb1",
+    "hash": "87e943b51837d6cbc2fcdbf790e472bae712bf15a165455f4718d2a07af777b2"
   },
   "public.js": {
     "file": "min/public.js",
-    "source": "7eaabdf8e07ec839c47899b39c715e922112e5214f4c2bd1a985a547f2eba53b",
-    "hash": "9cf3c53940b08c5d20b1d7ecfea61205a5ee9968f807df3c6c6c7a641d784ae7"
+    "source": "2985f856e0ca40e3afcc6eb9ceb0b754faba649896d35e010a58c2968248e5bc",
+    "hash": "60e890e77eca43172aff289262c354ae240e53182325c7a7593154ae96ee234f"
   },
   "qrcode-generator-2.0.4.js": {
     "file": "min/qrcode-generator-2.0.4.js",

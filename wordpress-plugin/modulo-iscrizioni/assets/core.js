@@ -63,5 +63,30 @@
     return /^\+[1-9][0-9().\s-]{6,30}$/.test(normalizePhone(value));
   }
 
+  target.document?.addEventListener('click', async (event) => {
+    const button = event.target.closest?.('[data-mi-payment-copy]');
+    if (!button || button.disabled) return;
+    const group = button.closest('[data-mi-payment-copy-group]');
+    const value = group?.querySelector('[data-mi-payment-copy-value]');
+    const status = group?.querySelector('[role="status"]');
+    if (!value || !status) return;
+    button.disabled = true;
+    try {
+      await target.navigator.clipboard.writeText(button.dataset.miPaymentCopy || value.textContent.trim());
+      status.textContent = button.dataset.miPaymentCopySuccess || 'Copiato.';
+    } catch {
+      const selection = target.getSelection();
+      if (selection) {
+        const range = target.document.createRange();
+        range.selectNodeContents(value);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      status.textContent = 'Copia automatica non disponibile. Copia il valore a mano.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   target.MIRegistrationCore = Object.freeze({ clampQuantity, normalizeSelection, sumQuantities, selectionCapacity, fixedDepositCents, normalizePhone, isValidPhone });
 }(globalThis));

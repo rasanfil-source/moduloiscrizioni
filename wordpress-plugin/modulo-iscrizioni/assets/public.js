@@ -336,11 +336,16 @@
       economicSummary.hidden = total <= 0;
       const mode = config.event.economic_mode;
       const initialRow = economicSummary.querySelector('[data-mi-initial-row]');
+      const copyAmount = initialRow.querySelector('[data-mi-payment-copy]');
+      const amountDue = mode === 'DEPOSIT_BALANCE'
+        ? (config.event.deposit_mode === 'FIXED' ? fixedDepositEstimate(total) : Math.round(total * Number(config.event.deposit_percentage || 30) / 100))
+        : total;
+      copyAmount.hidden = amountDue <= 0 || !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode);
+      copyAmount.dataset.miPaymentCopy = (amountDue / 100).toFixed(2).replace('.', ',');
       const balanceRow = economicSummary.querySelector('[data-mi-balance-row]');
       const paymentMethodsRow = economicSummary.querySelector('[data-mi-payment-methods-row]');
       const paymentLabels = { BANK_TRANSFER: 'Bonifico', CARD: 'Carta', CASH: 'Contante' };
       const paymentMethods = (config.event.payment_methods || []).map((method) => paymentLabels[method]).filter(Boolean);
-      economicSummary.querySelector('[data-mi-total]').textContent = formatCurrency(total);
       initialRow.hidden = !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode);
       balanceRow.hidden = mode !== 'DEPOSIT_BALANCE';
       paymentMethodsRow.hidden = !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode) || paymentMethods.length === 0;
@@ -1161,6 +1166,10 @@
 		}
 	  }
       submissionButtons.forEach((button) => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
+      const savingStatus = document.createElement('p');
+      savingStatus.setAttribute('role', 'status');
+      savingStatus.textContent = 'Stiamo salvando l’iscrizione…';
+      form.append(savingStatus);
       const formData = new FormData(form);
       const payload = {
         website: formData.get('website') || '',
@@ -1279,7 +1288,7 @@
 		  paymentNotice.className = 'mi-registration__pay-now-notice';
 		  paymentNotice.textContent = paymentPageOpened
 			? 'La pagina per pagare con carta si è aperta in un’altra scheda. Se non la trovi, usa il collegamento qui sotto.'
-			: 'Per completare il pagamento con carta, apri la pagina qui sotto.';
+			: 'L’iscrizione è stata salvata. Se la scheda di pagamento non si è aperta, usa il pulsante qui sotto.';
 		  const paymentLink = document.createElement('a');
 		  paymentLink.className = 'mi-registration__pay-now-link';
 		  paymentLink.href = config.payNowCardUrl;
@@ -1351,6 +1360,8 @@
         showError(error.message || 'Invio non riuscito. Riprova.');
 		submissionButtons.forEach((button) => { button.disabled = false; button.removeAttribute('aria-busy'); });
 		updatePaymentChoiceButtons();
+      } finally {
+        savingStatus.remove();
       }
     });
 
