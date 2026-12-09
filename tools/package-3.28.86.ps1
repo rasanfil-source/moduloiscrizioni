@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$releaseVersion = '3.28.81'
+$releaseVersion = '3.28.86'
 $releaseRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $releaseSource = Join-Path $releaseRoot 'wordpress-plugin/modulo-iscrizioni'
 $releaseDist = Join-Path $releaseRoot 'dist'
@@ -124,4 +124,3 @@ for ($part = 0; $part -lt 8; $part++) {
 }
 if ($partIndex -ne $codeBlocks.Count -or ($partContents -join '') -cne $codeText) { throw 'Le otto parti non ricompongono il testo integrale.' }
 Write-Output "Esportato codice pubblico in un testo completo e otto parti: $($codeBlocks.Count) file sorgente."
-

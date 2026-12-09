@@ -387,6 +387,9 @@
 	function showStep(step, focusHeading = true) {
 	  prefillFirstBookingFromContact();
 	  currentStep = Math.min(3, Math.max(1, step));
+	  const payLaterGroup = root.querySelector('[data-mi-pay-later-group]');
+	  if (currentStep === 3 && payLaterGroup) payLaterGroup.after(backButton);
+	  else nextButton.before(backButton);
 	  if (currentStep === 3) renderConfirmationSummary();
 	  steps.forEach((section) => { section.hidden = Number(section.dataset.miStep) !== currentStep; });
 	  root.querySelectorAll('[data-mi-progress]').forEach((item) => {
