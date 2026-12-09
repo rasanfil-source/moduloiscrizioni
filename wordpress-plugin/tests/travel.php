@@ -830,7 +830,7 @@ $bigCar=create_travel_booking(array_replace($driverChoice,['seats'=>3]),271,270)
 $wpdb->update('wp_mi_registrations',['buyer_email'=>'conducente271@example.invalid'],['id'=>travel_row($bigCar)['registration_id']]);
 $togetherPayload=$groupPayload;$togetherPayload['travel_booking']=['mode'=>'NEED','fallback'=>'ANYWAY','waitlist'=>true];
 $togetherBooking=MI_Registration_Service::create(270,$togetherPayload,bin2hex(random_bytes(16)),false,'TEST',true);
-check_travel(!is_wp_error($togetherBooking),'Together booking failed');
+check_travel(!is_wp_error($togetherBooking),'Together booking failed: '.json_encode($togetherBooking));
 $togetherRow=travel_row($togetherBooking);
 $togetherRows=$wpdb->get_results($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE registration_id=%d ORDER BY participant_id',$togetherRow['registration_id']));
 check_travel(count($togetherRows)===2&&$togetherRows[0]['state']==='OFFERED'&&$togetherRows[1]['state']==='OFFERED'&&(int)$togetherRows[0]['driver_id']===(int)travel_row($bigCar)['participant_id']&&$togetherRows[0]['driver_id']===$togetherRows[1]['driver_id'],'Booking must stay together in the larger car instead of splitting across empty cars');
@@ -1010,9 +1010,9 @@ function mark_car_departed($eid,$driver){
 $p=travel_row($required);
 check_travel(MI_Travel::management_overview(803)['assigned']===1 && MI_Travel::projection_fields($p['participant_id'],803)['travel_driver']!=='','Regression: cancelled-driver-report');
 audit_event(270); // management access in this harness is scoped to event 270
-$group=$groupPayload;$group['travel_booking']=array_replace($driverChoice,['seats'=>2]);
+$group=$groupPayload;$group['participants'][0]['first_name']='Regressione A';$group['participants'][0]['last_name']='Test 270';$group['participants'][1]['first_name']='Regressione B';$group['participants'][1]['last_name']='Test 270';$group['travel_booking']=array_replace($driverChoice,['seats'=>2]);
 $book=MI_Registration_Service::create(270,$group,bin2hex(random_bytes(16)),false,'TEST',true);
-check_travel(!is_wp_error($book),'Group fixture unavailable');
+check_travel(!is_wp_error($book),'Group fixture unavailable: '.json_encode($book));
 $driver=travel_row($book);
 $companion=$wpdb->get_row($wpdb->prepare("SELECT * FROM wp_mi_travel WHERE companion_of=%d",$driver['participant_id']));
 mark_car_departed(270,$driver['participant_id']);
