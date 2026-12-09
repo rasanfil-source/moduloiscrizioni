@@ -109,6 +109,7 @@ class FaultDatabase {
  }
  function get_var($sql){
   $this->last_error='';
+  if(str_contains($sql,'idempotency_key')||str_contains($sql,'p.first_name ='))return null;
   if(str_contains($sql,'GET_LOCK')||str_contains($sql,'RELEASE_LOCK'))return 1;
   if(str_contains($sql,'COUNT(*)')){if($this->failure==='people_count'){$this->last_error='injected';return null;}return 1;}
   return 42;
