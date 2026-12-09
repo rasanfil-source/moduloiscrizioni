@@ -212,3 +212,13 @@
 .mi-registration__draft-notice { padding: .65rem .85rem; border-radius: 8px; background: #edf5fb; line-height: 1.5; }
 
 .mi-registration__quantity output { min-width: 2ch; text-align: center; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+.mi-registration__service-options .mi-registration__option-choice--with-caption {
+  align-items: start;
+}
+.mi-registration__option-choice--with-caption .mi-registration__option-price {
+  line-height: 1.25;
+}
+.mi-registration__service-options .mi-registration__option-choice--with-caption input:is([type="checkbox"], [type="radio"]) {
+  margin-top: .08em;
+}

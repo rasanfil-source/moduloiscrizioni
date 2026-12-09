@@ -1043,13 +1043,15 @@
       name.className = 'mi-registration__option-name';
       const originalName = String(option.name || '');
       name.textContent = visualGroup === 'alloggio' ? originalName.replace(/^Alloggio\s*:\s*/i, '') : (visualGroup === 'trasferimento' ? originalName.replace(/^Pullman\s*[-–—:]?\s*/i, '') : originalName);
-      if (visualGroup === 'trasferimento' && /^Pullman\b/i.test(originalName)) {
+      if (!name.textContent) name.textContent = originalName;
+      content.append(name);
+      if (visualGroup === 'trasferimento' && name.textContent !== originalName && /^Pullman\b/i.test(originalName)) {
+        label.classList.add('mi-registration__option-choice--with-caption');
         const descriptor = document.createElement('small');
         descriptor.className = 'mi-registration__option-descriptor';
         descriptor.textContent = 'Pullman';
         content.append(descriptor);
       }
-      content.append(name);
       label.append(input, content);
       if (Number(option.price_cents) > 0) {
         const price = document.createElement('span');
