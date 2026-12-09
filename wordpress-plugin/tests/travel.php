@@ -729,13 +729,14 @@ foreach(['Posti offerti per altri iscritti: 2','Partenza da: '.$converted['origi
 check_travel(count($confirmation['azioni'])===1&&$confirmation['azioni'][0]['url']===MI_Travel::url($newCarId),'Driver confirmation must link to converted participant travel page');
 echo 'PASS administrator driver conversion and invalid requests.' . PHP_EOL;
 foreach([false,true] as $extendBooking){
- $ownGroupPayload=$groupPayload;$ownGroupPayload['participants'][0]['first_name']='Conversione A';$ownGroupPayload['participants'][0]['last_name']='Prova';$ownGroupPayload['participants'][1]['first_name']='Conversione B';$ownGroupPayload['participants'][1]['last_name']='Prova';$ownGroupPayload['travel_booking']=['mode'=>'OWN'];
+ $conversionLabel=$extendBooking?'Con estensione':'Senza estensione';$companionName='Conversione '.$conversionLabel.' B';
+ $ownGroupPayload=$groupPayload;$ownGroupPayload['participants'][0]['first_name']='Conversione '.$conversionLabel.' A';$ownGroupPayload['participants'][0]['last_name']='Prova';$ownGroupPayload['participants'][1]['first_name']=$companionName;$ownGroupPayload['participants'][1]['last_name']='Prova';$ownGroupPayload['travel_booking']=['mode'=>'OWN'];
  $ownGroup=MI_Registration_Service::create(159,$ownGroupPayload,bin2hex(random_bytes(16)),false,'TEST',true);
  check_travel(!is_wp_error($ownGroup),'Autonomous group fixture failed');
  $ownDriver=travel_row($ownGroup);$ownRegistration=$ownDriver['registration_id'];
  $ownPeople=$wpdb->get_results($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE registration_id=%d ORDER BY participant_id',$ownRegistration));
  $otherPerson=$ownPeople[1];$forms=[];MI_Travel::management_details(159,$ownRegistration,$forms);
- check_travel(str_contains($forms[$ownDriver['participant_id']],'name="extend_booking"')&&str_contains($forms[$ownDriver['participant_id']],'Conversione B'),'Group conversion must offer named companions');
+ check_travel(str_contains($forms[$ownDriver['participant_id']],'name="extend_booking"')&&str_contains($forms[$ownDriver['participant_id']],$companionName),'Group conversion must offer named companions');
  $economicBefore=$wpdb->get_row($wpdb->prepare('SELECT total_cents,paid_cents,snapshot_json FROM wp_mi_registrations WHERE id=%d',$ownRegistration));
  check_travel(true===MI_Travel::management_mode($ownDriver['participant_id'],159,$ownRegistration,'driver',array_merge($carDetails,$extendBooking?['extend_booking'=>'1']:[])),'Group driver conversion failed');
  $afterOther=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE participant_id=%d',$otherPerson['participant_id']));
@@ -744,9 +745,9 @@ foreach([false,true] as $extendBooking){
  check_travel($economicBefore===$wpdb->get_row($wpdb->prepare('SELECT total_cents,paid_cents,snapshot_json FROM wp_mi_registrations WHERE id=%d',$ownRegistration)),'Group conversion changed economics');
  if($extendBooking){
   $groupConfirmation=$wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND payload_json LIKE %s ORDER BY id DESC LIMIT 1",$ownRegistration,'%Conferma posti offerti in auto%'));
-  check_travel(str_contains($groupConfirmation,'Accompagnatori già a bordo: Conversione B'),'Group confirmation must list added companion');
+  check_travel(str_contains($groupConfirmation,'Accompagnatori già a bordo: '.$companionName),'Group confirmation must list added companion');
   $groupDetails=MI_Travel::management_details(159,$ownRegistration);
-  check_travel(str_contains(implode(' ',$groupDetails[$ownDriver['participant_id']]),'Accompagnatore: Conversione B'),'Group details missing companion');
+  check_travel(str_contains(implode(' ',$groupDetails[$ownDriver['participant_id']]),'Accompagnatore: '.$companionName),'Group details missing companion');
  }
 }
 echo "PASS cambio prenotazione multipla: estensione facoltativa, accompagnatori, posti offerti invariati, email e quote.\n";
