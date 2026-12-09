@@ -333,7 +333,7 @@
 	    payLaterNote.hidden = !visible;
 	    if (visible) {
 	      const reserved = totalQuantity() === 1 ? 'Il posto viene riservato subito' : 'I posti vengono riservati subito';
-	      payLaterNote.textContent = reserved + ' fino alla scadenza del primo versamento. Riceverai per email le istruzioni per pagare.';
+	      payLaterNote.textContent = reserved + '. Nell’email troverai le istruzioni e la scadenza per il versamento.';
 	    }
 	  }
 	  if (submitButton) {

@@ -3717,7 +3717,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 .mi-registration__travel-checkbox input[type="checkbox"] { display: block; width: 1.2rem; min-width: 1.2rem; min-height: 1.2rem; height: 1.2rem; margin: 0; padding: 0; flex: 0 0 auto; }
 .mi-registration__capacity-choice{margin-top:1.25rem;padding:1rem;border:1px solid #bd8429;border-radius:10px;background:#fff8e8;color:#4d3714}.mi-registration__capacity-choice[hidden]{display:none}.mi-registration__capacity-choice p:first-child,.mi-registration__waitlist-summary{font-weight:700}.mi-registration__capacity-choice button{max-width:100%;border:1px solid #806027;background:#fff;color:#4d3714}.mi-registration__capacity-choice small{display:block;margin-top:.75rem}.mi-registration__capacity-choice .mi-registration__consent{margin:1rem 0}.mi-registration__capacity-choice [hidden]{display:none!important}
 
-.mi-registration__answers-grid textarea{min-height:60px;resize:vertical}.mi-registration__participant-service-heading{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:.45rem;margin:.75rem 0 .1rem;text-align:center;font-size:1.12rem;color:#44775a}.mi-registration__participant-service-icon{width:1.15em;height:1.15em;flex:none}.mi-registration__pay-now-notice{margin:1rem 0 .5rem;line-height:1.5}.mi-registration__pay-now-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:0 0 .5rem;padding:.7rem 1.15rem;border-radius:9px;background:var(--mi-primary);color:#fff!important;font-weight:800;text-decoration:none}.mi-registration__pay-now-link:hover{background:var(--mi-primary-dark)}.mi-registration__pay-now-link:focus-visible{outline:3px solid var(--mi-ink);outline-offset:3px}.mi-registration__service-groups{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:start;gap:.85rem}.mi-registration__service-groups .mi-registration__service-group{grid-column:auto;margin:0;padding:.8rem;border:1px solid #ccd7e1;border-radius:12px}.mi-registration__service-groups .mi-registration__service-group>legend{padding:0 .4rem}.mi-registration__service-groups .mi-registration__service-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.6rem}@media(max-width:640px){.mi-registration__service-groups{grid-template-columns:1fr}}
+.mi-registration__answers-grid textarea{min-height:60px;resize:vertical}.mi-registration__participant-service-heading{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:.45rem;margin:.75rem 0 .1rem;text-align:center;font-size:1.12rem;color:var(--mi-ink,#172334)}.mi-registration__participant-service-icon{width:1.15em;height:1.15em;flex:none}.mi-registration__pay-now-notice{margin:1rem 0 .5rem;line-height:1.5}.mi-registration__pay-now-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:0 0 .5rem;padding:.7rem 1.15rem;border-radius:9px;background:var(--mi-primary);color:#fff!important;font-weight:800;text-decoration:none}.mi-registration__pay-now-link:hover{background:var(--mi-primary-dark)}.mi-registration__pay-now-link:focus-visible{outline:3px solid var(--mi-ink);outline-offset:3px}.mi-registration__service-groups{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:start;gap:.85rem}.mi-registration__service-groups .mi-registration__service-group{grid-column:auto;margin:0;padding:.8rem;border:1px solid #ccd7e1;border-radius:12px}.mi-registration__service-groups .mi-registration__service-group>legend{padding:0 .4rem}.mi-registration__service-groups .mi-registration__service-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.6rem}@media(max-width:640px){.mi-registration__service-groups{grid-template-columns:1fr}}
 .mi-registration__next,.mi-registration__submit,.mi-registration__finish,.mi-registration__payment-link,.mi-registration__pay-now-link{color:var(--mi-primary-contrast,#fff)!important}@media(max-width:640px){.mi-registration__action-bar{gap:.35rem;padding:.4rem .55rem}.mi-registration__action-bar>div:first-child{line-height:1.2}.mi-registration__action-bar small{font-size:.72rem}.mi-registration__action-bar strong{font-size:.82rem}.mi-registration__actions button{min-height:40px;padding:.45rem .65rem}}
 
 .mi-registration__economic-summary p {
@@ -3786,6 +3786,52 @@ if (desktopShortcut) desktopShortcut.style.display = '';
   }
 }
 
+.mi-registration__step-count { margin: .75rem 0 0; text-align: center; color: var(--mi-muted); font-size: .875rem; }
+.mi-registration--compact .mi-registration__hero { min-height: 0; background: #f4f7f9; }
+.mi-registration--compact .mi-registration__hero-content { padding: 1.15rem clamp(1rem, 5vw, 2rem); color: var(--mi-ink); }
+.mi-registration--compact .mi-registration__cover,
+.mi-registration--compact .mi-registration__logo,
+.mi-registration--compact .mi-registration__hero::after { display: none; }
+.mi-registration--compact .mi-registration__title { font-size: clamp(1.35rem, 4vw, 1.75rem); color: var(--mi-ink); }
+.mi-registration--compact .mi-registration__eyebrow,
+.mi-registration--compact .mi-registration__lead { color: var(--mi-muted); }
+.mi-registration--compact .mi-registration__facts { margin-top: .5rem; gap: .35rem 1rem; }
+.mi-registration__programme { margin-top: .75rem; }
+.mi-registration__programme summary,
+.mi-registration__participant-identity summary { cursor: pointer; min-height: 44px; padding-block: .6rem; font-weight: 650; }
+.mi-registration__participant-identity { grid-column: 1 / -1; }
+.mi-registration__quantity { flex-direction: row; align-items: center; gap: .35rem; }
+.mi-registration .mi-registration__quantity-button { min-width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--mi-border); background: #fff; color: var(--mi-primary-dark); }
+.mi-registration__service-options .mi-registration__option-choice { cursor: pointer; }
+.mi-registration__service-options .mi-registration__option-choice:has(input:checked) { border-color: var(--mi-primary); background: #eff4f9; }
+.mi-registration__price-preview { margin-top: 1.25rem; }
+.mi-registration__price-preview ul { padding: 0; list-style: none; }
+.mi-registration__price-preview li { display: flex; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--mi-border); }
+.mi-registration__price-preview li strong { white-space: nowrap; }
+.mi-registration__step h2 { font-size: clamp(1.5rem, 4vw, 1.75rem); }
+.mi-registration__step h3 { font-size: 1.18rem; }
+@media (max-width: 390px) {
+  .mi-registration__ticket { flex-wrap: wrap; }
+  .mi-registration__action-bar { position: static; }
+  .mi-registration__grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.mi-registration__edit-summary { justify-self: start; margin-top: .65rem; }
+
+.mi-registration__draft-notice { padding: .65rem .85rem; border-radius: 8px; background: #edf5fb; line-height: 1.5; }
+
+.mi-registration__quantity output { min-width: 2ch; text-align: center; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+.mi-registration__service-options .mi-registration__option-choice--with-caption {
+  align-items: start;
+}
+.mi-registration__option-choice--with-caption .mi-registration__option-price {
+  line-height: 1.25;
+}
+.mi-registration__service-options .mi-registration__option-choice--with-caption input:is([type="checkbox"], [type="radio"]) {
+  margin-top: .08em;
+}
+
 ===== modulo-iscrizioni/assets/public.js =====
 (function () {
   'use strict';
@@ -3840,6 +3886,15 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	  if (key !== capacitySelectionKey) waitlistChoice.checked = false;
 	  capacitySelectionKey = key;
 	  const capacity = selectionCapacity();
+	  const remainingLabel = root.querySelector('[data-mi-remaining]');
+	  if (remainingLabel) {
+	    const remaining = Number(config.event.availability?.remaining);
+	    if (Number.isFinite(remaining)) {
+	      remainingLabel.textContent = remaining === 0 ? 'Posti ordinari esauriti'
+	        : remaining === 1 ? 'Rimane 1 posto'
+	        : remaining <= 5 ? 'Rimangono ' + remaining + ' posti' : remaining + ' posti ancora disponibili';
+	    }
+	  }
 	  const needsChoice = Boolean(capacity?.quantity && !capacity.fits);
 	  capacityNotice.hidden = !needsChoice;
 	  waitlistChoice.disabled = !needsChoice || !capacity.canWait;
@@ -3864,8 +3919,10 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	  const inputs = [...root.querySelectorAll('[data-mi-ticket]')];
 	  if (capacity.types.length === 1) {
 	    const input = inputs.find(input => input.dataset.miTicket === capacity.types[0].code);
-	    input.value = String(capacity.available);renderParticipants();input.focus();
-	  } else inputs.find(input => Number(input.value) > 0)?.focus();
+	    input.value = String(capacity.available);
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      input.closest('.mi-registration__quantity')?.querySelector('button:not(:disabled)')?.focus();
+	  } else inputs.find(input => Number(input.value) > 0)?.closest('.mi-registration__quantity')?.querySelector('button:not(:disabled)')?.focus();
 	});
 	waitlistChoice.addEventListener('change', () => { if (waitlistChoice.dataset.miErrorShown === '1') updateFieldError(waitlistChoice); });
 	function updateContactEmailRequirement() {
@@ -3897,6 +3954,10 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	let currentStep = 1;
     let requestKey = makeRequestKey();
     let participantValues = [];
+    const draftKey = 'mi-public-draft-v1:' + config.event.id + ':' + root.id + (config.preview ? ':preview' : '');
+    const draftLifetime = 30 * 60 * 1000;
+    let draftStarted = false;
+    let draftFinished = false;
     let bookingTravel;
     function travelForRow(row) {
       const choice = globalThis.MITravel?.capture(participantsRoot) || bookingTravel;
@@ -4103,7 +4164,13 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	  if (payNowButton) payNowButton.hidden = !visible || !config.payNowCardUrl;
 	  if (payLaterButton) payLaterButton.hidden = !visible;
 	  if (payLaterGroup) payLaterGroup.hidden = !visible;
-	  if (payLaterNote) payLaterNote.hidden = !visible;
+	  if (payLaterNote) {
+	    payLaterNote.hidden = !visible;
+	    if (visible) {
+	      const reserved = totalQuantity() === 1 ? 'Il posto viene riservato subito' : 'I posti vengono riservati subito';
+	      payLaterNote.textContent = reserved + '. Nell’email troverai le istruzioni e la scadenza per il versamento.';
+	    }
+	  }
 	  if (submitButton) {
 		submitButton.hidden = currentStep !== 3 || visible;
 		submitButton.textContent = isWaitlistSelection() ? 'Invia richiesta di lista d’attesa' : 'Invia iscrizione';
@@ -4148,14 +4215,14 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       } else if (mode === 'FULL_PAYMENT') {
         economicSummary.querySelector('[data-mi-initial-label]').textContent = 'Versamento previsto:';
         economicSummary.querySelector('[data-mi-initial]').textContent = formatCurrency(total);
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Il modulo registra l’iscrizione; il versamento sarà registrato manualmente dall’organizzazione.';
+        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'L’iscrizione viene registrata prima del pagamento. Puoi pagare subito con carta, se disponibile, oppure seguire le istruzioni nell’email.';
       } else if (mode === 'DEPOSIT_BALANCE') {
 		const fixedDeposit = config.event.deposit_mode === 'FIXED';
 		const initial = fixedDeposit ? fixedDepositEstimate(total) : Math.round(total * Number(config.event.deposit_percentage || 30) / 100);
 		economicSummary.querySelector('[data-mi-initial-label]').textContent = fixedDeposit ? 'Caparra fissa:' : `Caparra (${config.event.deposit_percentage}%):`;
         economicSummary.querySelector('[data-mi-initial]').textContent = formatCurrency(initial);
         economicSummary.querySelector('[data-mi-balance]').textContent = formatCurrency(total - initial);
-        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Il modulo registra gli importi previsti; i versamenti saranno registrati manualmente dall’organizzazione.';
+        economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Il primo versamento è la caparra. Nell’email troverai le istruzioni e le scadenze per la caparra e il saldo.';
       } else {
         economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Importo informativo: nessun versamento viene richiesto dal modulo.';
       }
@@ -4165,9 +4232,9 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	function updateStickySummary() {
 	  const quantity = totalQuantity();
 	  if (!stickySummary) return;
-	  const quantityLabel = quantity === 1 ? '1 iscrizione' : `${quantity} iscrizioni`;
+	  const quantityLabel = quantity === 1 ? '1 partecipante selezionato' : `${quantity} partecipanti selezionati`;
 	  const total = totalCents();
-	  stickySummary.textContent = quantity ? `${quantityLabel}${currentStep >= 2 && total > 0 ? ` · ${formatCurrency(total)}` : ''}` : 'Nessuna iscrizione';
+	  stickySummary.textContent = quantity ? `${quantityLabel}${currentStep >= 2 && total > 0 ? ` · ${formatCurrency(total)}` : ''}` : 'Nessun partecipante selezionato';
 	  root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
 		input.closest('.mi-registration__ticket')?.classList.toggle('is-selected', Number(input.value) > 0);
 	  });
@@ -4175,7 +4242,15 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 
 	function showStep(step, focusHeading = true) {
 	  prefillFirstBookingFromContact();
+	  const previousStep = currentStep;
 	  currentStep = Math.min(3, Math.max(1, step));
+	  if (previousStep === 1 || currentStep === 1) {
+	    const programme = root.querySelector('.mi-registration__programme');
+	    if (programme) programme.open = currentStep === 1;
+	  }
+	  root.classList.toggle('mi-registration--compact', currentStep > 1);
+	  const stepCount = root.querySelector('[data-mi-step-count]');
+	  if (stepCount) stepCount.textContent = `Passaggio ${currentStep} di 3`;
 	  const payLaterGroup = root.querySelector('[data-mi-pay-later-group]');
 	  if (currentStep === 3 && payLaterGroup) payLaterGroup.after(backButton);
 	  else nextButton.before(backButton);
@@ -4186,12 +4261,15 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 		if (itemStep === currentStep) item.setAttribute('aria-current', 'step');
 		else item.removeAttribute('aria-current');
 		item.classList.toggle('is-complete', itemStep < currentStep);
+        const marker = item.querySelector('span');
+        if (marker) marker.textContent = itemStep < currentStep ? '✓' : String(itemStep);
 	  });
 	  backButton.hidden = currentStep === 1;
 	  nextButton.hidden = currentStep === 3;
 	  updatePaymentChoiceButtons();
-	  nextButton.textContent = currentStep === 2 ? 'Vai alla conferma' : 'Continua';
+	  nextButton.textContent = currentStep === 2 ? 'Rivedi l’iscrizione' : 'Continua con i dati';
 	  updateStickySummary();
+	  saveDraft();
 	  if (focusHeading) steps[currentStep - 1]?.querySelector('h2')?.focus();
 	}
 
@@ -4320,7 +4398,9 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         selected.forEach(({ option, quantity, cost: optionCost }) => {
           line(section, `${option.name}${quantity > 1 ? ` × ${quantity}` : ''}`, formatCurrency(optionCost));
         });
-        line(section, 'Totale partecipante', subtotal > 0 ? formatCurrency(subtotal) : 'Gratuito');
+        if (participantCosts.length > 1 || subtotal !== total) {
+          line(section, 'Totale partecipante', subtotal > 0 ? formatCurrency(subtotal) : 'Gratuito');
+        }
         parent.append(section);
       };
       const renderTotals = (parent, showOrderDetails = false) => {
@@ -4388,6 +4468,12 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         } else if (!samePerson) participantCosts.forEach(({ participant }) => line(summary, 'Partecipante', `${participant.firstName} ${participant.lastName}`));
         renderTotals(summary, true);
       }
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'mi-registration__back mi-registration__edit-summary';
+      edit.textContent = 'Modifica dati e servizi';
+      edit.addEventListener('click', () => showStep(2));
+      summary.append(edit);
     }
 
 	function currentStepIsValid() {
@@ -4436,7 +4522,9 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	    field.removeAttribute('aria-invalid');
 	  }
 	  if (error) {
-	    error.textContent = invalid ? field.validationMessage : '';
+	    error.textContent = invalid
+	      ? (field.type === 'email' && field.validity.typeMismatch ? 'Controlla che l’indirizzo email contenga la @ e un dominio valido.' : field.validationMessage)
+	      : '';
 	    error.hidden = !invalid;
 	  }
 	}
@@ -4498,13 +4586,11 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 	  });
     }
 
-    function renderParticipants() {
-      captureParticipants();
+    function renderParticipants(restore = false) {
+      if (restore !== true) captureParticipants();
       updateCapacityChoice();
       const quantity = totalQuantity();
-	  const participantsHeading = form.querySelector('[data-mi-participants-heading]');
 	  const hasCalculatedServiceChoices = config.event.pricing_mode === 'CALCULATED' && (config.event.options || []).some((option) => option.scope === 'TICKET');
-	  if (participantsHeading) participantsHeading.textContent = config.event.travel?.enabled ? 'Partecipanti' : quantity > 1 ? 'Prenotazioni' : 'Prenotazione';
       renderEconomicSummary();
 	  updateStickySummary();
       participantsRoot.replaceChildren();
@@ -4531,13 +4617,30 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         row.dataset.miTicketType = ticket.code;
         row.dataset.miTicketIndex = String(ticket.position);
         const legend = document.createElement('legend');
-		legend.textContent = config.event.travel?.enabled ? `Partecipante ${index + 1}` : quantity > 1 ? `Prenotazione ${index + 1}` : 'Prenotazione';
+		legend.textContent = `Partecipante ${index + 1}`;
         const grid = document.createElement('div');
         grid.className = 'mi-registration__grid';
-        grid.append(
+        const names = [
           participantField('Nome', 'given-name', 'firstName', previous.firstName || '', index),
           participantField('Cognome', 'family-name', 'lastName', previous.lastName || '', index)
-        );
+        ];
+        if (quantity === 1 && buyerFirstName && buyerLastName) {
+          const identity = document.createElement('details');
+          identity.className = 'mi-registration__participant-identity';
+          const summary = document.createElement('summary');
+          summary.textContent = 'Il partecipante è una persona diversa dal referente?';
+          const nameFields = document.createElement('div');
+          nameFields.className = 'mi-registration__grid';
+          nameFields.append(...names);
+          identity.append(summary, nameFields);
+          identity.open = Boolean(
+            (previous.firstName && previous.firstName !== buyerFirstName.value.trim()) ||
+            (previous.lastName && previous.lastName !== buyerLastName.value.trim())
+          );
+          grid.append(identity);
+        } else {
+          grid.append(...names);
+        }
 		const allRequired = config.event.participant_extra_scope === 'ALL';
 		const participantFields = config.event.participant_fields || [];
 		participantFields
@@ -4775,13 +4878,15 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       name.className = 'mi-registration__option-name';
       const originalName = String(option.name || '');
       name.textContent = visualGroup === 'alloggio' ? originalName.replace(/^Alloggio\s*:\s*/i, '') : (visualGroup === 'trasferimento' ? originalName.replace(/^Pullman\s*[-–—:]?\s*/i, '') : originalName);
-      if (visualGroup === 'trasferimento' && /^Pullman\b/i.test(originalName)) {
+      if (!name.textContent) name.textContent = originalName;
+      content.append(name);
+      if (visualGroup === 'trasferimento' && name.textContent !== originalName && /^Pullman\b/i.test(originalName)) {
+        label.classList.add('mi-registration__option-choice--with-caption');
         const descriptor = document.createElement('small');
         descriptor.className = 'mi-registration__option-descriptor';
         descriptor.textContent = 'Pullman';
         content.append(descriptor);
       }
-      content.append(name);
       label.append(input, content);
       if (Number(option.price_cents) > 0) {
         const price = document.createElement('span');
@@ -4852,9 +4957,56 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       return svg;
     }
 
+    function updateQuantityControl(input) {
+      const controls = input.closest('.mi-registration__quantity');
+      if (!controls) return;
+      const value = Number(input.value);
+      controls.querySelector('[data-mi-quantity-value]').textContent = String(value);
+      controls.querySelector('[data-mi-quantity-delta="-1"]').disabled = value <= 0;
+      controls.querySelector('[data-mi-quantity-delta="1"]').disabled = value >= Number(input.dataset.miTicketMax);
+    }
+
     root.querySelectorAll('[data-mi-ticket]').forEach((input) => {
-      input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', renderParticipants);
+      const controls = input.closest('.mi-registration__quantity');
+      if (!controls) return;
+      controls.querySelectorAll('[data-mi-quantity-delta]').forEach(button => {
+        button.addEventListener('click', () => {
+          const value = Number(input.value) + Number(button.dataset.miQuantityDelta);
+          if (value < 0 || value > Number(input.dataset.miTicketMax)) return;
+          const keepFocus = button === document.activeElement;
+          input.value = String(value);
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          if (keepFocus && button.disabled) controls.querySelector('button:not(:disabled)')?.focus();
+        });
+      });
+      input.addEventListener('change', () => {
+        updateQuantityControl(input);
+        renderParticipants();
+      });
     });
+
+    if (!config.preview && config.eventEndpoint) {
+      let refreshing = false;
+      const refreshAvailability = async () => {
+        if (refreshing || document.hidden || form.hidden) return;
+        refreshing = true;
+        try {
+          const response = await fetch(config.eventEndpoint, { cache: 'no-store' });
+          if (!response.ok) return;
+          const event = await response.json();
+          if (!event.availability) return;
+          config.event.availability = event.availability;
+          updateCapacityChoice();
+          updateStickySummary();
+          renderEconomicSummary();
+        } catch { /* Il salvataggio verifica comunque i posti disponibili. */ }
+        finally { refreshing = false; }
+      };
+      window.addEventListener('focus', refreshAvailability);
+      root.addEventListener('change', (event) => {
+        if (event.target.matches('[data-mi-ticket]')) void refreshAvailability();
+      });
+    }
     root.querySelectorAll('[data-mi-order-option]').forEach((input) => {
       input.addEventListener('input', () => { renderEconomicSummary(); updateStickySummary(); });
     });
@@ -4943,6 +5095,8 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         return;
       }
 
+      draftStarted = true;
+      saveDraft();
       const paymentChoice = event.submitter?.dataset.miPayChoice === 'PAY_NOW' ? 'PAY_NOW' : 'PAY_LATER';
       let paymentWindow = null;
 	  if (paymentChoice === 'PAY_NOW' && config.payNowCardUrl) {
@@ -5041,6 +5195,8 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 		  paymentWindow.close();
 		}
 		paymentWindow = null;
+        draftFinished = true;
+        clearDraft();
         form.hidden = true;
         root.querySelector('[data-mi-waitlist-closing]')?.remove();
         successBox.hidden = false;
@@ -5058,7 +5214,12 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 			? `${result.replayed && recordedPaymentChoice !== paymentChoice ? `La richiesta era già registrata: abbiamo mantenuto la scelta “${recordedPaymentChoice === 'PAY_NOW' ? 'Iscriviti e paga' : 'Iscriviti e paga dopo'}”. ` : ''}${pendingPaymentConfirmation(confirmationName, result.economic_summary, recordedPaymentChoice)}`
 			: '';
         if (result.status === 'WAITLISTED' || result.status === 'PENDING_PAYMENT' || result.status === 'TRAVEL_PENDING') {
-          successBox.textContent = successText;
+          const heading = document.createElement('h2');
+          heading.className = 'mi-registration__success-heading';
+          heading.textContent = result.status === 'PENDING_PAYMENT' ? 'Iscrizione ricevuta' : 'Richiesta ricevuta';
+          const message = document.createElement('p');
+          message.textContent = successText;
+          successBox.replaceChildren(heading, message);
         } else {
           const successHeading = document.createElement('h2');
           successHeading.className = 'mi-registration__success-heading';
@@ -5075,6 +5236,10 @@ if (desktopShortcut) desktopShortcut.style.display = '';
           }
           successBox.replaceChildren(successHeading, successMessage);
         }
+        const registrationDetails = document.createElement('p');
+        const quantity = totalQuantity();
+        registrationDetails.textContent = [config.event.title, quantity === 1 ? '1 partecipante' : quantity + ' partecipanti', result.order_code ? 'Riferimento: ' + result.order_code : ''].filter(Boolean).join(' · ');
+        successBox.append(registrationDetails);
 		if (shouldOpenCardPayment) {
 		  const paymentNotice = document.createElement('p');
 		  paymentNotice.className = 'mi-registration__pay-now-notice';
@@ -5127,26 +5292,13 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         finish.className = 'mi-registration__finish';
         finish.href = completionUrl;
         finish.textContent = 'Termina';
-        let seconds = 15;
-		const keepPaymentInstructionsVisible = result.status === 'PENDING_PAYMENT';
-		const keepResultVisible = keepPaymentInstructionsVisible || identifierDisplayed;
-		countdown.textContent = keepPaymentInstructionsVisible
-		  ? (identifierDisplayed ? 'Riceverai per email il riepilogo delle scadenze e le modalità di pagamento. Il codice resta disponibile in questa pagina.' : 'Riceverà per email il riepilogo delle scadenze e le modalità di pagamento.')
-		  : (identifierDisplayed ? 'Il codice resta disponibile in questa pagina. Usa «Termina» quando hai finito.' : 'La pagina successiva si aprirà automaticamente tra ' + seconds + ' secondi.');
-        completion.append(countdown, finish);
+        const paymentPending = result.status === 'PENDING_PAYMENT';
+        countdown.textContent = paymentPending
+          ? 'Riceverai per email il riepilogo delle scadenze e le modalità di pagamento.'
+          : (identifierDisplayed ? 'Il codice resta disponibile in questa pagina. Usa «Termina» quando hai finito.' : '');
+        if (countdown.textContent) completion.append(countdown);
+        completion.append(finish);
         successBox.append(completion);
-		const completionTimer = keepResultVisible ? null : window.setInterval(() => {
-          seconds -= 1;
-		  countdown.textContent = `La pagina successiva si aprirà automaticamente tra ${seconds} ${seconds === 1 ? 'secondo' : 'secondi'}.`;
-          if (seconds <= 0) {
-            window.clearInterval(completionTimer);
-            window.location.assign(completionUrl);
-          }
-		}, 1000);
-		if (completionTimer) {
-		  finish.addEventListener('click', () => window.clearInterval(completionTimer));
-		  window.addEventListener('pagehide', () => window.clearInterval(completionTimer), { once: true });
-		}
       } catch (error) {
 		if (typeof paymentWindow !== 'undefined' && paymentWindow && !paymentWindow.closed) paymentWindow.close();
         showError(error.message || 'Invio non riuscito. Riprova.');
@@ -5157,8 +5309,95 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       }
     });
 
-    renderParticipants();
-	showStep(1, false);
+    function clearDraft() {
+      try { sessionStorage.removeItem(draftKey); } catch { /* Il browser può bloccare la memoria della scheda. */ }
+    }
+
+    function saveDraft() {
+      if (!draftStarted || draftFinished || form.hidden) return;
+      captureParticipants();
+      const contact = Object.fromEntries(contactFields.map(({ key, source }) => [key, source?.value || '']));
+      try {
+        sessionStorage.setItem(draftKey, JSON.stringify({
+          savedAt: Date.now(),
+          step: currentStep,
+          requestKey,
+          contact,
+          tickets: ticketSelection(),
+          orderOptions: orderOptionSelection(),
+          participants: participantValues,
+          travel: bookingTravel,
+          manualContact: [...contactCopies].map(([key, fields]) => [key, [...fields]]),
+        }));
+      } catch { /* L’iscrizione resta utilizzabile anche senza memoria della scheda. */ }
+    }
+
+    function restoreDraft() {
+      let draft;
+      try { draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null'); } catch { return null; }
+      if (!draft) return null;
+      if (!Number.isFinite(draft.savedAt) || draft.savedAt > Date.now() ||
+          Date.now() - draft.savedAt > draftLifetime || !Array.isArray(draft.participants)) {
+        clearDraft();
+        return null;
+      }
+      for (const { key, source } of contactFields) {
+        if (source && typeof draft.contact?.[key] === 'string') source.value = draft.contact[key];
+      }
+      root.querySelectorAll('[data-mi-ticket][data-mi-ticket-max]').forEach((input) => {
+        const value = draft.tickets?.[input.dataset.miTicket];
+        if (Number.isInteger(value) && value >= 0 && value <= Number(input.dataset.miTicketMax)) {
+          input.value = String(value);
+          updateQuantityControl(input);
+        }
+      });
+      root.querySelectorAll('[data-mi-order-option]').forEach(input => {
+        const amount = Number(draft.orderOptions?.[input.dataset.miOrderOption] || 0);
+        if (Number.isInteger(amount) && amount >= 0 && amount <= Number(input.max)) input.value = String(amount);
+      });
+      participantValues = draft.participants;
+      if (draft.travel && typeof draft.travel === 'object') bookingTravel = draft.travel;
+      if (typeof draft.requestKey === 'string' && /^[a-z0-9-]{16,64}$/i.test(draft.requestKey)) requestKey = draft.requestKey;
+      for (const entry of Array.isArray(draft.manualContact) ? draft.manualContact : []) {
+        if (Array.isArray(entry) && Array.isArray(entry[1])) contactCopies.set(entry[0], new Map(entry[1]));
+      }
+      return draft;
+    }
+
+    const restoredDraft = restoreDraft();
+    renderParticipants(Boolean(restoredDraft));
+    if (restoredDraft) {
+      updateCapacityChoice();
+    }
+    const restoredStep = restoredDraft && totalQuantity() > 0 && (selectionCapacity()?.fits ?? true)
+      ? Math.min(3, Math.max(1, Number(restoredDraft.step) || 1)) : 1;
+    showStep(restoredStep, false);
+    draftStarted = Boolean(restoredDraft);
+    if (restoredDraft) {
+      const notice = document.createElement('p');
+      notice.className = 'mi-registration__draft-notice';
+      notice.textContent = 'Abbiamo recuperato i dati inseriti. Controllali prima di inviare l’iscrizione. ';
+      const discard = document.createElement('button');
+      discard.type = 'button';
+      discard.className = 'mi-registration__back';
+      discard.textContent = 'Ricomincia';
+      discard.addEventListener('click', () => {
+        if (!window.confirm('Vuoi cancellare i dati recuperati e ricominciare?')) return;
+        draftFinished = true;
+        clearDraft();
+        window.location.reload();
+      });
+      notice.append(discard);
+      form.prepend(notice);
+    }
+    for (const type of ['input', 'change']) {
+      form.addEventListener(type, (event) => {
+        if (!event.target.matches('input, select, textarea')) return;
+        draftStarted = true;
+        saveDraft();
+      });
+    }
+    window.addEventListener('pagehide', saveDraft);
   });
 }());
 
