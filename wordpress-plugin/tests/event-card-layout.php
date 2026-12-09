@@ -2,6 +2,7 @@
 $render_html = in_array( '--html', $argv, true );
 $argv = array( $argv[0] );
 ob_start(); require __DIR__ . '/event-wizard.php'; ob_end_clean();
+class MI_Registration_Service { public static function effective_registration_closing($event) { return (string) ($event['closes_at'] ?? ''); } }
 function add_query_arg( $args, $value, $url = null ) {
     if ( ! is_array( $args ) ) $args = array( $args => $value );
     else $url = $value;
