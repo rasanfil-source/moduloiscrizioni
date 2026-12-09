@@ -333,6 +333,7 @@
     function renderEconomicSummary() {
       if (!economicSummary) return;
       const total = totalCents();
+      economicSummary.hidden = total <= 0;
       const mode = config.event.economic_mode;
       const initialRow = economicSummary.querySelector('[data-mi-initial-row]');
       const balanceRow = economicSummary.querySelector('[data-mi-balance-row]');
