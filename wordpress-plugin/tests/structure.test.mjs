@@ -942,7 +942,7 @@ test('il prezzo supporta una quota di partecipazione uguale per tutti', async ()
 	assert.doesNotMatch(shortcode, /data-mi-participants-heading/);
 	assert.match(shortcode, /mi-registration__availability[^>]*role="status"><span>/);
 	assert.match(await read('assets/public.css'), /\.mi-focused-page \.mi-registration p\.mi-registration__availability \{ display:flex;[^}]*padding:\.9rem 1rem;[^}]*flex-direction:column;gap:\.3rem/);
-	assert.match(publicScript, /legend\.textContent = `Partecipante \$\{index \+ 1\}`/);
+	assert.match(publicScript, /legend\.textContent = singleRegistration \? 'Partecipante' : `Partecipante \$\{index \+ 1\}`/);
 	assert.match(publicScript, /field\.help && field\.key !== 'birth_date'/);
 	assert.match(publicScript, /revealInvalidField\(invalid\)/);
 	assert.match(publicScript, /scrollIntoView\(\{ behavior:[^}]*block: 'center'/);

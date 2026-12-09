@@ -21,8 +21,8 @@
   },
   "core.js": {
     "file": "min/core.js",
-    "source": "c3149c237667469fb3b258d91277b77e74c24afdb36155cf05a3d3b519e0f9cd",
-    "hash": "bed350aceabac27d5a8271b1d3e1569a163289e31b0f461286935645aba46359"
+    "source": "dbb9300bfad3c2a1a93567a35f14ab3cca8fefca6385896fc421df71fb4670bf",
+    "hash": "5ab0b43c11094836177e13c0568e960b6eb332396f07cdb25414ef4f3cefb815"
   },
   "crew-board.css": {
     "file": "min/crew-board.css",
@@ -86,8 +86,8 @@
   },
   "portal.css": {
     "file": "min/portal.css",
-    "source": "c3dbb74081c39a91b27952b4766d1098f8c132c05af9292f9df25d7b8e17fe14",
-    "hash": "eb52811fb7ff13e099473eeaa10c3c1351b9f290be55fe3de5c86a9c54efa986"
+    "source": "148e631ef1eb826f0a8621b38df863dac2c2fa74f449ca1237e103b45eb5d882",
+    "hash": "87ef1d3b1cf7349a8c2a94278770e70d152c33c424892a176bc2470bb81b9e92"
   },
   "portal.js": {
     "file": "min/portal.js",
@@ -106,13 +106,13 @@
   },
   "public.css": {
     "file": "min/public.css",
-    "source": "d818fe1a6c82d3c082bfaaa991b09d1af79b2746f0b9f67f0bade0d077448706",
-    "hash": "f501ecbbc27f336ae10d03c41b8b134b0f3066f28b9bd802ccdbd1f413586f32"
+    "source": "d4eef897f2c1f265ed98e4ef5124a4c770c8eaa32047d3f81cc8b08ded45f9a8",
+    "hash": "74e808509f6e06a146683b0a46b6b3271ffcca3ef78902906dc1762012000db7"
   },
   "public.js": {
     "file": "min/public.js",
-    "source": "dab4a8471fb0c4494ae2ecb54a950085232da243f019dddef05e5db5b4ac589e",
-    "hash": "d32862097bfdfe76ca5dad543d8bbf718b860b9a49b2435049993dad0c2abad7"
+    "source": "05c41fd4a74b6b8680ca227023c792daac4dd980de3e87395f853edcf8746801",
+    "hash": "462e6253db8975b175c1c19a0f4475219df6185ed04c38ea85aa6263ac511c5c"
   },
   "qrcode-generator-2.0.4.js": {
     "file": "min/qrcode-generator-2.0.4.js",

@@ -199,10 +199,11 @@ final class MI_Payment_Ledger {
 			$payment['created_at'] = current_time( 'mysql', true );
 			if ( false === $wpdb->insert( $wpdb->prefix . 'mi_payments', $payment ) ) throw new RuntimeException( 'Operazione non salvata. Riprova.' );
 			$payment_id = (int) $wpdb->insert_id; $paid += $incoming ? $amount : -$amount;
+			$updated_history = $history;
+			$updated_history[] = $payment;
 			$status = $r['status']; $changes = array( 'workspace_status' => 'PENDING', 'workspace_attempts' => 0, 'workspace_next_attempt_at' => null, 'workspace_last_error' => 'payment_changed', 'workspace_revision' => (int) $r['workspace_revision'] + 1 );
 			if ( in_array( $status, array( 'PENDING_PAYMENT', 'CONFIRMED' ), true ) ) {
 				$covered = $paid >= (int) $r['initial_due_cents'];
-				$updated_history = $history; $updated_history[] = $payment;
 				$updated_individual = MI_Payment_People::read( $r, $updated_history );
 				$individual_covered = MI_Payment_People::covered( $updated_individual, $r['economic_mode'] );
 				if ( null !== $individual_covered ) $covered = $individual_covered;
@@ -220,6 +221,7 @@ final class MI_Payment_Ledger {
 				}
 			}
 			if ( false === $wpdb->update( $table, $changes, array( 'id' => $id ) ) || ! MI_Registration_Service::append_registration_event( $id, 'PAYMENT_RECORDED', $r['status'], $status, $actor, array( 'payment_id' => $payment_id, 'net_paid_cents' => $paid ) ) ) throw new RuntimeException( 'Registrazione incompleta.' );
+			if ( $incoming ) MI_Payment_Receipt_Email::enqueue( array_replace( $r, $changes ), $payment, $payment_id, $updated_history );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
 		} catch ( InvalidArgumentException $e ) {
 			$wpdb->query( 'ROLLBACK' ); return array( 'ok' => true, 'saved' => false, 'message' => $e->getMessage() );
@@ -228,6 +230,7 @@ final class MI_Payment_Ledger {
 		}
 		// La coda persistente è già stata salvata nella transazione: un errore del cron non annulla l'incasso.
 		try { MI_Registration_Service::accoda_iscrizione_workspace( $id ); } catch ( Throwable $e ) {}
+		if ( $incoming ) { try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $e ) {} }
 		return array( 'ok' => true, 'saved' => true, 'payment_id' => $payment_id, 'message' => 'Operazione registrata. Il foglio Google si aggiornerà in automatico; potrebbero volerci alcuni istanti.' );
 	}
 }

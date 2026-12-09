@@ -7,6 +7,7 @@ require_once __DIR__ . '/class-mi-iban.php';
 
 /** Flusso pubblico per consultare e aggiornare le scelte dei partecipanti. */
 final class MI_Public_Balance {
+	const DEFAULT_CASH_PAYMENT_PLACE = 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)';
 	private static function normalize_card_url( $url ) {
 		$url = esc_url_raw( (string) $url, array( 'https' ) );
 		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
@@ -62,10 +63,14 @@ final class MI_Public_Balance {
 				update_option( 'mi_public_balance_payment', $defaults, false );
 			}
 		}
+		$group_id = $event ? absint( get_post_meta( $event, '_mi_activity_id', true ) ) : 0;
+		$event_cash_place = $event ? trim( sanitize_text_field( (string) get_post_meta( $event, '_mi_cash_payment_place', true ) ) ) : '';
+		$group_cash_place = $group_id ? trim( sanitize_text_field( (string) get_post_meta( $group_id, '_mi_cash_payment_place', true ) ) ) : '';
 		return array(
 			'iban' => (string) ( $event ? get_post_meta( $event, '_mi_balance_iban', true ) : '' ) ?: (string) ( $defaults['iban'] ?? '' ),
 			'holder' => (string) ( $event ? get_post_meta( $event, '_mi_balance_holder', true ) : '' ) ?: (string) ( $defaults['holder'] ?? '' ),
 			'cardUrl' => self::normalize_card_url( ( $event ? get_post_meta( $event, '_mi_balance_card_url', true ) : '' ) ?: ( $defaults['cardUrl'] ?? '' ) ),
+			'cashPlace' => $event_cash_place ?: ( $group_cash_place ?: self::DEFAULT_CASH_PAYMENT_PLACE ),
 			'contact' => $event ? MI_Spedizione_Email::destinatario_evento( $event ) : MI_Spedizione_Email::destinatario_segreteria(),
 			'methods' => $event ? (array) get_post_meta( $event, '_mi_payment_methods', true ) : array(),
 		);

@@ -967,6 +967,7 @@ final class MI_Modello_Email {
 		$method_codes = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), (array) ( $economic_summary['payment_methods'] ?? array() ) ) );
 		$method_labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contanti' );
 		$payment_config = class_exists( 'MI_Public_Balance' ) ? MI_Public_Balance::payment_config( absint( $event['id'] ?? 0 ) ) : array();
+		$default_cash_place = class_exists( 'MI_Public_Balance' ) ? MI_Public_Balance::DEFAULT_CASH_PAYMENT_PLACE : 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)';
 		$iban = strtoupper( preg_replace( '/\\s+/', '', sanitize_text_field( (string) ( $payment_config['iban'] ?? '' ) ) ) );
 		$holder = sanitize_text_field( (string) ( $payment_config['holder'] ?? '' ) );
 		$card_url = esc_url_raw( (string) ( $payment_config['cardUrl'] ?? '' ), array( 'https' ) );
@@ -982,7 +983,10 @@ final class MI_Modello_Email {
 		if ( $payment_required && in_array( 'CARD', $method_codes, true ) ) {
 			$instructions[] = $card_url ? 'Per pagare con carta, apra il collegamento indicato qui sotto.' : 'Per pagare con carta, chieda il collegamento alla segreteria.';
 		}
-		if ( $payment_required && in_array( 'CASH', $method_codes, true ) ) $instructions[] = 'Per il contante, concordi la consegna con la segreteria.';
+		if ( $payment_required && in_array( 'CASH', $method_codes, true ) ) {
+			$cash_place = sanitize_text_field( (string) ( $payment_config['cashPlace'] ?? $default_cash_place ) );
+			$instructions[] = 'In contanti, può consegnare la quota presso ' . ( $cash_place ?: $default_cash_place ) . ', negli orari di apertura: ogni giorno feriale dalle 9 alle 12.';
+		}
 		if ( ! $payment_required ) {
 			$methods = array( 'Nessun pagamento previsto' );
 			$instructions = array( 'Per questa iscrizione non è previsto un pagamento.' );
@@ -1005,8 +1009,8 @@ final class MI_Modello_Email {
 		$choice_text = '';
 		if ( $payment_required ) {
 			$choice_text = 'PAY_NOW' === $payment_choice
-				? 'Ha scelto di versare subito ' . $due_label . '. L’iscrizione non registra automaticamente il pagamento: la segreteria aggiornerà lo stato dopo averlo verificato.'
-				: 'Ha scelto di versare in seguito. Trova qui sotto l’importo, la scadenza e le modalità di pagamento.';
+				? 'Ha scelto di pagare subito con carta. Per ora abbiamo registrato l’iscrizione; quando la segreteria riceverà conferma del pagamento e avrà registrato il versamento, le invieremo un’email di aggiornamento.'
+				: 'Ha scelto di versare la quota in seguito. Trova qui sotto l’importo, la scadenza e le modalità di pagamento. Le invieremo un aggiornamento quando il versamento sarà stato registrato.';
 		}
 
 		return array(
@@ -1194,7 +1198,7 @@ final class MI_Modello_Email {
 			. '</td></tr></table></td></tr><tr><td style="padding:26px 22px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:17px;line-height:1.68;">'
 			. $body . $code . $buttons_html
 			. '<div style="border-top:1px solid #dbe1e7;margin-top:22px;padding-top:16px;font:14px/1.65 Arial,Helvetica,sans-serif;color:#46556a;">'
-			. ( $footer ? '<strong>' . $footer . '</strong><br>' : '' )
+			. ( $footer ? '<div style="text-align:right;"><strong>' . $footer . '</strong></div>' : '' )
 			. ( ! empty( $identity['dettaglio'] ) ? esc_html( $identity['dettaglio'] ) . '<br>' : '' )
 			. ( $footer_contact ? '<a href="mailto:' . esc_attr( $footer_contact ) . '">' . esc_html( $footer_contact ) . '</a><br>' : '' )
 			. '<div style="margin-top:12px;"><span>Per assistenza</span> ' . $assistance . '</div>'
@@ -1837,10 +1841,11 @@ final class MI_Payment_Ledger {
 			$payment['created_at'] = current_time( 'mysql', true );
 			if ( false === $wpdb->insert( $wpdb->prefix . 'mi_payments', $payment ) ) throw new RuntimeException( 'Operazione non salvata. Riprova.' );
 			$payment_id = (int) $wpdb->insert_id; $paid += $incoming ? $amount : -$amount;
+			$updated_history = $history;
+			$updated_history[] = $payment;
 			$status = $r['status']; $changes = array( 'workspace_status' => 'PENDING', 'workspace_attempts' => 0, 'workspace_next_attempt_at' => null, 'workspace_last_error' => 'payment_changed', 'workspace_revision' => (int) $r['workspace_revision'] + 1 );
 			if ( in_array( $status, array( 'PENDING_PAYMENT', 'CONFIRMED' ), true ) ) {
 				$covered = $paid >= (int) $r['initial_due_cents'];
-				$updated_history = $history; $updated_history[] = $payment;
 				$updated_individual = MI_Payment_People::read( $r, $updated_history );
 				$individual_covered = MI_Payment_People::covered( $updated_individual, $r['economic_mode'] );
 				if ( null !== $individual_covered ) $covered = $individual_covered;
@@ -1858,6 +1863,7 @@ final class MI_Payment_Ledger {
 				}
 			}
 			if ( false === $wpdb->update( $table, $changes, array( 'id' => $id ) ) || ! MI_Registration_Service::append_registration_event( $id, 'PAYMENT_RECORDED', $r['status'], $status, $actor, array( 'payment_id' => $payment_id, 'net_paid_cents' => $paid ) ) ) throw new RuntimeException( 'Registrazione incompleta.' );
+			if ( $incoming ) MI_Payment_Receipt_Email::enqueue( array_replace( $r, $changes ), $payment, $payment_id, $updated_history );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
 		} catch ( InvalidArgumentException $e ) {
 			$wpdb->query( 'ROLLBACK' ); return array( 'ok' => true, 'saved' => false, 'message' => $e->getMessage() );
@@ -1866,6 +1872,7 @@ final class MI_Payment_Ledger {
 		}
 		// La coda persistente è già stata salvata nella transazione: un errore del cron non annulla l'incasso.
 		try { MI_Registration_Service::accoda_iscrizione_workspace( $id ); } catch ( Throwable $e ) {}
+		if ( $incoming ) { try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $e ) {} }
 		return array( 'ok' => true, 'saved' => true, 'payment_id' => $payment_id, 'message' => 'Operazione registrata. Il foglio Google si aggiornerà in automatico; potrebbero volerci alcuni istanti.' );
 	}
 }
@@ -2103,6 +2110,116 @@ final class MI_Payment_People {
 		if ( ! $person ) throw new InvalidArgumentException( 'Persona non disponibile per questo rimborso.' );
 		if ( $amount < 1 || $amount > max( 0, (int) $person['paid'] ) ) throw new InvalidArgumentException( 'Il rimborso o storno supera quanto versato dalla persona selezionata.' );
 		return array( array( 'participant_id' => $id, 'name' => $person['name'], 'amount_cents' => (int) $amount ) );
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-payment-receipt-email.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/** Ricevuta email dopo la registrazione di un nuovo incasso nella contabilità. */
+final class MI_Payment_Receipt_Email {
+	public static function enqueue( array $registration, array $payment, $payment_id, array $history ) {
+		global $wpdb;
+		$recipient = sanitize_email( (string) ( $registration['buyer_email'] ?? '' ) );
+		$event_id = absint( $registration['event_id'] ?? 0 );
+		if ( ! $event_id || ! is_email( $recipient ) ) return;
+
+		$snapshot = self::snapshot( $registration, $payment, $history );
+		$payload = array( 'event_id' => $event_id, 'template_type' => 'PAYMENT_RECEIPT', 'email_preview' => $snapshot );
+		$json = wp_json_encode( $payload );
+		if ( false === $json ) throw new RuntimeException( 'Ricevuta email non preparata.' );
+		$origin_key = hash( 'sha256', 'payment-receipt|' . absint( $payment_id ) );
+		$inserted = $wpdb->query( $wpdb->prepare(
+			"INSERT IGNORE INTO {$wpdb->prefix}mi_email_outbox (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (%d,%s,'PAYMENT_RECEIPT',%s,%s,%s,%s)",
+			absint( $registration['id'] ?? 0 ),
+			$recipient,
+			$origin_key,
+			$json,
+			MI_Spedizione_Email::stato_nuova_email( $snapshot ),
+			current_time( 'mysql', true )
+		) );
+		if ( false === $inserted ) throw new RuntimeException( 'Ricevuta email non accodata.' );
+	}
+
+	private static function snapshot( array $registration, array $payment, array $history ) {
+		$event_id = absint( $registration['event_id'] ?? 0 );
+		$title = sanitize_text_field( get_the_title( $event_id ) ?: 'evento' );
+		$buyer_name = trim( sanitize_text_field( (string) ( $registration['buyer_first_name'] ?? '' ) . ' ' . (string) ( $registration['buyer_last_name'] ?? '' ) ) );
+		$amount = number_format( max( 0, (int) ( $payment['amount_cents'] ?? 0 ) ) / 100, 2, ',', '.' ) . ' €';
+		$method_code = strtoupper( (string) ( $payment['payment_source'] ?? '' ) );
+		$method = array( 'BANK_TRANSFER' => 'bonifico', 'CARD' => 'carta', 'CASH' => 'contanti' )[ $method_code ] ?? 'metodo registrato';
+		$effective_at = (string) ( $payment['effective_at'] ?? '' );
+		try {
+			$payment_date = ( new DateTimeImmutable( $effective_at, new DateTimeZone( 'UTC' ) ) )->setTimezone( wp_timezone() )->format( 'd/m/Y' );
+		} catch ( Exception $error ) {
+			$payment_date = '';
+		}
+
+		$paragraphs = array(
+			'Buongiorno' . ( $buyer_name ? ' ' . $buyer_name : '' ) . ',',
+			'abbiamo registrato un versamento di ' . $amount . ' per ' . $title . ', ricevuto tramite ' . $method . ( $payment_date ? ' il ' . $payment_date : '' ) . '.',
+		);
+		$managed = in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
+		if ( $managed ) {
+			$position = MI_Payment_People::read( $registration, $history );
+			$summary = MI_Payment_People::summary( $position );
+			if ( ! empty( $summary['totals_known'] ) ) {
+				$paid = number_format( max( 0, (int) $summary['paid'] ) / 100, 2, ',', '.' ) . ' €';
+				$paragraphs[] = 'Versato finora: ' . $paid . '.';
+				$balance_cents = max( 0, (int) $summary['balance'] );
+				if ( 0 === $balance_cents && empty( $summary['credit'] ) ) {
+					$paragraphs[] = 'La quota risulta interamente versata. Grazie!';
+				} elseif ( $balance_cents > 0 ) {
+					$balance = number_format( $balance_cents / 100, 2, ',', '.' ) . ' €';
+					$paragraphs[] = 'Restano da versare ' . $balance . '.';
+					$deadline = self::payment_deadline( $event_id, $registration, $summary );
+					if ( $deadline ) $paragraphs[] = 'La scadenza per il prossimo versamento è il ' . $deadline . '.';
+				} else {
+					$paragraphs[] = 'La quota risulta coperta; la segreteria verificherà l’importo eccedente.';
+				}
+			} else {
+				$paragraphs[] = 'Il versamento è registrato. La situazione complessiva delle quote è in verifica; può consultare il riepilogo aggiornato dal collegamento qui sotto.';
+			}
+		}
+
+		$snapshot = MI_Modello_Email::crea_istantanea( $event_id, array() );
+		$snapshot['attivo'] = true;
+		$snapshot['oggetto'] = 'Pagamento registrato — ' . $title;
+		$snapshot['titolo'] = 'Pagamento registrato';
+		$snapshot['preheader'] = 'Abbiamo registrato un versamento di ' . $amount . ' tramite ' . $method . '.';
+		$snapshot['testo'] = implode( "\n\n", $paragraphs );
+		$snapshot['html'] = implode( '', array_map( static function ( $paragraph ) {
+			return '<p>' . esc_html( $paragraph ) . '</p>';
+		}, $paragraphs ) );
+		$snapshot['identificativo'] = array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' );
+		$snapshot['gestione_partecipanti'] = array();
+		$snapshot['status_url'] = $managed ? MI_Portal::balance_url( (int) $registration['id'], (string) $registration['order_code'], (string) $registration['buyer_email'] ) : '';
+		return MI_Modello_Email::ripara_istantanea_codifica( $snapshot );
+	}
+
+	private static function payment_deadline( $event_id, array $registration, array $summary ) {
+		$keys = array();
+		if ( 'DEPOSIT_BALANCE' === ( $registration['economic_mode'] ?? '' ) ) {
+			$deposit_missing = $summary['deposit_missing'] ?? null;
+			$keys = null !== $deposit_missing && (int) $deposit_missing > 0
+				? array( '_mi_deposit_deadline_at', '_mi_payment_deadline_at' )
+				: array( '_mi_balance_deadline_at' );
+		} else {
+			$keys = array( '_mi_full_payment_deadline_at', '_mi_payment_deadline_at' );
+		}
+		foreach ( $keys as $key ) {
+			$value = trim( (string) get_post_meta( $event_id, $key, true ) );
+			if ( ! $value ) continue;
+			try {
+				$date = new DateTimeImmutable( $value, wp_timezone() );
+				$has_time = (bool) preg_match( '/(?:T|\s)\d{1,2}:\d{2}/', $value );
+				return $date->format( $has_time ? 'd/m/Y \a\l\le H:i' : 'd/m/Y' );
+			} catch ( Exception $error ) {
+				continue;
+			}
+		}
+		return '';
 	}
 }
 
@@ -3807,6 +3924,8 @@ final class MI_Portal {
 		update_post_meta( $event_id, '_mi_deposit_percentage', min( 99, max( 1, absint( $_POST['deposit_percentage'] ?? 30 ) ) ) );
 		update_post_meta( $event_id, '_mi_deposit_fixed_cents', 'FIXED' === $deposit_mode && ! is_wp_error( $deposit_fixed ) ? max( 0, $deposit_fixed ) : 0 );
 		update_post_meta( $event_id, '_mi_payment_methods', in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ? $payment_methods : array() );
+		$cash_payment_place = mb_substr( sanitize_text_field( wp_unslash( $_POST['cash_payment_place'] ?? '' ) ), 0, 180 );
+		if ( $cash_payment_place ) update_post_meta( $event_id, '_mi_cash_payment_place', $cash_payment_place ); else delete_post_meta( $event_id, '_mi_cash_payment_place' );
 		if ( isset( $_POST['event_email_style_present'] ) ) {
 			$email_style = array();
 			if ( ! empty( $_POST['event_email_identity_enabled'] ) ) $email_style = array( 'identity_name' => $_POST['event_email_identity_name'] ?? '', 'identity_detail' => $_POST['event_email_identity_detail'] ?? '', 'signature' => $_POST['event_email_signature'] ?? '' );
@@ -4893,6 +5012,8 @@ final class MI_Portal {
 		$email_style = MI_Modello_Email::sanitizza_stile( wp_unslash( $email_style ) );
 		if ( $email_style ) update_post_meta( $group_id, '_mi_email_style', $email_style ); else delete_post_meta( $group_id, '_mi_email_style' );
 		$annual_attendance_report = isset( $_POST['mi_annual_attendance_report'] ) && '1' === wp_unslash( $_POST['mi_annual_attendance_report'] ) ? '1' : '0';
+		$cash_payment_place = mb_substr( sanitize_text_field( wp_unslash( $_POST['group_cash_payment_place'] ?? '' ) ), 0, 180 );
+		update_post_meta( $group_id, '_mi_cash_payment_place', $cash_payment_place ?: 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)' );
 		update_post_meta( $group_id, '_mi_primary_color', $primary );
 		update_post_meta( $group_id, '_mi_secondary_color', $secondary );
 		update_post_meta( $group_id, '_mi_accent_color', $primary );
@@ -4921,7 +5042,7 @@ final class MI_Portal {
 
 	private static function copy_configuration( $source, $target ) {
 		if ( class_exists( 'MI_Travel' ) ) { $travel = MI_Travel::config( $source ); $travel['deadline'] = ''; update_post_meta( $target, '_mi_travel', $travel ); }
-		$keys = array( '_mi_activity_id', '_mi_capacity', '_mi_availability_count_visible', '_mi_waitlist_enabled', '_mi_waitlist_capacity', '_mi_waitlist_offer_hours', '_mi_waitlist_fast', '_mi_reopened_payment_hours', '_mi_pricing_mode', '_mi_fixed_price_cents', '_mi_economic_mode', '_mi_deposit_mode', '_mi_deposit_percentage', '_mi_deposit_fixed_cents', '_mi_payment_methods', '_mi_operational_profile', '_mi_data_profile', '_mi_participant_fields', '_mi_participant_required_fields', '_mi_custom_participant_fields', '_mi_participant_extra_scope', '_mi_ticket_types', '_mi_options', '_mi_marketing_enabled', '_mi_special_requests_enabled', '_mi_completion_url', '_mi_overnight_enabled', '_mi_accommodation_management', '_mi_bus_assignment_enabled', '_mi_accommodations', '_mi_email_template', '_mi_email_style', '_mi_identifier_display', '_mi_event_qr_enabled' );
+		$keys = array( '_mi_activity_id', '_mi_capacity', '_mi_availability_count_visible', '_mi_waitlist_enabled', '_mi_waitlist_capacity', '_mi_waitlist_offer_hours', '_mi_waitlist_fast', '_mi_reopened_payment_hours', '_mi_pricing_mode', '_mi_fixed_price_cents', '_mi_economic_mode', '_mi_deposit_mode', '_mi_deposit_percentage', '_mi_deposit_fixed_cents', '_mi_payment_methods', '_mi_cash_payment_place', '_mi_operational_profile', '_mi_data_profile', '_mi_participant_fields', '_mi_participant_required_fields', '_mi_custom_participant_fields', '_mi_participant_extra_scope', '_mi_ticket_types', '_mi_options', '_mi_marketing_enabled', '_mi_special_requests_enabled', '_mi_completion_url', '_mi_overnight_enabled', '_mi_accommodation_management', '_mi_bus_assignment_enabled', '_mi_accommodations', '_mi_email_template', '_mi_email_style', '_mi_identifier_display', '_mi_event_qr_enabled' );
 		foreach ( $keys as $key ) {
 			$value = get_post_meta( $source, $key, true );
 			if ( '' !== $value ) update_post_meta( $target, $key, $value );
@@ -5043,13 +5164,83 @@ final class MI_Portal {
 		$payment_config = is_array( $result ) && ! $free_result ? MI_Public_Balance::payment_config( (int) ( $result['event_id'] ?? $event_id ) ) : array();
 		$payment_name = is_array( $result ) ? trim( ( $result['buyer_first_name'] ?? '' ) . ' ' . ( $result['buyer_last_name'] ?? '' ) ) : '';
 		$payment_causale = is_array( $result ) ? implode( ' · ', array_filter( array( $payment_name, (string) ( $result['event_title'] ?? '' ), (string) ( $result['order_code'] ?? '' ) ) ) ) : '';
+		$payment_methods = is_array( $result ) ? (array) ( $result['payment_methods'] ?? array() ) : array();
+		$payment_due = is_array( $result ) && ! $free_result && ! $hide_amounts && ! empty( $result['collectible'] ) && (int) ( $result['balance_cents'] ?? 0 ) > 0;
+		$booking_status = is_array( $result ) ? (string) ( $result['status'] ?? '' ) : '';
+		$primary_status = $booking_status;
+		if ( $hide_amounts && is_array( $result ) && ! empty( $result['collectible'] ) ) $primary_status = 'Prenotazione trovata';
+		elseif ( $payment_due ) $primary_status = 'Pagamento da completare';
+		elseif ( is_array( $result ) && ! $free_result && ! $hide_amounts && ! empty( $result['collectible'] ) ) $primary_status = 'Pagamento completato';
+		$primary_status_class = $payment_due ? 'is-warning' : ( in_array( $primary_status, array( 'Confermata', 'Pagamento completato' ), true ) ? 'is-success' : ( 'Prenotazione trovata' === $primary_status ? 'is-info' : 'is-neutral' ) );
+		$show_booking_status = $payment_due && 'Confermata' === $booking_status;
+		$render_search_form = static function () use ( $balance_view, $event_id, $free_result, $first_name, $last_name ) {
+			ob_start(); ?>
+			<form class="mi-public-status__search-form" method="post" action="<?php echo esc_url( add_query_arg( array_filter( array( 'mi_status' => $balance_view ? 'balance' : '1', 'evento' => $event_id ) ), home_url( '/' ) ) ); ?>">
+				<input type="hidden" name="mi_portal_action" value="public_status_lookup">
+				<input type="hidden" name="mi_status_nonce" value="<?php echo esc_attr( wp_create_nonce( 'mi_public_status' ) ); ?>">
+				<label>Cognome<input name="last_name" value="<?php echo esc_attr( $last_name ); ?>" maxlength="100" autocomplete="family-name" required></label>
+				<label>Nome<input name="first_name" value="<?php echo esc_attr( $first_name ); ?>" maxlength="100" autocomplete="given-name"></label>
+				<button class="mi-primary" type="submit"><?php echo $free_result ? 'Controlla iscrizione' : 'Controlla stato e saldo'; ?></button>
+			</form>
+			<?php
+			return ob_get_clean();
+		};
 		ob_start(); ?>
-		<main class="mi-portal mi-public-status"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Consultazione della prenotazione</span><h1><?php echo $free_result ? 'Stato dell’iscrizione' : ( $balance_view ? 'Saldo della prenotazione' : 'Stato della prenotazione' ); ?></h1><p><?php echo $free_result ? 'Qui puoi verificare che la tua iscrizione sia registrata.' : 'Inserisci il cognome e, se necessario, il nome per controllare la tua iscrizione. Gli importi si riferiscono all’intera prenotazione, comprese le eventuali altre persone iscritte insieme. Il risultato comprende il codice della prenotazione, lo stato e gli eventuali importi.'; ?></p>
-		<?php if ( is_array( $result ) ) : ?><div class="mi-status-result"><p class="mi-status-event"><?php echo esc_html( $result['event_title'] ); ?></p><p class="mi-booking-detail__code">Codice <code><?php echo esc_html( $result['order_code'] ); ?></code></p><div class="mi-status-grid"><p><span>Iscrizione</span><strong><?php echo esc_html( $result['status'] ); ?></strong></p><?php if ( ! $free_result && ! $hide_amounts ) : ?><p><span>Pagamento</span><strong><?php echo esc_html( $result['payment_status'] ); ?></strong></p><p><span>Versato</span><strong><?php echo esc_html( self::format_money( $result['paid_cents'] ) ); ?></strong></p><p><span><?php echo ! empty( $result['collectible'] ) ? 'Saldo residuo' : 'Differenza contabile (non richiesta di pagamento)'; ?></span><strong><?php echo esc_html( self::format_money( $result['balance_cents'] ) ); ?></strong></p><?php endif; ?></div><?php if ( ! $hide_amounts && ! empty( $result['payment_deadline'] ) ) : ?><p class="mi-portal-muted">Scadenza indicata: <?php echo esc_html( self::format_utc_date( $result['payment_deadline'] ) ); ?></p><?php endif; ?></div>
-		<?php if ( $hide_amounts && ! empty( $result['collectible'] ) ) : ?><p><a href="<?php echo esc_url( add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) ); ?>">Verifica il telefono per consultare il saldo</a></p><?php endif; ?>
-		<?php if ( ! $hide_amounts && ! empty( $result['collectible'] ) && $result['balance_cents'] > 0 ) : ?><h2>Come completare il pagamento</h2><p>Importo residuo: <strong><?php echo esc_html( self::format_money( $result['balance_cents'] ) ); ?></strong>.</p><ul><?php foreach ( $result['payment_methods'] as $method ) : ?><?php if ( 'BANK_TRANSFER' === $method ) : ?><li>Bonifico: usa le coordinate indicate qui sotto.</li><?php elseif ( 'CARD' === $method ) : ?><li>Carta: <?php if ( ! empty( $payment_config['cardUrl'] ) ) : ?><a href="<?php echo esc_url( $payment_config['cardUrl'] ); ?>" target="_blank" rel="noopener">apri la pagina per pagare online</a>.<?php else : ?>contatta l’organizzazione per il collegamento al pagamento.<?php endif; ?></li><?php elseif ( 'CASH' === $method ) : ?><li>Contanti: concorda la consegna con l’organizzazione.</li><?php endif; ?><?php endforeach; ?></ul><?php if ( in_array( 'BANK_TRANSFER', $result['payment_methods'], true ) ) : ?><p>Intestatario: <strong><?php echo esc_html( $payment_config['holder'] ?: 'chiedi i dati all’organizzazione' ); ?></strong></p><p data-mi-payment-copy-group>IBAN: <strong data-mi-payment-copy-value><?php echo esc_html( $payment_config['iban'] ?: 'usa quello comunicato dall’organizzazione' ); ?></strong> <?php if ( ! empty( $payment_config['iban'] ) ) : ?><button class="mi-secondary" type="button" data-mi-payment-copy data-mi-payment-copy-success="IBAN copiato.">Copia IBAN</button> <span role="status"></span><?php endif; ?></p><p data-mi-payment-copy-group>Causale: <strong data-mi-payment-copy-value><?php echo esc_html( $payment_causale ); ?></strong> <button class="mi-secondary" type="button" data-mi-payment-copy data-mi-payment-copy-success="Causale copiata.">Copia causale</button> <span role="status"></span>. Il codice prenotazione è generato automaticamente dal portale.</p><?php endif; ?><p>Se hai già versato l’importo, attendi che compaia qui prima di effettuare un altro pagamento. Questa pagina mostra i movimenti registrati; non esegue un addebito.</p><?php endif; ?>
-        <?php elseif ( is_wp_error( $result ) ) : ?><div class="mi-portal-notice mi-portal-error"><?php echo esc_html( $result->get_error_message() ); ?></div><?php endif; ?>
-		<form method="post" action="<?php echo esc_url( add_query_arg( array_filter( array( 'mi_status' => $balance_view ? 'balance' : '1', 'evento' => $event_id ) ), home_url( '/' ) ) ); ?>"><input type="hidden" name="mi_portal_action" value="public_status_lookup"><input type="hidden" name="mi_status_nonce" value="<?php echo esc_attr( wp_create_nonce( 'mi_public_status' ) ); ?>"><label>Cognome<input name="last_name" value="<?php echo esc_attr( $last_name ); ?>" maxlength="100" autocomplete="family-name" required></label><label>Nome<input name="first_name" value="<?php echo esc_attr( $first_name ); ?>" maxlength="100" autocomplete="given-name"></label><button type="submit"><?php echo $free_result ? 'Controlla iscrizione' : 'Controlla stato e saldo'; ?></button></form></section></main><?php
+		<main class="mi-portal mi-public-status">
+			<section class="mi-portal-login">
+				<?php if ( ! is_array( $result ) ) : ?><span class="mi-portal-eyebrow">Consultazione della prenotazione</span><?php endif; ?>
+				<h1><?php echo is_array( $result ) ? ( $free_result ? 'La tua iscrizione' : 'La tua prenotazione' ) : 'La tua prenotazione'; ?></h1>
+				<?php if ( ! is_array( $result ) ) : ?><p>Inserisci il cognome; se più persone hanno lo stesso cognome, indica anche il nome.</p><?php endif; ?>
+				<?php if ( is_array( $result ) ) : ?>
+					<div class="mi-status-result">
+						<header class="mi-status-result__header">
+							<div class="mi-status-result__identity">
+								<h2 class="mi-status-event"><?php echo esc_html( $result['event_title'] ); ?></h2>
+								<p class="mi-booking-detail__code"><span>Codice prenotazione</span> <code><?php echo esc_html( $result['order_code'] ); ?></code></p>
+							</div>
+							<div class="mi-status-result__states" aria-label="Stato della prenotazione">
+								<span class="mi-status-pill <?php echo esc_attr( $primary_status_class ); ?>"><?php echo esc_html( $primary_status ); ?></span>
+								<?php if ( $show_booking_status ) : ?><span class="mi-status-pill is-success-subtle">Iscrizione confermata</span><?php elseif ( $payment_due && ! in_array( $booking_status, array( 'Confermata', 'Da pagare' ), true ) ) : ?><span class="mi-status-pill is-info"><?php echo esc_html( 'Iscrizione: ' . $booking_status ); ?></span><?php endif; ?>
+							</div>
+						</header>
+						<?php if ( $payment_due && 'Pagamento ancora da completare' !== $result['payment_status'] ) : ?><p class="mi-status-result__detail"><?php echo esc_html( $result['payment_status'] ); ?></p><?php elseif ( ! $payment_due && ! $free_result && ! $hide_amounts && ! empty( $result['payment_status'] ) && empty( $result['collectible'] ) ) : ?><p class="mi-status-result__detail"><?php echo esc_html( $result['payment_status'] ); ?></p><?php endif; ?>
+						<?php if ( ! $free_result && ! $hide_amounts ) : ?>
+							<section class="mi-status-amounts" aria-label="Situazione dei pagamenti">
+								<p><span>Totale iscrizione</span><strong><?php echo esc_html( self::format_money( $result['total_cents'] ) ); ?></strong></p>
+								<p><span>Già versato</span><strong><?php echo esc_html( self::format_money( $result['paid_cents'] ) ); ?></strong></p>
+								<p class="mi-status-amounts__total"><span><?php echo ! empty( $result['collectible'] ) ? 'Importo ancora da versare' : 'Differenza contabile (non richiesta di pagamento)'; ?></span><strong><?php echo esc_html( self::format_money( $result['balance_cents'] ) ); ?></strong></p>
+							</section>
+						<?php endif; ?>
+						<?php if ( ! $hide_amounts && ! empty( $result['payment_deadline'] ) ) : ?><p class="mi-status-deadline"><span class="mi-status-deadline__icon" aria-hidden="true">◷</span><span>Pagamento entro il <strong><?php echo esc_html( self::format_utc_date_long( $result['payment_deadline'] ) ); ?></strong></span></p><?php endif; ?>
+					</div>
+					<?php if ( $hide_amounts && ! empty( $result['collectible'] ) ) : ?><p class="mi-status-phone-check"><a class="mi-primary" href="<?php echo esc_url( add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) ); ?>">Verifica il telefono per consultare il saldo</a></p><?php endif; ?>
+					<?php if ( $payment_due ) : ?>
+						<section class="mi-status-payment" aria-labelledby="mi-status-payment-heading">
+							<h2 id="mi-status-payment-heading">Come pagare</h2>
+							<?php if ( in_array( 'BANK_TRANSFER', $payment_methods, true ) ) : ?>
+								<div class="mi-status-payment__option mi-status-payment__option--bank">
+									<h3>Bonifico bancario</h3>
+									<div class="mi-payment-data-row"><span class="mi-payment-data-row__label">Intestatario</span><strong class="mi-payment-data-row__value"><?php echo esc_html( $payment_config['holder'] ?: 'Chiedi i dati alla segreteria' ); ?></strong></div>
+									<div class="mi-payment-data-row" data-mi-payment-copy-group><span class="mi-payment-data-row__label">IBAN</span><?php if ( ! empty( $payment_config['iban'] ) ) : ?><strong class="mi-payment-data-row__value" data-mi-payment-copy-value><?php echo esc_html( $payment_config['iban'] ); ?></strong><button class="mi-secondary" type="button" data-mi-payment-copy data-mi-payment-copy-label="Copia IBAN" data-mi-payment-copy-duration="2200" data-mi-payment-copy-success="IBAN copiato.">Copia IBAN</button><span class="mi-payment-data-row__status" role="status" aria-live="polite"></span><?php else : ?><strong class="mi-payment-data-row__value">Chiedi l’IBAN alla segreteria</strong><?php endif; ?></div>
+									<div class="mi-payment-data-row" data-mi-payment-copy-group><span class="mi-payment-data-row__label">Causale</span><strong class="mi-payment-data-row__value" data-mi-payment-copy-value><?php echo esc_html( $payment_causale ); ?></strong><button class="mi-secondary" type="button" data-mi-payment-copy data-mi-payment-copy-label="Copia causale" data-mi-payment-copy-duration="2200" data-mi-payment-copy-success="Causale copiata.">Copia causale</button><span class="mi-payment-data-row__status" role="status" aria-live="polite"></span></div>
+									<p class="mi-status-payment__caption">Il codice della prenotazione è già incluso nella causale.</p>
+								</div>
+							<?php endif; ?>
+							<?php if ( in_array( 'CARD', $payment_methods, true ) ) : ?>
+								<div class="mi-status-payment__option mi-status-payment__option--card">
+									<h3>Pagamento con carta</h3>
+									<?php if ( ! empty( $payment_config['cardUrl'] ) ) : ?><a class="mi-status-payment__cta" href="<?php echo esc_url( $payment_config['cardUrl'] ); ?>" target="_blank" rel="noopener noreferrer">Paga online con carta <span aria-hidden="true">→</span></a><?php else : ?><p>Per ricevere il collegamento al pagamento online, contatta la segreteria.</p><?php endif; ?>
+								</div>
+							<?php endif; ?>
+							<?php if ( in_array( 'CASH', $payment_methods, true ) ) : ?><p class="mi-status-payment__cash">Per concordare il pagamento in contanti, contatta la segreteria.</p><?php endif; ?>
+							<?php if ( empty( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), $payment_methods ) ) ) : ?><p>Per conoscere le modalità di versamento, contatta la segreteria.</p><?php endif; ?>
+							<p class="mi-status-payment__notice"><span aria-hidden="true">i</span><span>Se hai già versato, attendi che il pagamento compaia qui prima di effettuare un altro versamento.</span></p>
+						</section>
+					<?php endif; ?>
+				<?php elseif ( is_wp_error( $result ) ) : ?><div class="mi-portal-notice mi-portal-error" role="status"><?php echo esc_html( $result->get_error_message() ); ?></div><?php endif; ?>
+				<?php if ( is_array( $result ) ) : ?><details class="mi-public-status__search-again"><summary>Cerca un’altra prenotazione</summary><?php echo $render_search_form(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- form output uses escaped dynamic values. ?></details><?php else : ?><?php echo $render_search_form(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- form output uses escaped dynamic values. ?><?php endif; ?>
+			</section>
+		</main><?php
 		return ob_get_clean();
 	}
 
@@ -5378,10 +5569,11 @@ final class MI_Portal {
 		?>
 		<section class="mi-groups"><div class="mi-groups__heading"><div><span class="mi-portal-eyebrow">Configurazione</span><h2>Gruppi</h2></div><p class="mi-portal-muted">Definisci una sola volta nome, logo, copertina e colori. I nuovi eventi del gruppo li erediteranno automaticamente.</p></div>
 		<details class="mi-group-create" <?php echo $groups ? '' : 'open'; ?>><summary>Aggiungi un nuovo gruppo</summary><form method="post" enctype="multipart/form-data"><input type="hidden" name="mi_portal_action" value="create_group"><?php wp_nonce_field( 'mi_portal_manage_groups', 'mi_portal_nonce' ); ?>
-		<div class="mi-group-form-grid"><label>Nome del gruppo<input name="group_title" maxlength="120" required placeholder="Es. Giovani"></label><label class="mi-group-contact-field"><span>Email per le comunicazioni con gli iscritti <small>(facoltativa)</small></span><input type="email" name="group_email_contact" placeholder="gruppo@example.invalid"><small>Sarà usata per le risposte alle email degli eventi del gruppo.</small></label><label>Logo <small>(facoltativo)</small><input type="file" name="group_logo" accept="image/jpeg,image/png,image/webp" data-mi-max-bytes="2097152"><small>JPG, PNG o WebP, massimo 2 MB.</small></label><label>Immagine in evidenza <small>(facoltativa)</small><input type="file" name="group_cover" accept="image/jpeg,image/png,image/webp" data-mi-max-bytes="2097152"><small>Viene proposta agli eventi privi di una propria immagine.</small></label><label>Colore principale<input type="color" name="group_primary_color" value="#151b38"></label><label>Colore pulsanti<input type="color" name="group_secondary_color" value="#337ab7"></label></div><label class="mi-check"><input type="checkbox" name="mi_annual_attendance_report" value="1"> Attiva il rapporto annuale delle presenze per questo gruppo</label><?php MI_Attendance_Report::period_fields(); if ( class_exists( 'MI_Group_Links' ) ) MI_Group_Links::group_fields(); ?><button class="mi-primary" type="submit">Crea gruppo</button></form></details>
+		<div class="mi-group-form-grid"><label>Nome del gruppo<input name="group_title" maxlength="120" required placeholder="Es. Giovani"></label><label class="mi-group-contact-field"><span>Email per le comunicazioni con gli iscritti <small>(facoltativa)</small></span><input type="email" name="group_email_contact" placeholder="gruppo@example.invalid"><small>Sarà usata per le risposte alle email degli eventi del gruppo.</small></label><label>Logo <small>(facoltativo)</small><input type="file" name="group_logo" accept="image/jpeg,image/png,image/webp" data-mi-max-bytes="2097152"><small>JPG, PNG o WebP, massimo 2 MB.</small></label><label>Immagine in evidenza <small>(facoltativa)</small><input type="file" name="group_cover" accept="image/jpeg,image/png,image/webp" data-mi-max-bytes="2097152"><small>Viene proposta agli eventi privi di una propria immagine.</small></label><label>Colore principale<input type="color" name="group_primary_color" value="#151b38"></label><label>Colore pulsanti<input type="color" name="group_secondary_color" value="#337ab7"></label></div><label>Luogo per la consegna dei pagamenti in contanti<input name="group_cash_payment_place" maxlength="180" value="la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)" required><small>Vale per quota unica, caparra e saldo. Orari: ogni giorno feriale dalle 9 alle 12.</small></label><label class="mi-check"><input type="checkbox" name="mi_annual_attendance_report" value="1"> Attiva il rapporto annuale delle presenze per questo gruppo</label><?php MI_Attendance_Report::period_fields(); if ( class_exists( 'MI_Group_Links' ) ) MI_Group_Links::group_fields(); ?><button class="mi-primary" type="submit">Crea gruppo</button></form></details>
 		<div class="mi-group-list"><?php if ( ! $groups ) : ?><p class="mi-portal-empty">Non sono ancora presenti gruppi.</p><?php endif; ?><?php foreach ( $groups as $group ) : $logo = get_the_post_thumbnail_url( $group->ID, 'thumbnail' ); $cover_id = absint( get_post_meta( $group->ID, '_mi_group_cover_image_id', true ) ); $cover = $cover_id ? wp_get_attachment_image_url( $cover_id, 'medium' ) : ''; $primary = sanitize_hex_color( get_post_meta( $group->ID, '_mi_primary_color', true ) ) ?: '#151b38'; $secondary = sanitize_hex_color( get_post_meta( $group->ID, '_mi_secondary_color', true ) ) ?: '#337ab7'; $email_style = (array) get_post_meta( $group->ID, '_mi_email_style', true ); $email_identity_enabled = ! empty( array_intersect_key( $email_style, array_flip( array( 'identity_name', 'identity_detail', 'contact_email', 'signature' ) ) ) ); $email_colors_enabled = ! empty( array_intersect_key( $email_style, array_flip( array( 'primary_color', 'secondary_color' ) ) ) ); $event_count = (int) ( $event_counts[ $group->ID ] ?? 0 ); ?>
 		<details class="mi-group-card" <?php echo absint( $_GET['mi_portal_group'] ?? 0 ) === $group->ID ? 'open' : ''; ?>><summary><span class="mi-group-card__identity"><?php if ( $logo ) : ?><img src="<?php echo esc_url( $logo ); ?>" alt=""><?php else : ?><em aria-hidden="true"><?php echo esc_html( mb_strtoupper( mb_substr( $group->post_title, 0, 1 ) ) ); ?></em><?php endif; ?><span><strong><?php echo esc_html( $group->post_title ); ?></strong><small><?php echo esc_html( $event_count . ( 1 === $event_count ? ' evento collegato' : ' eventi collegati' ) ); ?></small></span></span><span>Configura</span></summary><form method="post" enctype="multipart/form-data"><input type="hidden" name="mi_portal_action" value="update_group"><input type="hidden" name="group_id" value="<?php echo esc_attr( $group->ID ); ?>"><?php wp_nonce_field( 'mi_portal_manage_groups', 'mi_portal_nonce' ); ?>
 		<div class="mi-group-form-grid"><label>Nome del gruppo<input name="group_title" maxlength="120" value="<?php echo esc_attr( $group->post_title ); ?>" required></label><div class="mi-group-image-field"><strong>Logo</strong><?php if ( $logo ) : ?><img src="<?php echo esc_url( $logo ); ?>" alt=""><label class="mi-check"><input type="checkbox" name="remove_group_logo" value="1"> Rimuovi il logo</label><?php endif; ?><label>Sostituisci<input type="file" name="group_logo" accept="image/jpeg,image/png,image/webp" data-mi-max-bytes="2097152"></label></div><div class="mi-group-image-field"><strong>Immagine in evidenza</strong><?php if ( $cover ) : ?><img src="<?php echo esc_url( $cover ); ?>" alt=""><label class="mi-check"><input type="checkbox" name="remove_group_cover" value="1"> Rimuovi l’immagine</label><?php endif; ?><label>Sostituisci<input type="file" name="group_cover" accept="image/jpeg,image/png,image/webp" data-mi-max-bytes="2097152"></label></div><label>Colore principale<input type="color" name="group_primary_color" value="<?php echo esc_attr( $primary ); ?>"></label><label>Colore pulsanti<input type="color" name="group_secondary_color" value="<?php echo esc_attr( $secondary ); ?>"></label></div>
+<label>Luogo per la consegna dei pagamenti in contanti<input name="group_cash_payment_place" maxlength="180" value="<?php echo esc_attr( get_post_meta( $group->ID, '_mi_cash_payment_place', true ) ?: 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)' ); ?>" required><small>Vale per quota unica, caparra e saldo. Orari: ogni giorno feriale dalle 9 alle 12.</small></label>
 <label class="mi-group-contact-field"><span>Indirizzo mittente delle email <small>(facoltativo)</small></span><input type="email" name="group_email_sender" maxlength="254" value="<?php echo esc_attr( $email_style['sender_email'] ?? '' ); ?>" placeholder="mittente@example.invalid"><small>Usato per le email agli iscritti degli eventi di questo gruppo. Deve essere già verificato in Gmail, «Invia messaggio come», sull’account della parrocchia. Le risposte continuano ad arrivare all’indirizzo di comunicazione qui sotto. Se vuoto, il mittente resta la segreteria.</small></label>
 <label class="mi-group-contact-field"><span>Email per le comunicazioni con gli iscritti <small>(facoltativa)</small></span><input type="email" name="group_email_contact" value="<?php echo esc_attr( $email_style['contact_email'] ?? '' ); ?>" placeholder="gruppo@example.invalid"><small>Questo indirizzo riceve in esclusiva gli avvisi di nuove iscrizioni e cancellazioni, i contatti e le risposte degli iscritti. Pubblicazione, annullamento ed eliminazione dell’evento avvisano anche la segreteria e l’operatore assegnato, se presente. Se resta vuoto, sarà usata l’email della segreteria.</small></label><details class="mi-email-appearance"><summary>Aspetto delle email</summary><label>Logo nelle email<select name="group_email_logo_mode"><option value="INHERIT" <?php selected( ! array_key_exists( 'logo_enabled', $email_style ) , true ); ?>>Automatico / eredita</option><option value="SHOW" <?php selected( array_key_exists( 'logo_enabled', $email_style ) && ! empty( $email_style['logo_enabled'] ) , true ); ?>>Mostra</option><option value="HIDE" <?php selected( array_key_exists( 'logo_enabled', $email_style ) && empty( $email_style['logo_enabled'] ) , true ); ?>>Nascondi</option></select></label><p class="mi-portal-muted">In modalità automatica vengono usati logo e banner del gruppo. Lascia disattivate le opzioni seguenti per ereditare il default parrocchia.</p><label class="mi-check"><input type="checkbox" name="group_email_identity_enabled" value="1" <?php checked( $email_identity_enabled ); ?>> Personalizza identità e firma</label><div class="mi-group-form-grid"><label>Nome visualizzato<input name="group_email_identity_name" maxlength="120" value="<?php echo esc_attr( $email_style['identity_name'] ?? '' ); ?>"></label><label>Sottotitolo nell’intestazione email<input name="group_email_identity_detail" maxlength="180" value="<?php echo esc_attr( $email_style['identity_detail'] ?? '' ); ?>"></label><label>Firma<input name="group_email_signature" maxlength="240" value="<?php echo esc_attr( $email_style['signature'] ?? '' ); ?>"></label></div><label class="mi-check"><input type="checkbox" name="group_email_colors_enabled" value="1" <?php checked( $email_colors_enabled ); ?>> Personalizza colori email</label><div class="mi-group-form-grid"><label>Colore principale<input type="color" name="group_email_primary_color" value="<?php echo esc_attr( $email_style['primary_color'] ?? '#1a365d' ); ?>"></label><label>Colore CTA<input type="color" name="group_email_secondary_color" value="<?php echo esc_attr( $email_style['secondary_color'] ?? '#337ab7' ); ?>"></label></div></details><label class="mi-check"><input type="checkbox" name="mi_annual_attendance_report" value="1" <?php checked( get_post_meta( $group->ID, '_mi_annual_attendance_report', true ), '1' ); ?>> Attiva il rapporto annuale delle presenze per questo gruppo</label><?php MI_Attendance_Report::period_fields( $group->ID ); if ( class_exists( 'MI_Group_Links' ) ) MI_Group_Links::group_fields( $group->ID ); ?><div class="mi-group-card__actions"><button class="mi-primary" type="submit">Salva gruppo</button></div></form><?php MI_Group_Contacts::render( $group->ID ); MI_Attendance_Report::render_group( $group->ID ); ?><?php if ( 0 === $event_count ) : ?><form method="post" class="mi-group-delete" data-mi-confirm="Eliminare questo gruppo? Sarà spostato nel cestino."><input type="hidden" name="mi_portal_action" value="delete_group"><input type="hidden" name="group_id" value="<?php echo esc_attr( $group->ID ); ?>"><?php wp_nonce_field( 'mi_portal_manage_groups', 'mi_portal_nonce' ); ?><button class="mi-danger" type="submit">Elimina gruppo</button></form><?php else : ?><p class="mi-portal-muted">Per eliminare il gruppo, assegna prima i suoi eventi a un altro gruppo.</p><?php endif; ?></details>
 		<?php endforeach; ?></div></section>
@@ -5833,7 +6025,8 @@ final class MI_Portal {
 		$payment_deadline_fields = self::payment_deadline_fields_markup(
 			(string) ( $value( '_mi_full_payment_deadline_at' ) ?: $legacy_payment_deadline ),
 			(string) ( $value( '_mi_deposit_deadline_at' ) ?: $legacy_payment_deadline ),
-			(string) $value( '_mi_balance_deadline_at' )
+			(string) $value( '_mi_balance_deadline_at' ),
+			(string) $value( '_mi_cash_payment_place' )
 		);
 		?><?php if ( $is_editing ) : ?><div class="mi-draft-resume"><div class="mi-portal-notice mi-portal-success"><strong><?php echo $is_draft ? 'Riprendi la creazione di' : 'Modifica'; ?> “<?php echo esc_html( $event->post_title ); ?>”</strong><?php if ( $is_draft ) : ?><p>Completa o correggi i passaggi e salva nuovamente la stessa bozza.</p><?php endif; ?></div><?php if ( $is_draft && 0 === $draft_registration_count ) : ?><form class="mi-draft-resume__delete" method="post" data-mi-confirm="Eliminare questa bozza? Sarà spostata nel cestino di WordPress."><input type="hidden" name="mi_portal_action" value="trash_event"><input type="hidden" name="event_id" value="<?php echo esc_attr( $existing_event_id ); ?>"><?php wp_nonce_field( 'mi_portal_manage_event_' . $existing_event_id, 'mi_portal_nonce' ); ?><button class="mi-danger" type="submit">Elimina questa bozza</button></form><?php endif; ?></div><?php endif; ?><form class="mi-event-wizard" data-mi-booking-limit-supported="<?php echo $booking_limit_supported ? '1' : '0'; ?>" method="post" enctype="multipart/form-data" data-mi-payment-preview="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>" data-mi-initial-step="<?php echo esc_attr( $draft_initial_step ); ?>" data-mi-back-url="<?php echo esc_url( $wizard_back_url ); ?>" data-mi-accommodation-management-mode="<?php echo esc_attr( $accommodation_management ); ?>" data-mi-operational-profile="<?php echo esc_attr( $value( '_mi_operational_profile', 'AUTOMATICO' ) ); ?>" data-mi-deposit-mode="<?php echo esc_attr( $deposit_mode_selected ); ?>" data-mi-deposit-fixed="<?php echo esc_attr( number_format( absint( $value( '_mi_deposit_fixed_cents', 0 ) ) / 100, 2, ',', '' ) ); ?>" data-mi-has-registrations="<?php echo esc_attr( $draft_registration_count > 0 ? '1' : '0' ); ?>"><input type="hidden" name="mi_portal_action" value="create_event"><input type="hidden" name="event_id" value="<?php echo esc_attr( $is_editing ? $existing_event_id : 0 ); ?>"><input type="hidden" name="event_edit_version" value="<?php echo esc_attr( $is_editing ? absint( get_post_meta( $existing_event_id, '_mi_portal_edit_version', true ) ) : 0 ); ?>"><input type="hidden" name="economic_change_confirmed" value="0"><?php wp_nonce_field( 'mi_portal_create_event', 'mi_portal_nonce' ); ?>
 		<section class="mi-wizard-step is-active" data-mi-step="event"><span class="mi-portal-eyebrow">1 di 9</span><h2>Evento e gruppo</h2><label>Titolo dell’evento<input name="title" required maxlength="180" value="<?php echo esc_attr( $is_editing ? $event->post_title : '' ); ?>" placeholder="Es. Pellegrinaggio ad Assisi"></label><label>Gruppo organizzatore<select name="activity_id" required><option value="">Scegli un gruppo</option><?php foreach ( $activities as $activity ) : ?><option value="<?php echo esc_attr( $activity->ID ); ?>" <?php selected( $activity_id, $activity->ID ); ?>><?php echo esc_html( $activity->post_title ); ?></option><?php endforeach; ?></select></label><?php if ( self::can_manage_groups() ) : ?><p class="mi-portal-muted mi-wizard-group-link">Crea o modifica gruppo in: <a href="<?php echo esc_url( add_query_arg( 'mi_portal_view', 'groups', self::base_url() ) ); ?>" target="_blank" rel="noopener">Gruppi</a></p><?php endif; ?><?php if ( ! $is_editing ) : ?><label>Vuoi partire dalla configurazione di un evento precedente?<select name="copy_event_id" data-mi-copy-event><option value="">No, configuro liberamente il nuovo evento</option><?php foreach ( $models as $model ) : ?><option value="<?php echo esc_attr( $model->ID ); ?>" data-mi-group-id="<?php echo esc_attr( absint( get_post_meta( $model->ID, '_mi_activity_id', true ) ) ); ?>" data-mi-max-per-order="<?php echo esc_attr( $model_booking_limits[ $model->ID ] ); ?>" <?php selected( $copy_from, $model->ID ); ?>><?php echo esc_html( $model->post_title . ( isset( $current_model_ids[ $model->ID ] ) ? ' — in corso' : ' — passato' ) ); ?></option><?php endforeach; ?></select></label><p class="mi-portal-muted">Dopo tutti gli eventi in corso sono proposti fino a 10 eventi passati. Vengono copiate solo impostazioni e domande, mai iscrizioni o dati personali.</p><?php endif; ?></section>
@@ -5876,11 +6069,12 @@ final class MI_Portal {
 		<section class="mi-wizard-step" data-mi-step="review"><span class="mi-portal-eyebrow">9 di 9</span><h2>Riepilogo</h2><div class="mi-wizard-review" data-mi-review></div><?php if ( $is_editing ) : ?><p class="mi-action-progress" role="status" aria-live="polite" hidden>Salvataggio in corso. Al termine sarai riportato alla pagina Gestisci eventi.</p><button class="mi-primary" type="submit">Salva modifiche</button><?php else : ?><p>Nulla sarà pubblicato automaticamente e non partirà alcuna email. Dopo il salvataggio passerai alla schermata “Attiva l’evento”.</p><button class="mi-primary" type="submit">Crea la bozza e vai ad Attiva l’evento</button><?php endif; ?></section><div class="mi-wizard-actions"><button type="button" class="mi-secondary" data-mi-back disabled>Indietro</button><button type="button" class="mi-primary" data-mi-next>Continua</button></div></form><?php
 	}
 
-	private static function payment_deadline_fields_markup( $full_deadline, $deposit_deadline, $balance_deadline ) {
+	private static function payment_deadline_fields_markup( $full_deadline, $deposit_deadline, $balance_deadline, $cash_payment_place = '' ) {
 		ob_start(); ?>
 		<label data-mi-full-payment-deadline hidden>Entro quando versare l’intera quota<div class="mi-wizard-date-control"><input class="mi-wizard-date-display" type="text" value="<?php echo esc_attr( self::portal_date_text_input_value( $full_deadline ) ); ?>" maxlength="16" inputmode="numeric" autocomplete="off" data-mi-date-display data-mi-payment-deadline-display disabled><button type="button" class="mi-wizard-date-picker-button" data-mi-date-picker-button aria-label="Scegli data e ora per il pagamento dell’intera quota">▦</button><input type="datetime-local" class="mi-wizard-date-native" name="full_payment_deadline_at" value="<?php echo esc_attr( self::portal_date_input_value( $full_deadline ) ); ?>" data-mi-date-picker tabindex="-1" aria-hidden="true" disabled></div><small>Per le nuove iscrizioni vale la prima scadenza tra questa data e la chiusura delle iscrizioni. La data sarà riportata nell’email di conferma.</small></label>
 		<label data-mi-deposit-payment-deadline hidden>Entro quando versare la caparra<div class="mi-wizard-date-control"><input class="mi-wizard-date-display" type="text" value="<?php echo esc_attr( self::portal_date_text_input_value( $deposit_deadline ) ); ?>" maxlength="16" inputmode="numeric" autocomplete="off" data-mi-date-display data-mi-payment-deadline-display disabled><button type="button" class="mi-wizard-date-picker-button" data-mi-date-picker-button aria-label="Scegli data e ora per il pagamento della caparra">▦</button><input type="datetime-local" class="mi-wizard-date-native" name="deposit_payment_deadline_at" value="<?php echo esc_attr( self::portal_date_input_value( $deposit_deadline ) ); ?>" data-mi-date-picker tabindex="-1" aria-hidden="true" disabled></div><small>Per le nuove iscrizioni vale la prima scadenza tra questa data e la chiusura delle iscrizioni. La data sarà riportata nell’email di conferma.</small></label>
 		<label data-mi-balance-payment-deadline hidden>Entro quando versare il saldo<div class="mi-wizard-date-control"><input class="mi-wizard-date-display" type="text" value="<?php echo esc_attr( self::portal_date_text_input_value( $balance_deadline ) ); ?>" maxlength="16" inputmode="numeric" autocomplete="off" data-mi-date-display data-mi-payment-deadline-display disabled><button type="button" class="mi-wizard-date-picker-button" data-mi-date-picker-button aria-label="Scegli data e ora per il pagamento del saldo">▦</button><input type="datetime-local" class="mi-wizard-date-native" name="balance_payment_deadline_at" value="<?php echo esc_attr( self::portal_date_input_value( $balance_deadline ) ); ?>" data-mi-date-picker tabindex="-1" aria-hidden="true" disabled></div><small>Deve essere successiva alla scadenza della caparra.</small></label>
+		<label>Luogo per la consegna del contante<input name="cash_payment_place" maxlength="180" value="<?php echo esc_attr( $cash_payment_place ); ?>" placeholder="la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)"><small>Facoltativo: se vuoto, viene usato il luogo configurato nel gruppo. Orari: ogni giorno feriale dalle 9 alle 12.</small></label>
 		<?php return ob_get_clean();
 	}
 
@@ -5934,6 +6128,11 @@ final class MI_Portal {
 		if ( ! $value ) return 'Data non disponibile';
 		$date = DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', (string) $value, new DateTimeZone( 'UTC' ) );
 		return $date instanceof DateTimeImmutable ? wp_date( 'd/m/Y H:i', $date->getTimestamp(), wp_timezone() ) : (string) $value;
+	}
+	private static function format_utc_date_long( $value ) {
+		if ( ! $value ) return 'Data non disponibile';
+		$date = DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', (string) $value, new DateTimeZone( 'UTC' ) );
+		return $date instanceof DateTimeImmutable ? wp_date( 'j F Y, \\o\\r\\e H:i', $date->getTimestamp(), wp_timezone() ) : (string) $value;
 	}
 	private static function format_money( $cents ) { return number_format( max( 0, (int) $cents ) / 100, 2, ',', '.' ) . ' €'; }
 	private static function group_cover_url( $activity_id, $size = 'large' ) {

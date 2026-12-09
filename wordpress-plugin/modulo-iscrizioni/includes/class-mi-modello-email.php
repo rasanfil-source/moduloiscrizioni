@@ -966,6 +966,7 @@ final class MI_Modello_Email {
 		$method_codes = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), (array) ( $economic_summary['payment_methods'] ?? array() ) ) );
 		$method_labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contanti' );
 		$payment_config = class_exists( 'MI_Public_Balance' ) ? MI_Public_Balance::payment_config( absint( $event['id'] ?? 0 ) ) : array();
+		$default_cash_place = class_exists( 'MI_Public_Balance' ) ? MI_Public_Balance::DEFAULT_CASH_PAYMENT_PLACE : 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)';
 		$iban = strtoupper( preg_replace( '/\\s+/', '', sanitize_text_field( (string) ( $payment_config['iban'] ?? '' ) ) ) );
 		$holder = sanitize_text_field( (string) ( $payment_config['holder'] ?? '' ) );
 		$card_url = esc_url_raw( (string) ( $payment_config['cardUrl'] ?? '' ), array( 'https' ) );
@@ -981,7 +982,10 @@ final class MI_Modello_Email {
 		if ( $payment_required && in_array( 'CARD', $method_codes, true ) ) {
 			$instructions[] = $card_url ? 'Per pagare con carta, apra il collegamento indicato qui sotto.' : 'Per pagare con carta, chieda il collegamento alla segreteria.';
 		}
-		if ( $payment_required && in_array( 'CASH', $method_codes, true ) ) $instructions[] = 'Per il contante, concordi la consegna con la segreteria.';
+		if ( $payment_required && in_array( 'CASH', $method_codes, true ) ) {
+			$cash_place = sanitize_text_field( (string) ( $payment_config['cashPlace'] ?? $default_cash_place ) );
+			$instructions[] = 'In contanti, può consegnare la quota presso ' . ( $cash_place ?: $default_cash_place ) . ', negli orari di apertura: ogni giorno feriale dalle 9 alle 12.';
+		}
 		if ( ! $payment_required ) {
 			$methods = array( 'Nessun pagamento previsto' );
 			$instructions = array( 'Per questa iscrizione non è previsto un pagamento.' );
@@ -1004,8 +1008,8 @@ final class MI_Modello_Email {
 		$choice_text = '';
 		if ( $payment_required ) {
 			$choice_text = 'PAY_NOW' === $payment_choice
-				? 'Ha scelto di versare subito ' . $due_label . '. L’iscrizione non registra automaticamente il pagamento: la segreteria aggiornerà lo stato dopo averlo verificato.'
-				: 'Ha scelto di versare in seguito. Trova qui sotto l’importo, la scadenza e le modalità di pagamento.';
+				? 'Ha scelto di pagare subito con carta. Per ora abbiamo registrato l’iscrizione; quando la segreteria riceverà conferma del pagamento e avrà registrato il versamento, le invieremo un’email di aggiornamento.'
+				: 'Ha scelto di versare la quota in seguito. Trova qui sotto l’importo, la scadenza e le modalità di pagamento. Le invieremo un aggiornamento quando il versamento sarà stato registrato.';
 		}
 
 		return array(
@@ -1193,7 +1197,7 @@ final class MI_Modello_Email {
 			. '</td></tr></table></td></tr><tr><td style="padding:26px 22px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:17px;line-height:1.68;">'
 			. $body . $code . $buttons_html
 			. '<div style="border-top:1px solid #dbe1e7;margin-top:22px;padding-top:16px;font:14px/1.65 Arial,Helvetica,sans-serif;color:#46556a;">'
-			. ( $footer ? '<strong>' . $footer . '</strong><br>' : '' )
+			. ( $footer ? '<div style="text-align:right;"><strong>' . $footer . '</strong></div>' : '' )
 			. ( ! empty( $identity['dettaglio'] ) ? esc_html( $identity['dettaglio'] ) . '<br>' : '' )
 			. ( $footer_contact ? '<a href="mailto:' . esc_attr( $footer_contact ) . '">' . esc_html( $footer_contact ) . '</a><br>' : '' )
 			. '<div style="margin-top:12px;"><span>Per assistenza</span> ' . $assistance . '</div>'

@@ -74,6 +74,16 @@
     try {
       await target.navigator.clipboard.writeText(button.dataset.miPaymentCopy || value.textContent.trim());
       status.textContent = button.dataset.miPaymentCopySuccess || 'Copiato.';
+      const feedbackDuration = Number(button.dataset.miPaymentCopyDuration) || 0;
+      if (feedbackDuration > 0) {
+        if (button._miPaymentCopyTimer) target.clearTimeout(button._miPaymentCopyTimer);
+        button.textContent = 'Copiato';
+        button._miPaymentCopyTimer = target.setTimeout(() => {
+          button.textContent = button.dataset.miPaymentCopyLabel || 'Copia';
+          status.textContent = '';
+          button._miPaymentCopyTimer = 0;
+        }, Math.min(5000, Math.max(1000, feedbackDuration)));
+      }
     } catch {
       const selection = target.getSelection();
       if (selection) {

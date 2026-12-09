@@ -287,6 +287,44 @@
       return Object.fromEntries(Array.from(root.querySelectorAll('[data-mi-order-option]')).map((input) => [input.dataset.miOrderOption, core.clampQuantity(input.value, input.max)]));
     }
 
+    function showPaymentWaitingPage(paymentWindow) {
+      const doc = paymentWindow.document;
+      doc.title = 'Pagamento dell’iscrizione';
+      doc.documentElement.lang = 'it';
+      const viewport = doc.createElement('meta');
+      viewport.name = 'viewport';
+      viewport.content = 'width=device-width, initial-scale=1';
+      doc.head.append(viewport);
+      Object.assign(doc.body.style, {
+        margin: '0',
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        background: '#f5f7fa',
+        color: '#151b38',
+        fontFamily: 'system-ui, sans-serif',
+      });
+
+      const main = doc.createElement('main');
+      Object.assign(main.style, { maxWidth: '34rem', padding: '2rem 1.25rem', textAlign: 'center' });
+      const groupLogo = root.querySelector('.mi-registration__logo');
+      if (groupLogo?.src) {
+        const logo = doc.createElement('img');
+        logo.src = groupLogo.currentSrc || groupLogo.src;
+        logo.alt = groupLogo.alt || '';
+        Object.assign(logo.style, { display: 'block', maxWidth: 'min(180px, 100%)', maxHeight: '80px', margin: '0 auto 1.25rem', objectFit: 'contain' });
+        main.append(logo);
+      }
+      const heading = doc.createElement('h1');
+      heading.textContent = 'Stiamo salvando l’iscrizione…';
+      Object.assign(heading.style, { fontSize: 'clamp(1.4rem, 5vw, 2rem)', lineHeight: '1.2', margin: '0' });
+      const message = doc.createElement('p');
+      message.textContent = 'Tra poco si aprirà la pagina per pagare con carta.';
+      Object.assign(message.style, { fontSize: '1.1rem', lineHeight: '1.5', margin: '.75rem 0 0' });
+      main.append(heading, message);
+      doc.body.replaceChildren(main);
+    }
+
     function fixedDepositEstimate(total) {
       const rows = Array.from(participantsRoot.querySelectorAll('.mi-registration__participant'));
       const fixed = Math.max(0, Number(config.event.deposit_fixed_cents) || 0);
@@ -763,8 +801,9 @@
         row.dataset.miTicketType = ticket.code;
         row.dataset.miTicketIndex = String(ticket.position);
         const legend = document.createElement('legend');
-		legend.textContent = `Partecipante ${index + 1}`;
-        legend.dataset.miParticipantHeading = legend.textContent;
+		const singleRegistration = config.event.ticket_types?.length === 1 && Number(ticket.max_per_order) === 1;
+        legend.textContent = singleRegistration ? 'Partecipante' : `Partecipante ${index + 1}`;
+        if (!singleRegistration) legend.dataset.miParticipantHeading = legend.textContent;
         const grid = document.createElement('div');
         grid.className = 'mi-registration__grid';
         if (index === 0) {
@@ -1240,10 +1279,7 @@
 	  if (paymentChoice === 'PAY_NOW' && config.payNowCardUrl) {
 		try {
 		  paymentWindow = window.open('about:blank', '_blank');
-		  if (paymentWindow) {
-			paymentWindow.document.title = 'Pagamento';
-			paymentWindow.document.body.textContent = 'Iscrizione in registrazione. Attendi l’apertura della pagina di pagamento.';
-		  }
+		  if (paymentWindow) showPaymentWaitingPage(paymentWindow);
 		} catch (popupError) {
 		  if (paymentWindow && !paymentWindow.closed) paymentWindow.close();
 		  paymentWindow = null;
@@ -1320,12 +1356,10 @@
 		  ? result.economic_summary.payment_choice
 		  : paymentChoice;
 		const shouldOpenCardPayment = result.status === 'PENDING_PAYMENT' && recordedPaymentChoice === 'PAY_NOW' && Boolean(config.payNowCardUrl);
-		let paymentPageOpened = false;
 		if (shouldOpenCardPayment && paymentWindow && !paymentWindow.closed) {
 		  try {
 			paymentWindow.opener = null;
 			paymentWindow.location.replace(config.payNowCardUrl);
-			paymentPageOpened = true;
 		  } catch (popupError) {
 			if (!paymentWindow.closed) paymentWindow.close();
 		  }
@@ -1378,19 +1412,14 @@
         const quantity = totalQuantity();
         registrationDetails.textContent = [config.event.title, quantity === 1 ? '1 partecipante' : quantity + ' partecipanti', result.order_code ? 'Riferimento: ' + result.order_code : ''].filter(Boolean).join(' · ');
         successBox.append(registrationDetails);
+		let paymentLink = null;
 		if (shouldOpenCardPayment) {
-		  const paymentNotice = document.createElement('p');
-		  paymentNotice.className = 'mi-registration__pay-now-notice';
-		  paymentNotice.textContent = paymentPageOpened
-			? 'La pagina per pagare con carta si è aperta in un’altra scheda. Se non la trovi, usa il collegamento qui sotto.'
-			: 'L’iscrizione è stata salvata. Se la scheda di pagamento non si è aperta, usa il pulsante qui sotto.';
-		  const paymentLink = document.createElement('a');
+		  paymentLink = document.createElement('a');
 		  paymentLink.className = 'mi-registration__pay-now-link';
 		  paymentLink.href = config.payNowCardUrl;
 		  paymentLink.target = '_blank';
 		  paymentLink.rel = 'noopener noreferrer';
 		  paymentLink.textContent = 'Apri la pagina di pagamento';
-		  successBox.append(paymentNotice, paymentLink);
 		}
         let identifierDisplayed = false;
         if (config.event.identifier_display === 'QR') {
@@ -1424,18 +1453,21 @@
         } catch (invalidDestination) { /* La homepage rimane la destinazione di riserva. */ }
         const completion = document.createElement('div');
         completion.className = 'mi-registration__completion';
-        const countdown = document.createElement('p');
-		countdown.className = 'mi-registration__countdown';
+        const completionActions = document.createElement('div');
+        completionActions.className = 'mi-registration__completion-actions';
         const finish = document.createElement('a');
         finish.className = 'mi-registration__finish';
         finish.href = completionUrl;
         finish.textContent = 'Termina';
-        const paymentPending = result.status === 'PENDING_PAYMENT';
-        countdown.textContent = paymentPending
-          ? 'Riceverai per email il riepilogo delle scadenze e le modalità di pagamento.'
-          : (identifierDisplayed ? 'Il codice resta disponibile in questa pagina. Usa «Termina» quando hai finito.' : '');
-        if (countdown.textContent) completion.append(countdown);
-        completion.append(finish);
+        if (identifierDisplayed) {
+          const note = document.createElement('p');
+          note.className = 'mi-registration__countdown';
+          note.textContent = 'Il codice resta disponibile in questa pagina. Usa «Termina» quando hai finito.';
+          completion.append(note);
+        }
+        if (paymentLink) completionActions.append(paymentLink);
+        completionActions.append(finish);
+        completion.append(completionActions);
         successBox.append(completion);
       } catch (error) {
 		if (typeof paymentWindow !== 'undefined' && paymentWindow && !paymentWindow.closed) paymentWindow.close();

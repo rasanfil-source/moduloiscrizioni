@@ -3335,7 +3335,7 @@ final class MI_Workspace_Settings {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.89
+ * Version: 3.28.94
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -3344,7 +3344,7 @@ final class MI_Workspace_Settings {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.89' );
+define( 'MI_VERSION', '3.28.94' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -3389,6 +3389,7 @@ MI_Group_Links::boot();
 require_once MI_PLUGIN_DIR . 'includes/class-mi-place-links.php';
 MI_Place_Links::boot();
 require_once MI_PLUGIN_DIR . 'includes/class-mi-portal-payments.php';
+require_once MI_PLUGIN_DIR . 'includes/class-mi-payment-receipt-email.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-payment-ledger.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-portal.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-portal-pwa.php';
@@ -3604,10 +3605,14 @@ $payments_url = add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_portal
 
       <section id="financialSummary" class="financial-summary" aria-live="polite" hidden>
         <h3>Situazione dei pagamenti</h3>
-        <div class="financial-row"><span>Quota totale</span><strong id="totOpzioni">—</strong></div>
+        <div class="financial-row"><span>Totale iscrizione</span><strong id="totOpzioni">—</strong></div>
         <div class="financial-row"><span>Già versato</span><strong id="versatoEffettivo">—</strong></div>
         <div class="financial-row" id="rowCaparraDue"><span>Caparra ancora da versare</span><strong id="caparraDaVersare">—</strong></div>
         <div class="financial-row" id="rowSaldo"><span>Saldo da versare</span><strong id="quotaSaldo">—</strong></div>
+        <div id="totalBox" class="financial-row financial-row--total">
+          <span id="totalBoxLabel">Importo ancora da versare:</span>
+          <span id="saldoDaVersare">€ —</span>
+        </div>
         <p id="nextDeadlineRow" class="next-deadline" hidden><strong>Prossima scadenza:</strong> <span id="nextDeadlineText"></span></p>
       </section>
 
@@ -3620,11 +3625,6 @@ $payments_url = add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_portal
         </div>
       </details>
 
-      <!-- Saldo finale -->
-      <div id="totalBox">
-        <span id="totalBoxLabel">Importo ancora da versare:</span>
-        <span id="saldoDaVersare">€ —</span>
-      </div>
 
       <section id="paymentMethodsSection" class="payment-methods" hidden>
         <h3>Come versare</h3>
