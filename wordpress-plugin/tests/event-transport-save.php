@@ -4,6 +4,7 @@ define('ABSPATH',__DIR__);
 class WP_Error { function __construct(public $code,public $message){} function get_error_message(){return $this->message;} }
 class TransportSaved extends RuntimeException {}
 class TransportRejected extends RuntimeException {}
+ $GLOBALS['wpdb']=new class {public $prefix='wp_';public $last_error='';function prepare($query,...$args){return $query;}function get_var(...$args){return 0;}};
 function is_wp_error($v){return $v instanceof WP_Error;}
 function absint($v){return abs((int)$v);}
 function sanitize_key($v){return preg_replace('/[^a-z0-9_-]/','',strtolower((string)$v));}
@@ -14,6 +15,9 @@ function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function current_time($format){return (new DateTimeImmutable('now',wp_timezone()))->format($format);}
 function wp_date($format,$timestamp=null,$zone=null){return (new DateTimeImmutable('@'.($timestamp??time())))->setTimezone($zone??wp_timezone())->format($format);}
 function current_user_can($cap){return true;}
+function has_action(...$args){return false;}
+function remove_action(...$args){return true;}
+function add_action(...$args){return true;}
 function is_user_logged_in(){return true;}
 function check_admin_referer(...$args){}
 function wp_die($message,...$args){throw new RuntimeException($message);}
@@ -31,10 +35,11 @@ function home_url($path=''){return 'https://example.invalid'.$path;}
 function add_query_arg($args,$url=null,$base=null){return is_array($args)?$url.'?'.http_build_query($args):$base.'?'.$args.'='.$url;}
 function wp_safe_redirect($url){parse_str(parse_url($url,PHP_URL_QUERY),$query);throw new TransportRejected($query['mi_portal_message']??$url);}
 class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';}
+class MI_Registration_Service {static function validate_event_end(...$args){return true;}static function validate_payment_deadlines(...$args){return true;}}
 class MI_Access {static function can_access_event(...$args){return true;}static function can_access_activity(...$args){return true;}}
 class MI_Extra_Services {static function parse($raw){return [];}}
 class MI_Shortcode {static function validate_public_slug(...$args){return '';}static function save_public_slug(...$args){return true;}}
-class MI_Modello_Email {static function valida_testo_portale(...$args){return true;}}
+class MI_Modello_Email {static function valida_testo_portale(...$args){return true;}static function salva_testo_portale(...$args){return true;}}
 class MI_Field_Schema {
  static function sanitize_operational_profile($v){return $v;}
  static function sanitize_configuration(...$args){return ['profile'=>'CUSTOM','enabled'=>[],'required'=>[]];}
@@ -53,10 +58,10 @@ function transport_save($mode,$enabled=true,$overrides=[], $tickets=[]){
  ]];
  $GLOBALS['transport_meta']['_mi_ticket_types']=$tickets;
  $start=(new DateTimeImmutable('+4 days',wp_timezone()))->format('d/m/Y H:i');
- $close=(new DateTimeImmutable('+3 days',wp_timezone()))->format('d/m/Y H:i');
+ $close=(new DateTimeImmutable('+1 day',wp_timezone()))->format('d/m/Y H:i');
  $paymentDeadline=in_array($mode,['FIXED','CALCULATED'],true)?(new DateTimeImmutable('+2 days',wp_timezone()))->format('d/m/Y H:i'):'';
  $_SERVER['REQUEST_METHOD']='POST';
- $_POST=array_replace(['mi_portal_action'=>'create_event','event_id'=>42,'activity_id'=>12,'title'=>'Prova trasporti','starts_at'=>$start,'closes_at'=>$close,'pricing_mode'=>$mode,'economic_mode'=>'FULL_PAYMENT','full_payment_deadline_at'=>$paymentDeadline,'fixed_price'=>'40','transport_settings_present'=>'1','bus_enabled'=>$enabled?'1':'','bus_route_code'=>['Roma'],'bus_route_id'=>['pullman-roma'],'bus_route_price'=>['15,00'],'bus_assignment_enabled'=>'1'], $overrides);
+ $_POST=array_replace(['mi_portal_action'=>'create_event','event_id'=>42,'event_edit_version'=>absint(get_post_meta(42,'_mi_portal_edit_version',true)),'activity_id'=>12,'title'=>'Prova trasporti','starts_at'=>$start,'closes_at'=>$close,'pricing_mode'=>$mode,'economic_mode'=>'FULL_PAYMENT','payment_methods'=>['CASH'],'full_payment_deadline_at'=>$paymentDeadline,'fixed_price'=>'40','transport_settings_present'=>'1','bus_enabled'=>$enabled?'1':'','bus_route_code'=>['Roma'],'bus_route_id'=>['pullman-roma'],'bus_route_price'=>['15,00'],'bus_assignment_enabled'=>'1'], $overrides);
  if(isset($overrides['event_link_mode']))$GLOBALS['transport_meta']['_mi_group_links']=['corso'=>['enabled'=>true,'label'=>'Corso']];
  try {MI_Portal::handle_actions();throw new RuntimeException('Salvataggio non intercettato');}catch(TransportSaved $done){}
  return array_column($GLOBALS['transport_meta']['_mi_options'],null,'code');
@@ -66,13 +71,14 @@ foreach(['ZERO','FIXED','CALCULATED'] as $mode){
  transport_save($mode,true,['participation_price'=>'40'],$tiers);
  transport_check($GLOBALS['transport_meta']['_mi_ticket_types']===$tiers,'Tariffe multiple sovrascritte: '.$mode);
  $saved=transport_save($mode);
- transport_check(isset($saved['pullman-roma'],$saved['external'])&&!isset($saved['pullman-old']),'Tratte rimosse o opzioni avanzate gestite male: '.$mode);
+ if('CALCULATED'!==$mode){transport_check(isset($saved['pullman-old'],$saved['external'])&&!isset($saved['pullman-roma']),'Opzioni gestite da WP alterate senza controlli trasporto attivi: '.$mode);continue;}
+ transport_check(isset($saved['pullman-roma'],$saved['external'])&&!isset($saved['pullman-old']),'Tratte rimosse o opzioni avanzate gestite male: '.$mode.' '.json_encode($saved));
  transport_check($saved['pullman-roma']['price_cents']===($mode==='CALCULATED'?1500:0),'Supplemento pullman errato: '.$mode);
  transport_check($GLOBALS['transport_meta']['_mi_pricing_mode']===$mode,'Modalità quote modificata dal pullman: '.$mode);
  $saved=transport_save($mode,false);
  transport_check(array_keys($saved)===['external']&&$GLOBALS['transport_meta']['_mi_bus_assignment_enabled']==='0','Pullman disattivato ancora presente: '.$mode);
 }
-$saved=transport_save('ZERO',true,['bus_route_code'=>[''],'bus_route_id'=>[''],'bus_route_price'=>[]]);
+$saved=transport_save('CALCULATED',true,['bus_route_code'=>[''],'bus_route_id'=>[''],'bus_route_price'=>['0']]);
 transport_check(count($saved)===2&&count(array_filter($saved,fn($o)=>($o['name']??'')==='Pullman'))===1,'Tratta gratuita senza descrizione non salvata');
 foreach(['','-1','abc'] as $price){
  try{transport_save('CALCULATED',true,['bus_route_price'=>[$price]]);throw new RuntimeException('Quota non valida accettata');}
