@@ -826,7 +826,7 @@ final class MI_Portal {
 		if ( ! $collects_payment ) return array();
 		if ( ! $payment_methods ) return array( 'Seleziona almeno una modalità di pagamento ammessa.' );
 		if ( in_array( 'CARD', $payment_methods, true ) && empty( MI_Public_Balance::payment_config( $event_id )['cardUrl'] ) ) {
-			return array( 'Per abilitare il pagamento con carta, configura prima l’URL della pagina di pagamento nelle impostazioni.' );
+			return array( 'Per modificare il collegamento per il pagamento con carta, vai in WordPress a Modulo iscrizioni → Dati per i pagamenti e aggiorna il campo «Pagina per il pagamento con carta».' );
 		}
 		return array();
 	}
@@ -985,7 +985,7 @@ final class MI_Portal {
 		if ( $has_positive_amount && in_array( $configuration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
 			$payment_methods = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) ( $configuration['payment_methods'] ?? array() ) ) ) ) );
 			if ( empty( $payment_methods ) ) return self::redirect_result( 'Completa la configurazione prima di pubblicare: seleziona almeno una modalità di pagamento.', true, $event_id, true );
-			if ( in_array( 'CARD', $payment_methods, true ) && empty( MI_Public_Balance::payment_config( $event_id )['cardUrl'] ) ) return self::redirect_result( 'Completa la configurazione prima di pubblicare: configura l’URL per il pagamento con carta.', true, $event_id, true );
+			if ( in_array( 'CARD', $payment_methods, true ) && empty( MI_Public_Balance::payment_config( $event_id )['cardUrl'] ) ) return self::redirect_result( 'Per modificare il collegamento per il pagamento con carta, vai in WordPress a Modulo iscrizioni → Dati per i pagamenti e aggiorna il campo «Pagina per il pagamento con carta».', true, $event_id, true );
 		}
 		$dates = MI_Registration_Service::validate_event_dates( $configuration );
 		if ( is_wp_error( $dates ) ) return self::redirect_result( $dates->get_error_message(), true, $event_id, true );

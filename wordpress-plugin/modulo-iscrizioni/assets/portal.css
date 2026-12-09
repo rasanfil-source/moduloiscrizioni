@@ -533,3 +533,7 @@
 .mi-wizard-progress{scroll-behavior:smooth;touch-action:pan-x}
 .mi-event-wizard .mi-wizard-date-control{display:flex;position:relative;align-items:center;gap:8px}.mi-event-wizard .mi-wizard-date-control .mi-wizard-date-display{flex:1;min-width:0}.mi-event-wizard .mi-wizard-date-picker-button{display:grid;width:44px;min-width:44px;height:44px;place-items:center;padding:0;border:1px solid var(--field-border,#aeb8c5);border-radius:9px;background:#fff;color:var(--navy,#17224a);font-size:1.2rem;cursor:pointer}.mi-event-wizard .mi-wizard-date-picker-button:hover{background:#f3f6fa}.mi-event-wizard .mi-wizard-date-native{position:fixed!important;top:1px!important;left:1px!important;width:1px!important;height:1px!important;min-height:1px!important;padding:0!important;opacity:0!important;pointer-events:none!important}
 .mi-event-card__capacity-warning{display:block;color:#a12525;font-weight:700;line-height:1.35}
+
+.mi-wizard-review-edits{margin-top:12px;padding-top:12px;border-top:1px solid var(--line,#d7dde6)}
+.mi-wizard-review-edits h3{margin:0 0 8px;font-size:1rem}
+.mi-wizard-review-edit-buttons{display:flex;flex-wrap:wrap;gap:8px}

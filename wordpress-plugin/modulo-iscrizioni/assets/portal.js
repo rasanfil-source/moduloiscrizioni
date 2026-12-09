@@ -431,17 +431,23 @@ document.addEventListener('DOMContentLoaded', () => {
 		  if (category?.value && !category.disabled) lines.push(`Link del gruppo: ${category.selectedOptions[0].textContent.trim()}`, category.selectedOptions[0].dataset.address || '');
 		  lines.push(...paymentIssues);
           review.replaceChildren(...lines.map((text, lineIndex) => { const node = document.createElement(lineIndex ? 'span' : 'strong'); node.textContent = text; return node; }));
+          const editSection = document.createElement('section');
+          editSection.className = 'mi-wizard-review-edits';
+          const editHeading = document.createElement('h3');
+          editHeading.textContent = 'Modifica';
           const edits = document.createElement('div');
+          edits.className = 'mi-wizard-review-edit-buttons';
           steps.slice(0, -1).forEach((step, stepIndex) => {
             if (skipPayments && stepIndex === paymentStep) return;
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'mi-secondary';
-            button.textContent = 'Modifica ' + step.querySelector('h2').textContent.toLowerCase();
+            button.textContent = step.querySelector('h2').textContent.trim();
             button.addEventListener('click', () => goTo(stepIndex));
             edits.append(button);
           });
-          review.append(edits);
+          editSection.append(editHeading, edits);
+          review.append(editSection);
 		}
 		renderConfirmationPreview();
       }
