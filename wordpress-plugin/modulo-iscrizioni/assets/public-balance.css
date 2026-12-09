@@ -880,3 +880,23 @@ button.secondary:hover:not(:disabled){background:#f8fafc;border-color:#94a3b8}
 .popup-overlay{background:rgba(15,23,42,.58)}.popup-box{border:1px solid var(--mi-line);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24)}
 :focus-visible{outline:3px solid rgba(51,122,183,.38);outline-offset:3px}
 @media(max-width:900px){.layout{grid-template-columns:1fr}.page{padding:22px 14px 150px}aside{position:static}.balance-header{padding:0}.person-card{padding:18px}}
+
+.financial-summary #totalBox {
+  margin: .35rem 0 0;
+  padding: .8rem 0 .25rem;
+  border: 0;
+  border-top: 1px solid #dfe4e8;
+  border-radius: 0;
+  background: transparent;
+  color: var(--mi-ink,#172433);
+  box-shadow: none;
+  gap: .75rem;
+  align-items: baseline;
+}
+.financial-summary #totalBox #saldoDaVersare {
+  color: var(--mi-ink,#172433);
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.financial-summary .financial-row strong { text-align: end; font-variant-numeric: tabular-nums; }

@@ -71,10 +71,14 @@
 
       <section id="financialSummary" class="financial-summary" aria-live="polite" hidden>
         <h3>Situazione dei pagamenti</h3>
-        <div class="financial-row"><span>Quota totale</span><strong id="totOpzioni">—</strong></div>
+        <div class="financial-row"><span>Totale iscrizione</span><strong id="totOpzioni">—</strong></div>
         <div class="financial-row"><span>Già versato</span><strong id="versatoEffettivo">—</strong></div>
         <div class="financial-row" id="rowCaparraDue"><span>Caparra ancora da versare</span><strong id="caparraDaVersare">—</strong></div>
         <div class="financial-row" id="rowSaldo"><span>Saldo da versare</span><strong id="quotaSaldo">—</strong></div>
+        <div id="totalBox" class="financial-row financial-row--total">
+          <span id="totalBoxLabel">Importo ancora da versare:</span>
+          <span id="saldoDaVersare">€ —</span>
+        </div>
         <p id="nextDeadlineRow" class="next-deadline" hidden><strong>Prossima scadenza:</strong> <span id="nextDeadlineText"></span></p>
       </section>
 
@@ -87,11 +91,6 @@
         </div>
       </details>
 
-      <!-- Saldo finale -->
-      <div id="totalBox">
-        <span id="totalBoxLabel">Importo ancora da versare:</span>
-        <span id="saldoDaVersare">€ —</span>
-      </div>
 
       <section id="paymentMethodsSection" class="payment-methods" hidden>
         <h3>Come versare</h3>

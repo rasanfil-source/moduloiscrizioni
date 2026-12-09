@@ -942,7 +942,10 @@ function showAmounts(result,lines) {
   setTextFlash('totOpzioni',formatEuro(result.total/100));setTextFlash('caparraVersata',formatEuro((result.depositPaid||0)/100));
   setTextFlash('caparraDaVersare',formatEuro((result.depositDue||0)/100));setTextFlash('quotaSaldo',formatEuro((result.saldoDue||0)/100));
   setTextFlash('versatoEffettivo',formatEuro(result.paid/100));setTextFlash('saldoDaVersare',formatEuro(result.balance/100));
-  document.getElementById('rowCaparra').style.display=result.deposit?'':'none';document.getElementById('rowCaparraDue').style.display=result.deposit?'':'none';document.getElementById('rowSaldo').style.display=result.deposit?'':'none';
+  const hasBothInstalments = Boolean(result.deposit && result.depositDue > 0 && result.saldoDue > 0);
+  document.getElementById('rowCaparra').style.display = result.deposit && result.depositPaid > 0 ? '' : 'none';
+  document.getElementById('rowCaparraDue').style.display = hasBothInstalments ? '' : 'none';
+  document.getElementById('rowSaldo').style.display = hasBothInstalments ? '' : 'none';
   financialSummary.hidden=false;
   const deadlineRow=document.getElementById('nextDeadlineRow');const deadlineText=document.getElementById('nextDeadlineText');
   let deadlineValue='';let deadlineLabel='';

@@ -3128,3 +3128,8 @@ self.addEventListener('notificationclick', (event) => {
 .mi-wizard-review-edits h3{margin:0 0 8px;font-size:1rem}
 .mi-wizard-review-edit-buttons{display:flex;flex-wrap:wrap;gap:8px}
 
+.mi-status-amounts { margin-top: 1rem; padding-top: .35rem; border-top: 1px solid var(--line,#dfe4e8); }
+.mi-status-amounts p { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: .35rem 1rem; margin: 0; padding: .45rem 0; }
+.mi-status-amounts strong { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mi-status-amounts .mi-status-amounts__total { margin-top: .35rem; padding-top: .7rem; border-top: 1px solid var(--line,#dfe4e8); font-weight: 750; }
+

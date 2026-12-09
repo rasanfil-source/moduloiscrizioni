@@ -222,3 +222,10 @@
 .mi-registration__service-options .mi-registration__option-choice--with-caption input:is([type="checkbox"], [type="radio"]) {
   margin-top: .08em;
 }
+
+.mi-registration__participant > legend { max-width: 100%; color: var(--mi-ink,#172334); overflow-wrap: anywhere; }
+
+.mi-registration__confirmation-summary p > span:last-child,
+.mi-registration__confirmation-summary p > strong:last-child,
+.mi-registration__economic-summary [data-mi-initial],
+.mi-registration__economic-summary [data-mi-balance] { font-variant-numeric: tabular-nums; }

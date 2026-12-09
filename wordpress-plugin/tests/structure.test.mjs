@@ -912,7 +912,7 @@ test('la gratuità è visibile e compatibile soltanto con la sola iscrizione', a
   const shortcode = await read('includes/class-mi-shortcode.php');
   const admin = await read('includes/class-mi-admin.php');
   const script = await read('assets/admin.js');
-  assert.match(shortcode, /data-mi-step="2"(?:(?!data-mi-step="3")[\s\S])*?Dati e servizi<\/h2><h3>Dati di contatto<\/h3>/);
+  assert.match(shortcode, /data-mi-step="2"(?:(?!data-mi-step="3")[\s\S])*?Dati e servizi<\/h2><h3>Dati del referente<\/h3>/);
   assert.match(admin, /registration_only_price/);
   assert.match(admin, /array\(\s*'NONE',\s*'ZERO'\s*\)/);
 	assert.match(admin, /“Gratuito” richiede “Nessun pagamento previsto”/);
@@ -1987,7 +1987,7 @@ test('la conferma multipersona anticipa il riepilogo e richiude il dettaglio dei
   assert.match(script, /riceverà.*da ciascun passeggero che accetterà il passaggio/);
   assert.match(script, /compactDescription\(cost\)/);
   assert.match(script, /detailsSummary\.textContent = 'Dettaglio dei costi'/);
-  assert.match(script, /line\(parent, 'Totale'/);
+  assert.match(script, /line\(parent, 'Totale iscrizione'/);
   assert.match(script, /line\(parent, 'Caparra'/);
   assert.match(script, /line\(parent, 'Saldo'/);
   assert.match(css, /\.mi-registration__booking-overview/);

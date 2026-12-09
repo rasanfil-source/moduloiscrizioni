@@ -156,6 +156,14 @@
 	  if (!state.has(key)) state.set(key, {manual:Boolean(input.value), value:input.value});
 	  return state.get(key);
 	}
+	function updateParticipantLegend(row) {
+	  const legend = row.querySelector('legend');
+	  const name = ['[data-mi-first-name]', '[data-mi-last-name]']
+	    .map(selector => row.querySelector(selector)?.value.trim()).filter(Boolean).join(' ');
+	  if (legend?.dataset.miParticipantHeading) {
+	    legend.textContent = legend.dataset.miParticipantHeading + (name ? ' — ' + name : '');
+	  }
+	}
 	function prefillFirstBookingFromContact() {
 	  const firstParticipant = participantsRoot.querySelector('.mi-registration__participant');
 	  if (!firstParticipant) return;
@@ -171,11 +179,15 @@
 	    if (input.type === 'tel') validatePhoneField(input);
 	    else if (input.dataset.miErrorShown === '1') updateFieldError(input);
 	  }
+	  updateParticipantLegend(firstParticipant);
 	}
 	for (const type of ['input', 'change']) participantsRoot.addEventListener(type, (event) => {
 	  const field = contactFields.find(item => event.target.matches(item.selector));
 	  const row = event.target.closest('.mi-registration__participant');
-	  if (field && row) contactCopyState(row, field.key, event.target).manual = true;
+	  if (field && row) {
+	    contactCopyState(row, field.key, event.target).manual = true;
+	    if (field.key === 'firstName' || field.key === 'lastName') updateParticipantLegend(row);
+	  }
 	});
 	participantsRoot.addEventListener('focusin', prefillFirstBookingFromContact);
 	preparePhoneField(buyerPhone);
@@ -270,7 +282,7 @@
 		return `Iscrizione registrata a nome di ${name}. Quota totale: ${formatCurrency(total)}. ${choice} Saldo successivo: ${formatCurrency(balance)}. Le scadenze e le modalità di pagamento sono indicate nell’email di conferma.`;
 	  }
 	  const choice = paymentChoice === 'PAY_NOW' ? `Ha scelto di versare subito ${formatCurrency(due || total)}.` : 'Ha scelto di versare in seguito.';
-	  return `Iscrizione registrata a nome di ${name}. Quota da versare: ${formatCurrency(total)}. ${choice} Le scadenze e le modalità di pagamento sono indicate nell’email di conferma.`;
+	  return `Iscrizione registrata a nome di ${name}. Quota da versare: ${formatCurrency(total)}. ${choice} La scadenza e le modalità di pagamento sono indicate nell’email di conferma.`;
 	}
 
 	function localDateWithYearOffset(yearOffset = 0) {
@@ -368,17 +380,19 @@
       const paymentLabels = { BANK_TRANSFER: 'Bonifico', CARD: 'Carta', CASH: 'Contante' };
       const paymentMethods = (config.event.payment_methods || []).map((method) => paymentLabels[method]).filter(Boolean);
       initialRow.hidden = !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode);
-      balanceRow.hidden = mode !== 'DEPOSIT_BALANCE';
+      if (balanceRow) balanceRow.hidden = mode !== 'DEPOSIT_BALANCE';
       paymentMethodsRow.hidden = !['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(mode) || paymentMethods.length === 0;
       economicSummary.querySelector('[data-mi-payment-methods]').textContent = paymentMethods.join(', ');
       if (isWaitlistSelection()) {
-        initialRow.hidden = balanceRow.hidden = paymentMethodsRow.hidden = true;
+        initialRow.hidden = paymentMethodsRow.hidden = true;
+        if (balanceRow) balanceRow.hidden = true;
         economicSummary.querySelector('[data-mi-economic-note]').textContent = total > 0 ? 'Quota indicativa per la richiesta in lista d’attesa. Nessun pagamento prima della proposta e della sua accettazione.' : 'Richiesta in lista d’attesa: la partecipazione non è ancora confermata.';
       } else if (travelPending()) {
-        initialRow.hidden = balanceRow.hidden = paymentMethodsRow.hidden = true;
+        initialRow.hidden = paymentMethodsRow.hidden = true;
+        if (balanceRow) balanceRow.hidden = true;
         economicSummary.querySelector('[data-mi-economic-note]').textContent = 'Quota prevista dell’evento. Nessun pagamento è richiesto finché non sono assegnati tutti i passaggi necessari.';
       } else if (mode === 'FULL_PAYMENT') {
-        economicSummary.querySelector('[data-mi-initial-label]').textContent = 'Versamento previsto:';
+        economicSummary.querySelector('[data-mi-initial-label]').textContent = 'Importo da versare:';
         economicSummary.querySelector('[data-mi-initial]').textContent = formatCurrency(total);
         economicSummary.querySelector('[data-mi-economic-note]').textContent = 'L’iscrizione viene registrata prima del pagamento. Puoi pagare subito con carta, se disponibile, oppure seguire le istruzioni nell’email.';
       } else if (mode === 'DEPOSIT_BALANCE') {
@@ -571,7 +585,7 @@
       const renderTotals = (parent, showOrderDetails = false) => {
         if (showOrderDetails) selectedOrderOptions.forEach(({ option, quantity, cost }) => line(parent, `${option.name}${quantity > 1 ? ` × ${quantity}` : ''}`, formatCurrency(cost)));
         else if (selectedOrderOptions.length) line(parent, 'Voci comuni', formatCurrency(selectedOrderOptions.reduce((sum, item) => sum + item.cost, 0)));
-        line(parent, 'Totale', total > 0 ? formatCurrency(total) : 'Gratuito', true);
+        line(parent, 'Totale iscrizione', total > 0 ? formatCurrency(total) : 'Gratuito', true);
         if (deposit > 0) {
           line(parent, 'Caparra', formatCurrency(deposit), true);
           line(parent, 'Saldo', formatCurrency(total - deposit), true);
@@ -783,13 +797,14 @@
         row.dataset.miTicketIndex = String(ticket.position);
         const legend = document.createElement('legend');
 		legend.textContent = `Partecipante ${index + 1}`;
+        legend.dataset.miParticipantHeading = legend.textContent;
         const grid = document.createElement('div');
         grid.className = 'mi-registration__grid';
         const names = [
           participantField('Nome', 'given-name', 'firstName', previous.firstName || '', index),
           participantField('Cognome', 'family-name', 'lastName', previous.lastName || '', index)
         ];
-        if (quantity === 1 && buyerFirstName && buyerLastName) {
+        if (index === 0 && buyerFirstName && buyerLastName) {
           const identity = document.createElement('details');
           identity.className = 'mi-registration__participant-identity';
           const summary = document.createElement('summary');
@@ -846,6 +861,7 @@
 		}
 
         row.append(legend, grid);
+        updateParticipantLegend(row);
 		participantsRoot.append(row);
       });
       if (config.event.travel?.enabled) {
