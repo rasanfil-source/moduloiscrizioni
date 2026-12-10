@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-payment-deadline.php';
 
 /** Ricevuta email dopo la registrazione di un nuovo incasso nella contabilità. */
 final class MI_Payment_Receipt_Email {
@@ -40,11 +41,17 @@ final class MI_Payment_Receipt_Email {
 			$payment_date = '';
 		}
 
-		$paragraphs = array(
-			'Buongiorno' . ( $buyer_name ? ' ' . $buyer_name : '' ) . ',',
-			'abbiamo registrato un versamento di ' . $amount . ' per ' . $title . ', ricevuto tramite ' . $method . ( $payment_date ? ' il ' . $payment_date : '' ) . '.',
+		$kind = $payment['movement_kind'] ?? 'INCASSO';
+		$headings = array( 'INCASSO' => 'Pagamento registrato', 'RIMBORSO' => 'Rimborso registrato', 'STORNO' => 'Rettifica contabile registrata' );
+		$heading = $headings[$kind];
+		$details = array(
+			'INCASSO' => 'Abbiamo registrato un versamento di ',
+			'RIMBORSO' => 'Abbiamo registrato un rimborso di ',
+			'STORNO' => 'Abbiamo rettificato la registrazione contabile di ',
 		);
-		$managed = in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
+		$description = $details[$kind] . $amount . ' per ' . $title . ' (' . $method . ')' . ( $payment_date ? ' il ' . $payment_date : '' ) . '.';
+		$paragraphs = array( 'Buongiorno' . ( $buyer_name ? ' ' . $buyer_name : '' ) . ',', $description );
+		$managed = in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true );
 		if ( $managed ) {
 			$position = MI_Payment_People::read( $registration, $history );
 			$summary = MI_Payment_People::summary( $position );
@@ -57,21 +64,21 @@ final class MI_Payment_Receipt_Email {
 				} elseif ( $balance_cents > 0 ) {
 					$balance = number_format( $balance_cents / 100, 2, ',', '.' ) . ' €';
 					$paragraphs[] = 'Restano da versare ' . $balance . '.';
-					$deadline = self::payment_deadline( $event_id, $registration, $summary );
+					$deadline = MI_Payment_Deadline::display( MI_Payment_Deadline::next_utc( $registration, $balance_cents, $summary['deposit_missing'] ) );
 					if ( $deadline ) $paragraphs[] = 'La scadenza per il prossimo versamento è il ' . $deadline . '.';
 				} else {
 					$paragraphs[] = 'La quota risulta coperta; la segreteria verificherà l’importo eccedente.';
 				}
 			} else {
-				$paragraphs[] = 'Il versamento è registrato. La situazione complessiva delle quote è in verifica; può consultare il riepilogo aggiornato dal collegamento qui sotto.';
+				$paragraphs[] = 'Il movimento è registrato. La situazione complessiva delle quote è in verifica; può consultare il riepilogo aggiornato dal collegamento qui sotto.';
 			}
 		}
 
 		$snapshot = MI_Modello_Email::crea_istantanea( $event_id, array() );
 		$snapshot['attivo'] = true;
-		$snapshot['oggetto'] = 'Pagamento registrato — ' . $title;
-		$snapshot['titolo'] = 'Pagamento registrato';
-		$snapshot['preheader'] = 'Abbiamo registrato un versamento di ' . $amount . ' tramite ' . $method . '.';
+		$snapshot['oggetto'] = $heading . ' — ' . $title;
+		$snapshot['titolo'] = $heading;
+		$snapshot['preheader'] = $description;
 		$snapshot['testo'] = implode( "\n\n", $paragraphs );
 		$snapshot['html'] = implode( '', array_map( static function ( $paragraph ) {
 			return '<p>' . esc_html( $paragraph ) . '</p>';
@@ -82,27 +89,4 @@ final class MI_Payment_Receipt_Email {
 		return MI_Modello_Email::ripara_istantanea_codifica( $snapshot );
 	}
 
-	private static function payment_deadline( $event_id, array $registration, array $summary ) {
-		$keys = array();
-		if ( 'DEPOSIT_BALANCE' === ( $registration['economic_mode'] ?? '' ) ) {
-			$deposit_missing = $summary['deposit_missing'] ?? null;
-			$keys = null !== $deposit_missing && (int) $deposit_missing > 0
-				? array( '_mi_deposit_deadline_at', '_mi_payment_deadline_at' )
-				: array( '_mi_balance_deadline_at' );
-		} else {
-			$keys = array( '_mi_full_payment_deadline_at', '_mi_payment_deadline_at' );
-		}
-		foreach ( $keys as $key ) {
-			$value = trim( (string) get_post_meta( $event_id, $key, true ) );
-			if ( ! $value ) continue;
-			try {
-				$date = new DateTimeImmutable( $value, wp_timezone() );
-				$has_time = (bool) preg_match( '/(?:T|\s)\d{1,2}:\d{2}/', $value );
-				return $date->format( $has_time ? 'd/m/Y \a\l\le H:i' : 'd/m/Y' );
-			} catch ( Exception $error ) {
-				continue;
-			}
-		}
-		return '';
-	}
 }

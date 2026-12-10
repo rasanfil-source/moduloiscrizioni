@@ -209,6 +209,12 @@ final class MI_Field_Schema {
 		return $fields;
 	}
 
+	public static function choice_options( $options ) {
+		if ( ! is_array( $options ) ) $options = preg_split( '/[\r\n|]+/', (string) $options );
+		$options = array_values( array_unique( array_filter( array_map( 'sanitize_text_field', $options ), static function ( $option ) { return '' !== $option; } ) ) );
+		return array_slice( $options, 0, 30 );
+	}
+
 	public static function sanitize_custom_fields( $raw_fields ) {
 		$result = array();
 		$seen = array();
@@ -228,10 +234,9 @@ final class MI_Field_Schema {
 				$field['help'] = 'Scegli la risposta appropriata.';
 			} elseif ( 'select' === $type ) {
 				$options = $raw['options'] ?? array();
-				if ( ! is_array( $options ) ) $options = preg_split( '/[\r\n|]+/', (string) $options );
-				$options = array_values( array_unique( array_filter( array_map( 'sanitize_text_field', $options ), static function ( $option ) { return '' !== $option; } ) ) );
+				$options = self::choice_options( $options );
 				if ( count( $options ) < 2 ) continue;
-				$field['options'] = array_slice( $options, 0, 30 );
+				$field['options'] = $options;
 			}
 			$result[] = $field;
 		}
@@ -248,29 +253,35 @@ final class MI_Field_Schema {
 		return false;
 	}
 
-	public static function validate_answers( $raw, $fields ) {
+	public static function validate_answers( $raw, $fields, $participant_position = null ) {
 		$raw = is_array( $raw ) ? $raw : array();
 		$answers = array();
 		foreach ( $fields as $field ) {
 			$key = $field['key'];
 			$value = $raw[ $key ] ?? '';
+			$context = array( 'status' => 400, 'field' => $key );
+			$prefix = ( $field['label'] ?? $key ) . ' — ';
+			if ( null !== $participant_position ) {
+				$context['participant_index'] = $participant_position;
+				$prefix = sprintf( 'Partecipante %d, ', $participant_position + 1 ) . $prefix;
+			}
 			if ( is_array( $value ) ) {
-				return new WP_Error( 'mi_participant_field_invalid', 'Controlla i dati aggiuntivi dei partecipanti.', array( 'status' => 400 ) );
+				return new WP_Error( 'mi_participant_field_invalid', $prefix . 'Inserisci un valore valido.', $context );
 			}
 			$value = trim( (string) $value );
 			if ( '' === $value ) {
 				if ( ! empty( $field['required'] ) ) {
-					return new WP_Error( 'mi_participant_field_required', 'Completa tutti i dati obbligatori dei partecipanti.', array( 'status' => 400 ) );
+					return new WP_Error( 'mi_participant_field_required', $prefix . 'Questo campo è obbligatorio.', $context );
 				}
 				continue;
 			}
 			if ( 'email' === $field['type'] ) {
 				$value = sanitize_email( $value );
-				if ( ! is_email( $value ) ) return new WP_Error( 'mi_participant_email_invalid', 'Controlla le email dei partecipanti.', array( 'status' => 400 ) );
+				if ( ! is_email( $value ) ) return new WP_Error( 'mi_participant_email_invalid', $prefix . 'Inserisci un indirizzo email valido.', $context );
 				$answers[ $key ] = $value;
 			} elseif ( 'tel' === $field['type'] ) {
 				$value = self::normalize_phone( $value );
-				if ( ! preg_match( '/^\+[1-9][0-9().\s-]{6,30}$/', $value ) ) return new WP_Error( 'mi_participant_phone_invalid', 'Controlla i cellulari dei partecipanti.', array( 'status' => 400 ) );
+				if ( ! preg_match( '/^\+[1-9][0-9().\s-]{6,30}$/', $value ) ) return new WP_Error( 'mi_participant_phone_invalid', $prefix . 'Inserisci un numero di telefono valido.', $context );
 				$answers[ $key ] = $value;
 			} elseif ( 'date' === $field['type'] ) {
 				$date = DateTimeImmutable::createFromFormat( '!Y-m-d', $value, wp_timezone() );
@@ -281,18 +292,18 @@ final class MI_Field_Schema {
 				$future_rule = 'future' === $date_rule;
 				$invalid_date = ! $date || $date->format( 'Y-m-d' ) !== $value || ( 'any' !== $date_rule && ( $future_rule ? $date < $today || $date > $today->modify( '+20 years' ) : $date > $today || $date < $oldest ) );
 				if ( $invalid_date ) {
-					return new WP_Error( 'mi_participant_date_invalid', 'Controlla le date dei partecipanti.', array( 'status' => 400 ) );
+					return new WP_Error( 'mi_participant_date_invalid', $prefix . 'Controlla la data inserita.', $context );
 				}
 				$answers[ $key ] = $value;
 			} elseif ( in_array( $field['type'], array( 'select', 'yesno' ), true ) ) {
 				if ( ! in_array( $value, $field['options'], true ) ) {
-					return new WP_Error( 'mi_participant_choice_invalid', 'Controlla le opzioni dei partecipanti.', array( 'status' => 400 ) );
+					return new WP_Error( 'mi_participant_choice_invalid', $prefix . 'Seleziona una delle opzioni disponibili.', $context );
 				}
 				$answers[ $key ] = $value;
 			} else {
 				$value = sanitize_textarea_field( $value );
 				if ( mb_strlen( $value, 'UTF-8' ) > (int) ( $field['max_length'] ?? 300 ) ) {
-					return new WP_Error( 'mi_participant_text_invalid', 'Uno dei dati dei partecipanti è troppo lungo.', array( 'status' => 400 ) );
+					return new WP_Error( 'mi_participant_text_invalid', $prefix . 'Accorcia il testo inserito.', $context );
 				}
 				$answers[ $key ] = $value;
 			}

@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-payment-deadline.php';
 require_once __DIR__ . '/class-mi-rate-window.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
@@ -185,7 +186,8 @@ final class MI_Public_Balance {
 		$editable_selected = 0; foreach ( $opts as $option ) if ( in_array( $option['code'] ?? '', $editable_codes, true ) ) $editable_selected += (int) ( $option['unit_price_cents'] ?? 0 ) * (int) ( $option['quantity'] ?? 0 );
 		$fixed = $managed ? (int) $individual['total'] - $editable_selected : 0;
 		$extra = self::decode( $p['extra_json'] ); $email = self::participant_email( $extra, $r['buyer_email'] ?? '' );
-		return array( 'success' => true, 'row' => $id, 'persona' => array( 'nome' => $p['first_name'], 'cognome' => $p['last_name'], 'email_masked' => self::masked_email( $email ), 'siglaAlloggio' => $p['room_code'], 'alloggio' => $p['room_code'], 'locked' => $locked, 'services' => $editable, 'fixed' => $fixed, 'paid' => $managed ? (int) $individual['paid'] : 0, 'deposit' => $managed && 'DEPOSIT_BALANCE' === $r['economic_mode'] ? (int) $individual['deposit'] : 0, 'managed' => $managed, 'shared' => count( $active ) > 1, 'token' => self::token( $event, $id ), 'version' => $b['version'] ) );
+		$deadline = $managed ? MI_Payment_Deadline::next_utc( $r, $individual['balance'], $individual['deposit_missing'] ) : '';
+		return array( 'success' => true, 'row' => $id, 'persona' => array( 'deadline' => $deadline ? MI_Payment_Deadline::display( $deadline ) : '', 'balancePending' => $managed && self::balance_pending( $event, $r, $individual['balance'], $individual['deposit_missing'] ), 'nome' => $p['first_name'], 'cognome' => $p['last_name'], 'email_masked' => self::masked_email( $email ), 'siglaAlloggio' => $p['room_code'], 'alloggio' => $p['room_code'], 'locked' => $locked, 'services' => $editable, 'fixed' => $fixed, 'paid' => $managed ? (int) $individual['paid'] : 0, 'deposit' => $managed && 'DEPOSIT_BALANCE' === $r['economic_mode'] ? (int) $individual['deposit'] : 0, 'managed' => $managed, 'shared' => count( $active ) > 1, 'token' => self::token( $event, $id ), 'version' => $b['version'] ) );
 	}
 	/** Risolve i nomi storici del campo email personale prima del recapito del referente. */
 	private static function participant_email( $extra, $fallback = '' ) {
@@ -197,6 +199,10 @@ final class MI_Public_Balance {
 		$fallback = sanitize_email( $fallback );
 		return is_email( $fallback ) ? $fallback : '';
 	}
+	private static function balance_pending( $event, $registration, $balance, $deposit_missing ) {
+		return MI_Payment_Deadline::balance_awaits_definition( $registration['economic_mode'], (string) get_post_meta( $event, '_mi_balance_definition', true ), $balance, $deposit_missing );
+	}
+
 	private static function public_receipt( $receipt ) {
 		$receipt['email_masked'] = self::masked_email( $receipt['email'] ?? '' );
 		unset( $receipt['email'] );
@@ -216,11 +222,10 @@ final class MI_Public_Balance {
 		$payment = self::payment_config( $event );
 		$money = static function ( $c ) { return number_format( $c / 100, 2, ',', '.' ) . ' €'; };
 
-		$deadlines = array();
-		foreach ( $receipt['people'] as $person ) if ( ! empty( $person['deadline'] ) ) $deadlines[] = $person['deadline'];
-		$text = 'Riepilogo — ' . get_the_title( $event ) . "\n\nTotale da versare: " . $money( $receipt['balance'] );
+		$deadlines = self::instalment_lines( $receipt );
+		$text = 'Riepilogo — ' . get_the_title( $event ) . "\n\n" . self::email_balance_status( $receipt );
 		if ( $receipt['balance'] > 0 ) {
-			if ( $deadlines ) $text .= "\nScadenza: " . implode( ' · ', array_unique( $deadlines ) );
+			if ( $deadlines ) $text .= "\nProssimi versamenti:\n" . implode( "\n", $deadlines );
 			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $text .= "\n\nPaga con carta: " . $payment['cardUrl'];
 			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $text .= "\n\nIntestatario: " . $payment['holder'] . "\nIBAN: " . $payment['iban'];
 			$text .= "\nCausale: " . $receipt['causale'];
@@ -230,9 +235,9 @@ final class MI_Public_Balance {
 			$text .= "\n" . $person['name'];
 			foreach ( $person['lines'] as $line ) $text .= "\n• " . $line['name'] . ': ' . $money( $line['price'] );
 		}
-		$text .= "\n\nQuota complessiva: " . $money( $receipt['total'] );
-		if ( $receipt['deposit'] ) $text .= "\nCaparra versata: " . $money( $receipt['depositPaid'] ) . "\nCaparra da versare: " . $money( $receipt['depositDue'] ) . "\nSaldo da versare: " . $money( $receipt['saldoDue'] );
-		$text .= "\nVersato (esclusi rimborsi effettuati): " . $money( $receipt['paid'] ) . "\nRiepilogo del " . current_time( 'd/m/Y H:i' );
+		$text .= "\n";
+		foreach ( self::email_amounts( $receipt ) as $label => $value ) $text .= "\n" . $label . ': ' . $money( $value );
+		$text .= "\nRiepilogo del " . current_time( 'd/m/Y H:i' );
 		foreach ( $receipt['people'] as $person ) if ( ! empty( $person['missing'] ) ) $text .= "\n\nInformazioni da completare — " . $person['name'] . ': ' . implode( ', ', $person['missing'] ) . '. È sufficiente rispondere a questa email con le informazioni richieste.';
 		$snapshot = MI_Modello_Email::crea_istantanea( $event, array() );
 		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo del saldo e istruzioni di pagamento — ' . get_the_title( $event ); $snapshot['testo'] = $text;
@@ -244,25 +249,53 @@ final class MI_Public_Balance {
 		if ( false === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->prefix}mi_email_outbox (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (%d,%s,'PUBLIC_BALANCE',%s,%s,%s,%s)", $registration, $receipt['email'], $key, $payload, $status, current_time( 'mysql', true ) ) ) ) throw new RuntimeException( 'Riepilogo non archiviato. Riprova.' );
 		return MI_Spedizione_Email::email_da_spedire( $status );
 	}
+	private static function instalment_lines( $receipt ) {
+		$lines = array();
+		foreach ( $receipt['people'] as $person ) {
+			if ( empty( $person['deadline'] ) ) continue;
+			$position = self::payment_position( $person['total'], $person['deposit'], $person['paid'] );
+			$due = $position['depositDue'] ?: $position['balance'];
+			if ( $due > 0 ) $lines[] = $person['name'] . ' — ' . ( $position['depositDue'] ? 'caparra ' : '' ) . number_format( $due / 100, 2, ',', '.' ) . ' € entro il ' . $person['deadline'];
+		}
+		return $lines;
+	}
+	private static function email_balance_status( $receipt ) {
+		$pending = ! empty( $receipt['balancePending'] );
+		if ( $receipt['balance'] > 0 ) {
+			$label = $pending ? 'Importo già determinato da versare: ' : 'Totale da versare: ';
+			$amount = $label . number_format( $receipt['balance'] / 100, 2, ',', '.' ) . ' €';
+			return $pending ? $amount . '. Saldo da determinare per alcune partecipazioni.' : $amount;
+		}
+		return $pending ? 'Saldo da determinare' : 'Quota interamente coperta';
+	}
+
+	private static function email_amounts( $receipt ) {
+		$amounts = array( 'Quota complessiva' => $receipt['total'], 'Versato, esclusi i rimborsi' => $receipt['paid'] );
+		if ( $receipt['balance'] > 0 ) $amounts['Totale da versare'] = $receipt['balance'];
+		if ( $receipt['deposit'] ) {
+			if ( $receipt['depositDue'] > 0 ) $amounts['Caparra da versare'] = $receipt['depositDue'];
+			if ( $receipt['saldoDue'] > 0 ) $amounts['Saldo da versare'] = $receipt['saldoDue'];
+		}
+		return $amounts;
+	}
+
 	private static function email_body( $event, $receipt, $payment ) {
 		$money = static function ( $cents ) { return number_format( $cents / 100, 2, ',', '.' ) . ' €'; };
-		$rows = ''; $missing = ''; $deadlines = array();
+		$rows = ''; $missing = ''; $instalments = self::instalment_lines( $receipt );
 		foreach ( $receipt['people'] as $person ) {
 			$rows .= '<p><strong>' . esc_html( $person['name'] ) . '</strong>';
 			foreach ( $person['lines'] as $line ) $rows .= '<br>' . esc_html( $line['name'] . ' — ' . $money( $line['price'] ) );
 			$rows .= '</p>';
 			if ( ! empty( $person['missing'] ) ) $missing .= '<p><strong>' . esc_html( $person['name'] ) . '</strong></p><ul><li>' . implode( '</li><li>', array_map( 'esc_html', $person['missing'] ) ) . '</li></ul>';
-			if ( ! empty( $person['deadline'] ) ) $deadlines[] = $person['deadline'];
 		}
-		$html = '<h2 style="font-family:Arial,Helvetica,sans-serif;font-size:35px;line-height:1.15;margin:0 0 6px;">' . esc_html( $money( $receipt['balance'] ) ) . '</h2><p style="margin:0 0 20px;">Totale da versare' . ( $deadlines && $receipt['balance'] > 0 ? ' entro il <strong>' . esc_html( implode( ' · ', array_unique( $deadlines ) ) ) . '</strong>' : '' ) . '</p>';
+		$html = '<h2 style="margin:0 0 20px;">' . esc_html( self::email_balance_status( $receipt ) ) . '</h2>';
+		if ( $instalments ) $html .= '<h2 style="font-size:18px;margin:18px 0 8px;">Prossimi versamenti</h2><ul><li>' . implode( '</li><li>', array_map( 'esc_html', $instalments ) ) . '</li></ul>';
 		if ( $receipt['balance'] > 0 ) {
 			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $html .= '<p><a class="mi-email-button" href="' . esc_url( $payment['cardUrl'], array( 'https' ) ) . '" style="display:inline-block;padding:12px 19px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:22px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;">Paga con carta</a></p>';
 			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $html .= '<h2 style="font-size:18px;margin:24px 0 12px;">Coordinate per il bonifico</h2><p><strong>Intestatario</strong><br>' . esc_html( $payment['holder'] ) . '</p><p><strong>IBAN</strong><br><span style="overflow-wrap:anywhere;word-break:break-all;">' . esc_html( $payment['iban'] ) . '</span></p>';
 			$html .= '<p><strong>Causale</strong><br>' . esc_html( $receipt['causale'] ) . '</p>';
 		}
-		$costs = array( 'Quota complessiva' => $receipt['total'] );
-		if ( $receipt['deposit'] ) $costs += array( 'Caparra versata' => $receipt['depositPaid'], 'Caparra da versare' => $receipt['depositDue'], 'Saldo da versare' => $receipt['saldoDue'] );
-		$costs['Versato, esclusi i rimborsi'] = $receipt['paid'];
+		$costs = self::email_amounts( $receipt );
 		$html .= '<h2 style="font-size:18px;margin:26px 0 12px;">Dettaglio della prenotazione</h2>' . $rows . '<table style="width:100%;border-collapse:collapse;">';
 		foreach ( $costs as $label => $value ) $html .= '<tr><td style="padding:9px 0;border-bottom:1px solid #e0e5e9;">' . esc_html( $label ) . '</td><td style="padding:9px 0 9px 10px;border-bottom:1px solid #e0e5e9;text-align:right;white-space:nowrap;font-weight:700;">' . esc_html( $money( $value ) ) . '</td></tr>';
 		$html .= '</table><p style="color:#535d70;margin-top:16px;">Riepilogo del ' . esc_html( current_time( 'd/m/Y H:i' ) ) . '.</p>';
@@ -364,11 +397,19 @@ final class MI_Public_Balance {
 			foreach ( array( 'deposit', 'depositPaid', 'depositDue', 'saldoDue', 'balance' ) as $field ) $receipt[$field] = 0;
 			foreach ( $receipt['people'] as &$receipt_person ) {
 				$rid = (int) $receipt_person['registration_id'];
-				$deadline = (string) ( $registration_updates[$rid]['payment_deadline_at'] ?? $bundles[$rid]['registration']['payment_deadline_at'] ?? '' );
-				$receipt_person['deadline'] = $deadline && function_exists( 'get_date_from_gmt' ) ? get_date_from_gmt( $deadline, 'd/m/Y H:i' ) : $deadline;
 				$deposit = (int) ( $projected_by_registration[(int) $receipt_person['registration_id']][(int) $receipt_person['row']] ?? $receipt_person['deposit'] );
 				$receipt_person['deposit'] = $deposit;
-				foreach ( self::payment_position( $receipt_person['total'], $deposit, $receipt_person['paid'] ) as $field => $amount ) $receipt[$field] += $amount;
+				$amounts = self::payment_position( $receipt_person['total'], $deposit, $receipt_person['paid'] );
+				$registration = array_replace( $bundles[$rid]['registration'], $registration_updates[$rid] ?? array() );
+				$pending = self::balance_pending( $event, $registration, $amounts['balance'], $amounts['depositDue'] );
+				$receipt_person['balancePending'] = $pending;
+				if ( $pending ) {
+					$receipt['balancePending'] = true;
+					$amounts['saldoDue'] = $amounts['balance'] = 0;
+				}
+				$deadline = MI_Payment_Deadline::next_utc( $registration, $amounts['balance'], $amounts['depositDue'] );
+				$receipt_person['deadline'] = $deadline && function_exists( 'get_date_from_gmt' ) ? MI_Payment_Deadline::display( $deadline ) : $deadline;
+				foreach ( $amounts as $field => $amount ) $receipt[$field] += $amount;
 			} unset( $receipt_person );
 			if ( '' === $email ) {
 				$last_person = end( $people ); $selected = (int) $last_person['row'];

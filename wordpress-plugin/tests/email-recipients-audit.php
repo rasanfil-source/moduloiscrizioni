@@ -40,6 +40,31 @@ $snapshot = $wpdb->payloads[1]['email_preview'];
 expect($snapshot['oggetto'] === 'Domenica al cineforum' && $snapshot['titolo'] === 'Invito eventi simili', 'Oggetto o titolo invito errato');
 foreach (array('testo','html') as $format) expect(str_contains($snapshot[$format], 'è stato espresso') && str_contains($snapshot[$format], 'Evento sintetico') && !str_contains($snapshot[$format], 'allegat'), 'Invito non impersonale o incompleto');
 expect($snapshot['status_url'] === '' && $snapshot['evento']['url'] === '', 'Invito con link alla vecchia prenotazione');
+$old_invite = MI_Modello_Email::crea_istantanea_operativa(42, [], 'SIMILAR_EVENTS_INVITE', "Un nuovo appuntamento.\n\nA presto!", '', [], false, false, 'https://example.invalid/revoca');
+foreach (array(MI_Modello_Email::componi_html($old_invite), MI_Modello_Email::componi_testo($old_invite)) as $body) {
+    expect(substr_count($body, 'A presto') === 1 && str_contains($body, 'https://example.invalid/revoca'), 'Saluto duplicato o revoca assente');
+}
+$old_invite['chiusura_sobria'] = true;
+expect(!str_contains(MI_Modello_Email::componi_html($old_invite), 'A presto') && !str_contains(MI_Modello_Email::componi_testo($old_invite), 'A presto'), 'Chiusura sobria ignorata');
+// Lo stesso controllo precede sia il gruppo sia i destinatari dell’evento.
+$GLOBALS['email_test_options'][MI_Spedizione_Email::OPZIONE_MODALITA] = 'OPERATIVO';
+foreach ( array( 'group_contacts', 'invite_from_event' ) as $source ) {
+    $incomplete = prepare_recipient_audit('SIMILAR_EVENTS_INVITE', array('message'=>'Ritrovo [giorno e data] a [luogo]', 'allow_operational'=>true, $source=>true));
+    expect(is_wp_error($incomplete) && str_contains($incomplete->get_error_message(), '[giorno e data], [luogo]'), 'Invito incompleto ammesso');
+}
+expect(is_wp_error(MI_Modello_Email::verifica_invito('')), 'Modello di invito vuoto ammesso');
+expect(true === MI_Modello_Email::verifica_invito('Domenica in sala. [Consulta la locandina](https://example.invalid/info) [ingresso libero]'), 'Invito completo bloccato');
+unset($GLOBALS['email_test_options'][MI_Spedizione_Email::OPZIONE_MODALITA]);
+$note = 'Contatta l’organizzazione entro venerdì. Apri l’evento sul telefono.';
+foreach ( array( 'PRE_DEPARTURE_REMINDER', 'BALANCE_REMINDER', 'EVENT_CANCELLATION' ) as $type ) {
+    $result = prepare_recipient_audit($type, array('message'=>$note));
+    expect(!is_wp_error($result) && $result['count'] === 1, 'Accodamento ' . $type);
+    $mail = $wpdb->payloads[1]['email_preview'];
+    foreach ( array( MI_Modello_Email::componi_html($mail), MI_Modello_Email::componi_testo($mail) ) as $body ) {
+        expect(str_contains($body, $note), 'Istruzioni alterate in ' . $type);
+        if ('EVENT_CANCELLATION' === $type) expect(!str_contains($body, 'https://example.invalid/evento') && !str_contains($body, 'Visita la pagina'), 'Link evento annullato presente');
+    }
+}
 $GLOBALS['email_test_options']['mi_custom_communication_types'] = array('CUSTOM_CINEFORUM'=>'Invito esteso a tutti');
 foreach (array(false, true) as $test_only) {
     $result = prepare_recipient_audit('CUSTOM_CINEFORUM', array('subject'=>'Domenica al cineforum', 'test_only'=>$test_only, 'test_recipient'=>'test@example.invalid'));

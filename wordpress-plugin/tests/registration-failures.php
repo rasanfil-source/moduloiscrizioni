@@ -280,4 +280,13 @@ foreach ([300,900,3600] as $seconds) {
  check_case(MI_Rate_Window::key($base,$seconds,10*$seconds) === MI_Rate_Window::key($base,$seconds,11*$seconds-1)
   && MI_Rate_Window::key($base,$seconds,11*$seconds-1) !== MI_Rate_Window::key($base,$seconds,11*$seconds),'nuova finestra dopo traffico continuo, durata '.$seconds);
 }
+$wpdb = new FaultDatabase();
+$request = $payload;
+$request['economic_terms'] = MI_Registration_Service::public_event(42)['economic_terms'];
+$event['deposit_fixed_cents'] = 4501;
+$result = MI_Registration_Service::create(42, $request, 'terms-have-changed-0001');
+check_case(is_wp_error($result) && $result->code === 'mi_economic_terms_changed' && $result->data['status'] === 409 && !$wpdb->writes, 'condizioni cambiate richiedono conferma senza creare iscrizioni');
+$request['economic_terms'] = MI_Registration_Service::public_event(42)['economic_terms'];
+$result = MI_Registration_Service::create(42, $request, 'terms-have-changed-0001');
+check_case(!is_wp_error($result), 'il riepilogo aggiornato permette di completare la stessa richiesta');
 exit($failures?1:0);

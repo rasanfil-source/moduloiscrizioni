@@ -22,10 +22,10 @@ check_fast(MI_Registration_Service::waitlist_offer_hours($event, $start-86400)==
 $event['waitlist_fast']=true;
 $event['event_starts_at']='data non valida';
 check_fast(MI_Registration_Service::waitlist_offer_hours($event, $start-86400)===1, 'Data non valida');
-foreach ([[24,'24'],[12,'12'],[0.25,'0,25'],[2.5,'2,5']] as [$hours,$label]) {
-    $mail = MI_Modello_Email::avviso_coda_rapida(['html'=>'<p>Data esatta e collegamento</p>', 'testo'=>'Data esatta e collegamento', 'action_url'=>'https://example.invalid'], $hours);
-    check_fast(str_contains($mail['html'], 'color:#b91c1c'), 'Colore rosso assente');
-    foreach (['html','testo'] as $format) check_fast(str_contains($mail[$format], 'Hai solo '.$label.' ore per poter accettare il posto.') && str_contains($mail[$format], 'Data esatta e collegamento'), 'Avviso o scadenza assenti');
-    check_fast($mail['action_url']==='https://example.invalid', 'Collegamento alterato');
-}
-echo "PASS: coda rapida, soglie esatte, frazioni, disattivazione, data assente e email rossa HTML/testo.\n";
+$deadline = '18 novembre 2026, ore 14:37';
+$urgent = 'Risponda entro il ' . $deadline;
+$mail = MI_Modello_Email::avviso_coda_rapida(['html'=>'<p>Buongiorno.</p><p>Dettagli</p>', 'testo'=>"Buongiorno.\n\nDettagli", 'action_url'=>'https://example.invalid'], $deadline, 'Assisi');
+check_fast($mail['oggetto'] === $urgent . ' — Assisi' && str_starts_with($mail['preheader'], $urgent), 'Scadenza assente dall’oggetto o dall’anteprima');
+foreach (['html','testo'] as $format) check_fast(strpos($mail[$format], 'Buongiorno.') < strpos($mail[$format], $urgent) && str_contains($mail[$format], 'Dettagli'), 'Ordine dei contenuti errato');
+check_fast($mail['action_url']==='https://example.invalid', 'Collegamento alterato');
+echo "PASS: coda rapida, soglie e scadenza effettiva nella proposta.\n";

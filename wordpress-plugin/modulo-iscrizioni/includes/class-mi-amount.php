@@ -13,7 +13,7 @@ final class MI_Amount {
   if ( ! is_scalar( $raw ) ) return null;
   $value = preg_replace( '/\s+/', '', trim( sanitize_text_field( (string) $raw ) ) );
   if ( preg_match( '/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/D', $value ) ) $value = str_replace( array( '.', ',' ), array( '', '.' ), $value );
-  elseif ( preg_match( '/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/D', $value ) ) $value = str_replace( ',', '', $value );
+  elseif ( ! preg_match( '/^\d{1,3},\d{3}$/D', $value ) && preg_match( '/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/D', $value ) ) $value = str_replace( ',', '', $value );
   elseif ( preg_match( '/^\d+(?:[.,]\d{1,2})?$/D', $value ) ) $value = str_replace( ',', '.', $value );
   else return null;
   $parts = explode( '.', $value );

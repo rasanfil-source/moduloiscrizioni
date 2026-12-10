@@ -21,6 +21,10 @@ final class MI_Email_Jobs {
 		$mode = ! empty( $payload['test_only'] ) ? 'PROVA_PUNTUALE' : ( 'publish' === get_post_status( absint( $payload['event_id'] ?? 0 ) ) && ! empty( $payload['allow_operational'] ) ? MI_Spedizione_Email::modalita() : 'ANTEPRIMA' );
 		if ( empty( $payload['test_only'] ) && ! empty( $payload['start_at'] ) && 'OPERATIVO' !== $mode ) return new WP_Error( 'mi_email_schedule_mode', 'La programmazione richiede un evento pubblicato e la modalità operativa.' );
 		if ( empty( $payload['test_only'] ) && ! self::mode_ready( $mode ) ) return new WP_Error( 'mi_email_mode_unverified', 'Invio non abilitato: configura la casella di prova e completa una prova riuscita nelle impostazioni email.' );
+		if ( 'OPERATIVO' === $mode && 'SIMILAR_EVENTS_INVITE' === strtoupper( $payload['template_type'] ?? '' ) ) {
+			$valid = MI_Modello_Email::verifica_invito( $payload['message'] ?? '' );
+			if ( is_wp_error( $valid ) ) return $valid;
+		}
 		if ( 'ANTEPRIMA' === $mode ) $payload['allow_operational'] = false;
 		$id = hash( 'sha256', get_current_user_id() . '|' . ( $payload['communication_id'] ?? '' ) );
 		$key = 'mi_email_job_' . $id;

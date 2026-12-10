@@ -243,7 +243,7 @@
     function amountCents(value) {
       let amount = String(value ?? '').trim().replace(/\s+/g, '');
       if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(amount)) amount = amount.replace(/\./g, '').replace(',', '.');
-      else if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(amount)) amount = amount.replace(/,/g, '');
+      else if (!/^\d{1,3},\d{3}$/.test(amount) && /^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(amount)) amount = amount.replace(/,/g, '');
       else if (/^\d+(?:[.,]\d{1,2})?$/.test(amount)) amount = amount.replace(',', '.');
       else return 0;
       const numeric = Number(amount);
@@ -353,7 +353,7 @@
 	}
 	function updatePaymentChoiceButtons() {
 	  const available = totalCents() > 0 && ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(config.event.economic_mode) && !isWaitlistSelection() && !travelPending();
-	  const visible = currentStep === 3 && available;
+	  const visible = currentStep === 3 && available && paymentAmountCents() > 0;
 	  if (payNowButton) payNowButton.hidden = !visible || !config.payNowCardUrl;
 	  if (payLaterButton) payLaterButton.hidden = !visible;
 	  if (payLaterGroup) payLaterGroup.hidden = !visible;
@@ -600,6 +600,14 @@
         if (showOrderDetails) selectedOrderOptions.forEach(({ option, quantity, cost }) => line(parent, `${option.name}${quantity > 1 ? ` × ${quantity}` : ''}`, formatCurrency(cost)));
         else if (selectedOrderOptions.length) line(parent, 'Voci comuni', formatCurrency(selectedOrderOptions.reduce((sum, item) => sum + item.cost, 0)));
         const totalRow = line(parent, 'Totale iscrizione', total > 0 ? formatCurrency(total) : 'Gratuito', true);
+        if (primary && !isWaitlistSelection() && !travelPending()) {
+          const deadlines = config.event.economic_mode === 'DEPOSIT_BALANCE'
+            ? [[deposit > 0, 'Scadenza caparra', config.event.payment_deadline_deposit_at], [total > deposit, 'Scadenza saldo', config.event.payment_deadline_balance_at]]
+            : [[config.event.economic_mode === 'FULL_PAYMENT', 'Scadenza pagamento', config.event.payment_deadline_full_at]];
+          for (const [due, label, date] of deadlines) {
+            if (due && date) line(parent, label, date.slice(0, 10).split('-').reverse().join('/') + ' ' + date.slice(11, 16));
+          }
+        }
         if (deposit > 0) {
           const depositRow = line(parent, 'Caparra da versare', formatCurrency(deposit), true);
           line(parent, 'Saldo successivo', formatCurrency(total - deposit), true);
@@ -1276,7 +1284,7 @@
       saveDraft();
       const paymentChoice = event.submitter?.dataset.miPayChoice === 'PAY_NOW' ? 'PAY_NOW' : 'PAY_LATER';
       let paymentWindow = null;
-	  if (paymentChoice === 'PAY_NOW' && config.payNowCardUrl) {
+	  if (paymentChoice === 'PAY_NOW' && paymentAmountCents() > 0 && config.payNowCardUrl) {
 		try {
 		  paymentWindow = window.open('about:blank', '_blank');
 		  if (paymentWindow) showPaymentWaitingPage(paymentWindow);
@@ -1296,7 +1304,7 @@
         privacy_accepted: formData.get('privacyAccepted') === 'on',
 		waitlist_accepted: waitlistChoice.checked && !waitlistChoice.disabled,
 		marketing_accepted: formData.get('marketingAccepted') === 'on',
-		payment_choice: paymentChoice,
+		economic_terms: config.event.economic_terms,
         tickets: ticketSelection(),
 		order_options: orderOptionSelection(),
         participants: participantPayload(),
@@ -1312,20 +1320,28 @@
 
       try {
         const sendRegistrationRequest = async () => {
-          const response = await fetch(config.endpoint, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Idempotency-Key': requestKey
-            },
-            body: JSON.stringify(payload)
-          });
-          let result;
-          try { result = await response.json(); }
-          catch (_) { throw new Error('La risposta del server non è leggibile. La richiesta potrebbe essere stata registrata: premi di nuovo «Invia» per verificarla in sicurezza.'); }
-          if (!result || typeof result !== 'object') throw new Error('La risposta del server non è leggibile. La richiesta potrebbe essere stata registrata: premi di nuovo «Invia» per verificarla in sicurezza.');
-          return { response, result };
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 30000);
+          try {
+            const response = await fetch(config.endpoint, {
+              signal: controller.signal,
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Idempotency-Key': requestKey
+              },
+              body: JSON.stringify(payload)
+            });
+            let result;
+            try { result = await response.json(); }
+            catch (_) { throw new Error('La risposta del server non è leggibile. La richiesta potrebbe essere stata registrata: premi di nuovo «Invia» per verificarla in sicurezza.'); }
+            if (!result || typeof result !== 'object') throw new Error('La risposta del server non è leggibile. La richiesta potrebbe essere stata registrata: premi di nuovo «Invia» per verificarla in sicurezza.');
+            return { response, result };
+          } catch (error) {
+            if (controller.signal.aborted || error instanceof TypeError) throw new Error('La connessione si è interrotta o il server tarda a rispondere. Puoi inviare di nuovo da questa pagina: se l’iscrizione è già arrivata, ritroverai la stessa conferma.');
+            throw error;
+          } finally { clearTimeout(timeout); }
         };
         let requestResult = await sendRegistrationRequest();
         let response = requestResult.response;
@@ -1341,6 +1357,19 @@
           }
         }
         if (!response.ok) {
+          if (result.code === 'mi_economic_terms_changed') {
+            if (paymentWindow && !paymentWindow.closed) paymentWindow.close();
+            saveDraft();
+            showError(result.message);
+            const review = document.createElement('a');
+            const url = new URL(window.location.href);
+            url.searchParams.set('mi_review', String(Date.now()));
+            review.href = url.href;
+            review.textContent = 'Rivedi le condizioni aggiornate';
+            errorBox.append(document.createElement('br'), review);
+            review.focus();
+            return;
+          }
           if (['mi_registration_conflict', 'mi_travel_driver'].includes(result.code) && config.event.travel?.enabled) {
             showStep(2, false);
             participantsRoot.querySelector('[data-mi-travel]')?.dispatchEvent(new Event('mi-refresh-rides'));
@@ -1350,12 +1379,18 @@
             config.event.waitlist_enabled = Boolean(result.data.waitlist_enabled);
             waitlistChoice.checked = false;updateCapacityChoice();showStep(1,false);capacityNotice.focus();
           }
-          throw new Error(result.message || 'Invio non riuscito.');
+          const error = new Error(result.message || 'Invio non riuscito.');
+          if (Number.isInteger(result.data?.participant_index)) {
+            showStep(2, false);
+            const row = participantsRoot.querySelectorAll('.mi-registration__participant')[result.data.participant_index];
+            const key = result.data.field;
+            error.field = key === 'first_name' ? row?.querySelector('[data-mi-first-name]') : key === 'last_name' ? row?.querySelector('[data-mi-last-name]') : Array.from(row?.querySelectorAll('[data-mi-participant-field]') || []).find(input => input.dataset.miParticipantField === key);
+            if (result.data.option) error.field = Array.from(row?.querySelectorAll("[data-mi-participant-option]") || []).find(input => input.dataset.miParticipantOption === result.data.option);
+            if (!error.field && result.data.participant_index === 0) error.field = contactFields.find(contact => contact.key === key)?.source;
+          }
+          throw error;
         }
-		const recordedPaymentChoice = ['PAY_NOW', 'PAY_LATER'].includes(result.economic_summary?.payment_choice)
-		  ? result.economic_summary.payment_choice
-		  : paymentChoice;
-		const shouldOpenCardPayment = result.status === 'PENDING_PAYMENT' && recordedPaymentChoice === 'PAY_NOW' && Boolean(config.payNowCardUrl);
+		const shouldOpenCardPayment = result.status === 'PENDING_PAYMENT' && paymentChoice === 'PAY_NOW' && Boolean(config.payNowCardUrl);
 		if (shouldOpenCardPayment && paymentWindow && !paymentWindow.closed) {
 		  try {
 			paymentWindow.opener = null;
@@ -1383,7 +1418,7 @@
           : result.status === 'WAITLISTED'
 		  ? `Richiesta inserita in lista d’attesa. Riceverai gli aggiornamenti alla casella: ${confirmationEmail}`
 		  : result.status === 'PENDING_PAYMENT'
-			? `${result.replayed && recordedPaymentChoice !== paymentChoice ? `La richiesta era già registrata: abbiamo mantenuto la scelta “${recordedPaymentChoice === 'PAY_NOW' ? 'Iscriviti e paga' : 'Iscriviti e paga dopo'}”. ` : ''}${pendingPaymentConfirmation(confirmationName, result.economic_summary, recordedPaymentChoice)}`
+			? pendingPaymentConfirmation(confirmationName, result.economic_summary, paymentChoice)
 			: '';
         if (result.status === 'WAITLISTED' || result.status === 'PENDING_PAYMENT' || result.status === 'TRAVEL_PENDING') {
           const heading = document.createElement('h2');
@@ -1472,6 +1507,7 @@
       } catch (error) {
 		if (typeof paymentWindow !== 'undefined' && paymentWindow && !paymentWindow.closed) paymentWindow.close();
         showError(error.message || 'Invio non riuscito. Riprova.');
+        error.field?.focus();
 		submissionButtons.forEach((button) => { button.disabled = false; button.removeAttribute('aria-busy'); });
 		updatePaymentChoiceButtons();
       } finally {
@@ -1492,6 +1528,7 @@
           savedAt: Date.now(),
           step: currentStep,
           requestKey,
+          specialRequests: form.elements.specialRequests?.value || '',
           contact,
           tickets: ticketSelection(),
           orderOptions: orderOptionSelection(),
@@ -1524,6 +1561,7 @@
         const amount = Number(draft.orderOptions?.[input.dataset.miOrderOption] || 0);
         if (Number.isInteger(amount) && amount >= 0 && amount <= Number(input.max)) input.value = String(amount);
       });
+      if (form.elements.specialRequests && typeof draft.specialRequests === 'string') form.elements.specialRequests.value = draft.specialRequests;
       participantValues = draft.participants;
       if (draft.manualContact && participantValues[0]) {
         const first = participantValues[0];
@@ -1548,7 +1586,9 @@
     if (restoredDraft) {
       const notice = document.createElement('p');
       notice.className = 'mi-registration__draft-notice';
-      notice.textContent = 'Abbiamo recuperato i dati inseriti. Controllali prima di inviare l’iscrizione. ';
+      notice.textContent = new URL(window.location.href).searchParams.has('mi_review')
+        ? 'Le condizioni economiche sono state aggiornate. Controlla le scelte, gli importi e le scadenze prima di confermare. '
+        : 'Abbiamo recuperato i dati inseriti. Controllali prima di inviare l’iscrizione. ';
       const discard = document.createElement('button');
       discard.type = 'button';
       discard.className = 'mi-registration__back';

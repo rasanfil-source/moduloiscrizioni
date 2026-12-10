@@ -221,7 +221,7 @@ final class MI_Payment_Ledger {
 				}
 			}
 			if ( false === $wpdb->update( $table, $changes, array( 'id' => $id ) ) || ! MI_Registration_Service::append_registration_event( $id, 'PAYMENT_RECORDED', $r['status'], $status, $actor, array( 'payment_id' => $payment_id, 'net_paid_cents' => $paid ) ) ) throw new RuntimeException( 'Registrazione incompleta.' );
-			if ( $incoming ) MI_Payment_Receipt_Email::enqueue( array_replace( $r, $changes ), $payment, $payment_id, $updated_history );
+			MI_Payment_Receipt_Email::enqueue( array_replace( $r, $changes ), $payment, $payment_id, $updated_history );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
 		} catch ( InvalidArgumentException $e ) {
 			$wpdb->query( 'ROLLBACK' ); return array( 'ok' => true, 'saved' => false, 'message' => $e->getMessage() );
@@ -230,7 +230,7 @@ final class MI_Payment_Ledger {
 		}
 		// La coda persistente è già stata salvata nella transazione: un errore del cron non annulla l'incasso.
 		try { MI_Registration_Service::accoda_iscrizione_workspace( $id ); } catch ( Throwable $e ) {}
-		if ( $incoming ) { try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $e ) {} }
+		try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $e ) {}
 		return array( 'ok' => true, 'saved' => true, 'payment_id' => $payment_id, 'message' => 'Operazione registrata. Il foglio Google si aggiornerà in automatico; potrebbero volerci alcuni istanti.' );
 	}
 }

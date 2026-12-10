@@ -66,7 +66,7 @@ expect( str_contains( $automatic['testo'], 'passaggio richiesto' ) && ! str_cont
 $legacy = '<p>Ciao {{sottoscrittore.nome}},</p><p>la tua iscrizione è stata registrata.</p><a title="la tua iscrizione" href="https://example.invalid/?test=tuo">Dettagli</a>';
 $GLOBALS['email_meta'][42]['_mi_email_template'] = array( 'html' => $legacy, 'text' => 'Ciao {{sottoscrittore.nome}},' );
 $upgraded = MI_Modello_Email::crea_istantanea( 42, $values );
-expect( str_contains( $upgraded['html'], 'Buongiorno Ada Esempio.' ), 'Saluto storico non aggiornato' );
+expect( str_contains( $upgraded['html'], 'Ciao ' ) && str_contains( $upgraded['html'], 'la tua iscrizione è stata registrata.' ), 'Formulazione personalizzata alterata' );
 expect( str_contains( $upgraded['html'], 'title="la tua iscrizione" href="https://example.invalid/?test=tuo"' ), 'Attributi personalizzati alterati' );
 expect( $GLOBALS['email_meta'][42]['_mi_email_template']['html'] === $legacy, 'Modello salvato sovrascritto' );
 $old_reminder = 'Ti ricordiamo che per la tua iscrizione a {{evento.titolo}} resta da versare il saldo.';

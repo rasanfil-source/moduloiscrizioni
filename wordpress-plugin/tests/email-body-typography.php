@@ -36,6 +36,7 @@ foreach ( $samples as $name => $snapshot ) {
 		expect(stripos($button[2], 'color:#ffffff') !== false, 'Testo pulsante non bianco: '.$name);
 	}
 	expect( $snapshot === $before, 'Snapshot modificata durante la composizione: ' . $name );
+	expect( substr_count( $rendered[$name], '<!doctype html>' ) === 1 && str_contains( $rendered[$name], 'width="600" cellspacing="0"' ), 'Struttura condivisa assente: ' . $name );
 	expect( str_contains( $rendered[$name], 'font-size:' . ( 'maggiore' === $name ? '20' : '17' ) . 'px;line-height:1.68;' ), 'Formato comune assente: ' . $name );
 }
 expect( str_contains( $rendered['maggiore'], 'margin:8px;color:#123456' ), 'Stili non tipografici modificati' );

@@ -24,8 +24,8 @@ check($p['effective_at']==='2026-09-08 22:00:00','Data locale convertita in UTC'
 check($p['transaction_kind']==='PAYMENT','Incasso');
 $p=MI_Payment_Ledger::normalize(array_replace($base,['tipo'=>'STORNO']));
 check($p['transaction_kind']==='REFUND' && $p['movement_kind']==='STORNO','Storno distinto e sottrattivo');
-foreach (['0','-1','1e3','1.00,00','42949673','NaN',[], '42.949.672,96'] as $amount) rejected($base,['importo'=>$amount]);
-foreach (['1.001'=>100100,'1.500,00'=>150000,'1,500.00'=>150000,'5,000'=>500000,'42.949.672,95'=>4294967295] as $amount=>$expected) {
+foreach (['0','-1','1e3','1.00,00','42949673','NaN',[], '42.949.672,96','5,000'] as $amount) rejected($base,['importo'=>$amount]);
+foreach (['1.001'=>100100,'1.500,00'=>150000,'1,500.00'=>150000,'42.949.672,95'=>4294967295] as $amount=>$expected) {
  check(MI_Payment_Ledger::normalize(array_replace($base,['importo'=>$amount]))['amount_cents']===$expected,'Formato monetario incoerente: '.$amount);
 }
 foreach (['2026-02-30','2026-13-01','09/09/2026'] as $date) rejected($base,['data'=>$date]);
@@ -116,6 +116,7 @@ $wpdb=new LedgerDatabase();
 $first=MI_Payment_Ledger::save(1,$input);
 $refundInput=array_replace($second,['tipo'=>'STORNO','importo'=>'20','reverses_payment_id'=>$first['payment_id']]);
 $refund=MI_Payment_Ledger::save(1,$refundInput);
+check(end(MI_Payment_Receipt_Email::$queued)[1]['movement_kind']==='STORNO','Comunicazione di storno mancante');
 check($refund['saved']&&MI_Payment_Ledger::save(1,$refundInput)['replayed'],'Storno collegato e retry');
 check(MI_Payment_Ledger::save(1,array_replace($refundInput,['reverses_payment_id'=>99]))['saved']===false,'Retry con incasso diverso');
 check((int)$wpdb->payments[1]['reverses_payment_id']===$first['payment_id'],'Collegamento non persistito');

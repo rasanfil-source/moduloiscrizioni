@@ -3,6 +3,7 @@
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-iban.php';
 require_once __DIR__ . '/class-mi-amount.php';
+require_once __DIR__ . '/class-mi-event-limits.php';
 
 final class MI_Admin {
 	public static function boot() {
@@ -964,6 +965,7 @@ final class MI_Admin {
 				$free = 'REGISTRATION_ONLY' === $economic && in_array( $pricing, array( 'NONE', 'ZERO' ), true ) && $max_price <= 0;
 				$priced = in_array( $economic, array( 'PRICE_ONLY', 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && ( ( 'FIXED' === $pricing && ( $config['fixed_price_cents'] ?? 0 ) > 0 ) || ( 'CALCULATED' === $pricing && $max_price > 0 ) );
 				if ( ! $free && ! $priced ) $valid = false;
+				if ( 'DEPOSIT_BALANCE' === $economic && 'FIXED' === ( $config['deposit_mode'] ?? '' ) && 'CALCULATED' === $pricing && (int) $config['deposit_fixed_cents'] >= MI_Event_Limits::maximum_price( $config['ticket_types'], $config['options'] ?? array() ) ) $valid = false;
 				if ( ! self::valid_deposit_configuration( $economic, $config['deposit_mode'] ?? 'PERCENTAGE', $config['deposit_fixed_cents'] ?? 0, $config['deposit_percentage'] ?? 0, $pricing, $config['fixed_price_cents'] ?? 0 ) ) $valid = false;
 			}
 			if ( ! $valid ) {
@@ -976,7 +978,8 @@ final class MI_Admin {
 		$post_id = absint( $postarr['ID'] ?? 0 );
 		$end = sanitize_text_field( wp_unslash( $_POST['mi_event_ends_at'] ?? '' ) );
 		$end_valid = '' === $end ? true : MI_Registration_Service::validate_event_end( sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ), $end );
-		if ( ! MI_Amount::valid_event_prices( $_POST ) || is_wp_error( $end_valid ) ) {
+		$limits_error = MI_Event_Limits::editor_error( $post_id, $_POST );
+		if ( ! MI_Amount::valid_event_prices( $_POST ) || is_wp_error( $end_valid ) || is_wp_error( $limits_error ) ) {
 			MI_Event_Post_Type::reject_save( $post_id );
 			$previous = $post_id ? get_post( $post_id ) : null;
 			if ( $previous && 'publish' === $previous->post_status ) {

@@ -40,11 +40,22 @@ class AuditJobsDatabase {
     }
 }
 require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-email-jobs.php';
+require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-modello-email.php';
 function reset_jobs() { $GLOBALS['options'] = $GLOBALS['ids'] = $GLOBALS['scheduled'] = $GLOBALS['actions'] = $GLOBALS['loopbacks'] = array(); }
 function record_job( $name, $result ) { echo json_encode( array( 'case' => $name, 'actual' => $result ) ) . "\n"; }
 ob_start();
 $wpdb = new AuditJobsDatabase(); reset_jobs();
 $payload = array( 'communication_id' => 'campaign', 'event_id' => 42, 'recipients' => array_fill( 0, 30, array( 'order_code' => 'DEMO' ) ) );
+$GLOBALS['post_status'] = 'publish';
+$invite = array_replace($payload, array('allow_operational'=>true, 'template_type'=>'SIMILAR_EVENTS_INVITE', 'message'=>'Appuntamento a [luogo]'));
+foreach (array(0, time() + 3600) as $start) {
+    $result = MI_Email_Jobs::enqueue(array_replace($invite, array('start_at'=>$start)));
+    if (!is_wp_error($result) || $result->code !== 'mi_invito_incompleto' || $GLOBALS['options'] || $GLOBALS['scheduled']) throw new RuntimeException('Invito incompleto registrato');
+}
+$test_invite = MI_Email_Jobs::enqueue(array_replace($invite, array('test_only'=>true)));
+if (is_wp_error($test_invite) || $test_invite['mode'] !== 'PROVA_PUNTUALE') throw new RuntimeException('Prova puntuale bloccata');
+reset_jobs();
+unset($GLOBALS['post_status']);
 MI_Spedizione_Email::$ready = false;
 $result = MI_Email_Jobs::enqueue( $payload );
 record_job( 'draft_without_verified_sender', is_wp_error( $result ) ? $result->get_error_code() : $result );

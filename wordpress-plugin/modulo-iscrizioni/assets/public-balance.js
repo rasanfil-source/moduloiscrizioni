@@ -180,7 +180,7 @@ function applyConfirmedModels(loaded,result) {
   loaded.forEach(p=>{
     const receiptPerson = result.people.find(person=>Number(person.row)===Number(p.row));
     p.model.version=result.versions[p.row];
-    if (receiptPerson) { p.model.deposit=receiptPerson.deposit; p.model.paid=receiptPerson.paid; }
+    if (receiptPerson) { p.model.deposit=receiptPerson.deposit; p.model.paid=receiptPerson.paid; p.model.balancePending=receiptPerson.balancePending; }
     p.model.services.forEach(s=>s.selected=!!getTransfer(p.cardEl)[s.code]);
   });
 }
@@ -340,15 +340,17 @@ function updateLiveBreakdown() {
   cancelLivePreview();
   const loaded=persone.filter(p=>p.loaded);renderLoadedSummary();
   if(!loaded.length){breakdownBox.style.display='none';totalBox.style.display='none';emailSection.style.display='none';return;}
-  let total=0,paid=0,deposit=0,depositPaid=0,depositDue=0,saldoDue=0,balance=0;const lines=new Map();
+  let total=0,paid=0,deposit=0,depositPaid=0,depositDue=0,saldoDue=0,balance=0,balancePending=false;const lines=new Map();
   loaded.forEach(p=>{const d=p.model;const choices=getTransfer(p.cardEl);let subtotal=d.fixed;
     d.locked.forEach(o=>lines.set(o.name,(lines.get(o.name)||0)+o.price));
     const base=d.fixed-d.locked.reduce((sum,o)=>sum+o.price,0);if(base)lines.set('Quota base e rettifiche',(lines.get('Quota base e rettifiche')||0)+base);
     d.services.forEach(s=>{if(choices[s.code]){subtotal+=s.price;lines.set(s.name,(lines.get(s.name)||0)+s.price);}});
     const cap=Math.min(Math.max(0,subtotal),d.deposit||0);
-    total+=subtotal;paid+=d.paid;deposit+=cap;depositPaid+=Math.min(cap,d.paid);depositDue+=Math.max(0,cap-d.paid);saldoDue+=Math.max(0,subtotal-Math.max(cap,d.paid));balance+=Math.max(0,subtotal-d.paid);
+    total+=subtotal;paid+=d.paid;deposit+=cap;depositPaid+=Math.min(cap,d.paid);depositDue+=Math.max(0,cap-d.paid);
+    if (d.balancePending) balancePending=true;
+    else { saldoDue+=Math.max(0,subtotal-Math.max(cap,d.paid));balance+=Math.max(0,subtotal-d.paid); }
   });
-  showAmounts({total,paid,deposit,depositPaid,depositDue,saldoDue,balance},lines);
+  showAmounts({total,paid,deposit,depositPaid,depositDue,saldoDue,balance,balancePending},lines);
   scheduleLivePreview(loaded);
   emailSection.style.display='block';setBookingStatus('editing');
 }
@@ -829,8 +831,8 @@ async function confermaEInvia() {
       showAmounts(preview);
       let body='<p>Confermi la prenotazione di <strong>'+loaded.map(p=>escapeHtml(p.cognome+' '+p.nome)).join(', ')+'</strong>?</p>';
       body+='<ul>'+preview.people.flatMap(p=>p.lines.map(l=>'<li>'+escapeHtml(p.name+': '+l.name)+' — '+formatEuro(l.price/100)+'</li>')).join('')+'</ul>';
-      if(preview.deposit)body+='<p>Caparra ancora da versare: <strong>'+formatEuro(preview.depositDue/100)+'</strong><br>Saldo ancora da versare: <strong>'+formatEuro(preview.saldoDue/100)+'</strong></p>';
-      body+='<p>Totale da versare: <strong>'+formatEuro(preview.balance/100)+'</strong></p><p>Verrà inviata un’email di riepilogo a <strong>'+escapeHtml(preview.email_masked||email)+'</strong>.</p>';
+      if(preview.deposit && !preview.balancePending)body+='<p>Caparra ancora da versare: <strong>'+formatEuro(preview.depositDue/100)+'</strong><br>Saldo ancora da versare: <strong>'+formatEuro(preview.saldoDue/100)+'</strong></p>';
+      body+=(preview.balancePending ? '<p>Saldo da determinare.</p>' : '')+(preview.balance > 0 || !preview.balancePending ? '<p>'+ (preview.balancePending ? 'Importo già determinato da versare: ' : 'Totale da versare: ')+'<strong>'+formatEuro(preview.balance/100)+'</strong></p>' : '')+'<p>Verrà inviata un’email di riepilogo a <strong>'+escapeHtml(preview.email_masked||email)+'</strong>.</p>';
       setGlobalStatus('','');if(!await showConfirmModal('Riepilogo e conferma',body))return;
       _pendingBalanceSave={hash,action:'salvaTransfer',persone:people,email,fingerprint:preview.fingerprint,requestId:crypto.randomUUID()};
     }
@@ -941,22 +943,21 @@ function showAmounts(result,lines) {
   if(lines)for(const [name,price]of lines){const line=document.createElement('div');line.className='breakdown-row';const label=document.createElement('span'),amount=document.createElement('span');label.textContent=name;amount.textContent=formatEuro(price/100);line.append(label,amount);box.appendChild(line);}
   setTextFlash('totOpzioni',formatEuro(result.total/100));setTextFlash('caparraVersata',formatEuro((result.depositPaid||0)/100));
   setTextFlash('caparraDaVersare',formatEuro((result.depositDue||0)/100));setTextFlash('quotaSaldo',formatEuro((result.saldoDue||0)/100));
-  setTextFlash('versatoEffettivo',formatEuro(result.paid/100));setTextFlash('saldoDaVersare',formatEuro(result.balance/100));
+  setTextFlash('versatoEffettivo',formatEuro(result.paid/100));
+  setTextFlash('saldoDaVersare', result.balancePending ? (result.balance > 0 ? formatEuro(result.balance/100) + ' + saldo da determinare' : 'Da determinare') : formatEuro(result.balance/100));
   const hasBothInstalments = Boolean(result.deposit && result.depositDue > 0 && result.saldoDue > 0);
   document.getElementById('rowCaparra').style.display = result.deposit && result.depositPaid > 0 ? '' : 'none';
   document.getElementById('rowCaparraDue').style.display = hasBothInstalments ? '' : 'none';
   document.getElementById('rowSaldo').style.display = hasBothInstalments ? '' : 'none';
   financialSummary.hidden=false;
   const deadlineRow=document.getElementById('nextDeadlineRow');const deadlineText=document.getElementById('nextDeadlineText');
-  let deadlineValue='';let deadlineLabel='';
-  if(result.balance>0&&result.deposit&&result.depositDue>0){deadlineValue=MIBalance.deadlines?.deposit||'';deadlineLabel='Versare la caparra'}
-  else if(result.balance>0&&result.deposit&&result.saldoDue>0){deadlineValue=MIBalance.deadlines?.balance||'';deadlineLabel='Versare il saldo'}
-  else if(result.balance>0){deadlineValue=MIBalance.deadlines?.full||'';deadlineLabel='Versare la quota'}
-    deadlineRow.hidden=true;
-  const deadlineMatch=String(deadlineValue).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
-  if(deadlineMatch){const date=new Date(Number(deadlineMatch[1]),Number(deadlineMatch[2])-1,Number(deadlineMatch[3]),Number(deadlineMatch[4]),Number(deadlineMatch[5]));deadlineText.textContent=`${deadlineLabel} entro ${new Intl.DateTimeFormat('it-IT',{dateStyle:'long',timeStyle:'short'}).format(date)}.`;deadlineRow.hidden=false}
-  else if(result.balance>0){deadlineText.textContent=`Per la scadenza, contatti la segreteria.`;deadlineRow.hidden=false}
-  else deadlineRow.hidden=true;
+  const deadlines = [...new Set((result.people || []).map(person => person.deadline).filter(Boolean))];
+  deadlineRow.hidden = result.balance <= 0 || !Array.isArray(result.people);
+  if (!deadlineRow.hidden) {
+    deadlineText.textContent = deadlines.length
+      ? 'Prossime scadenze di pagamento: ' + deadlines.join(' · ')
+      : 'Per la scadenza, contatti la segreteria.';
+  }
   updatePaymentMethods(result);
   breakdownBox.style.display='block';totalBox.style.display='flex';
 }

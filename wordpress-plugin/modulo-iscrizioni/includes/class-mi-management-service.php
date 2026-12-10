@@ -1027,7 +1027,7 @@ final class MI_Management_Service {
 				foreach ( $updates as $update ) self::save_participant( $booking, $update, true );
 				$ids[] = (int) $row['id'];
 				MI_Registration_Service::mark_workspace_changed_locked( (int) $row['id'] );
-				if ( ! MI_Registration_Service::append_registration_event( (int) $row['id'], $source, '', '', 'WP#' . get_current_user_id(), array( 'request_id' => $request_id, 'cells' => count( $patches ), 'assignments' => 'ROOM_ASSIGN' === $source ? $patches : array() ) ) ) throw new RuntimeException( 'Registro operazioni non aggiornato.' );
+				if ( ! MI_Registration_Service::append_registration_event( (int) $row['id'], $source, '', '', 'WP#' . get_current_user_id(), array( 'request_id' => $request_id, 'cells' => count( $patches ), 'assignments' => in_array( $source, array( 'ROOM_ASSIGN', 'ROOM_SWAP' ), true ) ? $patches : array() ) ) ) throw new RuntimeException( 'Registro operazioni non aggiornato.' );
 			}
 			foreach ( self::rooms( $event_id ) as $room ) if ( $room['occupied'] > $room['capacity'] ) throw new InvalidArgumentException( 'Capienza superata per la camera ' . $room['code'] . '. Nessuna modifica applicata.' );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException( 'Versione evento non aggiornata.' );

@@ -47,7 +47,7 @@
 .mi-registration__participant { padding: 1.25rem; border: 1px solid var(--mi-border); border-radius: 14px; }.mi-registration__participant legend { padding: 0 .35rem; font-weight: 800; }
 .mi-registration__grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
 .mi-registration label { color: var(--mi-ink); font-weight: 650; }.mi-registration input,.mi-registration select,.mi-registration textarea { display: block; width: 100%; min-height: 48px; margin-top: .4rem; padding: .7rem .8rem; border: 1px solid #aeb9c3; border-radius: 9px; background: #fff; color: var(--mi-ink); font: inherit; }.mi-registration textarea { resize: vertical; }
-.mi-registration input:focus,.mi-registration select:focus,.mi-registration textarea:focus { outline: 3px solid rgba(196,59,47,.18); border-color: var(--mi-primary); }.mi-registration__field-help { display: block; margin-top: .3rem; color: var(--mi-muted); font-weight: 400; }
+.mi-registration input:focus,.mi-registration select:focus,.mi-registration textarea:focus { outline: 3px solid #244fc2; outline-offset: 2px; border-color: var(--mi-primary); }.mi-registration__field-help { display: block; margin-top: .3rem; color: var(--mi-muted); font-weight: 400; }
 .mi-registration input[aria-invalid="true"]{border-color:#9f1930;outline-color:#9f1930}.mi-registration__field-error{display:block;margin-top:.35rem;color:#8a2424;font-weight:600}.mi-registration__field-error[hidden]{display:none}
 .mi-registration__consent { display: flex; gap: .7rem; align-items: flex-start; box-sizing: border-box; min-height: 44px; padding: .65rem .5rem; margin: 1.5rem 0; border-radius: 6px; cursor: pointer; font-size: .92rem; line-height: 1.4; font-weight: 500 !important; }.mi-registration__consent input { flex: 0 0 1.25rem; width: 1.25rem; min-height: auto; margin-top: .15rem; }
 .mi-registration__consent:has(input:focus-visible) { outline: 2px solid #172433; outline-offset: 2px; }
@@ -221,3 +221,11 @@
 .mi-registration__participant-contact-hint { grid-column: 1 / -1; margin: 0; }
 
 .mi-registration__step[data-mi-step="2"] > .mi-registration__participants { margin-top: 4px; }
+
+.mi-registration__progress li[aria-current="step"] span { color:var(--mi-primary-contrast,#fff); }
+.mi-registration__next:hover,.mi-registration__submit:hover { background:#172433; color:#fff!important; }
+@media (max-width:640px) {
+  .mi-registration__action-bar:has(.mi-registration__pay-later-group:not([hidden])) { position:static; }
+  .mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) .mi-registration__pay-later-group { grid-column:1 / -1; }
+}

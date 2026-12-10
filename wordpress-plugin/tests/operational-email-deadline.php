@@ -78,4 +78,10 @@ $refresh=new ReflectionMethod(MI_Spedizione_Email::class,'refresh_payment_remind
 expect($refresh->invokeArgs(null,[&$row]) && $wpdb->stored===$row['payload_json'],'Il database deve conservare il promemoria di prova ricalcolato');
 $portalSource=file_get_contents($tests . '/../modulo-iscrizioni/includes/class-mi-portal.php');
 expect(str_contains($portalSource,"array( 'BALANCE_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' )") && str_contains($portalSource,"status IN ('CONFIRMED','PENDING_PAYMENT')"), 'anteprima portale non deve includere chi attende ancora un passaggio');
-echo "PASS: operational email uses each booking deadline, UTC conversion in summer/winter and explicit missing/invalid fallback.\n";
+$split = ['status'=>'CONFIRMED', 'economic_mode'=>'DEPOSIT_BALANCE', 'payment_deadline_at'=>'2027-03-20 11:00:00',
+    'snapshot_json'=>json_encode(['event'=>['payment_deadline_balance_at'=>'2027-04-20T12:00']])];
+expect(MI_Payment_Deadline::next_utc($split, 9000, 1000)==='2027-03-20 11:00:00', 'caparra parziale conserva il termine personale');
+expect(MI_Payment_Deadline::next_utc($split, 8000, 0)==='2027-04-20 10:00:00', 'caparra coperta usa il termine del saldo nel fuso del sito');
+expect(MI_Payment_Deadline::next_utc($split, 0, 0)==='', 'a residuo zero nessuna data');
+expect(MI_Payment_Deadline::next_utc($split, 8000, null)==='', 'una caparra indeterminata non attribuisce una data');
+echo "PASS: scadenze personali, passaggio dalla caparra al saldo, residuo zero e cambio di ora legale.\n";

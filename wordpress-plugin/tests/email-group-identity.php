@@ -105,5 +105,5 @@ expect($values['{{sottoscrittore.nome_completo}}'] === 'Maria Luisa Esempio', 'n
 expect(in_array('{{sottoscrittore.nome}}', MI_Modello_Email::segnaposto_ammessi(), true), 'segnaposto nome non ammesso');
 MI_Modello_Email::salva_testo_portale(42, wp_slash('Conferma'), wp_slash('Ciao {{sottoscrittore.nome}},'));
 $snapshot = MI_Modello_Email::crea_istantanea(42, $values);
-expect(str_contains($snapshot['html'], 'Buongiorno Maria Luisa Esempio.') && str_contains($snapshot['testo'], 'Buongiorno Maria Luisa Esempio.'), 'saluto storico non aggiornato con nome completo e punto');
+expect(str_contains($snapshot['html'], 'Ciao Maria Luisa,') && str_contains($snapshot['testo'], 'Ciao Maria Luisa,'), 'Saluto personalizzato o nome composto alterato');
 echo "First-name confirmation placeholder: OK\n";

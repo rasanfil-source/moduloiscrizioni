@@ -66,8 +66,8 @@
   },
   "portal-payments.js": {
     "file": "min/portal-payments.js",
-    "source": "5a2cd79cc879bbbc62e5fc434278e1b521b115b1a6253bc9796dbf1c6a1a8347",
-    "hash": "32bb61c6945e373ceb26e3ab907f92ccc0567628a36ac93a6e393ea7467897b6"
+    "source": "2dc6d804ccc5a641a584382ab1d6fec385c058463d0aa817fbb05009a4864c66",
+    "hash": "3ef827039cc5da23402c135716f916e4ee9ab087087349136aac87405ee2b97f"
   },
   "portal-push-sw.js": {
     "file": "min/portal-push-sw.js",
@@ -86,13 +86,13 @@
   },
   "portal.css": {
     "file": "min/portal.css",
-    "source": "148e631ef1eb826f0a8621b38df863dac2c2fa74f449ca1237e103b45eb5d882",
-    "hash": "87ef1d3b1cf7349a8c2a94278770e70d152c33c424892a176bc2470bb81b9e92"
+    "source": "5f3e3947c37ddbb1328d1d15ff31eda5bb53ee5b8c8af4bf8beed2fe812f8777",
+    "hash": "15047d28bb92bb6f7b79c8a8192ae94f8ef565aa00e51939166c9bd7caa48e70"
   },
   "portal.js": {
     "file": "min/portal.js",
-    "source": "e3ba990c6b84302b7dc803284d696d594023afb9e93133412f3d9defa33758f0",
-    "hash": "164879f77bcbaafe684eb256e09013d6ad343a69915a57b3dde91cc51511bdc1"
+    "source": "104ce5806fd4596c26a4a0bb7f5e378537222083ad3105e05b228a28a95f8ace",
+    "hash": "f7d0db4bcc1360c9268cc911ed6388f45870b422ce2b7cfb19a823db42f59527"
   },
   "public-balance.css": {
     "file": "min/public-balance.css",
@@ -101,18 +101,18 @@
   },
   "public-balance.js": {
     "file": "min/public-balance.js",
-    "source": "b0cdfa5cdd0c3768d433ec7802a8187e46547d250cee914eb881872cd7324079",
-    "hash": "307fb36caac378a6b289f681b3de55acdb7afbc764b85bada3a20cc95397ba77"
+    "source": "7b5f5f932f0bca1abdd999c5e742076ab2450da4953b40c876c3aa4e52654a00",
+    "hash": "9f82e794cf611dfd1c323dc7878bb85d258872046020ee995111a8687e98ab1d"
   },
   "public.css": {
     "file": "min/public.css",
-    "source": "d4eef897f2c1f265ed98e4ef5124a4c770c8eaa32047d3f81cc8b08ded45f9a8",
-    "hash": "74e808509f6e06a146683b0a46b6b3271ffcca3ef78902906dc1762012000db7"
+    "source": "d65f62760f6f454796c773a756007db20f33d3843fb311155d417011ad882223",
+    "hash": "b4482d36cb9c5f9939c303c48fe6370f1a9f28ea15a1d6b36f4bced71dd1003a"
   },
   "public.js": {
     "file": "min/public.js",
-    "source": "05c41fd4a74b6b8680ca227023c792daac4dd980de3e87395f853edcf8746801",
-    "hash": "462e6253db8975b175c1c19a0f4475219df6185ed04c38ea85aa6263ac511c5c"
+    "source": "78baf20d6ff813c44ee9dfb1aa2b83641f355d736ff617c72577b8a6cddbff19",
+    "hash": "70713b204a052da0d0f87341be2cd02398b9cbe66dd8665b7d3b816e39dd9c79"
   },
   "qrcode-generator-2.0.4.js": {
     "file": "min/qrcode-generator-2.0.4.js",

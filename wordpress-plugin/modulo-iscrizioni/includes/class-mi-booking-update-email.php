@@ -3,7 +3,7 @@ defined( 'ABSPATH' ) || exit;
 
 /** Coda transazionale delle notifiche per le modifiche della segreteria; non registra pagamenti. */
 final class MI_Booking_Update_Email {
-	public static function snapshot( $id ) {
+	public static function snapshot( $id, array $changes = array() ) {
 		global $wpdb;
 		$r = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $id ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Prenotazione non disponibile per la comunicazione.' );
@@ -58,18 +58,51 @@ final class MI_Booking_Update_Email {
 		$snapshot['oggetto'] = 'Prenotazione aggiornata — ' . $title;
 		$snapshot['titolo'] = 'Prenotazione aggiornata';
 		$snapshot['preheader'] = 'Servizi, assegnazioni e situazione aggiornata.';
+		if ( $changes ) array_splice( $lines, 3, 0, array_merge( array( '', 'Modifiche della segreteria' ), $changes, array( '' ) ) );
 		$snapshot['testo'] = implode( "\n", $lines );
-		$snapshot['html'] = nl2br( esc_html( $snapshot['testo'] ) );
+		$snapshot['html'] = MI_Modello_Email::formatta_comunicazione( $snapshot['testo'] );
 		$snapshot['identificativo'] = array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' );
 		$snapshot['gestione_partecipanti'] = array();
 		$snapshot['status_url'] = $managed ? MI_Portal::balance_url( $id, $r['order_code'], $r['buyer_email'] ) : '';
 		return array( 'event_id' => (int) $r['event_id'], 'recipient' => $r['buyer_email'], 'email_preview' => $snapshot );
 	}
 	/** Da chiamare nella stessa transazione della modifica registrata nel log. */
-	public static function enqueue( $id, $event_type, $audit_id ) {
+	public static function describe_changes( array $detail ) {
+		$lines = array();
+		foreach ( $detail['people'] ?? array( $detail ) as $person ) {
+			$prefix = empty( $person['name'] ) ? '' : $person['name'] . ' — ';
+			foreach ( array( 'type' => 'Sistemazione', 'room' => 'Camera' ) as $key => $label ) {
+				if ( isset( $person["before_$key"], $person["after_$key"] ) && $person["before_$key"] !== $person["after_$key"] ) {
+					$lines[] = '- ' . $prefix . $label . ': ' . ( $person["before_$key"] ?: 'da assegnare' ) . ' → ' . ( $person["after_$key"] ?: 'da assegnare' );
+				}
+			}
+			$before = array_column( $person['before_options'] ?? array(), null, 'code' );
+			$after = array_column( $person['after_options'] ?? array(), null, 'code' );
+			foreach ( $after + $before as $code => $option ) {
+				$old = (int) ( $before[$code]['quantity'] ?? 0 );
+				$new = (int) ( $after[$code]['quantity'] ?? 0 );
+				if ( $old !== $new ) $lines[] = '- ' . $prefix . ( $option['name'] ?? $code ) . ': ' . $old . ' → ' . $new;
+			}
+		}
+		foreach ( $detail['assignments'] ?? array() as $assignment ) {
+			if ( 'room' === ( $assignment['key'] ?? '' ) && $assignment['before'] !== $assignment['after'] ) {
+				$lines[] = '- Camera: ' . ( $assignment['before'] ?: 'da assegnare' ) . ' → ' . ( $assignment['after'] ?: 'da assegnare' );
+			}
+		}
+		$amounts = $detail['economics'] ?? $detail;
+		if ( isset( $amounts['before_total'], $amounts['after_total'] ) && $amounts['before_total'] !== $amounts['after_total'] ) {
+			$money = static fn( $value ) => number_format( $value / 100, 2, ',', '.' ) . ' €';
+			$lines[] = '- Quota: ' . $money( $amounts['before_total'] ) . ' → ' . $money( $amounts['after_total'] );
+		}
+		return $lines;
+	}
+
+	public static function enqueue( $id, $event_type, $audit_id, array $detail = array() ) {
 		if ( ! in_array( strtolower( $event_type ), array( 'management_change_options', 'management_adjust_due', 'change_accommodation', 'room_assign', 'room_swap' ), true ) ) return;
 		global $wpdb;
-		$payload = self::snapshot( $id ); if ( ! $payload ) return;
+		$changes = self::describe_changes( $detail );
+		$payload = self::snapshot( $id, $changes ); if ( ! $payload ) return;
+		$payload['changes'] = $changes;
 		$table = $wpdb->prefix . 'mi_email_outbox';
 		if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status='SUPERSEDED' WHERE registration_id=%d AND template_type='BOOKING_UPDATED' AND status IN ('PREVIEW','PENDING','TEST_PENDING','FAILED','TEST_FAILED')", $id ) ) ) throw new RuntimeException( 'Coda comunicazioni non aggiornata.' );
 		if ( false === $wpdb->insert( $table, array( 'registration_id' => $id, 'recipient' => $payload['recipient'], 'template_type' => 'BOOKING_UPDATED', 'origin_key' => hash( 'sha256', 'booking-update|' . $audit_id ), 'payload_json' => wp_json_encode( $payload ), 'status' => MI_Spedizione_Email::stato_nuova_email( $payload['email_preview'] ), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException( 'Comunicazione non accodata.' );
@@ -78,7 +111,10 @@ final class MI_Booking_Update_Email {
 		global $wpdb;
 		$newer = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_email_outbox WHERE registration_id=%d AND template_type='BOOKING_UPDATED' AND id>%d ORDER BY id DESC LIMIT 1", $row['registration_id'], $row['id'] ) );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Coda comunicazioni non disponibile.' );
-		$payload = $newer ? null : self::snapshot( (int) $row['registration_id'] );
+		$previous = json_decode( $row['payload_json'] ?? '', true );
+		$changes = (array) ( $previous['changes'] ?? array() );
+		$payload = $newer ? null : self::snapshot( (int) $row['registration_id'], $changes );
+		if ( $payload ) $payload['changes'] = $changes;
 		if ( ! $payload ) {
 			if ( false === $wpdb->update( $wpdb->prefix . 'mi_email_outbox', array( 'status' => 'SUPERSEDED', 'processing_started_at' => null ), array( 'id' => $row['id'] ) ) ) throw new RuntimeException( 'Comunicazione superata non archiviata.' );
 			return null;

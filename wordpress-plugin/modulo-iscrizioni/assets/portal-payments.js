@@ -45,7 +45,7 @@ function init(root) {
   const amountCents = value => {
     let text=String(value||'0').trim();
     if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(text)) text=text.replace(/\./g,'').replace(',','.');
-    else if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(text)) text=text.replace(/,/g,'');
+    else if (!/^\d{1,3},\d{3}$/.test(text) && /^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(text)) text=text.replace(/,/g,'');
     else text=text.replace(',','.');
     return Math.round(Number(text)*100);
   };

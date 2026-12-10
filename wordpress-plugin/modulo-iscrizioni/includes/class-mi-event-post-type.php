@@ -2,6 +2,7 @@
 
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-amount.php';
+require_once __DIR__ . '/class-mi-event-limits.php';
 
 final class MI_Event_Post_Type {
 	private static $rejected_saves = array();
@@ -188,7 +189,8 @@ final class MI_Event_Post_Type {
 			<p data-mi-reopened-payment-setting data-mi-service-pricing-saved="<?php echo esc_attr( $service_pricing_saved ? '1' : '0' ); ?>" <?php echo $reopened_payment_visible ? '' : 'hidden'; ?>><label for="mi_reopened_payment_hours"><strong>Tempo per pagare dopo una rettifica</strong></label><br><input id="mi_reopened_payment_hours" name="mi_reopened_payment_hours" type="number" min="1" max="168" value="<?php echo esc_attr( $reopened_payment_hours ); ?>"> ore<br><small>Se la rettifica riapre un pagamento e la scadenza comune è trascorsa o troppo vicina, concede almeno queste ore; una scadenza futura più lontana resta valida. Senza scadenza comune non viene creato un nuovo termine. L’offerta della lista d’attesa ha un termine dedicato, limitato dalla scadenza comune se presente.</small></p>
 			<p data-mi-full-payment-deadline <?php echo 'FULL_PAYMENT' === $economic_mode ? '' : 'hidden'; ?>><label for="mi_full_payment_deadline_at"><strong>Scadenza per versare l’intera quota</strong></label><br><input id="mi_full_payment_deadline_at" name="mi_full_payment_deadline_at" type="datetime-local" <?php echo 'FULL_PAYMENT' === $economic_mode ? 'required' : 'disabled'; ?> value="<?php echo esc_attr( $full_payment_deadline_at ); ?>"><br><small>La scadenza sarà indicata nell’email di conferma.</small></p>
 			<p data-mi-deposit-payment-deadline <?php echo 'DEPOSIT_BALANCE' === $economic_mode ? '' : 'hidden'; ?>><label for="mi_deposit_payment_deadline_at"><strong>Scadenza per versare la caparra</strong></label><br><input id="mi_deposit_payment_deadline_at" name="mi_deposit_payment_deadline_at" type="datetime-local" <?php echo 'DEPOSIT_BALANCE' === $economic_mode ? 'required' : 'disabled'; ?> value="<?php echo esc_attr( $deposit_payment_deadline_at ); ?>"><br><small>La scadenza sarà indicata nell’email di conferma.</small></p>
-			<p data-mi-balance-payment-deadline <?php echo 'DEPOSIT_BALANCE' === $economic_mode ? '' : 'hidden'; ?>><label for="mi_balance_payment_deadline_at"><strong>Scadenza per versare il saldo</strong></label><br><input id="mi_balance_payment_deadline_at" name="mi_balance_payment_deadline_at" type="datetime-local" <?php echo 'DEPOSIT_BALANCE' === $economic_mode ? 'required' : 'disabled'; ?> value="<?php echo esc_attr( $balance_payment_deadline_at ); ?>"><br><small>Deve essere successiva alla scadenza della caparra.</small></p>
+			<div data-mi-balance-payment-deadline <?php echo 'DEPOSIT_BALANCE' === $economic_mode ? '' : 'hidden'; ?>><p><label for="mi_balance_payment_deadline_at"><strong>Scadenza per versare il saldo</strong></label><br><input id="mi_balance_payment_deadline_at" name="mi_balance_payment_deadline_at" type="datetime-local" <?php echo 'DEPOSIT_BALANCE' === $economic_mode ? 'required' : 'disabled'; ?> value="<?php echo esc_attr( $balance_payment_deadline_at ); ?>"><br><small>Deve essere successiva alla scadenza della caparra.</small></p>
+			<p><?php self::balance_definition_field( (string) get_post_meta( $post->ID, '_mi_balance_definition', true ), 'mi_balance_definition' ); ?></p></div>
 			<p><label for="mi_pricing_mode"><strong>Prezzo</strong></label><br><select id="mi_pricing_mode" name="mi_pricing_mode"><option value="NONE" <?php selected( $pricing_mode, 'NONE' ); ?>>Nessun prezzo</option><option value="ZERO" <?php selected( $pricing_mode, 'ZERO' ); ?>>Gratuito</option><option value="FIXED" <?php selected( $pricing_mode, 'FIXED' ); ?>>Quota di partecipazione uguale per tutti</option><option value="CALCULATED" <?php selected( $pricing_mode, 'CALCULATED' ); ?>>Prezzi diversi secondo la tipologia</option></select></p>
 			<p data-mi-fixed-price><label for="mi_fixed_price"><strong>Quota di partecipazione per persona</strong></label><br><input id="mi_fixed_price" name="mi_fixed_price" type="number" min="0.01" step="0.01" value="<?php echo esc_attr( number_format( $fixed_price_cents / 100, 2, '.', '' ) ); ?>"> €</p>
 			<p><label for="mi_economic_mode"><strong>Modalità di pagamento richiesta</strong></label><br><select id="mi_economic_mode" name="mi_economic_mode"><option value="REGISTRATION_ONLY" <?php selected( $economic_mode, 'REGISTRATION_ONLY' ); ?>>Nessun pagamento previsto</option><option value="PRICE_ONLY" <?php selected( $economic_mode, 'PRICE_ONLY' ); ?>>Prezzo solamente informativo</option><option value="FULL_PAYMENT" <?php selected( $economic_mode, 'FULL_PAYMENT' ); ?>>Pagamento completo richiesto</option><option value="DEPOSIT_BALANCE" <?php selected( $economic_mode, 'DEPOSIT_BALANCE' ); ?>>Caparra richiesta, saldo successivo</option></select></p>
@@ -312,11 +314,30 @@ final class MI_Event_Post_Type {
 		foreach ( $dependent_events as $event_id ) update_post_meta( $event_id, '_mi_needs_republish', '1' );
 	}
 
+	public static function balance_definition_field( $definition, $field ) {
+		?>
+		<label>Importo del saldo
+			<select name="<?php echo esc_attr( $field ); ?>">
+				<option value="" <?php selected( $definition, '' ); ?>>Stato non indicato</option>
+				<option value="PENDING" <?php selected( $definition, 'PENDING' ); ?>>Ancora da determinare</option>
+				<option value="DEFINED" <?php selected( $definition, 'DEFINED' ); ?>>Definitivo, anche se pari a zero</option>
+			</select>
+			<small>Se ci sono ancora costi da definire, la conferma non presenta il saldo come dovuto o concluso.</small>
+		</label>
+		<?php
+	}
+
 	public static function save_event( $post_id, $post ) {
 		if ( ! isset( $_POST['mi_event_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) {
 			return;
 		}
 		if ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) {
+			return;
+		}
+		$limits_error = MI_Event_Limits::editor_error( $post_id, $_POST );
+		if ( is_wp_error( $limits_error ) ) {
+			self::reject_save( $post_id );
+			set_transient( 'mi_publication_error_' . get_current_user_id(), $limits_error->get_error_message(), MINUTE_IN_SECONDS );
 			return;
 		}
 		if ( ! MI_Amount::valid_event_prices( $_POST ) ) {
@@ -432,6 +453,10 @@ final class MI_Event_Post_Type {
 		$economic_modes = array( 'REGISTRATION_ONLY', 'PRICE_ONLY', 'FULL_PAYMENT', 'DEPOSIT_BALANCE' );
 		$economic_mode = in_array( $economic_mode, $economic_modes, true ) ? $economic_mode : 'REGISTRATION_ONLY';
 		update_post_meta( $post_id, '_mi_economic_mode', $economic_mode );
+		if ( 'DEPOSIT_BALANCE' === $economic_mode && isset( $_POST['mi_balance_definition'] ) ) {
+			$definition = sanitize_text_field( wp_unslash( $_POST['mi_balance_definition'] ) );
+			if ( in_array( $definition, array( '', 'PENDING', 'DEFINED' ), true ) ) update_post_meta( $post_id, '_mi_balance_definition', $definition );
+		}
 		$payment_deadline_at = (string) get_post_meta( $post_id, '_mi_payment_deadline_at', true );
 		$legacy_deadline = isset( $_POST['mi_payment_deadline_at'] ) && is_scalar( $_POST['mi_payment_deadline_at'] ) ? sanitize_text_field( wp_unslash( $_POST['mi_payment_deadline_at'] ) ) : null;
 		$deadline_input = static function ( $key, $saved, $legacy ) {

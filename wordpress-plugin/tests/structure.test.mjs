@@ -336,7 +336,8 @@ test('il percorso pubblico è progressivo e dispone di un modello concentrato', 
 test('nome e cognome sono obbligatori per tutti; i dati aggiuntivi seguono l’ambito evento', async () => {
   const service = await read('includes/class-mi-registration-service.php');
   const script = await read('assets/public.js');
-	assert.match(service, /! \$first_name \|\| ! \$last_name/);
+	assert.match(service, /\$invalid_first = ! \$first_name/);
+	assert.match(service, /\$invalid_first \|\| ! \$last_name/);
 	assert.match(service, /'ALL' === \$extra_scope \|\| 0 === \$participant_position/);
 	assert.match(script, /input\.required = required && Boolean\(field\.required\)/);
 });

@@ -39,4 +39,14 @@ $preview=MI_Public_Balance::save(42,$data,true);$data['fingerprint']=$preview['f
 $wpdb->reg['payment_deadline_at']='2099-01-01 12:00:00';
 try{MI_Public_Balance::save(42,$data);throw new RuntimeException('Staff deadline change ignored');}
 catch(InvalidArgumentException $expected){if(!str_contains($expected->getMessage(),'riepilogo'))throw $expected;}
+$amounts = new ReflectionMethod(MI_Public_Balance::class, 'email_amounts');
+$deposit_paid = ['total'=>12000, 'paid'=>4000, 'balance'=>8000, 'deposit'=>4000, 'depositDue'=>0, 'saldoDue'=>8000];
+$expected = ['Quota complessiva'=>12000, 'Versato, esclusi i rimborsi'=>4000, 'Totale da versare'=>8000, 'Saldo da versare'=>8000];
+if ($amounts->invoke(null, $deposit_paid) !== $expected) throw new RuntimeException('Riepilogo con caparra coperta errato');
+$settled = array_replace($deposit_paid, ['paid'=>12000, 'balance'=>0, 'saldoDue'=>0]);
+if ($amounts->invoke(null, $settled) !== ['Quota complessiva'=>12000, 'Versato, esclusi i rimborsi'=>12000]) throw new RuntimeException('Righe residue a saldo estinto');
+$status = new ReflectionMethod(MI_Public_Balance::class, 'email_balance_status');
+if ($status->invoke(null, ['balance'=>0, 'balancePending'=>true]) !== 'Saldo da determinare') throw new RuntimeException('Saldo da determinare mostrato come estinto');
+if ($status->invoke(null, ['balance'=>0]) !== 'Quota interamente coperta') throw new RuntimeException('Saldo definitivo a zero');
+if (!str_contains($status->invoke(null, ['balance'=>1200, 'balancePending'=>true]), '12,00 €')) throw new RuntimeException('Quota già esigibile omessa dal riepilogo misto');
 exit($passed?0:1);

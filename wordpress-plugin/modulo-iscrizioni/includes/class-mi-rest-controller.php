@@ -131,7 +131,9 @@ final class MI_REST_Controller {
 			return new WP_Error( 'mi_content_type', 'È richiesto un payload JSON.', array( 'status' => 415 ) );
 		}
 		$idempotency_key = (string) $request->get_header( 'x-idempotency-key' );
-		$result = MI_Registration_Service::create( absint( $request['id'] ), (array) $request->get_json_params(), $idempotency_key );
+		$payload = (array) $request->get_json_params();
+		$payload['economic_terms'] = $payload['economic_terms'] ?? '';
+		$result = MI_Registration_Service::create( absint( $request['id'] ), $payload, $idempotency_key );
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}

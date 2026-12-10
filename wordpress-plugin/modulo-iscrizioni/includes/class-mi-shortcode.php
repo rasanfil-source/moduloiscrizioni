@@ -252,13 +252,14 @@ final class MI_Shortcode {
 
 	private static function contrast_color( $color ) {
 		$color = sanitize_hex_color( $color ) ?: '#c43b2f';
+		if ( 4 === strlen( $color ) ) $color = '#' . str_repeat( $color[1], 2 ) . str_repeat( $color[2], 2 ) . str_repeat( $color[3], 2 );
 		$channels = array( hexdec( substr( $color, 1, 2 ) ), hexdec( substr( $color, 3, 2 ) ), hexdec( substr( $color, 5, 2 ) ) );
 		$linear = array_map( static function ( $channel ) {
 			$value = $channel / 255;
 			return $value <= .04045 ? $value / 12.92 : pow( ( $value + .055 ) / 1.055, 2.4 );
 		}, $channels );
 		$luminance = .2126 * $linear[0] + .7152 * $linear[1] + .0722 * $linear[2];
-		return $luminance > .179 ? '#172433' : '#ffffff';
+		return 1.05 / ( $luminance + .05 ) >= 4.5 ? '#ffffff' : '#000000';
 	}
 
 	private static function state_message( $state, $formatted_opens = '', array $event = array() ) {

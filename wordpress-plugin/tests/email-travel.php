@@ -68,7 +68,7 @@ foreach ([
     $saved = ['html' => '<p>Nota personalizzata.</p><p><strong>' . strstr($legacy, ':', true) . ':</strong>' . substr(strstr($legacy, ':'), 1) . '</p>', 'text' => "Nota personalizzata.\n\n" . $legacy];
     $GLOBALS['email_meta'][42]['_mi_email_template'] = $saved;
     $sample = MI_Modello_Email::crea_istantanea(42, []);
-    foreach (['html', 'testo'] as $format) expect(!str_contains($sample[$format], 'riferimenti utili') && str_contains($sample[$format], 'Nota personalizzata.'), 'Modello storico non aggiornato');
+    foreach (['html', 'testo'] as $format) expect(str_contains($sample[$format], 'riferimenti utili') && str_contains($sample[$format], 'Nota personalizzata.'), 'Modello personalizzato alterato');
     expect($GLOBALS['email_meta'][42]['_mi_email_template'] === $saved, 'Metadati modificati durante la lettura');
 }
 $GLOBALS['email_meta'][42]['_mi_email_template'] = ['html' => '<p>Riferimenti dell’iscrizione: portare il documento.</p>', 'text' => 'Riferimenti dell’iscrizione: portare il documento.'];
