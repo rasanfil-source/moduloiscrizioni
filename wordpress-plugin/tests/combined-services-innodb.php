@@ -3,7 +3,10 @@
 require __DIR__.'/individual-management-innodb.php';
 function is_email($v){return filter_var($v,FILTER_VALIDATE_EMAIL)!==false;}
 function esc_html($v){return htmlspecialchars($v,ENT_QUOTES,'UTF-8');}
-class MI_Modello_Email {static function crea_istantanea($id,$values){return ['attivo'=>true];}}
+class MI_Modello_Email {
+ static function crea_istantanea($id,$values){return ['attivo'=>true];}
+ static function formatta_comunicazione($text){return nl2br(esc_html($text));}
+}
 class MI_Spedizione_Email {static function stato_nuova_email($snapshot){return $GLOBALS['test_email_mode']??'PREVIEW';}static function pianifica_spedizione(){}}
 class MI_Portal {static function balance_url(...$args){return 'https://example.test/saldo';}}
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-booking-update-email.php';
@@ -19,7 +22,7 @@ $v=version();$preview=MI_Management_Service::options_preview(1,$data,$v);
 check(!is_wp_error($preview)&&$preview['delta']===5000&&$preview['assignment']['room']==='S1','combined preview '.json_encode($preview));
 check((int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_rooms')===0,'preview creates room');
 $key='wp_7_12345678-1234-4234-8234-123456780001';
-$result=MI_Management_Service::save(1,'change_options',$data,$v,$key);check(!empty($result['saved']),'combined save '.json_encode($result));
+$result=MI_Management_Service::save(1,'change_options',$data,$v,$key);check(!is_wp_error($result)&&!empty($result['saved']),'combined save '.json_encode($result));
 $person=$wpdb->get_row('SELECT * FROM wp_mi_participants WHERE id=2',ARRAY_A);
 check($person['room_code']==='S1'&&json_decode($person['extra_json'],true)['pullman']==='A','assignments absent');
 check((int)$wpdb->get_var('SELECT total_cents FROM wp_mi_registrations WHERE id=1')===67500,'combined total');

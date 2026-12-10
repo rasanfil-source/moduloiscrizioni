@@ -49,7 +49,7 @@ foreach ( $previews as $label => $snapshot ) {
 		expect( strpos( $text, 'Pagare ' ) < strpos( $text, 'Quota e saldo' ) && strpos( $text, 'Quota e saldo' ) < strpos( $text, 'Quando' ), $label . ': ordine delle azioni' );
 		expect( str_contains( $text, 'Intestatario' ) && str_contains( $text, 'IBAN' ) && str_contains( $text, 'Causale' ), $label . ': istruzioni incomplete' );
 		expect( str_contains( $html, '<strong>IBAN:</strong><br>' ) && str_contains( $html, '<strong>Causale:</strong><br>' ), $label . ': etichette del bonifico' );
-		expect( str_contains( $text, "IBAN:\nIT60 X054 2811 1010 0000 0123 456\nCausale:\n" ), $label . ': IBAN o causale da copiare' );
+		expect( str_contains( $text, "IBAN:\nDEMO 0000 0000 0000 0000 0000 000\nCausale:\n" ), $label . ': IBAN o causale da copiare' );
 		expect( str_contains( $html, 'padding:11px 0;line-height:22px;margin-top:8px;' ), $label . ': separazione dei link di annullamento' );
 	}
 	if ( 'Caparra e saldo' === $label ) {

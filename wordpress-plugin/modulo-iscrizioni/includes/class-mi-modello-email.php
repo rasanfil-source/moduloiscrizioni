@@ -425,7 +425,7 @@ final class MI_Modello_Email {
 			$values['_confirmation_names'] = $names;
 			$values['_participant_management'][] = array( 'name' => 'Anna Rossi', 'url' => $base_url . '/annulla/anna' );
 			if ( $total ) $values['_participant_management'][] = array( 'name' => 'Paolo Bianchi', 'url' => $base_url . '/annulla/paolo' );
-			$values['_confirmation_payment'] = array_replace( $values['_confirmation_payment'], array( 'iban' => 'IT60 X054 2811 1010 0000 0123 456', 'holder' => 'Parrocchia Sant’Eugenio', 'cash' => 'la segreteria, sportello 1, martedì e giovedì dalle 17:00 alle 19:00', 'card' => $base_url . '/pagamento' ) );
+			$values['_confirmation_payment'] = array_replace( $values['_confirmation_payment'], array( 'iban' => 'DEMO 0000 0000 0000 0000 0000 000', 'holder' => 'Parrocchia Sant’Eugenio', 'cash' => 'la segreteria, sportello 1, martedì e giovedì dalle 17:00 alle 19:00', 'card' => $base_url . '/pagamento' ) );
 			$snapshot = self::crea_conferma_iscrizione( $event_id, $values, true );
 			$snapshot['evento']['url'] = $base_url . '/evento';
 			if ( $total ) $snapshot['status_url'] = $base_url . '/saldo';

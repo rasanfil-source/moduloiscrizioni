@@ -12,7 +12,7 @@ assert.match(model, /\$group_banner \?: \$style\['banner_url'\]/);
 assert.match(model, /layout' => 'INSTITUTIONAL'/);
 assert.match(model, /function componi_html_istituzionale/);
 assert.match(model, /border-radius:50%/);
-assert.match(model, /background-image:url/);
+assert.match(model, /\$event_banner = .*<img src=.*alt=.*width="600" height="132"/);
 assert.match(model, /width="44" height="44"[^>]*border:2px solid #ffffff;border-radius:50%;object-fit:cover/);
 assert.match(model, /<td width="60" valign="top"[^>]*>.*\$logo/s);
 assert.doesNotMatch(model, /background-repeat:no-repeat;">' \. \$logo/);

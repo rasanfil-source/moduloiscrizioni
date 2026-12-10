@@ -12,6 +12,7 @@ $source=file_get_contents(__DIR__.'/../modulo-iscrizioni/includes/class-mi-regis
 $source=str_replace("require_once __DIR__ . '/class-mi-rate-window.php';", "", $source);
 $source=str_replace("require_once __DIR__ . '/class-mi-option-rules.php';", '', $source);
 $source=preg_replace("/^require_once __DIR__ \\. '\\/class-mi-payment-people\\.php';\\R/m",'', $source);
+$source=str_replace( '__DIR__', var_export( dirname( __DIR__ ) . '/modulo-iscrizioni/includes', true ), $source );
 eval(str_replace('class MI_Registration_Service','class MI_Registration_Validation_Test',preg_replace('/^<\?php\s*/','',$source)));
 function check($value,$message){if(!$value)throw new RuntimeException($message);}
 $wpdb=new DatabaseAdapter();$wpdb->db->select_db('mi_ledger_test');$GLOBALS['management_audit_test']=true;

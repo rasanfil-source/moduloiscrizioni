@@ -118,6 +118,7 @@ $source=file_get_contents(__DIR__.'/../modulo-iscrizioni/includes/class-mi-regis
 $source=str_replace("require_once __DIR__ . '/class-mi-rate-window.php';", "", $source);
 $source=str_replace("require_once __DIR__ . '/class-mi-option-rules.php';", '', $source);
 $source=preg_replace("/^require_once __DIR__ \\. '\/class-mi-payment-people\\.php';\\R/m",'', $source);
+$source=str_replace( '__DIR__', var_export( dirname( __DIR__ ) . '/modulo-iscrizioni/includes', true ), $source );
 $source=preg_replace('/^<\?php\s*/','',$source);$source=str_replace('class MI_Registration_Service','class MI_Registration_Validation_Test',$source);eval($source);
 $definitions=[['code'=>'single','name'=>'Singola','scope'=>'TICKET','price_cents'=>5000,'max_quantity'=>1,'choice_group'=>'room'],['code'=>'double','name'=>'Doppia','scope'=>'TICKET','price_cents'=>3000,'max_quantity'=>1,'choice_group'=>'room']];
 $snapshot=json_encode(['event'=>['options'=>$definitions,'participant_extra_scope'=>'ALL']]);

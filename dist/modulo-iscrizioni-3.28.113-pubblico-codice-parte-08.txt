@@ -969,6 +969,10 @@ final class MI_Spedizione_Email {
 			$effective_mode = $test_only ? 'PROVA_PUNTUALE' : ( $allow_operational && in_array( self::modalita(), array( 'PROVA', 'OPERATIVO' ), true ) && 'publish' === get_post_status( $event_id ) ? self::modalita() : 'ANTEPRIMA' );
 			$previous = get_transient( $idempotency_key );
 			if ( $previous ) return array( 'ok' => true, 'count' => 0, 'mode' => $effective_mode, 'outbox_id' => is_array( $previous ) ? absint( $previous['outbox_id'] ?? 0 ) : 0, 'origin_keys' => is_array( $previous ) ? ( $previous['origin_keys'] ?? array() ) : array(), 'message' => 'Questa comunicazione era già stata preparata.' );
+			if ( 'OPERATIVO' === $effective_mode && 'SIMILAR_EVENTS_INVITE' === $template_type ) {
+				$valid = MI_Modello_Email::verifica_invito( $message );
+				if ( is_wp_error( $valid ) ) return $valid;
+			}
 			$registrations_table = $wpdb->prefix . 'mi_registrations';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
 			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table );
@@ -1458,6 +1462,14 @@ final class MI_Spedizione_Email {
 			}
 			$payload = json_decode( (string) $riga['payload_json'], true );
 			$istantanea = is_array( $payload ) && isset( $payload['email_preview'] ) && is_array( $payload['email_preview'] ) ? $payload['email_preview'] : array();
+			if ( 'EVENT_CANCELLATION' === $riga['template_type'] ) $istantanea['evento']['url'] = '';
+			if ( 'SIMILAR_EVENTS_INVITE' === $riga['template_type'] && ! $invio_prova ) {
+				$valid = MI_Modello_Email::verifica_invito( $istantanea['testo'] ?? '' );
+				if ( is_wp_error( $valid ) ) {
+					$wpdb->update( $table, array( 'status' => 'FAILED', 'processing_started_at' => null, 'last_error' => $valid->get_error_message() ), array( 'id' => $id ) );
+					continue;
+				}
+			}
 			if ( ! empty( $istantanea['conferma_iscrizione'] ) && ! empty( $istantanea['conferma_dati']['pagamento']['expected'] ) ) {
 				$registration = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,order_code,buyer_email FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $riga['registration_id'] ), ARRAY_A );
 				$token = $registration ? MI_Registration_Service::public_status_token( $registration['id'], $registration['order_code'], $registration['buyer_email'] ) : '';
@@ -5117,7 +5129,7 @@ final class MI_Workspace_Settings {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.108
+ * Version: 3.28.113
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -5126,7 +5138,7 @@ final class MI_Workspace_Settings {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.108' );
+define( 'MI_VERSION', '3.28.113' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
