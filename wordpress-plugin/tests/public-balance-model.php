@@ -1,5 +1,6 @@
 <?php
 define('ABSPATH',__DIR__);define('ARRAY_A','ARRAY_A');
+function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function wp_parse_url($url,$component=-1){return parse_url($url,$component);}
 function esc_url($value,$protocols=[]){return parse_url($value,PHP_URL_SCHEME)==='https'?htmlspecialchars($value,ENT_QUOTES):'';}
 define('MI_PLUGIN_DIR',__DIR__.'/../modulo-iscrizioni/');function get_option($key,$default=false){return $default;}function update_option($k,$v,$a=false){}

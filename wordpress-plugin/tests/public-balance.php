@@ -1,6 +1,7 @@
 <?php
 define( 'ABSPATH', __DIR__ ); define( 'ARRAY_A', 'ARRAY_A' );
 function absint($v){return abs((int)$v);} function sanitize_text_field($v){return strip_tags((string)$v);} function sanitize_email($v){return (string)$v;} function wp_salt($v){return 'synthetic-public-test';} function get_the_title($id){return 'Evento prova';}
+function get_post_meta($id,$key,$single=true){return '';}
 class WP_Error { public function __construct(public $code,public $message){} }
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-registration-service.php';
 class PublicBalanceDatabase {

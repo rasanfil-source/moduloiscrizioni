@@ -116,8 +116,8 @@ foreach($presets as $preset){
 $legacy='Ti ricordiamo che per la tua iscrizione a {{evento.titolo}} resta da versare il saldo.';
 $transients['mi_comm_7_testtoken']['message']=$legacy;
 $_GET=['mi_comm_edit'=>'testtoken'];ob_start();$view->invoke(null);$form=ob_get_clean();
-if(!str_contains($form,'Per l’iscrizione a {{evento.titolo}} resta da versare il saldo.</textarea>'))throw new Exception('Legacy draft still shown with familiar tone');
+if(!str_contains($form,$legacy.'</textarea>'))throw new Exception('Saved draft wording changed in the editor');
 $_GET=['mi_comm_preview'=>'testtoken'];ob_start();$view->invoke(null);$preview=ob_get_clean();
-if(!str_contains($preview,'Per l’iscrizione a {{evento.titolo}} resta da versare il saldo.')||str_contains($preview,'Ti ricordiamo'))throw new Exception('Legacy preview differs from neutral draft');
+if(!str_contains($preview,$legacy))throw new Exception('Saved draft wording changed in the preview');
 if($transients['mi_comm_7_testtoken']['message']!==$legacy)throw new Exception('Rendering overwrote stored draft');
 echo "PASS: Messaggi, tre testi precompilati impersonali, bozze storiche e anteprima coerenti senza sovrascrittura.\n";

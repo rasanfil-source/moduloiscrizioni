@@ -4,7 +4,7 @@ function absint($v){return abs((int)$v);}
 class MI_Access { static $scope=[42];static function event_ids(){return self::$scope;}static function can_access_event($id){return in_array($id,(array)self::$scope,true);} }
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-admin.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-rest-controller.php';
-require __DIR__.'/../modulo-iscrizioni/includes/class-mi-option-rules.php';
+require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-option-rules.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-payment-people.php';
 function verify($ok,$message){if(!$ok)throw new Exception($message);}
 $method=new ReflectionMethod('MI_Admin','payment_where');

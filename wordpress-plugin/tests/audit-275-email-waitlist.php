@@ -48,7 +48,10 @@ class MI_Event_Deletion {
     static function registration_event($id) { return $id; }
     static function enter($id) { $GLOBALS['expiry_attempts'][]=$id; return new WP_Error('audit_stop_before_write'); }
 }
-class MI_Modello_Email { static function crea_istantanea(...$args) { return []; } }
+class MI_Modello_Email {
+ static function crea_istantanea(...$args) { return []; }
+ static function formatta_comunicazione($text) { return nl2br(esc_html($text)); }
+}
 class MI_Portal { static function balance_url(...$args) { return 'https://example.invalid/saldo'; } }
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-payment-people.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-booking-update-email.php';
