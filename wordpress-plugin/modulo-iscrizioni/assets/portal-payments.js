@@ -127,6 +127,9 @@ function init(root) {
       }
       if (operation === 'save' && typeof result.data?.saved !== 'boolean') throw new Error('Esito non disponibile.');
       return result.data;
+    } catch (error) {
+      if (error.name === 'TypeError') throw new Error('Connessione interrotta. Verifica la connessione.');
+      throw error;
     } finally {
       clearTimeout(timeout);
       if (signal) signal.removeEventListener('abort', abort);

@@ -139,13 +139,17 @@
     data.set('past', target ? '1' : '0');
     try {
       const response = await fetch(form.dataset.eventsAjax, {method: 'POST', credentials: 'same-origin', body: data, signal: controller.signal});
-      const result = await response.json();
-      if (!response.ok || !result.success || !Array.isArray(result.data.events)) throw new Error(result.data?.message || 'Elenco non disponibile. Riprova.');
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success || !Array.isArray(result.data?.events)) throw new Error(result?.data?.message || 'Elenco non disponibile. Riprova.');
       cache.set(target, result.data.events);
       showingPast = target;
       renderEvents(result.data.events);
       status.textContent = result.data.events.length ? 'Eventi caricati: scegli dalla tendina.' : 'Non ci sono eventi in questo elenco.';
-    } catch (error) { status.textContent = error.name === 'AbortError' ? 'Il caricamento ha impiegato troppo tempo. Riprova.' : error.message; }
+    } catch (error) {
+      if (error.name === 'AbortError') status.textContent = 'Il caricamento ha impiegato troppo tempo. Riprova.';
+      else if (error.name === 'TypeError') status.textContent = 'Connessione interrotta. Verifica la connessione e riprova.';
+      else status.textContent = error.message;
+    }
     finally { clearTimeout(timeout); events.disabled = false; }
   });
 })();

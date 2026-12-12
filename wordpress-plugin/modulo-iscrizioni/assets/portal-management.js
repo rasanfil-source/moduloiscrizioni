@@ -177,11 +177,24 @@
       }
     } finally { confirmingForms.delete(form); }
   }, true);
+  async function managementResponse(url,options) {
+    let response, json;
+    try {
+      response=await fetch(url,options);
+      json=await response.json();
+    } catch(error) {
+      if(error.name==='AbortError') throw new Error('Il server tarda a rispondere.');
+      if(error.name==='SyntaxError') throw new Error('Il server ha restituito una risposta non leggibile.');
+      throw new Error('Connessione interrotta. Verifica la connessione.');
+    }
+    if(!response.ok || !json?.success) throw new Error(json?.data?.message || 'Operazione non riuscita.');
+    return json;
+  }
   function initGroupAttendance(root) {
     if(root.dataset.ready)return;root.dataset.ready='1';
     async function request(operation,data){
-      const response=await fetch(root.dataset.endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',body:new URLSearchParams({action:'mi_portal_management',nonce:root.dataset.nonce,operation,...data})});
-      const json=await response.json();if(!response.ok||!json.success)throw new Error(json.data?.message||'Operazione non riuscita.');return json.data;
+      const json=await managementResponse(root.dataset.endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',body:new URLSearchParams({action:'mi_portal_management',nonce:root.dataset.nonce,operation,...data})});
+      return json.data;
     }
     const annualButton=root.querySelector('[data-load-annual]');
     if(annualButton)annualButton.onclick=async()=>{
@@ -238,14 +251,12 @@
     const updateLocation=()=>{const url=new URL(location.href);url.searchParams.set('mi_portal_period',period);url.searchParams.set('mi_portal_event',event);url.searchParams.delete('mi_order');url.searchParams.delete('mi_sheet_sync');history.replaceState(null,'',url);};
     if(event&&!order&&!new URL(location.href).searchParams.has('mi_portal_event')){const url=new URL(location.href);url.searchParams.set('mi_portal_event',event);url.searchParams.set('mi_portal_period',period);history.replaceState(null,'',url);}
     if(periodSelect)periodSelect.onchange=async()=>{const next=periodSelect.value;if(!await canLeave()){periodSelect.value=period;return;}period=next;event='';filterEvents();updateLocation();await summary();if(select.options.length===1)say(period==='past'?'Non ci sono eventi passati.':'Non ci sono eventi attivi.');};
-    const say=t=>{
-      const text=String(t),error=/(non disponibile|non confermat[oa]|non riuscit[oa]|non salvat[oeia]|non completat[oa]|errore|impossibile|riprova|controlla|interrott[oa])/i.test(text);
-      const busy=!error&&/^(caricamento|salvataggio|calcolo|sincronizzazione|aggiornamento)[\s…\.]/i.test(text);
+    const say=(text,kind='info')=>{
       status.textContent=text;
-      status.classList.toggle('mi-management-updated',text.startsWith('Aggiornato: '));
-      status.classList.toggle('mi-management-status--error',error);
-      status.classList.toggle('mi-management-status--busy',busy);
-      status.classList.toggle('mi-management-status--success',!error&&!busy&&/^(dati aggiornati|salvataggio completato|assegnazioni salvate|presenze salvate|esportati\b)/i.test(text));
+      status.classList.toggle('mi-management-updated',kind==='updated');
+      for(const state of ['error','busy','success']) {
+        status.classList.toggle('mi-management-status--'+state,kind===state);
+      }
     };
     const attendanceRetries=new Map();
     async function request(operation,data={}) {
@@ -255,8 +266,8 @@
         data={...data,request_id:attendanceRetries.get(attendanceKey)};
       }
       const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),operation==='open_sheet'?240000:90000);
-      try{const response=await fetch(root.dataset.endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',signal:abort.signal,body:new URLSearchParams({action:'mi_portal_management',nonce:root.dataset.nonce,event_id:event,order_code:order,operation,...data})});
-      const json=await response.json();if(!response.ok||!json.success)throw new Error(json.data?.message||'Operazione non riuscita.');
+      try{const json=await managementResponse(root.dataset.endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',signal:abort.signal,body:new URLSearchParams({action:'mi_portal_management',nonce:root.dataset.nonce,event_id:event,order_code:order,operation,...data})});
+
       if(attendanceKey){
         const savedIds=new Set(JSON.parse(data.data).map(person=>Number(person.id)));
         for(const key of attendanceRetries.keys()){
@@ -286,10 +297,10 @@
     if(sheetButton)sheetButton.addEventListener('click',async e=>{
       e.preventDefault();
       const sheetWindow=window.open('', '_blank');
-      if(!sheetWindow){say('Apertura non completata. Consenti le finestre popup per aprire il foglio.');return;}
+      if(!sheetWindow){say('Apertura non completata. Consenti le finestre popup per aprire il foglio.', 'error');return;}
       if(!await canLeave()||busy){try{sheetWindow.close();}catch(closeError){}return;}
       const openingEvent=event;busy=true;sheetButton.setAttribute('aria-disabled','true');
-      say('Aggiornamento del foglio in corso…');
+      say('Aggiornamento del foglio in corso…', 'busy');
       try {
         let token='';
         for(;;){
@@ -301,9 +312,9 @@
           }
           if(!result.token)throw new Error('Aggiornamento incompleto. Riprova.');
           token=result.token;
-          if(result.retry_after){say(result.message||'Aggiornamento Google in corso…');await new Promise(resolve=>setTimeout(resolve,Math.min(5,Math.max(1,Number(result.retry_after)))*1000));}
+          if(result.retry_after){say(result.message||'Aggiornamento Google in corso…', 'busy');await new Promise(resolve=>setTimeout(resolve,Math.min(5,Math.max(1,Number(result.retry_after)))*1000));}
         }
-      }catch(error){try{sheetWindow.close();}catch(closeError){}say('Apertura non completata. '+(error.name==='AbortError'?'Aggiornamento non completato in tempo. Riprova con Apri.':error.message));}
+      }catch(error){try{sheetWindow.close();}catch(closeError){}say('Apertura non completata. '+(error.name==='AbortError'?'Aggiornamento non completato in tempo. Riprova con Apri.':error.message), 'error');}
       finally{busy=false;sheetButton.removeAttribute('aria-disabled');}
     });
     const paymentDraft=()=>!!content.querySelector('[data-payment-draft="1"]');
@@ -338,12 +349,12 @@
       if(printButton)printButton.hidden=true;
       content.innerHTML='<div class="mi-management-grid"><label>Cerca persona<input type="search" data-all-query placeholder="Nome, cognome, email, cellulare o codice prenotazione" value="'+esc(allQuery)+'"></label><label>Stato prenotazione<select data-all-status>'+[['','Tutti gli stati'],['CONFIRMED','Confermate'],['PENDING_PAYMENT','Da pagare'],['TRAVEL_PENDING','Prenotazioni in attesa di un passaggio'],['WAITLISTED','Lista d’attesa'],['WAITLIST_OFFERED','Posto proposto'],['CANCELLED','Annullate'],['EXPIRED','Scadute']].map(([value,label])=>'<option value="'+value+'" '+(allStatus===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label><label data-all-closed-label '+(allStatus?'hidden':'')+'><input type="checkbox" data-all-closed '+(allClosed?'checked':'')+'> Includi annullate e scadute</label></div><div data-all-results></div><button type="button" data-all-more hidden>Mostra altre 30</button>';
       const host=content.querySelector('[data-all-results]'),more=content.querySelector('[data-all-more]');let offset=0,sequence=0,timer;
-      const load=async(reset=true)=>{const seq=++sequence;if(reset){offset=0;host.replaceChildren();}more.hidden=true;say('Caricamento iscrizioni…');
+      const load=async(reset=true)=>{const seq=++sequence;if(reset){offset=0;host.replaceChildren();}more.hidden=true;say('Caricamento iscrizioni…', 'busy');
         try{const data=await request('all_people',{query:allQuery,period,offset,status:allStatus,sort:allSort,include_closed:allClosed?'1':'0'});if(ticket!==generation||seq!==sequence)return;
           const labels={CONFIRMED:'Confermata',PENDING_PAYMENT:'Da pagare',TRAVEL_PENDING: 'Prenotazione in attesa di un passaggio', WAITLISTED:'Lista d’attesa',WAITLIST_OFFERED:'Posto proposto',CANCELLED:'Annullata',EXPIRED:'Scaduta per mancato pagamento'};
           for(const p of data.items){const state=['CANCELLED','EXPIRED'].includes(p.status)?p.status:p.booking_status,name=[p.last_name,p.first_name].join(' ');host.insertAdjacentHTML('beforeend','<article class="mi-all-person mi-all-person--openable" data-open="'+esc(p.order_code)+'" data-open-event="'+Number(p.event_id)+'" data-person-focus="'+Number(p.number)+'" tabindex="0" aria-label="Apri la scheda di '+esc(name)+' per '+esc(p.event_title)+'"><div><strong class="mi-participant-open-label">'+esc(name)+' <span class="mi-participant-chevron" aria-hidden="true">›</span></strong><p>'+esc(p.event_title)+'</p><small>Iscrizione del '+esc(String(p.created_at).slice(0,10).split('-').reverse().join('/'))+(labels[state]?' · '+esc(labels[state]):'')+'</small></div></article>');}
           offset+=data.items.length;more.hidden=!data.more;say(offset?'Iscrizioni visualizzate: '+offset+'.':'Nessuna iscrizione trovata.');
-        }catch(error){if(ticket===generation&&seq===sequence)say('Ricerca non disponibile. '+error.message);}
+        }catch(error){if(ticket===generation&&seq===sequence)say('Ricerca non disponibile. '+error.message, 'error');}
       };
       const allFilters=content.querySelector('.mi-management-grid'),searchBar=document.createElement('div');searchBar.className='mi-management-search mi-search-order-row';
       const searchButton=document.createElement('button');searchButton.type='button';searchButton.textContent='Cerca';searchButton.dataset.allSearch='';searchButton.onclick=()=>{clearTimeout(timer);load();};
@@ -358,7 +369,7 @@
     }
     async function summary(){
       updateEventContext();
-      if(!await canLeave())return;const ticket=++generation;order='';booking=null;printList=null;parkPanels();content.replaceChildren();const sheetLink=root.querySelector('[data-open-sheet]'),sheetSync=root.querySelector('[data-sheet-sync]');if(sheetLink){sheetLink.hidden=true;sheetLink.removeAttribute('href');}if(sheetSync)sheetSync.hidden=true;if(sheetMenu){sheetMenu.open=false;sheetMenu.hidden=true;}if(!event){await allPeople();return;}say('Caricamento riepilogo…');
+      if(!await canLeave())return;const ticket=++generation;order='';booking=null;printList=null;parkPanels();content.replaceChildren();const sheetLink=root.querySelector('[data-open-sheet]'),sheetSync=root.querySelector('[data-sheet-sync]');if(sheetLink){sheetLink.hidden=true;sheetLink.removeAttribute('href');}if(sheetSync)sheetSync.hidden=true;if(sheetMenu){sheetMenu.open=false;sheetMenu.hidden=true;}if(!event){await allPeople();return;}say('Caricamento riepilogo…', 'busy');
       if(printButton){printButton.hidden=false;printButton.textContent='Stampa riepilogo iscritti';}returnEvent=event;currentPerson=null;
       try{const data=await request('summary');if(ticket!==generation)return;
         data.items=data.items||[];data.people=data.people||[];
@@ -508,7 +519,7 @@
                 const type=types[el.dataset.roomType];changes.push({order_code:person.code,number:person.number,key:'room',before:person.room||'',after:el.value?type.prefix+Number(el.value):'',type:el.dataset.roomType});
               }
               if(!changes.length){dirty=false;dirtyForm=null;content.querySelectorAll('[data-draft-locked]').forEach(el=>{el.disabled=false;delete el.dataset.draftLocked;});say('Nessuna assegnazione da modificare.');return;}
-              if(changes.length>500){say('Salva al massimo 500 assegnazioni alla volta.');return;}
+              if(changes.length>500){say('Salva al massimo 500 assegnazioni alla volta.', 'error');return;}
               mutate('room_assign',changes);
             };
           };
@@ -557,16 +568,16 @@
             e.preventDefault();e.stopPropagation();if(busy||pending)return;
             if(!changeForm.reportValidity())return;
             const people=[...changeForm.querySelectorAll('[name=person]:checked')].map(el=>{const p=admitted.find(p=>String(p.id)===el.value);return {code:p.code,number:p.number};});
-            if(!people.length){say('Seleziona almeno una persona.');return;}
+            if(!people.length){say('Seleziona almeno una persona.', 'error');return;}
             const payload={people,type:changeForm.elements.namedItem('type').value,number:changeForm.elements.namedItem('number').value,reason:changeForm.elements.namedItem('reason').value};
-            busy=true;invalidate();const controls=[...changeForm.querySelectorAll('input,select,textarea,button')];controls.forEach(el=>el.disabled=true);say('Calcolo dell’anteprima…');
+            busy=true;invalidate();const controls=[...changeForm.querySelectorAll('input,select,textarea,button')];controls.forEach(el=>el.disabled=true);say('Calcolo dell’anteprima…', 'busy');
             try{
               const plan=await request('accommodation_preview',{data:JSON.stringify(payload)});if(plan.saved===false)throw new Error(plan.message);
               changePreview={payload,version:plan.version};
               previewHost.innerHTML='<h4>Anteprima del cambio</h4><ul>'+plan.people.map(p=>'<li>'+esc(p.name)+' · '+esc(p.code)+': '+esc(p.before_type)+' → '+esc(p.after_type)+'; '+esc(p.before_room||'senza codice')+' → <strong>'+esc(p.after_room)+'</strong></li>').join('')+'</ul><div class="mi-room-assignment-table" tabindex="0" role="region" aria-label="Variazione importi"><table><thead><tr><th>Iscrizione</th><th>Dovuto prima</th><th>Dovuto dopo</th><th>Differenza</th><th>Versato</th><th>Residuo totale</th><th>Da restituire</th></tr></thead><tbody>'+plan.orders.map(o=>'<tr><th scope="row">'+esc(o.code)+'</th><td>'+money(o.before_total)+'</td><td>'+money(o.after_total)+'</td><td>'+money(o.delta)+'</td><td>'+money(o.paid)+'</td><td>'+(o.due===null?'Da verificare':money(o.due))+'</td><td>'+(o.refund===null?'Da verificare':money(o.refund))+'</td></tr>').join('')+'</tbody></table></div><p>Il residuo totale comprende anche il saldo successivo: non indica la sola caparra da versare ora. La conferma aggiorna sistemazione, camera e dovuto insieme. Non registra pagamenti né rimborsi. Se la caparra è percentuale viene ricalcolata sulle quote individuali; se è fissa resta invariata, entro la nuova quota.</p>';
               previewButton.hidden=true;confirmButton.hidden=false;actionStatus.textContent='Anteprima pronta';
-              say('Anteprima pronta. Verifica camere e importi prima di confermare.');
-            }catch(error){say('Anteprima non disponibile. '+error.message);}finally{busy=false;controls.forEach(el=>el.disabled=false);}
+              say('Anteprima pronta. Verifica camere e importi prima di confermare.', 'success');
+            }catch(error){say('Anteprima non disponibile. '+error.message, 'error');}finally{busy=false;controls.forEach(el=>el.disabled=false);}
           };
         }
         content.querySelector('[data-list]').insertAdjacentHTML('beforebegin','<details data-room-inventory><summary>Gestisci inventario camere</summary><p>Per modificare una camera usa il suo codice. La capienza deve comprendere tutti gli occupanti già assegnati.</p><form data-room novalidate>'+input('code','Codice camera','')+input('name','Nome camera','')+input('capacity','Posti',1,'number')+'<button type="submit">Salva camera</button></form><ul>'+rooms.map(r=>'<li>'+esc(r.code)+' — '+esc(r.name)+': '+r.occupied+'/'+r.capacity+' <button data-edit-inventory="'+esc(r.code)+'">Modifica</button> <button class="mi-danger" data-delete-room="'+esc(r.code)+'" '+(r.occupied?'disabled':'')+'>Elimina camera vuota</button></li>').join('')+'</ul></details>');
@@ -579,9 +590,9 @@
           const swap=content.querySelector('[data-swap]');swap.onclick=async()=>{
             if(busy)return;if(dirty||(pending&&pending.operation!=='room_swap')){say('Completa o scarta la modifica in corso prima di scambiare le camere.');return;}
             const a=occupants.find(p=>String(p.id)===content.querySelector('[data-swap-first]').value),b=occupants.find(p=>String(p.id)===content.querySelector('[data-swap-second]').value);
-            if(!pending){if(!a||!b||a.id===b.id||a.room===b.room){say('Scegli due persone diverse con assegnazioni diverse.');return;}if(!await ask('Scambiare le camere di '+a.name+' e '+b.name+'?','Scambia camere'))return;pending={operation:"room_swap",data:JSON.stringify([{order_code:a.code,number:a.number,key:'room',before:a.room,after:b.room},{order_code:b.code,number:b.number,key:'room',before:b.room,after:a.room}]),request_id:requestId()};}
+            if(!pending){if(!a||!b||a.id===b.id||a.room===b.room){say('Scegli due persone diverse con assegnazioni diverse.', 'error');return;}if(!await ask('Scambiare le camere di '+a.name+' e '+b.name+'?','Scambia camere'))return;pending={operation:"room_swap",data:JSON.stringify([{order_code:a.code,number:a.number,key:'room',before:a.room,after:b.room},{order_code:b.code,number:b.number,key:'room',before:b.room,after:a.room}]),request_id:requestId()};}
             busy=true;swap.disabled=true;
-            try{const result=await request('room_swap',pending);if(result.saved===false){if(result.rejected){pending=null;say(result.message);return;}throw new Error(result.message);}pending=null;busy=false;await summary();say('Camere scambiate. Aggiornamento del foglio accodato.');}catch(error){say('Scambio non confermato. '+error.message);swap.textContent='Riprova lo stesso scambio';}finally{busy=false;swap.disabled=false;}
+            try{const result=await request('room_swap',pending);if(result.saved===false){if(result.rejected){pending=null;say(result.message, 'error');return;}throw new Error(result.message);}pending=null;busy=false;await summary();say('Camere scambiate. Aggiornamento del foglio accodato.', 'success');}catch(error){say('Scambio non confermato. '+error.message, 'error');swap.textContent='Riprova lo stesso scambio';}finally{busy=false;swap.disabled=false;}
           };
         }
         };
@@ -637,7 +648,7 @@
         advancedFilters.open=false;
         closedToggle.onchange=()=>{listContext.includeClosed=closedToggle.checked;listContext.shown=30;draw();};
         if(data.attendance_availability?.available){
-          if(metrics?metrics.admitted:data.people.some(person=>['CONFIRMED','PENDING_PAYMENT'].includes(person.status))){const attendancePanel=document.createElement('details');attendancePanel.dataset.attendancePanel='';attendancePanel.innerHTML='<summary>Registra presenze</summary>';listHost.after(attendancePanel);lazyPanel(attendancePanel,async()=>{const result=await loadPanel('attendance');if(ticket!==generation)return;const attendancePeople=result.people;attendancePanel.innerHTML='<summary>Registra presenze</summary><p>Seleziona le persone da aggiornare, imposta lo stato e salva tutte le modifiche insieme.</p><div class="mi-attendance-actions"><button type="button" data-attendance-select-all>Seleziona tutti</button><button type="button" data-attendance-clear-all>Deseleziona tutti</button></div><form data-attendance-bulk><div class="mi-attendance-table" role="region" aria-label="Registrazione presenze"><table><thead><tr><th scope="col">Seleziona</th><th scope="col">Partecipante</th><th scope="col">Presenza</th></tr></thead><tbody>'+attendancePeople.map(person=>'<tr><td><input type="checkbox" data-attendance-person="'+person.id+'" aria-label="Seleziona '+esc(person.name)+'"></td><td>'+esc(person.name)+'</td><td><select data-attendance-state aria-label="Presenza di '+esc(person.name)+'">'+[['UNRECORDED','Non rilevata'],['PRESENT','Presente'],['ABSENT','Assente']].map(([value,label])=>'<option value="'+value+'" '+((person.attendance?.state||person.attendance||'UNRECORDED')===value?'selected':'')+'>'+label+'</option>').join('')+'</select></td></tr>').join('')+'</tbody></table></div><button type="submit" class="mi-primary">Salva presenze selezionate</button></form>';listHost.after(attendancePanel);attendancePanel.querySelector('[data-attendance-select-all]').onclick=()=>attendancePanel.querySelectorAll('[data-attendance-person]').forEach(input=>input.checked=true);attendancePanel.querySelector('[data-attendance-clear-all]').onclick=()=>attendancePanel.querySelectorAll('[data-attendance-person]').forEach(input=>input.checked=false);attendancePanel.querySelector('form').onsubmit=async e=>{e.preventDefault();const changes=[...attendancePanel.querySelectorAll('[data-attendance-person]:checked')].map(input=>({id:Number(input.dataset.attendancePerson),attendance:input.closest('tr').querySelector('[data-attendance-state]').value}));if(!changes.length){say('Seleziona almeno una persona.');return;}busy=true;attendancePanel.querySelectorAll('button,input,select').forEach(control=>control.disabled=true);say('Salvataggio presenze…');try{const result=await request('attendance_bulk',{data:JSON.stringify(changes)});busy=false;dirty=false;dirtyForm=null;await summary();say(result.message);}catch(error){say('Presenze non salvate. '+error.message);}finally{busy=false;attendancePanel.querySelectorAll('button,input,select').forEach(control=>control.disabled=false);}};});}
+          if(metrics?metrics.admitted:data.people.some(person=>['CONFIRMED','PENDING_PAYMENT'].includes(person.status))){const attendancePanel=document.createElement('details');attendancePanel.dataset.attendancePanel='';attendancePanel.innerHTML='<summary>Registra presenze</summary>';listHost.after(attendancePanel);lazyPanel(attendancePanel,async()=>{const result=await loadPanel('attendance');if(ticket!==generation)return;const attendancePeople=result.people;attendancePanel.innerHTML='<summary>Registra presenze</summary><p>Seleziona le persone da aggiornare, imposta lo stato e salva tutte le modifiche insieme.</p><div class="mi-attendance-actions"><button type="button" data-attendance-select-all>Seleziona tutti</button><button type="button" data-attendance-clear-all>Deseleziona tutti</button></div><form data-attendance-bulk><div class="mi-attendance-table" role="region" aria-label="Registrazione presenze"><table><thead><tr><th scope="col">Seleziona</th><th scope="col">Partecipante</th><th scope="col">Presenza</th></tr></thead><tbody>'+attendancePeople.map(person=>'<tr><td><input type="checkbox" data-attendance-person="'+person.id+'" aria-label="Seleziona '+esc(person.name)+'"></td><td>'+esc(person.name)+'</td><td><select data-attendance-state aria-label="Presenza di '+esc(person.name)+'">'+[['UNRECORDED','Non rilevata'],['PRESENT','Presente'],['ABSENT','Assente']].map(([value,label])=>'<option value="'+value+'" '+((person.attendance?.state||person.attendance||'UNRECORDED')===value?'selected':'')+'>'+label+'</option>').join('')+'</select></td></tr>').join('')+'</tbody></table></div><button type="submit" class="mi-primary">Salva presenze selezionate</button></form>';listHost.after(attendancePanel);attendancePanel.querySelector('[data-attendance-select-all]').onclick=()=>attendancePanel.querySelectorAll('[data-attendance-person]').forEach(input=>input.checked=true);attendancePanel.querySelector('[data-attendance-clear-all]').onclick=()=>attendancePanel.querySelectorAll('[data-attendance-person]').forEach(input=>input.checked=false);attendancePanel.querySelector('form').onsubmit=async e=>{e.preventDefault();const changes=[...attendancePanel.querySelectorAll('[data-attendance-person]:checked')].map(input=>({id:Number(input.dataset.attendancePerson),attendance:input.closest('tr').querySelector('[data-attendance-state]').value}));if(!changes.length){say('Seleziona almeno una persona.', 'error');return;}busy=true;attendancePanel.querySelectorAll('button,input,select').forEach(control=>control.disabled=true);say('Salvataggio presenze…', 'busy');try{const result=await request('attendance_bulk',{data:JSON.stringify(changes)});busy=false;dirty=false;dirtyForm=null;await summary();say(result.message, 'success');}catch(error){say('Presenze non salvate. '+error.message, 'error');}finally{busy=false;attendancePanel.querySelectorAll('button,input,select').forEach(control=>control.disabled=false);}};});}
         }
         search.closest('label').firstChild.textContent='Cerca nome ';serviceFilter.closest('label').firstChild.textContent='Servizio scelto';
         const searchButton=document.createElement('button');searchButton.type='button';searchButton.dataset.runQuery='';searchButton.textContent='Cerca';searchBar.append(searchButton);
@@ -682,13 +693,13 @@
             if(!exportRows.length){say('Nessuna persona da esportare con i filtri attuali.');return;}
             const title=select.selectedOptions[0]?.textContent||'Evento',layout=createCompactReport(exportRows,title);
             const rows=[[title,...Array(layout.columns-1).fill('')],...layout.rows];
-            const url=URL.createObjectURL(reportWorkbook(rows,{compact:true,layout})),link=document.createElement('a');link.href=url;link.download='evento-'+event+'-elenco-compatto.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Esportate '+exportRows.length+' persone in elenco compatto.');return;
+            const url=URL.createObjectURL(reportWorkbook(rows,{compact:true,layout})),link=document.createElement('a');link.href=url;link.download='evento-'+event+'-elenco-compatto.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Esportate '+exportRows.length+' persone in elenco compatto.', 'success');return;
           }
           const individual=listContext.view==='people',selected=reportColumnsWithTimestamps(individual?columns.filter(([key])=>content.querySelector('[data-export-column="'+key+'"]').checked):[['code','Prenotazione'],['name','Persone'],['status','Stato'],['paid','Versato netto (EUR)'],['balance','Residuo (EUR)']],features.registration_timestamps);
-          if(!selected.length){say('Seleziona almeno una colonna.');return;}
+          if(!selected.length){say('Seleziona almeno una colonna.', 'error');return;}
           const rows=[selected.map(([key,label])=>reportLabel(key,label)),...exportRows.map(row=>selected.map(([key])=>key==='name'?row.name:key==='future_events'?(row.future_events||'Non rilevato'):key.startsWith('field:')?(row.fields?.[key.slice(6)]??''):key==='attendance'?({PRESENT:'Presente',ABSENT:'Assente',UNRECORDED:'Non rilevata'}[row.attendance?.state||row.attendance]||'Non rilevata'):key==='status'?stateLabel(row):key==='offer_expires_at'?deadlineLabel(row[key]):['paid','balance'].includes(key)?Number(row[key])/100:Array.isArray(row[key])?row[key].join(', '):row[key]))];
-          const url=URL.createObjectURL(reportWorkbook(rows));const link=document.createElement('a');link.href=url;link.download='evento-'+event+'-'+(individual?'partecipanti':'prenotazioni')+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Esportati '+exportRows.length+' risultati filtrati.');
-          }catch(error){say('Esportazione non completata. '+error.message);}
+          const url=URL.createObjectURL(reportWorkbook(rows));const link=document.createElement('a');link.href=url;link.download='evento-'+event+'-'+(individual?'partecipanti':'prenotazioni')+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Esportati '+exportRows.length+' risultati filtrati.', 'success');
+          }catch(error){say('Esportazione non completata. '+error.message, 'error');}
         };
         const sortMenu=registrationSortMenu(listContext.sort,key=>{listContext.sort=key;saveRegistrationSort(key);listContext.direction=key==='created_at'?'desc':'asc';listContext.shown=30;draw();});searchBar.append(sortMenu);
         const draw=async(append=false,provided=null)=>{
@@ -710,7 +721,7 @@
                 }while(rows.length<=wanted);
                 pageRows=rows;pageFingerprint=fingerprint;
               }
-            }catch(error){if(revision===listGeneration&&ticket===generation)say('Lista non disponibile. '+error.message);return;}
+            }catch(error){if(revision===listGeneration&&ticket===generation)say('Lista non disponibile. '+error.message, 'error');return;}
           }
           const query=listContext.query.trim().toLocaleLowerCase('it'),filter=listContext.filter;
           const matches=p=>(p.name+' '+p.buyer+' '+p.code+' '+p.email+' '+p.phone).toLocaleLowerCase('it').includes(query);
@@ -772,8 +783,8 @@
               const input=document.createElement('input');input.type='checkbox';input.dataset.attendanceToggle=person.id;input.setAttribute('aria-label','Presente: '+person.name);
               input.checked=(person.attendance?.state||person.attendance)==='PRESENT';cell.append(input);
               input.onchange=async()=>{const previous=!input.checked,state=input.checked?'PRESENT':'ABSENT';input.disabled=true;
-                try{await request('attendance_bulk',{data:JSON.stringify([{id:person.id,attendance:state}])});person.attendance=state;const compact=(data.people||[]).find(p=>p.id===person.id);if(compact)compact.attendance=state;const bulk=content.querySelector('[data-attendance-person="'+person.id+'"]');if(bulk&&!bulk.checked)bulk.closest('tr').querySelector('[data-attendance-state]').value=state;pageFingerprint='';say('Presenza salvata. Il foglio verrà aggiornato.');}
-                catch(error){input.checked=previous;say('Presenza non salvata. '+error.message);}finally{input.disabled=false;}
+                try{await request('attendance_bulk',{data:JSON.stringify([{id:person.id,attendance:state}])});person.attendance=state;const compact=(data.people||[]).find(p=>p.id===person.id);if(compact)compact.attendance=state;const bulk=content.querySelector('[data-attendance-person="'+person.id+'"]');if(bulk&&!bulk.checked)bulk.closest('tr').querySelector('[data-attendance-state]').value=state;pageFingerprint='';say('Presenza salvata. Il foglio verrà aggiornato.', 'success');}
+                catch(error){input.checked=previous;say('Presenza non salvata. '+error.message, 'error');}finally{input.disabled=false;}
               };
             });
           }
@@ -821,37 +832,37 @@
             window.addEventListener('afterprint',cleanup,{once:true});window.print();return;
           }
           const individual=listContext.view==='people',chosen=individual?columns.filter(([key])=>content.querySelector('[data-export-column="'+key+'"]').checked):[],selected=individual?[['ordinal','N.'],...(features.rooms?[['room','Stanza']]:[]),...chosen.filter(([key])=>key!=='room')]:[['code','Prenotazione'],['name','Persone'],['status','Stato'],['paid','Versato netto (EUR)'],['balance','Residuo (EUR)']];
-          if(!selected.length){say('Seleziona almeno una colonna.');return;}
+          if(!selected.length){say('Seleziona almeno una colonna.', 'error');return;}
           const rows=await readAll();printHost=document.createElement('section');printHost.dataset.printList='1';
           const value=(row,key,index)=>key==='ordinal'?index+1:key==='name'?row.name:key==='future_events'?(row.future_events||'Non rilevato'):key.startsWith('field:')?(row.fields?.[key.slice(6)]??''):key==='attendance'?({PRESENT:'Presente',ABSENT:'Assente',UNRECORDED:'Non rilevata'}[row.attendance?.state||row.attendance]||'Non rilevata'):key==='status'?stateLabel(row):key==='offer_expires_at'?deadlineLabel(row[key]):['paid','balance'].includes(key)?money(row[key]):Array.isArray(row[key])?row[key].join(', '):row[key];
           const filters=[listContext.query?'Ricerca: '+listContext.query:'',...['[data-deposit-filter]','[data-request-filter]','[data-deadline-filter]','[data-service-filter]'].map(selector=>{const input=content.querySelector(selector);return input.value?input.selectedOptions[0].textContent:'';}),listContext.filter!=='all'?criticalFilter.selectedOptions[0].textContent:'',listContext.orderService?orderServices.get(listContext.orderService)?.name:''].filter(Boolean);
           printHost.innerHTML='<h2>'+esc(select.selectedOptions[0]?.textContent||'Evento')+'</h2><p>'+rows.length+' '+(individual?'persone':'prenotazioni')+' · '+esc(filters.join(' · ')||'Tutti i risultati')+'</p><table><thead><tr>'+selected.map(([key,label])=>'<th>'+esc(reportLabel(key,label))+'</th>').join('')+'</tr></thead><tbody>'+rows.map((row,index)=>'<tr>'+selected.map(([key])=>'<td>'+esc(value(row,key,index))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';root.append(printHost);root.classList.add('mi-printing-list');document.body.classList.add('mi-management-printing');window.addEventListener('afterprint',cleanup,{once:true});window.print();
-        }catch(error){cleanup();say('Stampa non completata. '+error.message);}};say('Aggiornato: '+new Date(data.updated_at).toLocaleString('it-IT'));updateSheetSyncVisibility(ticket,event);
-      }catch(e){if(ticket===generation)say('Riepilogo non disponibile. '+e.message);}
+        }catch(error){cleanup();say('Stampa non completata. '+error.message, 'error');}};say('Aggiornato: '+new Date(data.updated_at).toLocaleString('it-IT'), 'updated');updateSheetSyncVisibility(ticket,event);
+      }catch(e){if(ticket===generation)say('Riepilogo non disponibile. '+e.message, 'error');}
     }
     async function syncSheet(){
       if(!await canLeave())return;if(!event){await allPeople();return;}
-      const ticket=++generation;busy=true;select.disabled=true;parkPanels();content.replaceChildren();say('Lettura delle modifiche nel foglio Google…');
+      const ticket=++generation;busy=true;select.disabled=true;parkPanels();content.replaceChildren();say('Lettura delle modifiche nel foglio Google…', 'busy');
       try{
         const result=await request('sheet_changes');if(ticket!==generation)return;
-        if(result.errors?.length){say(result.errors.join(' '));return;}
+        if(result.errors?.length){say(result.errors.join(' '), 'error');return;}
         const changes=result.changes||[];
         if(!changes.length){say('Il foglio non contiene modifiche da sincronizzare.');return;}
         content.innerHTML=`<h3>Modifiche dal foglio Google</h3><p>${changes.length} celle da sincronizzare. In caso di conflitto nessuna modifica verrà applicata.</p><table><thead><tr><th>Prenotazione</th><th>Partecipante</th><th>Campo</th><th>Prima</th><th>Dopo</th></tr></thead><tbody>${changes.map(c=>`<tr><td>${esc(c.order_code)}</td><td>${esc(c.number)}</td><td>${esc(c.key)}</td><td>${esc(c.before)}</td><td>${esc(c.after)}</td></tr>`).join('')}</tbody></table><button type="button" data-apply-sheet>Sincronizza ${changes.length} celle</button>`;
         const button=content.querySelector('[data-apply-sheet]');
         button.onclick=async()=>{
           if(busy)return;busy=true;button.disabled=true;select.disabled=true;
-          pending=pending||{operation:'sheet_save',data:JSON.stringify(changes),request_id:requestId()};say('Sincronizzazione…');
+          pending=pending||{operation:'sheet_save',data:JSON.stringify(changes),request_id:requestId()};say('Sincronizzazione…', 'busy');
           try{
             const saved=await request('sheet_save',pending);
             if(saved.ack_pending)throw new Error(saved.message);
-            if(saved.saved===false){if(saved.rejected){pending=null;say(saved.message);button.textContent='Rileggi le modifiche';button.onclick=syncSheet;return;}throw new Error(saved.message);}
-            pending=null;busy=false;await summary();say(saved.message+' Il foglio si aggiornerà dopo la replica.');
-          }catch(error){say(error.message);button.textContent='Riprova la stessa sincronizzazione';}
+            if(saved.saved===false){if(saved.rejected){pending=null;say(saved.message, 'error');button.textContent='Rileggi le modifiche';button.onclick=syncSheet;return;}throw new Error(saved.message);}
+            pending=null;busy=false;await summary();say(saved.message+' Il foglio si aggiornerà dopo la replica.', 'success');
+          }catch(error){say(error.message, 'error');button.textContent='Riprova la stessa sincronizzazione';}
           finally{busy=false;button.disabled=false;select.disabled=false;}
         };
         say('Controlla le modifiche e premi Sincronizza.');
-      }catch(error){say('Foglio non disponibile. '+error.message);}
+      }catch(error){say('Foglio non disponibile. '+error.message, 'error');}
       finally{busy=false;select.disabled=false;}
     }
     function optionsText(options){return (Array.isArray(options)?options:[]).map(o=>esc(o.name||o.code||'Opzione')+' × '+esc(o.quantity??1)).join(' · ')||'Nessuna';}
@@ -883,7 +894,7 @@
     }
     async function detail(code,personNumber){
       updateEventContext();
-      if(!await canLeave())return;const ticket=++generation;if(order!==code)currentPerson=null;order=code;personNumber=personNumber??currentPerson;say('Caricamento scheda…');
+      if(!await canLeave())return;const ticket=++generation;if(order!==code)currentPerson=null;order=code;personNumber=personNumber??currentPerson;say('Caricamento scheda…', 'busy');
       try{const b=await request('detail');if(ticket!==generation)return;booking=b;printList=null;parkPanels();dirty=false;select.disabled=false;const selectedPerson=b.participants.find(p=>p.number===Number(personNumber))||b.participants[0];currentPerson=selectedPerson?.number??null;document.title=(selectedPerson?personName(selectedPerson):'Iscritto')+' — Scheda iscritto';
         if(printButton){printButton.hidden=false;printButton.textContent='Stampa riepilogo prenotazione';}
         content.innerHTML='<p class="mi-detail-back"><button type="button" data-back>Vai a Elenco partecipanti</button></p><div data-booking-print></div><h3>'+(selectedPerson?esc(personName(selectedPerson)):'Scheda iscritto')+'</h3><p data-person-contact></p><div data-person-intro-end></div>';
@@ -910,8 +921,8 @@
             if(busy||pending||dirty)return say('Salva le modifiche prima di sostituire il collegamento.');
             if(!await ask('Il collegamento precedente smetterà di funzionare. Inviare quello nuovo al referente?','Sostituisci e invia'))return;
             button.disabled=true;
-            try{const result=await request('travel_link_replace',{event_id:b.event_id,order_code:b.order_code,participant_id:selectedPerson.id});say(result.message);}
-            catch(error){say(error.message);}finally{button.disabled=false;}
+            try{const result=await request('travel_link_replace',{event_id:b.event_id,order_code:b.order_code,participant_id:selectedPerson.id});say(result.message, 'success');}
+            catch(error){say(error.message, 'error');}finally{button.disabled=false;}
           });
         }
         if(selectedPerson && b.travel_details?.[selectedPerson.id]){
@@ -938,8 +949,8 @@
               const result=await request('travel_mode',{...Object.fromEntries(new FormData(form)),participant_id:selectedPerson.id,event_id:b.event_id,order_code:b.order_code});
               dirty=false;dirtyForm=null;busy=false;
               await detail(b.order_code,selectedPerson.number);
-              say(result.message);
-            }catch(error){say(error.message);}
+              say(result.message, 'success');
+            }catch(error){say(error.message, 'error');}
             finally{busy=false;form.inert=false;}
           }));
         }
@@ -982,15 +993,15 @@
         }else if(printButton)printFallback.append(printButton);
         content.insertAdjacentHTML('beforeend','<p class="mi-detail-back"><button type="button" data-back>Vai a Elenco partecipanti</button></p>');
         if(personNumber){const person=content.querySelector('[data-person="'+Number(personNumber)+'"]');person?.scrollIntoView({block:'center'});person?.querySelector('input')?.focus();}
-        say('');if(b.pending){pending=b.pending;say('Un salvataggio interrotto può essere completato.');const resume=document.createElement('button');resume.textContent='Completa il salvataggio interrotto';resume.onclick=()=>mutate(pending.operation,JSON.parse(pending.data));status.append(' ',resume);}
-      }catch(e){if(ticket===generation)say('Scheda non disponibile. '+e.message);}
+        say('');if(b.pending){pending=b.pending;say('Un salvataggio interrotto può essere completato.', 'error');const resume=document.createElement('button');resume.textContent='Completa il salvataggio interrotto';resume.onclick=()=>mutate(pending.operation,JSON.parse(pending.data));status.append(' ',resume);}
+      }catch(e){if(ticket===generation)say('Scheda non disponibile. '+e.message, 'error');}
     }
     async function mutate(operation,data){
       if(busy)return;busy=true;
       root.querySelectorAll('button,input,select,textarea').forEach(el=>{el.dataset.wasDisabled=el.disabled?'1':'0';el.disabled=true;});
-      pending=pending||{operation,data:JSON.stringify(data),version:booking.version,request_id:requestId()};say('Salvataggio…');
-      try{const result=await request(pending.operation,pending);if(result.saved===false){if(result.rejected){pending=null;say(result.message);return;}throw new Error(result.message);}pending=null;dirty=false;dirtyForm=null;busy=false;if(order)await detail(order);else await summary();say(result.message||'Modifica salvata.');}
-      catch(e){say('Salvataggio non confermato: '+e.message);const retry=document.createElement('button');retry.textContent='Riprova lo stesso salvataggio';retry.onclick=()=>mutate(operation,data);status.append(' ',retry);const reload=document.createElement('button');reload.textContent='Ricarica la scheda';reload.onclick=async()=>{if(!await ask('Ricaricare i dati? Le modifiche non salvate verranno perse.','Ricarica la scheda'))return;pending=null;dirty=false;if(order)detail(order);else summary();};status.append(' ',reload);}
+      pending=pending||{operation,data:JSON.stringify(data),version:booking.version,request_id:requestId()};say('Salvataggio…', 'busy');
+      try{const result=await request(pending.operation,pending);if(result.saved===false){if(result.rejected){pending=null;say(result.message, 'error');return;}throw new Error(result.message);}pending=null;dirty=false;dirtyForm=null;busy=false;if(order)await detail(order);else await summary();say(result.message||'Modifica salvata.', 'success');}
+      catch(e){say('Salvataggio non confermato: '+e.message, 'error');const retry=document.createElement('button');retry.textContent='Riprova lo stesso salvataggio';retry.onclick=()=>mutate(operation,data);status.append(' ',retry);const reload=document.createElement('button');reload.textContent='Ricarica la scheda';reload.onclick=async()=>{if(!await ask('Ricaricare i dati? Le modifiche non salvate verranno perse.','Ricarica la scheda'))return;pending=null;dirty=false;if(order)detail(order);else summary();};status.append(' ',reload);}
       finally{busy=false;select.disabled=false;root.querySelectorAll('[data-was-disabled]').forEach(el=>{el.disabled=el.dataset.wasDisabled==='1';delete el.dataset.wasDisabled;});}
     }
     content.addEventListener('input', event => {
@@ -1000,15 +1011,15 @@
       delete form.dataset.sharesReady;
       form.querySelector('[data-common-shares]')?.remove();
     });
-    content.addEventListener('submit',async e=>{if(e.target.closest('[data-mi-payments]'))return;e.preventDefault();const f=e.target;const invalid=[...f.elements].find(x=>x.willValidate&&!x.validity.valid);if(invalid){const closed=invalid.closest('details');if(closed)closed.open=true;invalid.setAttribute('aria-invalid','true');say('Controlla il formato del campo evidenziato.');invalid.focus();return;}const values=Object.fromEntries(new FormData(f));if(f.hasAttribute('data-change-options')){const options={};f.querySelectorAll('input[type=checkbox][name^="option:"]').forEach(el=>options[el.name.slice(7)]=el.checked?1:0);for(const [key,value]of Object.entries(values))if(key.startsWith('option:'))options[key.slice(7)]=Number(value);const change={participant_id:Number(f.dataset.changeOptions),options,reason:''};for(const key of ['accommodation_type','room','bus'])if(Object.hasOwn(values,key))change[key]=values[key];if(f.dataset.sharesReady){change.allocations={};for(const el of f.querySelectorAll('[data-share]'))change.allocations[el.dataset.share]=Math.round(Number(el.value.replace(',','.'))*100);}const button=f.querySelector('button[type=submit]');button.disabled=true;f.inert=true;busy=true;try{const preview=await request('options_preview',{data:JSON.stringify(change),version:booking.version});if(change.participant_id===0&&preview.allocations){
+    content.addEventListener('submit',async e=>{if(e.target.closest('[data-mi-payments]'))return;e.preventDefault();const f=e.target;const invalid=[...f.elements].find(x=>x.willValidate&&!x.validity.valid);if(invalid){const closed=invalid.closest('details');if(closed)closed.open=true;invalid.setAttribute('aria-invalid','true');say('Controlla il formato del campo evidenziato.', 'error');invalid.focus();return;}const values=Object.fromEntries(new FormData(f));if(f.hasAttribute('data-change-options')){const options={};f.querySelectorAll('input[type=checkbox][name^="option:"]').forEach(el=>options[el.name.slice(7)]=el.checked?1:0);for(const [key,value]of Object.entries(values))if(key.startsWith('option:'))options[key.slice(7)]=Number(value);const change={participant_id:Number(f.dataset.changeOptions),options,reason:''};for(const key of ['accommodation_type','room','bus'])if(Object.hasOwn(values,key))change[key]=values[key];if(f.dataset.sharesReady){change.allocations={};for(const el of f.querySelectorAll('[data-share]'))change.allocations[el.dataset.share]=Math.round(Number(el.value.replace(',','.'))*100);}const button=f.querySelector('button[type=submit]');button.disabled=true;f.inert=true;busy=true;try{const preview=await request('options_preview',{data:JSON.stringify(change),version:booking.version});if(change.participant_id===0&&preview.allocations){
 const fields=booking.participants.map(person=>'<label>'+esc(person.first_name+' '+person.last_name)+'<input data-share="'+person.id+'" inputmode="decimal" value="'+(Number(preview.allocations[person.id]||0)/100).toFixed(2)+'" required></label>').join('');
 let editor=f.querySelector('[data-common-shares]');if(!editor){editor=document.createElement('fieldset');editor.dataset.commonShares='';f.querySelector('button').before(editor);}editor.innerHTML='<legend>Ripartizione dei servizi comuni</legend><p>Proposta in parti uguali. Modifica gli importi e conferma nuovamente.</p>'+fields;
 if(!f.dataset.sharesReady){f.dataset.sharesReady='1';return;}
 change.allocations={};for(const el of f.querySelectorAll('[data-share]'))change.allocations[el.dataset.share]=Math.round(Number(el.value.replace(',','.'))*100);
 }
 const assignmentText=preview.assignment&&Object.keys(preview.assignment).length?'Camera: '+(preview.assignment.room||'da assegnare')+'. Pullman: '+(preview.assignment.bus||'non assegnato')+'. ':'';
-const message=assignmentText+(preview.before_total!==null?'Quota personale: '+money(preview.before_total)+' → '+money(preview.after_total)+'. ':'Variazione: '+money(preview.delta)+'. ')+(preview.credit>0?'Credito da restituire: '+money(preview.credit)+'. ':'')+(change.participant_id===0?'Ripartizione: '+booking.participants.map(p=>p.first_name+' '+p.last_name+': '+money(preview.allocations[p.id]||0)).join('; ')+'. ':'')+'La modifica riguarda soltanto questa iscrizione. Salvare?';if(await ask(message,'Salva servizi')){button.disabled=false;busy=false;await mutate('change_options',change);}}catch(error){say('Verifica non disponibile. '+error.message);}finally{button.disabled=false;f.inert=false;busy=false;}}else if(f.hasAttribute('data-identity')){try{const target=await request('identity_preview',{target_order:values.target_order,target_number:values.target_number});if(await ask('Confermi che '+target.first_name+' '+target.last_name+' è la stessa persona di questa iscrizione?','Conferma collegamento'))mutate('identity_link',{participant_id:Number(f.dataset.identity),target_id:Number(target.id),target_order:values.target_order,target_number:Number(values.target_number)});}catch(error){say(error.message);}}else if(f.hasAttribute('data-adjust-due')){const cents=Math.round(Number(values.total.replace(',','.'))*100);ask('Confermi il nuovo totale di '+money(cents)+'? Incassi e rimborsi restano invariati.','Salva rettifica').then(ok=>{if(ok)mutate('adjust_due',{total_cents:cents,reason:values.reason,participant_id:Number(values.participant_id)});});}else if(f.hasAttribute('data-attendance')){mutate('attendance',{participant_id:Number(f.dataset.attendance),attendance:values.attendance});}else if(f.hasAttribute('data-request-review')){mutate('request_review',{reviewed:f.elements.namedItem('reviewed').checked});}else if(f.hasAttribute('data-person')){const fields={};for(const [k,v]of Object.entries(values))if(k.startsWith('field:'))fields[k.slice(6)]=v;mutate('participant',{number:Number(f.dataset.person),first_name:values.first_name,last_name:values.last_name,room:values.room,fields});}else if(f.hasAttribute('data-room'))mutate(order?'room_save':'event_room_save',{...values,capacity:Number(values.capacity)});});
-    content.addEventListener('click',async e=>{const b=e.target.closest('button,.mi-participant-row[data-open],.mi-all-person[data-open]');if(!b||busy||pending)return;if(b.matches('.mi-participant-row,.mi-all-person')&&e.target.closest('a,button,input,select,textarea,label'))return;if(dirty&&(b.dataset.cancel||b.dataset.deleteRoom)){say('Salva le modifiche oppure scartale con Aggiorna riepilogo prima di annullare o eliminare.');return;}if(b.closest('[data-mi-payments]'))return;if(b.dataset.unlink){if(dirty){say('Salva o scarta la bozza prima di rimuovere il collegamento.');return;}if(await ask('Rimuovere questo collegamento personale dal rapporto annuale?','Rimuovi collegamento'))mutate('identity_link',{participant_id:Number(b.dataset.unlink),target_id:0});}if(b.dataset.open){if(b.dataset.openEvent){if(!await canLeave())return;returnEvent=event;event=b.dataset.openEvent;select.value=event;}detail(b.dataset.open,b.dataset.personFocus);}if(b.hasAttribute('data-back')){if(!await canLeave())return;event=returnEvent;select.value=event;summary();}if(b.dataset.deleteRoom&&await ask('Eliminare la camera '+b.dataset.deleteRoom+'? La camera è vuota.','Elimina camera'))mutate(order?'room_delete':'event_room_delete',{code:b.dataset.deleteRoom});if(b.dataset.cancel&&await ask('Annullare la partecipazione? Se la persona ha già pagato, registra l’eventuale rimborso in Pagamenti dopo averlo effettuato.','Annulla partecipazione')){busy=true;b.disabled=true;try{const result=await request('cancel',{participant_id:b.dataset.cancel});dirty=false;busy=false;await detail(order);say(result.message);}catch(err){say(err.message);}finally{busy=false;b.disabled=false;}}});
+const message=assignmentText+(preview.before_total!==null?'Quota personale: '+money(preview.before_total)+' → '+money(preview.after_total)+'. ':'Variazione: '+money(preview.delta)+'. ')+(preview.credit>0?'Credito da restituire: '+money(preview.credit)+'. ':'')+(change.participant_id===0?'Ripartizione: '+booking.participants.map(p=>p.first_name+' '+p.last_name+': '+money(preview.allocations[p.id]||0)).join('; ')+'. ':'')+'La modifica riguarda soltanto questa iscrizione. Salvare?';if(await ask(message,'Salva servizi')){button.disabled=false;busy=false;await mutate('change_options',change);}}catch(error){say('Verifica non disponibile. '+error.message, 'error');}finally{button.disabled=false;f.inert=false;busy=false;}}else if(f.hasAttribute('data-identity')){try{const target=await request('identity_preview',{target_order:values.target_order,target_number:values.target_number});if(await ask('Confermi che '+target.first_name+' '+target.last_name+' è la stessa persona di questa iscrizione?','Conferma collegamento'))mutate('identity_link',{participant_id:Number(f.dataset.identity),target_id:Number(target.id),target_order:values.target_order,target_number:Number(values.target_number)});}catch(error){say(error.message, 'error');}}else if(f.hasAttribute('data-adjust-due')){const cents=Math.round(Number(values.total.replace(',','.'))*100);ask('Confermi il nuovo totale di '+money(cents)+'? Incassi e rimborsi restano invariati.','Salva rettifica').then(ok=>{if(ok)mutate('adjust_due',{total_cents:cents,reason:values.reason,participant_id:Number(values.participant_id)});});}else if(f.hasAttribute('data-attendance')){mutate('attendance',{participant_id:Number(f.dataset.attendance),attendance:values.attendance});}else if(f.hasAttribute('data-request-review')){mutate('request_review',{reviewed:f.elements.namedItem('reviewed').checked});}else if(f.hasAttribute('data-person')){const fields={};for(const [k,v]of Object.entries(values))if(k.startsWith('field:'))fields[k.slice(6)]=v;mutate('participant',{number:Number(f.dataset.person),first_name:values.first_name,last_name:values.last_name,room:values.room,fields});}else if(f.hasAttribute('data-room'))mutate(order?'room_save':'event_room_save',{...values,capacity:Number(values.capacity)});});
+    content.addEventListener('click',async e=>{const b=e.target.closest('button,.mi-participant-row[data-open],.mi-all-person[data-open]');if(!b||busy||pending)return;if(b.matches('.mi-participant-row,.mi-all-person')&&e.target.closest('a,button,input,select,textarea,label'))return;if(dirty&&(b.dataset.cancel||b.dataset.deleteRoom)){say('Salva le modifiche oppure scartale con Aggiorna riepilogo prima di annullare o eliminare.');return;}if(b.closest('[data-mi-payments]'))return;if(b.dataset.unlink){if(dirty){say('Salva o scarta la bozza prima di rimuovere il collegamento.');return;}if(await ask('Rimuovere questo collegamento personale dal rapporto annuale?','Rimuovi collegamento'))mutate('identity_link',{participant_id:Number(b.dataset.unlink),target_id:0});}if(b.dataset.open){if(b.dataset.openEvent){if(!await canLeave())return;returnEvent=event;event=b.dataset.openEvent;select.value=event;}detail(b.dataset.open,b.dataset.personFocus);}if(b.hasAttribute('data-back')){if(!await canLeave())return;event=returnEvent;select.value=event;summary();}if(b.dataset.deleteRoom&&await ask('Eliminare la camera '+b.dataset.deleteRoom+'? La camera è vuota.','Elimina camera'))mutate(order?'room_delete':'event_room_delete',{code:b.dataset.deleteRoom});if(b.dataset.cancel&&await ask('Annullare la partecipazione? Se la persona ha già pagato, registra l’eventuale rimborso in Pagamenti dopo averlo effettuato.','Annulla partecipazione')){busy=true;b.disabled=true;try{const result=await request('cancel',{participant_id:b.dataset.cancel});dirty=false;busy=false;await detail(order);say(result.message, 'success');}catch(err){say(err.message, 'error');}finally{busy=false;b.disabled=false;}}});
     content.addEventListener('keydown',e=>{const row=e.target.closest('.mi-participant-row[data-open],.mi-all-person[data-open]');if(!row||e.target!==row||!['Enter',' '].includes(e.key))return;e.preventDefault();row.click();});
     select.onchange=async()=>{const next=select.value;if(!await canLeave()){select.value=event;return;}event=next;updateLocation();summary();};root.querySelector('[data-refresh]').onclick=()=>order?detail(order):summary();root.querySelector('[data-print]').onclick=()=>{if(printList){printList();return;}root.querySelectorAll('.mi-print-value').forEach(el=>el.remove());root.querySelectorAll('form input,form select,form textarea').forEach(el=>{const span=document.createElement('span');span.className='mi-print-value';span.textContent=el.tagName==='SELECT'?(el.selectedOptions[0]?.textContent||''):el.value;el.after(span);});document.body.classList.add('mi-management-printing');window.addEventListener('afterprint',()=>document.body.classList.remove('mi-management-printing'),{once:true});window.print();};
     // Aggiorna il contesto visibile dopo la conclusione del controllo su bozze e annullamenti.
