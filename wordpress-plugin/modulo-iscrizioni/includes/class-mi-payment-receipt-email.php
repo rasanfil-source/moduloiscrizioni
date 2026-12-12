@@ -51,7 +51,8 @@ final class MI_Payment_Receipt_Email {
 		);
 		$description = $details[$kind] . $amount . ' per ' . $title . ' (' . $method . ')' . ( $payment_date ? ' il ' . $payment_date : '' ) . '.';
 		$paragraphs = array( 'Buongiorno' . ( $buyer_name ? ' ' . $buyer_name : '' ) . ',', $description );
-		$managed = in_array( $registration['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true );
+		$mode = $registration['economic_mode'] ?? '';
+		$managed = in_array( $mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true );
 		if ( $managed ) {
 			$position = MI_Payment_People::read( $registration, $history );
 			$summary = MI_Payment_People::summary( $position );
@@ -59,7 +60,15 @@ final class MI_Payment_Receipt_Email {
 				$paid = number_format( max( 0, (int) $summary['paid'] ) / 100, 2, ',', '.' ) . ' €';
 				$paragraphs[] = 'Versato finora: ' . $paid . '.';
 				$balance_cents = max( 0, (int) $summary['balance'] );
-				if ( 0 === $balance_cents && empty( $summary['credit'] ) ) {
+				$definition = 'DEPOSIT_BALANCE' === $mode ? (string) get_post_meta( $event_id, '_mi_balance_definition', true ) : '';
+				$balance_pending = MI_Payment_Deadline::balance_awaits_definition( $mode, $definition, $balance_cents, $summary['deposit_missing'] );
+				if ( $balance_pending ) {
+					$paragraphs[] = $summary['deposit_due'] > 0 && $summary['paid'] > 0
+						? 'Caparra incassata. Saldo ancora da versare.'
+						: 'Saldo ancora da determinare.';
+				} elseif ( 'DEPOSIT_BALANCE' === $mode && null === $summary['deposit_missing'] ) {
+					$paragraphs[] = 'La situazione della caparra è in verifica presso la segreteria.';
+				} elseif ( 0 === $balance_cents && empty( $summary['credit'] ) ) {
 					$paragraphs[] = 'La quota risulta interamente versata. Grazie!';
 				} elseif ( $balance_cents > 0 ) {
 					$balance = number_format( $balance_cents / 100, 2, ',', '.' ) . ' €';
