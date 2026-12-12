@@ -42,14 +42,15 @@ final class MI_Portal_Payments {
 		$has_more = false;
 		$next_offset = $offset;
 		while ( true ) {
-			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND {$match} ORDER BY r.buyer_last_name,r.buyer_first_name,r.id LIMIT {$batch_size} OFFSET {$raw_offset}", ARRAY_A );
+			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND {$match} ORDER BY r.buyer_last_name,r.buyer_first_name,r.id LIMIT {$batch_size} OFFSET {$raw_offset}", ARRAY_A );
 			if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_search', 'Ricerca non disponibile. Riprova.' );
 			if ( ! $rows ) break;
 			try { $positions = MI_Payment_Ledger::positions( $rows ); }
 			catch ( Throwable $error ) { return new WP_Error( 'mi_payment_search', 'Saldi non disponibili. Riprova.' ); }
 			foreach ( $rows as $index => $row ) {
 				$actions = self::economic_actions( $row, $positions[(int) $row['id']] ?? array() );
-				if ( ! $actions ) continue;
+				$archived = 'mi_archived' === ( $row['event_status'] ?? '' );
+				if ( ! $actions && ! ( $archived && ! empty( $positions[(int) $row['id']]['managed'] ) ) ) continue;
 				if ( count( $accepted ) >= 30 ) {
 					$has_more = true;
 					$next_offset = $raw_offset + $index;
@@ -100,7 +101,7 @@ final class MI_Portal_Payments {
 				'nome' => $found ? implode( ', ', array_column( $found, 'name' ) ) : implode( ', ', $names ?: array( trim( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ) ) ),
 				'matched_participant_ids' => array_column( $found, 'id' ),
 				'codice' => $row['order_code'],
-				'evento' => html_entity_decode( (string) $row['event_title'], ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'evento' => html_entity_decode( (string) $row['event_title'], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) . ( 'mi_archived' === ( $row['event_status'] ?? '' ) ? ' (archiviato)' : '' ),
 				'partecipanti' => $names,
 				'annullati' => $cancelled_names,
 				'stato_iscrizione' => $status_label,
@@ -130,7 +131,7 @@ final class MI_Portal_Payments {
 		$accepted = array();
 		$has_more = false;
 		while ( count( $accepted ) < $limit ) {
-			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,r.payment_deadline_at,r.expires_at,r.created_at,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY r.created_at ASC,r.id ASC LIMIT {$batch_size} OFFSET {$raw_offset}", ARRAY_A );
+			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,r.payment_deadline_at,r.expires_at,r.created_at,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY r.created_at ASC,r.id ASC LIMIT {$batch_size} OFFSET {$raw_offset}", ARRAY_A );
 			if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_queue', 'Elenco degli incassi non disponibile. Riprova.' );
 			if ( ! $rows ) break;
 			try { $positions = MI_Payment_Ledger::positions( $rows ); }
@@ -235,7 +236,7 @@ final class MI_Portal_Payments {
 	public static function render() {
 		if ( ! self::allowed() ) { echo '<p class="mi-portal-notice mi-portal-error">Non disponi del permesso per registrare pagamenti.</p>'; return; }
 		$scope = MI_Access::event_ids();
-		$event_query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC', 'update_post_meta_cache' => false, 'update_post_term_cache' => false );
+		$event_query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private', 'mi_archived' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC', 'update_post_meta_cache' => false, 'update_post_term_cache' => false );
 		$event_query['meta_query'] = array( array( 'key' => '_mi_economic_mode', 'value' => array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), 'compare' => 'IN' ) );
 		if ( 'ALL' !== $scope ) $event_query['post__in'] = $scope ? array_map( 'absint', $scope ) : array( 0 );
 		$events = get_posts( $event_query );
@@ -246,7 +247,7 @@ final class MI_Portal_Payments {
 		<section class="mi-payments" data-mi-payments data-event="<?php echo esc_attr( $selected_event ); ?>" data-initial-order="<?php echo esc_attr( sanitize_text_field( wp_unslash( $_GET['mi_order'] ?? '' ) ) ); ?>" data-endpoint="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( 'mi_portal_payment' ) ); ?>">
 		<h2>Inserisci un pagamento</h2><p>Cerca un’iscrizione, controlla il saldo e registra un pagamento o un rimborso.</p>
 		<fieldset data-search-fields>
-		<label for="mi-payment-event">Filtra per attività</label><select id="mi-payment-event" data-payment-event><option value="0" <?php selected( 0, $selected_event ); ?>>Tutte le attività</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( (int) $event->ID ); ?>" <?php selected( (int) $event->ID, $selected_event ); ?>><?php echo esc_html( html_entity_decode( $event->post_title, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ); ?></option><?php endforeach; ?></select>
+		<label for="mi-payment-event">Filtra per attività</label><select id="mi-payment-event" data-payment-event><option value="0" <?php selected( 0, $selected_event ); ?>>Tutte le attività</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( (int) $event->ID ); ?>" <?php selected( (int) $event->ID, $selected_event ); ?>><?php echo esc_html( html_entity_decode( $event->post_title, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) . ( 'mi_archived' === ( $event->post_status ?? '' ) ? ' (archiviato)' : '' ) ); ?></option><?php endforeach; ?></select>
 		<?php if ( 'ALL' !== $scope ) : ?><p class="mi-portal-muted mi-payment-event-help"><?php echo $events ? 'Sono mostrate le attività assegnate al tuo profilo.' : 'Non hai attività con pagamenti assegnate.'; ?></p><?php endif; ?>
 		<section class="mi-payment-pending" data-pending-section aria-labelledby="mi-payment-pending-title"><h3 id="mi-payment-pending-title">Da incassare</h3><p class="mi-payment-pending__intro">Iscrizioni con importi da incassare. Le più vecchie sono in alto.</p><p data-pending-status role="status" aria-live="polite"></p><div data-pending-list class="mi-booking-list"></div></section>
 		<label for="mi-payment-search">Cerca iscritto</label>

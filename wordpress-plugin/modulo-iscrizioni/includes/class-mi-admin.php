@@ -2,6 +2,7 @@
 
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-iban.php';
+require_once __DIR__ . '/class-mi-booking-search.php';
 require_once __DIR__ . '/class-mi-amount.php';
 require_once __DIR__ . '/class-mi-event-limits.php';
 
@@ -303,7 +304,7 @@ final class MI_Admin {
 			$residual_text = self::event_balance_text( $filter_event );
 		}
 		$scope = MI_Access::event_ids();
-		$event_args = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'any', 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' );
+		$event_args = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private', 'future', 'pending', 'mi_archived' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' );
 		if ( 'ALL' !== $scope ) $event_args['post__in'] = $scope ?: array( 0 );
 		$events = get_posts( $event_args );
 		if ( $portal ) {
@@ -317,7 +318,7 @@ final class MI_Admin {
 		echo '<form method="get"><input type="hidden" name="post_type" value="' . esc_attr( MI_Event_Post_Type::EVENT_TYPE ) . '"><input type="hidden" name="page" value="mi-payments"><input type="hidden" name="payment_event_id" value="' . esc_attr( $filter_event ) . '"><input type="hidden" name="payment_source" value="' . esc_attr( $filter_source ) . '"><input type="hidden" name="transaction_kind" value="' . esc_attr( $filter_transaction ) . '"><label>Dal <input type="date" name="payment_from" value="' . esc_attr( $filter_from ) . '"></label> <label>Al <input type="date" name="payment_to" value="' . esc_attr( $filter_to ) . '"></label> <button class="button">Applica intervallo</button></form>';
 		echo '<p><strong>Movimenti:</strong> ' . esc_html( $total_rows ) . ' totali nel filtro · ' . esc_html( count( $rows ) ) . ' in questa pagina</p>';
 		echo '<p><strong>Riepilogo filtro:</strong> versamenti ' . esc_html( self::formatta_importo( $summary['PAYMENT'] ) ) . ' · rimborsi ' . esc_html( self::formatta_importo( $summary['REFUND'] ) ) . ' · netto complessivo ' . esc_html( self::formatta_importo_firmato( $summary['NET'] ) ) . ' · bonifici ' . esc_html( self::formatta_importo_firmato( $summary['BANK_TRANSFER'] ) ) . ' · carte ' . esc_html( self::formatta_importo_firmato( $summary['CARD'] ) ) . ' · contanti ' . esc_html( self::formatta_importo_firmato( $summary['CASH'] ) ) . '</p>';
-		?><?php if ( $filter_event && MI_Access::can_access_event( $filter_event ) ) : ?><p><?php if ( $residual_text ) : echo esc_html( $residual_text ); else : ?><a href="<?php echo esc_url( add_query_arg( array( 'mi_event_balance' => '1' ) ) ); ?>">Calcola il residuo attuale dell’intero evento</a><?php endif; ?></p><?php endif; ?><p>I movimenti vengono inseriti manualmente. Lo stato dell’iscrizione si aggiorna automaticamente quando la quota richiesta viene raggiunta o non risulta più raggiunta. <a class="button button-secondary" href="<?php echo esc_url( $export_url ); ?>">Esporta CSV</a></p><form method="get" class="mi-admin-filters"><input type="hidden" name="post_type" value="<?php echo esc_attr( MI_Event_Post_Type::EVENT_TYPE ); ?>"><input type="hidden" name="page" value="mi-payments"><input type="hidden" name="payment_from" value="<?php echo esc_attr( $filter_from ); ?>"><input type="hidden" name="payment_to" value="<?php echo esc_attr( $filter_to ); ?>"><label>Evento <select name="payment_event_id"><option value="0">Tutti</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $filter_event, $event->ID ); ?>><?php echo esc_html( $event->post_title ); ?></option><?php endforeach; ?></select></label> <label>Fonte <select name="payment_source"><option value="">Tutte</option><option value="BANK_TRANSFER" <?php selected( $filter_source, 'BANK_TRANSFER' ); ?>>Bonifico</option><option value="CARD" <?php selected( $filter_source, 'CARD' ); ?>>Carta</option><option value="CASH" <?php selected( $filter_source, 'CASH' ); ?>>Contante</option></select></label> <label>Movimento <select name="transaction_kind"><option value="">Tutte</option><option value="PAYMENT" <?php selected( $filter_transaction, 'PAYMENT' ); ?>>Versamenti</option><option value="REFUND" <?php selected( $filter_transaction, 'REFUND' ); ?>>Rimborsi e storni</option></select></label> <button class="button">Filtra</button></form><table class="widefat striped"><thead><tr><th>Data</th><th>Codice iscrizione</th><th>Referente</th><th>Evento</th><th>Movimento</th><th>Rata</th><th>Importo</th><th>Fonte</th><th>Riferimento</th><th>Operatore</th></tr></thead><tbody><?php if ( ! $rows ) : ?><tr><td colspan="10">Nessun movimento registrato.</td></tr><?php endif; foreach ( $rows as $row ) : ?><tr><td><?php echo esc_html( self::formatta_data_locale( $row['effective_at'] ) ); ?></td><td><code><?php echo esc_html( $row['order_code'] ); ?></code></td><td><?php echo esc_html( $row['referente'] ); ?></td><td><?php echo esc_html( $row['event_title'] ); ?></td><td><?php echo esc_html( self::payment_movement_label( $row ) ); ?></td><td><?php echo esc_html( self::payment_installment_label( $row['installment_kind'] ) ); ?></td><td><?php echo esc_html( self::formatta_importo_firmato( self::movement_cents( $row ) ) ); ?></td><td><?php echo esc_html( $labels[ $row['payment_source'] ] ?? $row['payment_source'] ); ?></td><td><?php echo esc_html( $row['external_reference'] ?: '—' ); ?></td><td><?php echo esc_html( $row['operator_label'] ?: '—' ); ?></td></tr><?php endforeach; ?></tbody></table><?php self::render_pagination( $page, $per_page, $total_rows ); ?></div><?php
+		?><?php if ( $filter_event && MI_Access::can_access_event( $filter_event ) ) : ?><p><?php if ( $residual_text ) : echo esc_html( $residual_text ); else : ?><a href="<?php echo esc_url( add_query_arg( array( 'mi_event_balance' => '1' ) ) ); ?>">Calcola il residuo attuale dell’intero evento</a><?php endif; ?></p><?php endif; ?><p>I movimenti vengono inseriti manualmente. Lo stato dell’iscrizione si aggiorna automaticamente quando la quota richiesta viene raggiunta o non risulta più raggiunta. <a class="button button-secondary" href="<?php echo esc_url( $export_url ); ?>">Esporta CSV</a></p><form method="get" class="mi-admin-filters"><input type="hidden" name="post_type" value="<?php echo esc_attr( MI_Event_Post_Type::EVENT_TYPE ); ?>"><input type="hidden" name="page" value="mi-payments"><input type="hidden" name="payment_from" value="<?php echo esc_attr( $filter_from ); ?>"><input type="hidden" name="payment_to" value="<?php echo esc_attr( $filter_to ); ?>"><label>Evento <select name="payment_event_id"><option value="0">Tutti</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $filter_event, $event->ID ); ?>><?php echo esc_html( $event->post_title . ( 'mi_archived' === ( $event->post_status ?? '' ) ? ' (archiviato)' : '' ) ); ?></option><?php endforeach; ?></select></label> <label>Fonte <select name="payment_source"><option value="">Tutte</option><option value="BANK_TRANSFER" <?php selected( $filter_source, 'BANK_TRANSFER' ); ?>>Bonifico</option><option value="CARD" <?php selected( $filter_source, 'CARD' ); ?>>Carta</option><option value="CASH" <?php selected( $filter_source, 'CASH' ); ?>>Contante</option></select></label> <label>Movimento <select name="transaction_kind"><option value="">Tutte</option><option value="PAYMENT" <?php selected( $filter_transaction, 'PAYMENT' ); ?>>Versamenti</option><option value="REFUND" <?php selected( $filter_transaction, 'REFUND' ); ?>>Rimborsi e storni</option></select></label> <button class="button">Filtra</button></form><table class="widefat striped"><thead><tr><th>Data</th><th>Codice iscrizione</th><th>Referente</th><th>Evento</th><th>Movimento</th><th>Rata</th><th>Importo</th><th>Fonte</th><th>Riferimento</th><th>Operatore</th></tr></thead><tbody><?php if ( ! $rows ) : ?><tr><td colspan="10">Nessun movimento registrato.</td></tr><?php endif; foreach ( $rows as $row ) : ?><tr><td><?php echo esc_html( self::formatta_data_locale( $row['effective_at'] ) ); ?></td><td><code><?php echo esc_html( $row['order_code'] ); ?></code></td><td><?php echo esc_html( $row['referente'] ); ?></td><td><?php echo esc_html( $row['event_title'] ); ?></td><td><?php echo esc_html( self::payment_movement_label( $row ) ); ?></td><td><?php echo esc_html( self::payment_installment_label( $row['installment_kind'] ) ); ?></td><td><?php echo esc_html( self::formatta_importo_firmato( self::movement_cents( $row ) ) ); ?></td><td><?php echo esc_html( $labels[ $row['payment_source'] ] ?? $row['payment_source'] ); ?></td><td><?php echo esc_html( $row['external_reference'] ?: '—' ); ?></td><td><?php echo esc_html( $row['operator_label'] ?: '—' ); ?></td></tr><?php endforeach; ?></tbody></table><?php self::render_pagination( $page, $per_page, $total_rows ); ?></div><?php
 	}
 
 	private static function movement_cents( $row ) {
@@ -430,11 +431,7 @@ final class MI_Admin {
 		}
 		$conditions = $scope_conditions;
 		$parameters = $scope_parameters;
-		if ( '' !== $search ) {
-			$like = '%' . $wpdb->esc_like( $search ) . '%';
-			$conditions[] = "(order_code LIKE %s OR buyer_first_name LIKE %s OR buyer_last_name LIKE %s OR CONCAT(buyer_first_name, ' ', buyer_last_name) LIKE %s OR buyer_email LIKE %s)";
-			$parameters = array_merge( $parameters, array( $like, $like, $like, $like, $like ) );
-		}
+
 		if ( $workspace_filter ) {
 			$conditions[] = 'workspace_status = %s';
 			$parameters[] = $workspace_filter;
@@ -443,6 +440,7 @@ final class MI_Admin {
 		if ( $parameters ) {
 			$where = $wpdb->prepare( $where, $parameters );
 		}
+		if ( '' !== $search ) $where .= ( $where ? ' AND ' : 'WHERE ' ) . MI_Booking_Search::sql( $search );
 		$scope_where = $scope_conditions ? 'WHERE ' . implode( ' AND ', $scope_conditions ) : '';
 		if ( $scope_parameters ) {
 			$scope_where = $wpdb->prepare( $scope_where, $scope_parameters );
@@ -453,13 +451,13 @@ final class MI_Admin {
 				$workspace_counts[ $workspace_count['workspace_status'] ] = (int) $workspace_count['totale'];
 			}
 		}
-		$rows = $wpdb->get_results( "SELECT id, order_code, event_id, status, workspace_status, workspace_attempts, buyer_first_name, buyer_last_name, buyer_email, total_qty, economic_mode, total_cents, initial_due_cents, balance_cents, created_at FROM {$table} {$where} ORDER BY id DESC LIMIT {$per_page} OFFSET {$offset}", ARRAY_A );
+		$rows = $wpdb->get_results( "SELECT id, order_code, event_id, status, workspace_status, workspace_attempts, buyer_first_name, buyer_last_name, buyer_email, total_qty, economic_mode, total_cents, initial_due_cents, balance_cents, created_at FROM {$table} r {$where} ORDER BY id DESC LIMIT {$per_page} OFFSET {$offset}", ARRAY_A );
 		$active_counts = array();
 		if ( $rows ) {
 			$row_ids = implode( ',', array_map( 'intval', array_column( $rows, 'id' ) ) );
 			foreach ( $wpdb->get_results( "SELECT registration_id,SUM(status='ACTIVE') active_count FROM {$wpdb->prefix}mi_participants WHERE registration_id IN ({$row_ids}) GROUP BY registration_id", ARRAY_A ) as $active_row ) $active_counts[(int) $active_row['registration_id']] = (int) $active_row['active_count'];
 		}
-		$total_rows = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} {$where}" );
+		$total_rows = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} r {$where}" );
 		$visible_events = 'ALL' === $scope ? get_posts( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'any', 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) ) : get_posts( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'any', 'numberposts' => -1, 'post__in' => $allowed_events ?: array( 0 ), 'orderby' => 'title', 'order' => 'ASC' ) );
 		$detail = null;
 		$participants = array();
@@ -513,7 +511,7 @@ final class MI_Admin {
 		<label for="mi-event-filter">Evento</label>
 		<select id="mi-event-filter" name="event_id"><option value="0">Tutti gli eventi</option><?php foreach ( $visible_events as $visible_event ) : ?><option value="<?php echo esc_attr( $visible_event->ID ); ?>" <?php selected( $event_id, $visible_event->ID ); ?>><?php echo esc_html( $visible_event->post_title ); ?></option><?php endforeach; ?></select>
 		<label for="mi-search">Ricerca</label>
-		<input id="mi-search" type="search" name="mi_search" value="<?php echo esc_attr( $search ); ?>" placeholder="Codice, referente o email">
+		<input id="mi-search" type="search" name="mi_search" value="<?php echo esc_attr( $search ); ?>" placeholder="Codice, referente, partecipante, email o telefono">
 		<label for="mi-workspace-filter">Workspace</label>
 		<select id="mi-workspace-filter" name="mi_workspace_status"><option value="">Tutti gli stati</option><option value="PENDING" <?php selected( $workspace_filter, 'PENDING' ); ?>>In attesa</option><option value="SYNCED" <?php selected( $workspace_filter, 'SYNCED' ); ?>>Sincronizzate</option></select>
 		<button class="button">Filtra</button>
@@ -672,15 +670,12 @@ final class MI_Admin {
 		} elseif ( 'ALL' !== $scope ) {
 			$conditions[] = 'r.event_id IN (' . implode( ',', array_map( 'absint', $allowed_events ?: array( 0 ) ) ) . ')';
 		}
-		if ( '' !== $search ) {
-			$like = '%' . $wpdb->esc_like( $search ) . '%';
-			$conditions[] = "(r.order_code LIKE %s OR r.buyer_first_name LIKE %s OR r.buyer_last_name LIKE %s OR CONCAT(r.buyer_first_name, ' ', r.buyer_last_name) LIKE %s OR r.buyer_email LIKE %s)";
-			$parameters = array_merge( $parameters, array( $like, $like, $like, $like, $like ) );
-		}
+
 		$where = $conditions ? 'WHERE ' . implode( ' AND ', $conditions ) : '';
 		if ( $parameters ) {
 			$where = $wpdb->prepare( $where, $parameters );
 		}
+		if ( '' !== $search ) $where .= ( $where ? ' AND ' : 'WHERE ' ) . MI_Booking_Search::sql( $search );
 		$registrations = $wpdb->prefix . 'mi_registrations';
 		$participants = $wpdb->prefix . 'mi_participants';
 		self::download_csv( 'iscrizioni', static function ( $output ) use ( $where, $registrations, $participants ) {

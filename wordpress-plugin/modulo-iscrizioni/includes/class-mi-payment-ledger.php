@@ -229,6 +229,7 @@ final class MI_Payment_Ledger {
 				}
 			}
 			if ( false === $wpdb->update( $table, $changes, array( 'id' => $id ) ) || ! MI_Registration_Service::append_registration_event( $id, 'PAYMENT_RECORDED', $r['status'], $status, $actor, array( 'payment_id' => $payment_id, 'net_paid_cents' => $paid ) ) ) throw new RuntimeException( 'Registrazione incompleta.' );
+			$payment['participation_confirmed'] = $incoming && 'PENDING_PAYMENT' === $r['status'] && 'CONFIRMED' === $status;
 			MI_Payment_Receipt_Email::enqueue( array_replace( $r, $changes ), $payment, $payment_id, $updated_history );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
 		} catch ( InvalidArgumentException $e ) {

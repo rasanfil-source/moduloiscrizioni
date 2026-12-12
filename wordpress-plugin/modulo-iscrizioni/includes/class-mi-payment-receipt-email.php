@@ -51,6 +51,7 @@ final class MI_Payment_Receipt_Email {
 		);
 		$description = $details[$kind] . $amount . ' per ' . $title . ' (' . $method . ')' . ( $payment_date ? ' il ' . $payment_date : '' ) . '.';
 		$paragraphs = array( 'Buongiorno' . ( $buyer_name ? ' ' . $buyer_name : '' ) . ',', $description );
+		if ( ! empty( $payment['participation_confirmed'] ) ) $paragraphs[] = 'La partecipazione è confermata.';
 		$mode = $registration['economic_mode'] ?? '';
 		$managed = in_array( $mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true );
 		if ( $managed ) {

@@ -13,7 +13,7 @@ $payments_url = add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_portal
 	<form method="get" action="<?php echo esc_url( MI_Portal::url() ); ?>" class="mi-payment-report__filters">
 		<input type="hidden" name="mi_portal" value="1">
 		<input type="hidden" name="mi_portal_view" value="payment-report">
-		<label>Evento<select name="payment_event_id"><option value="0">Tutti gli eventi accessibili</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $filter_event, $event->ID ); ?>><?php echo esc_html( $event->post_title ); ?></option><?php endforeach; ?></select></label>
+		<label>Evento<select name="payment_event_id"><option value="0">Tutti gli eventi accessibili</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $filter_event, $event->ID ); ?>><?php echo esc_html( $event->post_title . ( 'mi_archived' === ( $event->post_status ?? '' ) ? ' (archiviato)' : '' ) ); ?></option><?php endforeach; ?></select></label>
 		<label>Fonte<select name="payment_source"><option value="">Tutte</option><?php foreach ( $labels as $value => $label ) : ?><option value="<?php echo esc_attr( $value ); ?>" <?php selected( $filter_source, $value ); ?>><?php echo esc_html( $label ); ?></option><?php endforeach; ?></select></label>
 		<label>Movimento<select name="transaction_kind"><option value="">Tutti</option><option value="PAYMENT" <?php selected( $filter_transaction, 'PAYMENT' ); ?>>Versamenti</option><option value="REFUND" <?php selected( $filter_transaction, 'REFUND' ); ?>>Rimborsi e storni</option></select></label>
 		<label>Dal<input type="date" name="payment_from" value="<?php echo esc_attr( $filter_from ); ?>"></label>

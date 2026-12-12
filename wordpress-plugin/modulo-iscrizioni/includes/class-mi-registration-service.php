@@ -482,80 +482,83 @@ final class MI_Registration_Service {
 				return $lease;
 			}
 		}
-		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
-		if ( $existing ) {
-			$replay_error = self::check_replay_payload( $existing, $payload );
-			if ( $replay_error ) {
-				if ( $owns_event_lease && class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
-				return $replay_error;
-			}
-			if ( $owns_event_lease && class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
-			$workspace_status = $existing['workspace_status'];
-			try { $workspace_status = self::accoda_sincronizzazione_workspace( (int) $existing['id'], $existing['workspace_status'] ); } catch ( Throwable $error ) { error_log( 'MI_REGISTRATION_POST_COMMIT_WORKSPACE_RETRY' ); }
-			return array( 'order_code' => $existing['order_code'], 'status' => $existing['status'], 'workspace_status' => $workspace_status, 'economic_summary' => self::riepilogo_salvato( $existing ), 'replayed' => true );
-		}
-
-		if ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return new WP_Error( 'mi_event_cancelled', 'Evento in annullamento o annullato.', array( 'status' => 409 ) );
-		$event = self::public_event( $event_id, (bool) $allow_unpublished );
-		if ( is_wp_error( $event ) ) {
-			return $event;
-		}
-		if ( ! $allow_unpublished && 'OPEN' !== self::registration_time_state( $event ) ) {
-			return new WP_Error( 'mi_registration_closed', 'Le iscrizioni non sono aperte.', array( 'status' => 409 ) );
-		}
-
-		if ( array_key_exists( 'economic_terms', $payload ) && ( ! is_string( $payload['economic_terms'] ) || ! hash_equals( $event['economic_terms'] ?? '', $payload['economic_terms'] ) ) ) {
-			if ( $owns_event_lease ) MI_Event_Deletion::release( $event_id );
-			return new WP_Error( 'mi_economic_terms_changed', 'Le condizioni economiche sono cambiate. Riapri il riepilogo aggiornato e conferma gli importi prima di inviare.', array( 'status' => 409 ) );
-		}
-
-		$selection = self::validate_selection( $event, $payload['tickets'] ?? array() );
-		if ( is_wp_error( $selection ) ) {
-			return $selection;
-		}
-		$order_options = self::validate_options( $payload['order_options'] ?? array(), $event['options'] ?? array(), 'ORDER' );
-		if ( is_wp_error( $order_options ) ) {
-			return $order_options;
-		}
-		$participants = self::validate_participants( $payload['participants'] ?? array(), $selection, $event['participant_fields'], $event['options'] ?? array(), $event['participant_extra_scope'] ?? 'ONE' );
-		if ( is_wp_error( $participants ) ) {
-			return $participants;
-		}
-		if ( ( ! empty( $event['marketing_enabled'] ) || in_array( $event['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) && ! is_email( $buyer['email'] ) ) {
-			return new WP_Error( 'mi_buyer_email_required', 'Per inviare la conferma con importi e modalità di pagamento è necessario indicare un indirizzo email valido del referente.', array( 'status' => 400, 'participant_index' => 0, 'field' => 'email' ) );
-		}
-		if ( class_exists( 'MI_Travel' ) ) {
-			$participants = MI_Travel::validate_people( $event, $participants, $payload['participants'] ?? array(), $buyer['email'], $payload['travel_booking'] ?? null );
-			if ( is_wp_error( $participants ) ) return $participants;
-		}
-		$special_requests = ! empty( $event['special_requests_enabled'] ) ? sanitize_textarea_field( $payload['special_requests'] ?? '' ) : '';
-		if ( strlen( $special_requests ) > 2000 ) return new WP_Error( 'mi_special_requests_invalid', 'Le richieste particolari sono troppo lunghe.', array( 'status' => 400 ) );
-		if ( true !== ( $payload['privacy_accepted'] ?? false ) ) {
-			return new WP_Error( 'mi_privacy_required', 'È necessario accettare l’informativa privacy.', array( 'status' => 400 ) );
-		}
-		if ( empty( $event['privacy_url'] ) || empty( $event['privacy_policy_version'] ) || empty( $event['privacy_consent_id'] ) ) {
-			return new WP_Error( 'mi_privacy_misconfigured', 'L’informativa privacy dell’evento non è configurata.', array( 'status' => 409 ) );
-		}
-		if ( ! empty( $event['marketing_enabled'] ) && empty( $event['marketing_consent_id'] ) ) {
-			return new WP_Error( 'mi_marketing_misconfigured', 'Le comunicazioni su future iniziative non sono configurate correttamente. Salva nuovamente l’evento oppure disattiva questa opzione.', array( 'status' => 409 ) );
-		}
-		$marketing_accepted = ! empty( $event['marketing_enabled'] ) && true === ( $payload['marketing_accepted'] ?? false );
-		$counters_table = $wpdb->prefix . 'mi_event_counters';
-		$ticket_counters_table = $wpdb->prefix . 'mi_ticket_counters';
-		$items_table = $wpdb->prefix . 'mi_registration_items';
-		$participants_table = $wpdb->prefix . 'mi_participants';
-		$payments_table = $wpdb->prefix . 'mi_payments';
-		$outbox_table = $wpdb->prefix . 'mi_email_outbox';
-		$now = current_time( 'mysql', true );
-		$order_code = '';
-		$options_total = 'ZERO' === ( $event['pricing_mode'] ?? '' ) ? 0 : self::options_total( $order_options, $participants );
-		if ( $selection['total_cents'] + $options_total > 100000000 ) {
-			return new WP_Error( 'mi_total_limit', 'Il totale dell’iscrizione supera il limite di 1.000.000 €. Riduci le quantità o contatta la segreteria.', array( 'status' => 400 ) );
-		}
-
+		$transaction_started = false;
 		try {
+			$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
+			if ( $existing ) {
+				$replay_error = self::check_replay_payload( $existing, $payload );
+				if ( $replay_error ) {
+					return $replay_error;
+				}
+				if ( $owns_event_lease ) {
+					MI_Event_Deletion::release( $event_id );
+					$owns_event_lease = false;
+				}
+				$workspace_status = $existing['workspace_status'];
+				try { $workspace_status = self::accoda_sincronizzazione_workspace( (int) $existing['id'], $existing['workspace_status'] ); } catch ( Throwable $error ) { error_log( 'MI_REGISTRATION_POST_COMMIT_WORKSPACE_RETRY' ); }
+				return array( 'order_code' => $existing['order_code'], 'status' => $existing['status'], 'workspace_status' => $workspace_status, 'economic_summary' => self::riepilogo_salvato( $existing ), 'replayed' => true );
+			}
+
+			if ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return new WP_Error( 'mi_event_cancelled', 'Evento in annullamento o annullato.', array( 'status' => 409 ) );
+			$event = self::public_event( $event_id, (bool) $allow_unpublished );
+			if ( is_wp_error( $event ) ) {
+				return $event;
+			}
+			if ( ! $allow_unpublished && 'OPEN' !== self::registration_time_state( $event ) ) {
+				return new WP_Error( 'mi_registration_closed', 'Le iscrizioni non sono aperte.', array( 'status' => 409 ) );
+			}
+
+			if ( array_key_exists( 'economic_terms', $payload ) && ( ! is_string( $payload['economic_terms'] ) || ! hash_equals( $event['economic_terms'] ?? '', $payload['economic_terms'] ) ) ) {
+				return new WP_Error( 'mi_economic_terms_changed', 'Le condizioni economiche sono cambiate. Riapri il riepilogo aggiornato e conferma gli importi prima di inviare.', array( 'status' => 409 ) );
+			}
+
+			$selection = self::validate_selection( $event, $payload['tickets'] ?? array() );
+			if ( is_wp_error( $selection ) ) {
+				return $selection;
+			}
+			$order_options = self::validate_options( $payload['order_options'] ?? array(), $event['options'] ?? array(), 'ORDER' );
+			if ( is_wp_error( $order_options ) ) {
+				return $order_options;
+			}
+			$participants = self::validate_participants( $payload['participants'] ?? array(), $selection, $event['participant_fields'], $event['options'] ?? array(), $event['participant_extra_scope'] ?? 'ONE' );
+			if ( is_wp_error( $participants ) ) {
+				return $participants;
+			}
+			if ( ( ! empty( $event['marketing_enabled'] ) || in_array( $event['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) && ! is_email( $buyer['email'] ) ) {
+				return new WP_Error( 'mi_buyer_email_required', 'Per inviare la conferma con importi e modalità di pagamento è necessario indicare un indirizzo email valido del referente.', array( 'status' => 400, 'participant_index' => 0, 'field' => 'email' ) );
+			}
+			if ( class_exists( 'MI_Travel' ) ) {
+				$participants = MI_Travel::validate_people( $event, $participants, $payload['participants'] ?? array(), $buyer['email'], $payload['travel_booking'] ?? null );
+				if ( is_wp_error( $participants ) ) return $participants;
+			}
+			$special_requests = ! empty( $event['special_requests_enabled'] ) ? sanitize_textarea_field( $payload['special_requests'] ?? '' ) : '';
+			if ( strlen( $special_requests ) > 2000 ) return new WP_Error( 'mi_special_requests_invalid', 'Le richieste particolari sono troppo lunghe.', array( 'status' => 400 ) );
+			if ( true !== ( $payload['privacy_accepted'] ?? false ) ) {
+				return new WP_Error( 'mi_privacy_required', 'È necessario accettare l’informativa privacy.', array( 'status' => 400 ) );
+			}
+			if ( empty( $event['privacy_url'] ) || empty( $event['privacy_policy_version'] ) || empty( $event['privacy_consent_id'] ) ) {
+				return new WP_Error( 'mi_privacy_misconfigured', 'L’informativa privacy dell’evento non è configurata.', array( 'status' => 409 ) );
+			}
+			if ( ! empty( $event['marketing_enabled'] ) && empty( $event['marketing_consent_id'] ) ) {
+				return new WP_Error( 'mi_marketing_misconfigured', 'Le comunicazioni su future iniziative non sono configurate correttamente. Salva nuovamente l’evento oppure disattiva questa opzione.', array( 'status' => 409 ) );
+			}
+			$marketing_accepted = ! empty( $event['marketing_enabled'] ) && true === ( $payload['marketing_accepted'] ?? false );
+			$counters_table = $wpdb->prefix . 'mi_event_counters';
+			$ticket_counters_table = $wpdb->prefix . 'mi_ticket_counters';
+			$items_table = $wpdb->prefix . 'mi_registration_items';
+			$participants_table = $wpdb->prefix . 'mi_participants';
+			$payments_table = $wpdb->prefix . 'mi_payments';
+			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
+			$now = current_time( 'mysql', true );
+			$order_code = '';
+			$options_total = 'ZERO' === ( $event['pricing_mode'] ?? '' ) ? 0 : self::options_total( $order_options, $participants );
+			if ( $selection['total_cents'] + $options_total > 100000000 ) {
+				return new WP_Error( 'mi_total_limit', 'Il totale dell’iscrizione supera il limite di 1.000.000 €. Riduci le quantità o contatta la segreteria.', array( 'status' => 400 ) );
+			}
+
 			if ( ! empty( $event['waitlist_enabled'] ) ) self::promote_available_places( $event_id, false );
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
+			$transaction_started = true;
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $event_id );
 			if ( false === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$counters_table} (event_id, confirmed_count, waitlisted_count, updated_at) VALUES (%d, 0, 0, %s)", $event_id, $now ) ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
 			$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$counters_table} WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A );
@@ -807,7 +810,7 @@ final class MI_Registration_Service {
 			}
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
 		} catch ( Throwable $error ) {
-			$wpdb->query( 'ROLLBACK' );
+			if ( $transaction_started ) $wpdb->query( 'ROLLBACK' );
 			return new WP_Error( $error instanceof InvalidArgumentException ? 'mi_registration_conflict' : 'mi_storage_error', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Non è stato possibile completare l’iscrizione.', array( 'status' => $error instanceof InvalidArgumentException ? 409 : 500 ) );
 		} finally {
 			if ( $owns_event_lease && class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
