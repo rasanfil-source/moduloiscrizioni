@@ -12,6 +12,7 @@ function sanitize_text_field($v){return trim(strip_tags((string)$v));}
 function sanitize_textarea_field($v){return sanitize_text_field($v);}
 function wp_strip_all_tags($v){return strip_tags((string)$v);}
 function sanitize_email($v){return $v;}
+function sanitize_hex_color($v){return preg_match('/^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i',$v)?$v:'';}
 function is_email($v){return (bool)filter_var($v,FILTER_VALIDATE_EMAIL);}
 function wp_json_encode($v){return json_encode($v,JSON_UNESCAPED_UNICODE);}
 function wp_timezone(){return new DateTimeZone('Europe/Rome');}
