@@ -43,6 +43,7 @@ final class MI_Plugin {
 		add_action( 'mi_sync_workspace_registration', array( 'MI_Registration_Service', 'sincronizza_iscrizione_workspace' ) );
 		add_action( 'mi_expire_registrations', array( 'MI_Registration_Service', 'expire_due_registrations' ) );
 		add_action( 'mi_expire_registrations', array( 'MI_Registration_Service', 'expire_due_waitlist_offers' ), 20 );
+		add_action( 'mi_expire_registrations', array( 'MI_Automatic_Reminder', 'scan' ), 30 );
 	}
 
 	public function load_textdomain() {

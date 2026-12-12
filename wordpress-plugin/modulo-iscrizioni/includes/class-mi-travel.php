@@ -698,7 +698,7 @@ class MI_Travel {
 			$card = str_replace( array( '<h2>', '<h3>' ), array( '<h2 style="font-family:Arial,Helvetica,sans-serif;font-size:18px;line-height:1.35;margin:0 0 16px;">', '<h3 style="font-family:Arial,Helvetica,sans-serif;font-size:17px;margin:20px 0 10px;">' ), ob_get_clean() );
 			$html .= '<div style="border-top:1px solid #dbe1e7;margin-top:24px;padding-top:20px">' . $intro_html . $card
 				. ( $driver_offer && ! $drivers_only ? '<p>Per maggiori dettagli può consultare la scheda di viaggio.</p>' : '' )
-				. ( $url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="#151b38" style="background-color:#151b38;border-radius:8px;">' . MI_Modello_Email::pulsante_email( count( $participants ) > 1 ? 'Scheda di viaggio di ' . $name : 'Apra la scheda di viaggio', $url ) . '</td></tr></table>' : '' ) . '</div>';
+				. ( $url ? '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;"><tr><td bgcolor="' . esc_attr( sanitize_hex_color( $snapshot['identita']['secondary_color'] ?? '' ) ?: '#151b38' ) . '" style="border-radius:8px;">' . MI_Modello_Email::pulsante_email( count( $participants ) > 1 ? 'Scheda di viaggio di ' . $name : 'Apra la scheda di viaggio', $url, $snapshot['identita']['secondary_color'] ?? '' ) . '</td></tr></table>' : '' ) . '</div>';
 			$text .= $intro_text . wp_strip_all_tags( str_replace( array( '</p>', '</li>', '</h2>', '</h3>', '<br>' ), "\n", $card ) ) . "\n";
 			if ( $driver_offer && ! $drivers_only ) $text .= "Per maggiori dettagli può consultare la scheda di viaggio.\n";
 			if ( $url ) $text .= 'Scheda di viaggio: ' . $url . "\n";
@@ -767,12 +767,12 @@ class MI_Travel {
 			}
 			$details[] = 'Posti ancora liberi: ' . self::free_seats( $driver, $rows ) . '.';
 		}
-		if ( (int) $driver['seats'] > 0 && (int) $driver['price_cents'] > 0 ) $details[] = 'Rimborso previsto per ogni posto offerto: €' . number_format( $driver['price_cents'] / 100, 2, ',', '.' ) . ' per l’intero viaggio di andata e ritorno.';
+		if ( (int) $driver['seats'] > 0 && (int) $driver['price_cents'] > 0 ) $details[] = 'Rimborso previsto per ogni posto offerto: ' . number_format( $driver['price_cents'] / 100, 2, ',', '.' ) . ' € per l’intero viaggio di andata e ritorno.';
 		$html .= '<p>' . implode( '<br>', $details ) . '</p>';
 		$text .= "\n\n" . html_entity_decode( strip_tags( implode( "\n", $details ) ), ENT_QUOTES, 'UTF-8' );
 		if ( $include_links ) {
 			$url = self::url( $driver['participant_id'] );
-			$html .= '<p>' . MI_Modello_Email::pulsante_email( 'Apra la scheda di viaggio', $url ) . '</p>';
+			$html .= '<p>' . MI_Modello_Email::pulsante_email( 'Apra la scheda di viaggio', $url, $snapshot['identita']['secondary_color'] ?? '' ) . '</p>';
 			$text .= "\n\nApra la scheda di viaggio: " . $url;
 		}
 		$snapshot['html'] = $html;
@@ -880,7 +880,7 @@ class MI_Travel {
 		if ( in_array( $row['state'], array( 'OFFERED', 'ASSIGNED' ), true ) ) {
 			$driver = $people[$row['driver_id']];
 			$message .= "\n\n" . ( 'OFFERED' === $row['state'] ? 'È disponibile un posto' : 'Il posto è assegnato' ) . ' in auto con ' . trim( $driver['first_name'] . ' ' . $driver['last_name'] ) . '. ' . self::describe( $row ) . '.' . self::driver_contact_text( $driver );
-			if ( 'OFFERED' === $row['state'] ) $message .= ' Apra la scheda di viaggio per accettare o rifiutare entro il ' . wp_date( 'd/m/Y H:i', strtotime( $row['offer_expires_at'] . ' UTC' ), wp_timezone() ) . '.';
+			if ( 'OFFERED' === $row['state'] ) $message .= ' Apra la scheda di viaggio per accettare o rifiutare entro il ' . wp_date( 'd/m/Y, H:i', strtotime( $row['offer_expires_at'] . ' UTC' ), wp_timezone() ) . '.';
 		} elseif ( 'WAITING' === $row['state'] ) {
 			$message .= "\n\nLa richiesta è in attesa. " . html_entity_decode( strip_tags( $outcome ), ENT_QUOTES, 'UTF-8' );
 		} else {
@@ -892,7 +892,7 @@ class MI_Travel {
 		if ( 'WAITING' === $row['state'] ) {
 			$config = self::config( $event_id );
 			$deadline = self::local_timestamp( $config['deadline'] );
-			if ( $deadline ) $message .= "\n\nTermine delle assegnazioni: " . wp_date( 'd/m/Y H:i', $deadline, wp_timezone() ) . '.';
+			if ( $deadline ) $message .= "\n\nTermine delle assegnazioni: " . wp_date( 'd/m/Y, H:i', $deadline, wp_timezone() ) . '.';
 		}
 
 		$html = null;

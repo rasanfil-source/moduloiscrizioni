@@ -501,6 +501,7 @@ final class MI_Spedizione_Email {
 		<table class="form-table"><tr><th scope="row"><label for="mi_modalita_spedizione_email">Modalità</label></th><td><select id="mi_modalita_spedizione_email" name="mi_modalita_spedizione_email">
 		<option value="ANTEPRIMA" <?php selected( $modalita, 'ANTEPRIMA' ); ?>>Anteprima — nessun invio</option><option value="PROVA" <?php selected( $modalita, 'PROVA' ); ?>>Prova — tutte le email all’indirizzo dedicato</option><option value="OPERATIVO" <?php selected( $modalita, 'OPERATIVO' ); ?> <?php disabled( ! $verificata ); ?>>Operativo — destinatari reali</option></select>
 		<?php if ( ! $verificata ) : ?><p class="description">Operativo resterà bloccato finché la prova non riuscirà.</p><?php endif; ?></td></tr>
+		<tr><th scope="row"><label for="mi_payment_reminder_hours">Promemoria automatico (ore prima della scadenza)</label></th><td><input type="number" min="0" max="720" required id="mi_payment_reminder_hours" name="mi_payment_reminder_hours" value="<?php echo esc_attr( MI_Automatic_Reminder::hours() ); ?>"><p class="description">Quota o caparra per confermare il posto. Un avviso per iscrizione e scadenza, anche per le iscrizioni già nella finestra indicata. Inserire 0 per disattivare. In Anteprima non si accoda alcun promemoria automatico.</p></td></tr>
 		<tr><th scope="row"><label for="mi_destinatario_prova_email">Destinatario della prova</label></th><td><input class="regular-text" type="email" id="mi_destinatario_prova_email" name="mi_destinatario_prova_email" value="<?php echo esc_attr( $destinatario ); ?>" autocomplete="off"><p class="description">In modalità Prova riceve tutte le email generate dal plugin. Oggetto e contenuto mostrano a chi sarebbe stata destinata ciascuna email. In modalità Operativo non viene usato.</p></td></tr></table><?php submit_button( 'Salva impostazioni' ); ?></form>
 		<hr><h2>Collaudo controllato</h2><p>Il messaggio contiene soltanto nomi, codici e dati dimostrativi.</p><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('Inviare ora una email sintetica all’indirizzo di prova?');"><input type="hidden" name="action" value="mi_invia_email_prova"><?php wp_nonce_field( 'mi_invia_email_prova' ); ?><?php submit_button( 'Invia email sintetica di prova', 'secondary' ); ?></form></div>
 		<?php
@@ -518,6 +519,11 @@ final class MI_Spedizione_Email {
 		if ( 'PROVA' === $modalita && ! is_email( $destinatario ) ) self::torna_alla_pagina( 'indirizzo' );
 		if ( 'OPERATIVO' === $modalita && ! self::prova_verificata( $destinatario ) ) {
 			self::torna_alla_pagina( 'prova_richiesta' );
+		}
+		if ( isset( $_POST['mi_payment_reminder_hours'] ) ) {
+			$hours = filter_var( wp_unslash( $_POST['mi_payment_reminder_hours'] ), FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0, 'max_range' => 720 ) ) );
+			if ( false === $hours ) wp_die( 'Indicare un numero intero di ore da 0 a 720.' );
+			update_option( 'mi_payment_reminder_hours', $hours, false );
 		}
 		// Completa la validazione prima di cambiare qualsiasi impostazione.
 		// Una richiesta operativa respinta conserva la modalità e il recapito correnti.
@@ -537,7 +543,7 @@ final class MI_Spedizione_Email {
 		if ( ! is_email( $destinatario ) ) {
 			self::torna_alla_pagina( 'indirizzo' );
 		}
-		$oggetto = 'Prova Modulo Iscrizioni — ' . wp_date( 'd/m/Y H:i' );
+		$oggetto = 'Prova Modulo Iscrizioni — ' . wp_date( 'd/m/Y, H:i' );
 		$istantanea = array(
 			'preheader' => 'Anteprima sintetica del nuovo modello email.',
 			'html' => '<p>Questa è una <strong>email sintetica di prova</strong> del Modulo Iscrizioni.</p><p>Evento: Evento dimostrativo<br>Iscrizione a nome di: Persona Esempio</p><p>Nessun dato di un’iscrizione reale è stato utilizzato.</p>',
@@ -766,6 +772,19 @@ final class MI_Spedizione_Email {
 			$invio_prova = 'TEST_PENDING' === $riga['status'];
 			$stato_invio = $invio_prova ? 'TEST_SENDING' : 'SENDING';
 			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = %s, attempts = attempts + 1, processing_started_at = %s WHERE id = %d AND status = %s", $stato_invio, gmdate( 'Y-m-d H:i:s' ), $id, $riga['status'] ) ) ) {
+				continue;
+			}
+			if ( in_array( $riga['template_type'], array( 'WAITLIST_OFFER_EXPIRED', 'WAITLIST_OFFER_DECLINED' ), true ) ) {
+				$closed = $wpdb->get_row( $wpdb->prepare( "SELECT status,buyer_email FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $riga['registration_id'] ), ARRAY_A );
+				if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile verificare la proposta.' );
+				$expected = 'WAITLIST_OFFER_EXPIRED' === $riga['template_type'] ? 'EXPIRED' : 'CANCELLED';
+				if ( ! $closed || $closed['status'] !== $expected || $closed['buyer_email'] !== $riga['recipient'] || get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) {
+					self::supersede_payment_reminder( $riga, 'Avviso di lista d’attesa superato.' );
+					continue;
+				}
+			}
+			if ( 'AUTO_PAYMENT_REMINDER' === $riga['template_type'] && ! MI_Automatic_Reminder::refresh( $riga ) ) {
+				self::supersede_payment_reminder( $riga, 'Promemoria non più applicabile alla scadenza, al recapito o al saldo corrente.' );
 				continue;
 			}
 			// La protezione della consegna mantiene coerenti il promemoria e i pagamenti.
@@ -1037,7 +1056,7 @@ final class MI_Spedizione_Email {
 		$istantanea = MI_Modello_Email::ripara_istantanea_codifica( $istantanea );
 		$identita = isset( $istantanea['identita_email'] ) && is_array( $istantanea['identita_email'] ) ? $istantanea['identita_email'] : array();
 		$intestazioni = array( 'Content-Type: text/html; charset=UTF-8' );
-		$reply_to = ! empty( $identita['indirizzo_risposte'] ) && is_email( $identita['indirizzo_risposte'] ) ? sanitize_email( $identita['indirizzo_risposte'] ) : MI_Modello_Email::EMAIL_SEGRETERIA;
+		$reply_to = ! empty( $identita['indirizzo_risposte'] ) && is_email( $identita['indirizzo_risposte'] ) ? sanitize_email( $identita['indirizzo_risposte'] ) : self::destinatario_segreteria();
 		$intestazioni[] = 'Reply-To: ' . $reply_to;
 		$codice_html = '';
 		self::$codice_incorporato = '';

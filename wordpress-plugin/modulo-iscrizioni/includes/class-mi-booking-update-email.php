@@ -24,7 +24,7 @@ final class MI_Booking_Update_Email {
 		$lines = array( 'Buongiorno' . ( $buyer_name ? ' ' . $buyer_name : '' ) . '.', '', 'La segreteria ha aggiornato la prenotazione per ' . $title . '.', 'Di seguito la situazione attuale.' );
 		$individual = is_array( $position ) ? array_column( $position['people'], null, 'id' ) : array();
 		$managed = in_array( $r['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
-		$money = static function ( $cents ) { return number_format( $cents / 100, 2, ',', '.' ) . ' EUR'; };
+		$money = static function ( $cents ) { return number_format( $cents / 100, 2, ',', '.' ) . ' €'; };
 		foreach ( $people as $person ) {
 			if ( 'ACTIVE' !== $person['status'] ) continue;
 			$lines[] = ''; $lines[] = trim( $person['first_name'] . ' ' . $person['last_name'] );
