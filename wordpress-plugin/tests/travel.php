@@ -637,6 +637,18 @@ foreach (['TOGETHER'=>155,'EXPIRE'=>156] as $decision=>$eventId) {
  check_travel($wpdb->get_var($wpdb->prepare('SELECT status FROM wp_mi_registrations WHERE order_code=%s',$next['order_code']))==='WAITLIST_OFFERED','Freed seat did not pass to next person');
  $counts=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_event_counters WHERE event_id=%d',$eventId));
  check_travel((int)$counts['confirmed_count']===1&&(int)$counts['waitlisted_count']===($decision==='EXPIRE'?0:2),'Wrong queue counters after '.$decision);
+ $nextId = (int) $wpdb->get_var($wpdb->prepare('SELECT id FROM wp_mi_registrations WHERE order_code=%s', $next['order_code']));
+ $ordinaryDecision = $decision === 'EXPIRE' ? 'EXPIRE' : 'DECLINE';
+ $token = bin2hex(random_bytes(32));
+ $wpdb->update('wp_mi_registrations', [
+     'waitlist_offer_token_hash'=>hash('sha256', $token),
+     'waitlist_offer_expires_at'=>gmdate('Y-m-d H:i:s', time() + ($ordinaryDecision === 'EXPIRE' ? -60 : 3600)),
+ ], ['id'=>$nextId]);
+ $result = MI_Registration_Service::respond_waitlist_offer($nextId, $token, $ordinaryDecision);
+ check_travel($result === ($ordinaryDecision === 'EXPIRE' ? 'EXPIRED' : 'DECLINED'), 'Chiusura proposta ordinaria');
+ MI_Registration_Service::respond_waitlist_offer($nextId, $token, $ordinaryDecision);
+ $noticeCount = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='WAITLIST_OFFER_EXPIRED'", $nextId));
+ check_travel((int)$noticeCount === ($ordinaryDecision === 'EXPIRE' ? 1 : 0), 'Avviso solo alla scadenza, anche dopo ripetizione');
 }
 echo "PASS partial offer deferral and expiry release one seat and promote next person.\n";
 foreach(['BOOKING'=>157,'PERSON'=>158] as $action=>$eventId){
@@ -846,7 +858,7 @@ check_travel($chooseBookingDriver->invoke(null,$waitingGroup[1],$waitingGroup,$t
 echo "PASS gruppi nella stessa auto quando possibile, ripiego parziale e distribuzione ordinaria dei singoli.\n";
 echo "PASS cambi trasferimento, conferma conducente, proposte 24/12 ore, scadenza in evidenza e scadenze persistenti.\n";
 require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-travel-crews.php';
-class MI_Access {static function can_access_event($id){return in_array($id,[270,1811,1812,1813,1814],true);}}
+class MI_Access {static function can_access_event($id){return in_array($id,[270,1811,1812,1813,1814,1815],true);}}
 class MI_Portal_Management {static function allowed(){return true;}}
 $board=MI_Travel_Crews::management_board(270);
 check_travel(!is_wp_error($board),'Equipaggi non leggibili');
@@ -1314,3 +1326,54 @@ $wpdb=$admissions;
 check_travel(MI_Event_Deletion::enter(42,true)===true,'Evento ancora bloccato dopo la consegna');
 MI_Event_Deletion::release(42);
 echo "PASS due connessioni MariaDB: iscrizione e invio simultanei, eliminazione serializzata.\n";
+
+audit_event(1815);
+$mixedBookingPayload = $groupPayload;
+$mixedBookingPayload['travel_booking'] = ['mode' => 'OWN'];
+$mixedBooking = MI_Registration_Service::create(1815, $mixedBookingPayload, bin2hex(random_bytes(16)), false, 'TEST', true);
+check_travel(!is_wp_error($mixedBooking), 'Iscrizione mista non creata');
+$mixedRegistrationId = (int) travel_row($mixedBooking)['registration_id'];
+[$mixedDriver, $mixedOther] = $wpdb->get_results($wpdb->prepare('SELECT * FROM wp_mi_travel WHERE registration_id=%d ORDER BY participant_id', $mixedRegistrationId));
+$mixedDriverId = (int) $mixedDriver['participant_id'];
+$mixedOtherId = (int) $mixedOther['participant_id'];
+check_travel(true === MI_Travel::management_mode($mixedDriverId, 1815, $mixedRegistrationId, 'driver', $driverChoice), 'Conducente del gruppo misto non salvato');
+$assignedBooking = create_travel_booking(array_replace($needChoice, [
+	'fallback' => 'ANYWAY', 'route_key' => ride_key(1815, $mixedDriverId), 'driver_id' => $mixedDriverId, 'price_cents' => 1200,
+]), 1815, 1815);
+$assignedBefore = travel_row($assignedBooking);
+check_travel('ASSIGNED' === $assignedBefore['state'] && $mixedDriverId === (int) $assignedBefore['driver_id'], 'Passeggero non assegnato prima della prova');
+$assignedMailCount = static fn() => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE'", $assignedBefore['registration_id']));
+$mailBefore = $assignedMailCount();
+check_travel(true === MI_Travel::decide($mixedOtherId, travel_link_token($mixedOtherId), 'need', 0, '', 0, ['origin' => 'Stazione', 'fallback' => 'REQUIRED']), 'Richiesta di passaggio separata non salvata');
+$mixedStatus = $wpdb->get_var($wpdb->prepare('SELECT status FROM wp_mi_registrations WHERE id=%d', $mixedRegistrationId));
+check_travel('TRAVEL_PENDING' === $mixedStatus, 'La richiesta resta subordinata al passaggio');
+$assignedAfter = travel_row($assignedBooking);
+$assignmentKept = 'ASSIGNED' === $assignedAfter['state'] && $mixedDriverId === (int) $assignedAfter['driver_id'];
+$noFalseWithdrawal = $mailBefore === $assignedMailCount();
+echo 'CASO CONDUCENTE: stato passeggero ' . $assignedAfter['state'] . ($noFalseWithdrawal ? ', nessun nuovo avviso.' : ', nuovo avviso accodato.') . "\n";
+
+$mixedLink = MI_Travel::url($mixedDriverId);
+$replacementMailCount = static fn() => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s", $mixedRegistrationId, '%Nuovo collegamento per gli spostamenti%'));
+$linkAuditCount = static fn() => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM wp_mi_registration_events WHERE registration_id=%d AND event_type='TRAVEL_LINK_REPLACED'", $mixedRegistrationId));
+$mailBeforeReplacement = $replacementMailCount();
+$auditBeforeReplacement = $linkAuditCount();
+$wpdb->update('wp_mi_registrations', ['buyer_email' => ''], ['id' => $mixedRegistrationId]);
+$linkChange = MI_Travel::replace_link($mixedDriverId);
+$oldLinkKept = $mixedLink === MI_Travel::url($mixedDriverId);
+echo 'CASO SENZA EMAIL: collegamento precedente ' . ($oldLinkKept ? 'conservato.' : 'revocato.') . "\n";
+
+check_travel($assignmentKept && $noFalseWithdrawal, 'Richiesta di un altro partecipante ha revocato il passaggio assegnato');
+$overview = MI_Travel::management_overview(1815);
+check_travel($overview['assigned'] === 1 && $overview['waiting'] === 1 && $overview['available'] === 0, 'Contatori incoerenti per il gruppo misto');
+$wpdb->update('wp_mi_travel', ['seats' => 2], ['participant_id' => $mixedDriverId]);
+check_travel(MI_Travel::management_overview(1815)['available'] === 1 && '' !== ride_key(1815, $mixedDriverId), 'Posto libero del conducente assente dal riepilogo o dall’elenco pubblico');
+check_travel(is_wp_error($linkChange) && 'mi_travel_link_email' === $linkChange->code && $oldLinkKept, 'Revoca senza un recapito email');
+$wpdb->update('wp_mi_registrations', ['buyer_email' => 'recapito-invalido'], ['id' => $mixedRegistrationId]);
+check_travel(is_wp_error(MI_Travel::replace_link($mixedDriverId)) && $mixedLink === MI_Travel::url($mixedDriverId), 'Revoca con recapito email non valido');
+check_travel($mailBeforeReplacement === $replacementMailCount() && $auditBeforeReplacement === $linkAuditCount(), 'Revoca registrata o avviso accodato senza un recapito valido');
+$wpdb->update('wp_mi_registrations', ['buyer_email' => 'ada@example.invalid'], ['id' => $mixedRegistrationId]);
+$newLink = MI_Travel::replace_link($mixedDriverId);
+$replacementMail = $wpdb->get_results($wpdb->prepare("SELECT recipient,payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' AND payload_json LIKE %s", $mixedRegistrationId, '%Nuovo collegamento per gli spostamenti%'));
+check_travel(is_string($newLink) && $newLink !== $mixedLink && $newLink === MI_Travel::url($mixedDriverId), 'Il collegamento con email valida non è stato sostituito');
+check_travel(count($replacementMail) === 1 && 'ada@example.invalid' === $replacementMail[0]['recipient'], 'La sostituzione con email valida non ha accodato un solo avviso');
+echo "PASS MariaDB: equipaggio e contatori stabili durante l’attesa di un altro partecipante, sostituzione del link con recapito valido.\n";

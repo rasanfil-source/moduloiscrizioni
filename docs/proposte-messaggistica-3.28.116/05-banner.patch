@@ -1,0 +1,53 @@
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-modello-email.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-modello-email.php
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-modello-email.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-modello-email.php
+@@ -1543,7 +1543,7 @@
+ 		$preview = $preheader ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">' . esc_html( $preheader ) . '</div>' : '';
+ 		return '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . esc_html( $title ?: 'Comunicazione iscrizione' ) . '</title></head><body style="margin:0;padding:0;background:#f6f8fc;">' . $preview
+ 			. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f6f8fc"><tr><td align="center" style="padding:24px 12px;">'
+-			. '<table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e8ef;">'
++			. '<table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:600px;table-layout:fixed;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e8ef;">'
+ 			. $banner . '<tr><td bgcolor="' . esc_attr( $primary ) . '" style="background:' . esc_attr( $primary ) . ';padding:20px;color:' . esc_attr( $primary_text ) . ';font-family:Arial,Helvetica,sans-serif;">' . $header . '</td></tr>'
+ 			. '<tr><td style="padding:26px 22px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:17px;line-height:1.68;">'
+ 			. $body . $actions . $closing . '</td></tr></table></td></tr></table></body></html>';
+diff --git a/wordpress-plugin/tests/email-banner-width.cjs b/wordpress-plugin/tests/email-banner-width.cjs
+new file mode 100644
+--- /dev/null
++++ b/wordpress-plugin/tests/email-banner-width.cjs
+@@ -0,0 +1,36 @@
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const os = require('node:os');
++const path = require('node:path');
++const { execFileSync } = require('node:child_process');
++const { chromium } = require(process.env.PWCORE || 'playwright');
++async function run() {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-banner-'));
++  let browser;
++  try {
++    const phpArgs = process.env.MI_PHP_EXT ? ['-d', 'extension_dir=' + process.env.MI_PHP_EXT, '-d', 'extension=mbstring'] : [];
++    execFileSync(process.env.MI_PHP_BINARY || 'php', [...phpArgs, path.join(__dirname, 'confirmation-variants.php')], {
++      env: { ...process.env, MI_CONFIRMATION_PREVIEW_DIR: dir }
++    });
++    browser = await chromium.launch({ channel: 'msedge', headless: true });
++    for (const width of [375, 800]) {
++      const page = await browser.newPage({ viewport: { width, height: 820 } });
++      await page.route('**/*', route => route.abort());
++      for (const file of fs.readdirSync(dir).filter(name => name.endsWith('.html'))) {
++        await page.setContent(fs.readFileSync(path.join(dir, file), 'utf8'));
++        const bounds = await page.evaluate(() => ({
++          width: document.documentElement.scrollWidth,
++          links: [...document.links].filter(a => a.innerText.trim()).map(a => a.getBoundingClientRect().right)
++        }));
++        assert.ok(bounds.width <= width, file + ' occupa ' + bounds.width + ' px a ' + width);
++        assert.ok(bounds.links.length && bounds.links.every(right => right <= width + 1), file + ': collegamento fuori schermo');
++      }
++      await page.close();
++    }
++    console.log('PASS sette anteprime a 375 e 800 px, immagini bloccate.');
++  } finally {
++    if (browser) await browser.close();
++    fs.rmSync(dir, {recursive:true, force:true});
++  }
++}
++run().catch(error => { console.error(error); process.exitCode = 1; });

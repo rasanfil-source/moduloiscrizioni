@@ -46,7 +46,10 @@ foreach ( $previews as $label => $snapshot ) {
 	if ( 'Evento gratuito' === $label ) {
 		expect( ! preg_match( '~€|Quota e saldo|Modalità di pagamento~u', $html . $text . $snapshot['preheader'] ), 'Termini economici nell’email gratuita' );
 	} else {
-		expect( strpos( $text, 'Pagare ' ) < strpos( $text, 'Quota e saldo' ) && strpos( $text, 'Quota e saldo' ) < strpos( $text, 'Quando' ), $label . ': ordine delle azioni' );
+		$has_status_link = 'Caparra e saldo' === $label;
+		expect( $has_status_link === str_contains( $text, 'Quota e saldo' ) && $has_status_link === str_contains( $html, 'Quota e saldo' ), $label . ': visibilità della consultazione' );
+		$next = $has_status_link ? 'Quota e saldo' : 'Quando';
+		expect( strpos( $text, 'Pagare ' ) < strpos( $text, $next ) && strpos( $text, $next ) <= strpos( $text, 'Quando' ), $label . ': ordine delle azioni' );
 		expect( str_contains( $text, 'Intestatario' ) && str_contains( $text, 'IBAN' ) && str_contains( $text, 'Causale' ), $label . ': istruzioni incomplete' );
 		expect( str_contains( $html, '<strong>IBAN:</strong><br>' ) && str_contains( $html, '<strong>Causale:</strong><br>' ), $label . ': etichette del bonifico' );
 		expect( str_contains( $text, "IBAN:\nDEMO 0000 0000 0000 0000 0000 000\nCausale:\n" ), $label . ': IBAN o causale da copiare' );
@@ -65,6 +68,16 @@ foreach ( $previews as $label => $snapshot ) {
 		file_put_contents( $file . '.txt', $text );
 	}
 }
+$full = $previews['Quota unica'];
+$full['conferma_dati']['pagamento']['card_attempted'] = true;
+$card_text = MI_Modello_Email::componi_testo( $full );
+expect( str_contains( $card_text, 'Se il pagamento con carta è andato a buon fine' ) && str_contains( $card_text, "Quota e saldo\n" . $full['status_url'] ), 'Link citato nella nota carta mancante' );
+expect( str_contains( MI_Modello_Email::componi_html( $full ), 'href="' . esc_url( $full['status_url'] ) . '"' ), 'Link HTML di consultazione per la carta mancante' );
+$full['conferma_dati']['pagamento']['card_attempted'] = false;
+$full['conferma_dati']['pagamento']['paid'] = 3000;
+$full['conferma_dati']['pagamento']['due'] = 7000;
+expect( str_contains( MI_Modello_Email::componi_testo( $full ), "Quota e saldo\n" . $full['status_url'] ), 'Link mancante con quota unica parzialmente versata' );
+
 $deposit = $previews['Caparra e saldo'];
 $deposit['conferma_dati']['pagamento']['card_attempted'] = true;
 $deposit['conferma_dati']['pagamento']['extended'] = true;
@@ -84,6 +97,7 @@ expect( str_contains( $text, 'Pagamento registrato' ) && str_contains( $text, 'N
 expect( ! str_contains( $text, 'Pagamento della caparra' ) && ! str_contains( $text, 'Pagare ' ) && ! str_contains( $text, 'ore 22:00' ), 'Azioni o scadenze a residuo zero' );
 $zero_html = MI_Modello_Email::componi_html( $deposit );
 expect( ! str_contains( $zero_html, 'Modalità di pagamento' ) && ! str_contains( $zero_html, 'IBAN:' ), 'Istruzioni HTML a residuo zero' );
+expect( ! str_contains( $zero_html, 'Quota e saldo' ) && ! str_contains( $text, 'Quota e saldo' ), 'Consultazione superflua a residuo zero' );
 if ( getenv( 'MI_CONFIRMATION_PREVIEW_DIR' ) ) {
 	file_put_contents( getenv( 'MI_CONFIRMATION_PREVIEW_DIR' ) . '/residuo-zero.html', $zero_html );
 }
@@ -111,6 +125,7 @@ $pending = MI_Modello_Email::aggiorna_pagamento_conferma( $initial, array_replac
 expect( 'Caparra incassata. Saldo ancora da versare.' === $pending['preheader'], 'Anteprima dopo la registrazione della caparra' );
 foreach ( array( MI_Modello_Email::componi_html( $pending ), MI_Modello_Email::componi_testo( $pending ) ) as $output ) {
 	expect( str_contains( $output, 'Caparra incassata.' ) && str_contains( $output, 'Saldo ancora da versare.' ) && ! str_contains( $output, 'Non resta nulla da versare' ) && ! str_contains( $output, 'Pagare ' ), 'Dicitura e azioni dopo l’incasso della caparra' );
+	expect( str_contains( $output, 'Quota e saldo' ), 'Link mancante mentre il saldo è in definizione' );
 }
 $pending_unpaid = MI_Modello_Email::aggiorna_pagamento_conferma( $initial, array_replace( $settled_position, array( 'balance_pending' => true, 'paid_cents' => 0 ) ), 'test' );
 expect( 'Saldo ancora da determinare' === $pending_unpaid['preheader'] && ! str_contains( MI_Modello_Email::componi_testo( $pending_unpaid ), 'Caparra incassata' ), 'Caparra dichiarata incassata senza un versamento' );

@@ -1,0 +1,50 @@
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-payment-receipt-email.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-payment-receipt-email.php
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-payment-receipt-email.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-payment-receipt-email.php
+@@ -72,9 +72,20 @@
+ 					$paragraphs[] = 'La quota risulta interamente versata. Grazie!';
+ 				} elseif ( $balance_cents > 0 ) {
+ 					$balance = number_format( $balance_cents / 100, 2, ',', '.' ) . ' €';
+-					$paragraphs[] = 'Restano da versare ' . $balance . '.';
++					$deposit_outstanding = 'DEPOSIT_BALANCE' === $mode && $summary['deposit_missing'] > 0;
++					if ( $deposit_outstanding ) {
++						$remaining_deposit = min( $balance_cents, $summary['deposit_missing'] );
++						$paragraphs[] = 'Per completare la caparra restano da versare ' . number_format( $remaining_deposit / 100, 2, ',', '.' ) . ' €.';
++						if ( 'PENDING' === $definition ) {
++							$paragraphs[] = 'Il saldo successivo è ancora da definire.';
++						} elseif ( 'DEFINED' === $definition && $balance_cents > $remaining_deposit ) {
++							$paragraphs[] = 'Il saldo successivo è di ' . number_format( ( $balance_cents - $remaining_deposit ) / 100, 2, ',', '.' ) . ' €.';
++						}
++					} else {
++						$paragraphs[] = 'Restano da versare ' . $balance . '.';
++					}
+ 					$deadline = MI_Payment_Deadline::display( MI_Payment_Deadline::next_utc( $registration, $balance_cents, $summary['deposit_missing'] ) );
+-					if ( $deadline ) $paragraphs[] = 'La scadenza per il prossimo versamento è il ' . $deadline . '.';
++					if ( $deadline ) $paragraphs[] = ( $deposit_outstanding ? 'La scadenza per completare la caparra è il ' : 'La scadenza per il prossimo versamento è il ' ) . $deadline . '.';
+ 				} else {
+ 					$paragraphs[] = 'La quota risulta coperta; la segreteria verificherà l’importo eccedente.';
+ 				}
+diff --git a/wordpress-plugin/tests/receipt-partial-deposit.php b/wordpress-plugin/tests/receipt-partial-deposit.php
+new file mode 100644
+--- /dev/null
++++ b/wordpress-plugin/tests/receipt-partial-deposit.php
+@@ -0,0 +1,19 @@
++<?php
++require __DIR__ . '/payment-receipt-email.php';
++$registration['status'] = 'PENDING_PAYMENT';
++$registration['payment_deadline_at'] = '2027-05-15 12:00:00';
++$registration['total_cents'] = 14000;
++$wpdb->total = 14000;
++$partial = array_replace( $deposit, array( 'amount_cents' => 2000 ) );
++foreach ( array( 'PENDING', 'DEFINED', '' ) as $definition ) {
++    $GLOBALS['email_meta'][42] = array( '_mi_balance_definition' => $definition );
++    MI_Payment_Receipt_Email::enqueue( $registration, $partial, 10, array( $partial ) );
++    $message = $wpdb->payload['email_preview'];
++    foreach ( array( MI_Modello_Email::componi_html( $message ), MI_Modello_Email::componi_testo( $message ) ) as $body ) {
++        expect( str_contains( $body, '20,00 €' ) && str_contains( $body, 'Per completare la caparra restano da versare 40,00 €.' ), 'Movimento e prossima rata distinti' );
++        expect( str_contains( $body, 'La scadenza per completare la caparra è il 15/05/2027' ) && ! str_contains( $body, '120,00 €' ), 'Scadenza della sola caparra' );
++        expect( str_contains( $body, 'saldo successivo è di 80,00 €' ) === ( 'DEFINED' === $definition ), 'Saldo definitivo separato' );
++        expect( str_contains( $body, 'ancora da definire' ) === ( 'PENDING' === $definition ), 'Definizione esplicita del saldo' );
++    }
++}
++echo "PASS caparra parziale, tre stati del saldo, HTML e testo.\n";

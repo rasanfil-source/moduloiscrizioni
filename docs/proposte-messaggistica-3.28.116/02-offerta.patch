@@ -1,0 +1,81 @@
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-spedizione-email.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-spedizione-email.php
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-spedizione-email.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-spedizione-email.php
+@@ -734,9 +734,19 @@
+ 			$processed++;
+ 			try {
+ 			if ( 'WAITLIST_OFFER' === $riga['template_type'] ) {
+-				$start = MI_Travel::local_timestamp( get_post_meta( $event_id, '_mi_event_starts_at', true ) );
+-				if ( $start && $start <= time() ) {
+-					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'last_error' => 'Evento già iniziato.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
++				$url = $event_payload['email_preview']['action_url'] ?? '';
++				$query = array();
++				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
++				$registration_id = (int) $riga['registration_id'];
++				$token = $query['mi_waitlist_token'] ?? '';
++				$matches = $registration_id > 0 && ( $query['mi_waitlist_offer'] ?? '' ) === (string) $registration_id && is_string( $token );
++				$offer = $matches ? MI_Registration_Service::waitlist_offer_from_token( $registration_id, $token ) : null;
++				if ( is_wp_error( $offer ) && in_array( $offer->get_error_code(), array( 'mi_waitlist_read', 'mi_waitlist_offer_invalid_deadline' ), true ) ) {
++					$wpdb->update( $table, array( 'last_error' => 'Verifica della proposta non disponibile. Invio in attesa.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
++					continue;
++				}
++				if ( ! $offer || is_wp_error( $offer ) || get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) {
++					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'last_error' => 'Proposta non più utilizzabile.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+ 					continue;
+ 				}
+ 			}
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-service.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-service.php
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-service.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-service.php
+@@ -1731,6 +1731,7 @@
+ 		$token = (string) $token;
+ 		if ( ! $registration_id || ! preg_match( '/^[a-f0-9]{64}$/', $token ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido.' );
+ 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,status,buyer_first_name,buyer_last_name,waitlist_partial_type,waitlist_offer_token_hash,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ), ARRAY_A );
++		if ( $wpdb->last_error ) return new WP_Error( 'mi_waitlist_read', 'Impossibile leggere la proposta.' );
+ 		if ( ! $row || empty( $row['waitlist_offer_token_hash'] ) || ! hash_equals( (string) $row['waitlist_offer_token_hash'], hash( 'sha256', $token ) ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido o non più utilizzabile.' );
+ 		if ( 'WAITLIST_OFFERED' !== $row['status'] ) return new WP_Error( 'mi_waitlist_offer_closed', 'Questa proposta è già stata conclusa.' );
+ 		$expires = strtotime( (string) $row['waitlist_offer_expires_at'] . ' UTC' );
+diff --git a/wordpress-plugin/tests/waitlist-offer-dispatch.php b/wordpress-plugin/tests/waitlist-offer-dispatch.php
+new file mode 100644
+--- /dev/null
++++ b/wordpress-plugin/tests/waitlist-offer-dispatch.php
+@@ -0,0 +1,39 @@
++<?php
++ob_start(); require __DIR__ . '/email-queue-fairness.php'; ob_end_clean();
++require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-travel.php';
++require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-registration-service.php';
++function wp_timezone() { return new DateTimeZone( 'Europe/Rome' ); }
++function wp_parse_url( $url, $component ) { return parse_url( $url, $component ); }
++function wp_date( $format, $time, $zone ) { return gmdate( $format, $time ); }
++function get_the_title( $id ) { return 'Evento di prova'; }
++function get_post_meta( $id, $key, $single = true ) { return $GLOBALS['offer_meta'][$key] ?? ''; }
++class OfferQueueDatabase extends AuditQueueDatabase {
++    public $offer;
++    public $read_error = false;
++    function get_row( $sql, $format ) {
++        if ( str_contains( $sql, 'waitlist_offer_token_hash' ) ) {
++            $this->last_error = $this->read_error ? 'errore sintetico' : '';
++            return $this->read_error ? null : $this->offer;
++        }
++        return parent::get_row( $sql, $format );
++    }
++}
++$token = str_repeat( 'a', 64 );
++foreach ( array( 'scaduta'=>'SUPERSEDED', 'valida'=>'SENT', 'accettata'=>'SUPERSEDED', 'altra offerta'=>'SUPERSEDED', 'termine comune'=>'SUPERSEDED', 'altra prenotazione'=>'SUPERSEDED', 'errore lettura'=>'PENDING', 'evento iniziato'=>'SUPERSEDED', 'evento annullato'=>'SUPERSEDED' ) as $case => $expected ) {
++    seed_queue( 0, 1 );
++    $seed = $wpdb->rows;
++    $wpdb = new OfferQueueDatabase();
++    $wpdb->rows = $seed;
++    $GLOBALS['offer_meta'] = array( '_mi_event_starts_at' => 'evento iniziato' === $case ? '2020-01-01T10:00' : '2099-01-01T10:00' );
++    if ( 'termine comune' === $case ) $GLOBALS['offer_meta']['_mi_payment_deadline_at'] = '2020-01-01T10:00';
++    if ( 'evento annullato' === $case ) $GLOBALS['offer_meta']['_mi_event_cancelled_at'] = '2026-01-01';
++    $wpdb->offer = array( 'event_id'=>43, 'status'=>'accettata' === $case ? 'CONFIRMED' : 'WAITLIST_OFFERED', 'waitlist_offer_expires_at'=>gmdate( 'Y-m-d H:i:s', time() + ( 'scaduta' === $case ? -60 : 3600 ) ), 'waitlist_offer_token_hash'=>hash( 'sha256', 'altra offerta' === $case ? str_repeat( 'b', 64 ) : $token ) );
++    $wpdb->read_error = 'errore lettura' === $case;
++    $payload = json_decode( $seed[1]['payload_json'], true );
++    $payload['email_preview']['action_url'] = 'https://example.invalid/?mi_waitlist_offer=' . ( 'altra prenotazione' === $case ? 3 : 9 ) . '&mi_waitlist_token=' . $token;
++    $wpdb->rows[1] = array_replace( $seed[1], array( 'template_type'=>'WAITLIST_OFFER', 'registration_id'=>9, 'payload_json'=>json_encode( $payload ) ) );
++    MI_Workspace_Client::$messages = array();
++    MI_Spedizione_Email::spedisci_coda();
++    if ( $expected !== $wpdb->rows[1]['status'] || count( MI_Workspace_Client::$messages ) !== ( 'SENT' === $expected ? 1 : 0 ) ) throw new RuntimeException( $case . ': ' . $wpdb->rows[1]['status'] );
++}
++echo "PASS nove scenari nel gestore di invio.\n";

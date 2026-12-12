@@ -1,0 +1,87 @@
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-service.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-service.php
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-service.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-service.php
+@@ -1184,6 +1184,13 @@
+ 		return MI_Payment_Deadline::balance_awaits_definition( $mode, $definition, $balance, $deposit_missing );
+ 	}
+ 
++	public static function expiry_label( $registration_id ) {
++		global $wpdb;
++		$type = $wpdb->get_var( $wpdb->prepare( "SELECT event_type FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND to_status='EXPIRED' ORDER BY id DESC LIMIT 1", $registration_id ) );
++		$labels = array( 'WAITLIST_OFFER_EXPIRED' => 'Offerta di posto scaduta', 'EXPIRED' => 'Scaduta per mancato pagamento' );
++		return $labels[ strtoupper( (string) $type ) ] ?? 'Scaduta';
++	}
++
+ 	public static function public_status( $order_code, $email = '', $token = '', $event_id = 0 ) {
+ 		global $wpdb;
+ 		$order_code = strtoupper( substr( sanitize_text_field( (string) $order_code ), 0, 32 ) );
+@@ -1211,7 +1218,8 @@
+ 		$definition = $split ? (string) get_post_meta( $registration['event_id'], '_mi_balance_definition', true ) : '';
+ 		$balance_pending = $collectible && self::balance_awaits_definition( $registration['economic_mode'], $definition, $balance, $deposit_missing );
+ 		$amount_unknown = $collectible && $split && null === $deposit_missing;
+-		$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'CANCELLED' => 'Annullata', 'EXPIRED' => 'Scaduta per mancato pagamento' );
++		$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'CANCELLED' => 'Annullata', 'EXPIRED' => 'Scaduta' );
++		if ( 'EXPIRED' === $registration['status'] ) $status_labels['EXPIRED'] = self::expiry_label( $registration['id'] );
+ 		if ( 'TRAVEL_PENDING' === $registration['status'] ) $payment_label = 'Nessun pagamento richiesto durante l’attesa del passaggio';
+ 		elseif ( 'WAITLISTED' === $registration['status'] ) $payment_label = 'Nessun pagamento richiesto durante la lista d’attesa';
+ 		elseif ( 'WAITLIST_OFFERED' === $registration['status'] ) $payment_label = 'Nessun pagamento richiesto prima dell’accettazione';
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-admin.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-admin.php
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-admin.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-admin.php
+@@ -418,6 +418,7 @@
+ 		$detail_position = null;
+ 		if ( $detail_id ) {
+ 			$detail = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $detail_id ), ARRAY_A );
++			$detail_label = $detail && 'EXPIRED' === $detail['status'] ? MI_Registration_Service::expiry_label( $detail_id ) : self::etichetta_stato( $detail['status'] ?? '' );
+ 			if ( ! $detail || ! MI_Access::can_access_event( (int) $detail['event_id'] ) ) {
+ 				wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
+ 			}
+@@ -477,7 +478,7 @@
+ 		<div id="mi-booking-detail" class="mi-booking-detail"><hr><div class="mi-booking-title"><div><span class="mi-booking-eyebrow">Prenotazione</span><h2><?php echo esc_html( $detail['order_code'] ); ?></h2></div><a class="button" data-mi-booking-close href="<?php echo esc_url( remove_query_arg( 'registration_id' ) ); ?>">Torna all’elenco</a></div>
+ 		<section class="mi-booking-hero">
+ 		<div class="mi-booking-event"><?php if ( $detail_image ) : ?><img src="<?php echo esc_url( $detail_image ); ?>" alt=""><?php endif; ?><div><h3><?php echo esc_html( get_the_title( $detail_event_id ) ); ?></h3><p><?php echo esc_html( $detail_event_start ? self::formatta_data_locale( $detail_event_start ) : 'Data da definire' ); ?></p></div></div>
+-		<div class="mi-booking-facts"><div><span>Referente</span><strong><?php echo esc_html( $detail['buyer_first_name'] . ' ' . $detail['buyer_last_name'] ); ?></strong><small><?php echo esc_html( $detail['buyer_email'] ); ?></small></div><div><span>Stato</span><strong><?php echo esc_html( self::etichetta_stato( $detail['status'] ) ); ?></strong></div><div><span>Partecipanti attivi</span><strong><?php echo esc_html( (string) $active_participant_count ); ?></strong><?php if ( $inactive_participant_count ) : ?><small><?php echo esc_html( $inactive_participant_count . ( 1 === $inactive_participant_count ? ' non attivo' : ' non attivi' ) ); ?></small><?php endif; ?></div><div><span><?php echo esc_html( $detail_closed ? 'Importo storico' : 'Importo attivo' ); ?></span><strong><?php echo 'REGISTRATION_ONLY' === ( $detail['economic_mode'] ?? '' ) && 0 === (int) $detail_position['effective_total'] ? 'Evento gratuito' : esc_html( self::formatta_importo( $detail_position['effective_total'] ) ); ?></strong></div><div><span>Creata il</span><strong><?php echo esc_html( self::formatta_data_locale( $detail['created_at'] ) ); ?></strong></div><div><span>Cellulare</span><strong><?php echo esc_html( $detail['buyer_phone'] ); ?></strong></div></div>
++		<div class="mi-booking-facts"><div><span>Referente</span><strong><?php echo esc_html( $detail['buyer_first_name'] . ' ' . $detail['buyer_last_name'] ); ?></strong><small><?php echo esc_html( $detail['buyer_email'] ); ?></small></div><div><span>Stato</span><strong><?php echo esc_html( $detail_label ); ?></strong></div><div><span>Partecipanti attivi</span><strong><?php echo esc_html( (string) $active_participant_count ); ?></strong><?php if ( $inactive_participant_count ) : ?><small><?php echo esc_html( $inactive_participant_count . ( 1 === $inactive_participant_count ? ' non attivo' : ' non attivi' ) ); ?></small><?php endif; ?></div><div><span><?php echo esc_html( $detail_closed ? 'Importo storico' : 'Importo attivo' ); ?></span><strong><?php echo 'REGISTRATION_ONLY' === ( $detail['economic_mode'] ?? '' ) && 0 === (int) $detail_position['effective_total'] ? 'Evento gratuito' : esc_html( self::formatta_importo( $detail_position['effective_total'] ) ); ?></strong></div><div><span>Creata il</span><strong><?php echo esc_html( self::formatta_data_locale( $detail['created_at'] ) ); ?></strong></div><div><span>Cellulare</span><strong><?php echo esc_html( $detail['buyer_phone'] ); ?></strong></div></div>
+ 		</section>
+ 		<section class="mi-participants-overview"><div class="mi-section-heading"><div><span class="mi-booking-eyebrow">Persone associate</span><h3>Partecipanti</h3></div><span><?php echo esc_html( $active_participant_count . ( 1 === $active_participant_count ? ' attivo' : ' attivi' ) . ( $inactive_participant_count ? ' · ' . $inactive_participant_count . ( 1 === $inactive_participant_count ? ' non attivo' : ' non attivi' ) : '' ) ); ?></span></div>
+ 		<?php if ( ! $participants ) : ?><p>Nessun partecipante associato.</p><?php else : ?><div class="mi-responsive-table"><table class="widefat"><thead><tr><th>Partecipante</th><th>Quota</th><th>Stato</th><th>Dati raccolti</th></tr></thead><tbody><?php foreach ( $participants as $participant ) : ?><?php $participant_answers = json_decode( (string) $participant['extra_json'], true ); $participant_answers = is_array( $participant_answers ) ? $participant_answers : array(); $participant_status_label = 'CANCELLED' === ( $participant['status'] ?? '' ) ? 'Annullata individualmente' : ( 'EXPIRED' === ( $participant['status'] ?? '' ) ? 'Scaduta per mancato pagamento' : ( $detail_closed ? ( 'EXPIRED' === $detail['status'] ? 'Scaduta con la prenotazione' : 'Annullata con la prenotazione' ) : 'Attiva' ) ); ?><tr><td><strong><?php echo esc_html( $participant['first_name'] . ' ' . $participant['last_name'] ); ?></strong></td><td><?php echo esc_html( $participant['ticket_type_code'] ?: 'Quota storica' ); ?></td><td><?php echo esc_html( $participant_status_label ); ?></td><td><?php echo esc_html( $participant_answers ? count( $participant_answers ) . ' campi' : 'Solo nome e cognome' ); ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
+@@ -485,7 +486,7 @@
+ 		<h3>Dati utili alla gestione</h3>
+ 		<table class="widefat striped mi-registration-summary"><tbody>
+ 		<tr><th scope="row">Evento</th><td><?php echo esc_html( get_the_title( (int) $detail['event_id'] ) ); ?></td></tr>
+-		<tr><th scope="row">Stato</th><td><?php echo esc_html( self::etichetta_stato( $detail['status'] ) ); ?></td></tr>
++		<tr><th scope="row">Stato</th><td><?php echo esc_html( $detail_label ); ?></td></tr>
+ 		<?php if ( $detail['expires_at'] ) : ?><tr><th scope="row">Scadenza prenotazione</th><td><?php echo esc_html( self::formatta_data_locale( $detail['expires_at'] ) ); ?></td></tr><?php endif; ?>
+ 		<tr><th scope="row">Referente</th><td><?php echo esc_html( $detail['buyer_first_name'] . ' ' . $detail['buyer_last_name'] ); ?></td></tr>
+ 		<tr><th scope="row">Email</th><td><?php echo esc_html( $detail['buyer_email'] ); ?></td></tr>
+@@ -808,7 +809,7 @@
+ 	}
+ 
+ 	private static function etichetta_stato( $status ) {
+-		$labels = array( 'PENDING_PAYMENT' => 'Da pagare', 'CONFIRMED' => 'Confermata', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'CANCELLED' => 'Annullata', 'EXPIRED' => 'Scaduta per mancato pagamento' );
++		$labels = array( 'PENDING_PAYMENT' => 'Da pagare', 'CONFIRMED' => 'Confermata', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'CANCELLED' => 'Annullata', 'EXPIRED' => 'Scaduta' );
+ 		return $labels[ $status ] ?? (string) $status;
+ 	}
+ 
+diff --git a/wordpress-plugin/tests/expiry-cause-label.php b/wordpress-plugin/tests/expiry-cause-label.php
+new file mode 100644
+--- /dev/null
++++ b/wordpress-plugin/tests/expiry-cause-label.php
+@@ -0,0 +1,17 @@
++<?php
++define( 'ABSPATH', __DIR__ );
++require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-registration-service.php';
++$wpdb = new class {
++    public $prefix = 'wp_';
++    public $cause;
++    function prepare( $query, $id ) {
++        if ( 7 !== $id || ! str_contains( $query, "to_status='EXPIRED'" ) || ! str_contains( $query, 'ORDER BY id DESC' ) ) throw new RuntimeException( 'Transizione terminale errata' );
++        return $query;
++    }
++    function get_var( $query ) { return $this->cause; }
++};
++foreach ( array( 'waitlist_offer_expired'=>'Offerta di posto scaduta', 'expired'=>'Scaduta per mancato pagamento', ''=>'Scaduta' ) as $cause=>$expected ) {
++    $wpdb->cause = $cause;
++    if ( MI_Registration_Service::expiry_label( 7 ) !== $expected ) throw new RuntimeException( $cause );
++}
++echo "PASS cause storiche e assenza di audit.\n";

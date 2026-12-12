@@ -1,6 +1,6 @@
 # Distribuzioni conservate
 
-11 dicembre 2026. La finestra ordinaria comprende i rilasci 3.28.109–3.28.113. La 3.28.108 è uscita dalla finestra di conservazione. Restano le copie di sicurezza 3.28.55 e 3.28.56.
+12 dicembre 2026. La finestra ordinaria comprende i rilasci 3.28.115–3.28.119. La 3.28.114 è uscita dalla finestra di conservazione. Restano le copie di sicurezza 3.28.55 e 3.28.56.
 
 Su richiesta dell'utente dell'8 dicembre 2026, la 3.28.55 e la 3.28.56 sono anche copie di sicurezza per tornare alla versione precedente se la valutazione delle modifiche recenti non è soddisfacente. Conservarle oltre la finestra ordinaria, senza sovrascrivere o ricreare gli archivi: mantenere per entrambe le varianti locale e pubblica, i checksum e le relative note/script di rilascio. Rimuoverle solo su richiesta esplicita dell'utente.
 

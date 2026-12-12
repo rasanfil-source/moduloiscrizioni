@@ -46,6 +46,12 @@ jobs:
           php wordpress-plugin/tests/email-approved-style.php
           php wordpress-plugin/tests/email-settings-transition.php
           php wordpress-plugin/tests/waitlist-fast.php
+          php wordpress-plugin/tests/waitlist-offer-dispatch.php
+          php wordpress-plugin/tests/expiry-cause-label.php
+          php wordpress-plugin/tests/expiry-recipient-roles.php
+          php wordpress-plugin/tests/communication-cancellation-sample.php
+          php wordpress-plugin/tests/waitlist-closure-notice.php
+          php wordpress-plugin/tests/receipt-partial-deposit.php
           php wordpress-plugin/tests/email-error-length.php
           php wordpress-plugin/tests/email-job-cleanup.php
           php wordpress-plugin/tests/option-key-duplicates.php
