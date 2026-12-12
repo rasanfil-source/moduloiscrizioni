@@ -8,6 +8,10 @@ class PublicBalanceDatabase {
  public $prefix='wp_', $last_error='', $paid=3000, $fail=false, $cross=false;
  public $row=['id'=>7,'event_id'=>42,'order_code'=>'TEST','status'=>'CONFIRMED','buyer_email'=>'ref@example.invalid','economic_mode'=>'DEPOSIT_BALANCE','total_cents'=>10000,'initial_due_cents'=>3000,'balance_cents'=>7000,'payment_deadline_at'=>'2026-10-01 10:00:00','payment_methods_json'=>'["BANK_TRANSFER"]'];
  function prepare($sql,...$args){return $sql;} function get_row($sql,$format){return $this->row;}
+ function get_var($sql){
+  if(str_contains($sql,'SELECT event_type FROM wp_mi_registration_events'))return 'waitlist_offer_expired';
+  throw new RuntimeException('Unexpected scalar query');
+ }
  function get_results($sql,$format){
   $this->last_error=$this->fail?'error':'';
   if(str_contains($sql,'mi_payments'))return [['transaction_kind'=>'PAYMENT','amount_cents'=>$this->paid,'participant_allocations_json'=>json_encode([['participant_id'=>70,'amount_cents'=>$this->paid]])]];
@@ -19,10 +23,13 @@ class PublicBalanceDatabase {
 }
 function verify($ok,$message){if(!$ok)throw new RuntimeException($message);}
 $wpdb=new PublicBalanceDatabase();
+$wpdb->row['buyer_first_name']='Ada';
+$wpdb->row['buyer_last_name']='Prova';
 $r=MI_Registration_Service::public_status('TEST','ref@example.invalid');verify($r['balance_cents']===7000&&$r['collectible'],'Actual residual');
 verify(MI_Registration_Service::public_status('TEST','wrong@example.invalid') instanceof WP_Error,'Wrong email rejected');
 $token=MI_Registration_Service::public_status_token(7,'TEST','ref@example.invalid');verify(is_array(MI_Registration_Service::public_status('TEST','',$token,42)),'Token accepted');verify(MI_Registration_Service::public_status('TEST','',$token,43) instanceof WP_Error,'Cross event rejected');
 foreach(['WAITLISTED','WAITLIST_OFFERED','CANCELLED','EXPIRED'] as $status){$wpdb->row['status']=$status;$r=MI_Registration_Service::public_status('TEST','ref@example.invalid');verify(!$r['collectible']&&!$r['payment_methods']&&!$r['payment_deadline'],'Closed/waitlisted must not request payment');}
+verify($r['status']==='Offerta di posto scaduta','Causa della scadenza nel riepilogo pubblico');
 $wpdb->row['status']='CONFIRMED';$wpdb->row['economic_mode']='PRICE_ONLY';verify(!MI_Registration_Service::public_status('TEST','ref@example.invalid')['collectible'],'Price only not collectible');
 $wpdb->row['economic_mode']='FULL_PAYMENT';$wpdb->paid=0;$r=MI_Registration_Service::public_status('TEST','ref@example.invalid');verify(!str_contains($r['payment_status'],'Caparra'),'Full payment not labelled deposit');
 $wpdb->row['economic_mode']='DEPOSIT_BALANCE';$wpdb->row['total_cents']=60000;$wpdb->row['initial_due_cents']=20000;$wpdb->paid=60000;$wpdb->cross=true;$r=MI_Registration_Service::public_status('TEST','ref@example.invalid');verify($r['balance_cents']===30000&&$r['payment_status']!=='Saldo completato','One participant credit must not settle another participant');
