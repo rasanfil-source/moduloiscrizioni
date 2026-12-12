@@ -78,7 +78,7 @@ class MI_Travel {
 	}
 	public static function management_overview( $event_id ) {
 		global $wpdb;
-		$driver_active = "d.mode='DRIVER' AND d.seats>0 AND dp.status='ACTIVE' AND dr.capacity_released_at IS NULL AND dr.status IN ('CONFIRMED','PENDING_PAYMENT') AND (dr.status<>'PENDING_PAYMENT' OR dr.expires_at IS NULL OR dr.expires_at>%s)";
+		$driver_active = "d.mode='DRIVER' AND d.seats>0 AND dp.status='ACTIVE' AND dr.capacity_released_at IS NULL AND dr.status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING') AND (dr.status<>'PENDING_PAYMENT' OR dr.expires_at IS NULL OR dr.expires_at>%s)";
 		$unavailable = self::unavailable_at_sql( 'dp', 'dr' );
 		$now = gmdate( 'Y-m-d H:i:s' );
 		$row = $wpdb->get_row( $wpdb->prepare(
@@ -86,7 +86,7 @@ class MI_Travel {
 				 COALESCE(SUM(CASE WHEN t.mode='NEED' AND (t.state='WAITING' OR (t.state='OFFERED' AND t.offer_expires_at<=%s)) THEN 1 ELSE 0 END),0) waiting,
 			 COALESCE(SUM(CASE WHEN t.mode='NEED' AND t.state='ASSIGNED' AND (({$driver_active}) OR (d.mode='DRIVER' AND d.departure_at<=%s AND {$unavailable}>=d.departure_at)) THEN 1 ELSE 0 END),0) assigned,
 			 COALESCE(SUM(CASE WHEN t.mode='NEED' AND t.state='OFFERED' AND t.offer_expires_at>%s AND {$driver_active} THEN 1 ELSE 0 END),0) reserved,
-				 COALESCE(SUM(CASE WHEN t.mode='DRIVER' AND t.seats>0 AND r.status IN ('CONFIRMED','PENDING_PAYMENT') AND (r.status<>'PENDING_PAYMENT' OR r.expires_at IS NULL OR r.expires_at>%s) AND t.departure_at>%s THEN GREATEST(0,CAST(t.seats AS SIGNED)-(
+				 COALESCE(SUM(CASE WHEN t.mode='DRIVER' AND t.seats>0 AND (r.status<>'PENDING_PAYMENT' OR r.expires_at IS NULL OR r.expires_at>%s) AND t.departure_at>%s THEN GREATEST(0,CAST(t.seats AS SIGNED)-(
 			  SELECT COUNT(*) FROM {$wpdb->prefix}mi_travel used
 			  JOIN {$wpdb->prefix}mi_participants up ON up.id=used.participant_id AND up.registration_id=used.registration_id
 			  JOIN {$wpdb->prefix}mi_registrations ur ON ur.id=used.registration_id AND ur.event_id=used.event_id
@@ -300,7 +300,7 @@ class MI_Travel {
 		$config = self::config( $event_id );
 		$deadline = self::local_timestamp( $config['deadline'] );
 		return $config['enabled'] && 'DRIVER' === $driver['mode'] && self::admitted( $driver ) && ! self::booking_expired( $driver )
-			&& 'TRAVEL_PENDING' !== $driver['booking_status'] && ! empty( $driver['origin'] ) && ! empty( $driver['departure_at'] ) && ! self::departed( $driver ) && (int) $driver['seats'] < 8
+			&& ! empty( $driver['origin'] ) && ! empty( $driver['departure_at'] ) && ! self::departed( $driver ) && (int) $driver['seats'] < 8
 			&& $deadline && time() + self::event_offer_window_for( $event_id ) <= $deadline
 			&& ! get_post_meta( $event_id, '_mi_event_archived_at', true )
 			&& ! get_post_meta( $event_id, '_mi_event_cancelled_at', true )
@@ -324,7 +324,8 @@ class MI_Travel {
 		return 'ACTIVE' === $row['person_status'] && empty( $row['capacity_released_at'] ) && in_array( $row['booking_status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING' ), true );
 	}
 	protected static function driver_active( array $row ) {
-		return self::admitted( $row ) && ! self::booking_expired( $row ) && 'TRAVEL_PENDING' !== $row['booking_status'] && 'DRIVER' === $row['mode'] && (int) $row['seats'] > 0;
+		// Un altro partecipante della prenotazione può essere in attesa di un passaggio.
+		return self::admitted( $row ) && ! self::booking_expired( $row ) && 'DRIVER' === $row['mode'] && (int) $row['seats'] > 0;
 	}
 	private static function has_active_companions( $driver_id, array $rows ) {
 		foreach ( $rows as $person ) if ( (int) ( $person['companion_of'] ?? 0 ) === (int) $driver_id && self::admitted( $person ) && ! self::booking_expired( $person ) ) return true;
@@ -445,6 +446,10 @@ class MI_Travel {
 			MI_Management_Service::lock_room_event( $event_id );
 			$row = array_column( self::rows( $event_id, true ), null, 'participant_id' )[$id] ?? null;
 			if ( ! $row ) throw new RuntimeException( 'Viaggio non disponibile.' );
+			if ( ! is_email( $row['buyer_email'] ) ) {
+				self::check( $wpdb->query( 'ROLLBACK' ) );
+				return new WP_Error( 'mi_travel_link_email', 'Inserisca un indirizzo email valido per il referente prima di sostituire il collegamento. Il collegamento attuale resta valido.' );
+			}
 			self::write( $id, array( 'access_token' => bin2hex( random_bytes( 32 ) ), 'legacy_token_allowed' => 0 ) );
 			self::audit_locked( $row, 'TRAVEL_LINK_REPLACED', array(), 'WP#' . get_current_user_id() );
 			self::notify_locked( $row, 'Nuovo collegamento per gli spostamenti', 'Il collegamento personale precedente è stato revocato. Può usare il nuovo collegamento per consultare e gestire gli spostamenti.' );

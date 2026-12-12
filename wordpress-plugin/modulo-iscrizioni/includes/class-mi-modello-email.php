@@ -604,7 +604,12 @@ final class MI_Modello_Email {
 		} elseif ( ! empty( $payment['expected'] ) ) {
 			$paragraph( empty( $payment['unknown'] ) ? 'Non resta nulla da versare.' : 'Per verificare l’importo da versare, può scrivere' . $ask, ! empty( $payment['paid'] ) ? 'Pagamento registrato' : '', true );
 		}
-		if ( ! empty( $payment['expected'] ) ) $link( 'Quota e saldo', $snapshot['status_url'] ?? '' );
+		$current_payment = ! empty( $payment['due'] ) && (
+			in_array( $payment['stage'], array( 'deposit', 'balance' ), true ) || ! empty( $payment['paid'] ) || ! empty( $payment['card_attempted'] )
+		);
+		if ( ! empty( $payment['expected'] ) && ( $current_payment || ! empty( $payment['balance_pending'] ) || ! empty( $payment['unknown'] ) ) ) {
+			$link( 'Quota e saldo', $snapshot['status_url'] ?? '' );
+		}
 		$details = array( 'Quando' => $data['data'] );
 		if ( ! empty( $data['ritrovo'] ) ) $details['Ritrovo'] = $data['ritrovo'];
 		elseif ( ! empty( $data['inizio'] ) ) $details['Inizio'] = $data['inizio'];
