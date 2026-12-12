@@ -95,9 +95,31 @@ class LedgerDatabase {
 $wpdb=new LedgerDatabase();
 $input=array_replace($base,['importo'=>'30','participant_ids'=>'[1]','rata'=>'DEPOSIT']);
 $saved=MI_Payment_Ledger::save(1,$input);
+function wp_date($format){return (new DateTimeImmutable('now',wp_timezone()))->format($format);}
+function get_the_title($id){return 'Evento sintetico';}
+$originalDatabase = $wpdb;
+$wpdb = new class extends LedgerDatabase {
+    function get_results($query, $mode) {
+        $rows = parent::get_results($query, $mode);
+        if (str_contains($query[0], 'mi_participants')) {
+            $rows[] = array_replace($rows[0], ['id'=>2]);
+            $rows[0]['status'] = 'CANCELLED';
+        }
+        return $rows;
+    }
+};
+$wpdb->registration += ['buyer_first_name'=>'Ada','buyer_last_name'=>'Prova','order_code'=>'TEST'];
+$wpdb->registration['total_cents'] = 20000;
+$wpdb->registration['initial_due_cents'] = 6000;
+$wpdb->payments = $originalDatabase->payments;
+$balance = MI_Payment_Ledger::detail(1)['saldo'];
+check($balance['versato'] === 0 && $balance['residuo'] === 10000, 'Il versato della persona annullata non copre la quota della persona attiva');
+check($balance['individual']['net_movements'] === 3000 && $balance['individual']['inactive_paid'] === 3000, 'Netto e rimborso da registrare');
+$wpdb = $originalDatabase;
 check($saved['saved']===true && count($wpdb->payments)===1,'Salvataggio anche con cron non disponibile');
 check($wpdb->registration['workspace_revision']===1,'Nuovo movimento incrementa revisione');
 check($wpdb->registration['status']==='CONFIRMED' && $wpdb->registration['workspace_status']==='PENDING','Stato e coda atomici');
+check(end(MI_Payment_Receipt_Email::$queued)[1]['participation_confirmed']===true,'Caparra conferma la partecipazione');
 $retry=MI_Payment_Ledger::save(1,$input);
 check($retry['replayed']===true && count($wpdb->payments)===1,'Retry non duplica');
 check($wpdb->registration['workspace_revision']===1,'Retry non incrementa revisione');
@@ -110,6 +132,7 @@ check(MI_Payment_Ledger::save(1,array_replace($second,['rata'=>'BALANCE','import
 check(count($wpdb->payments)===1,'Rollback del movimento quando fallisce aggiornamento');
 $wpdb->failUpdate=false;
 $refund=MI_Payment_Ledger::save(1,array_replace($second,['tipo'=>'STORNO','importo'=>'20']));
+check(end(MI_Payment_Receipt_Email::$queued)[1]['participation_confirmed']===false,'Storno senza conferma');
 check($refund['saved']===true && $wpdb->registration['status']==='PENDING_PAYMENT','Storno ricalcola stato');
 echo "Retry, saldo, rollback e coda verificati con database simulato.\n";
 $wpdb=new LedgerDatabase();
@@ -117,6 +140,7 @@ $first=MI_Payment_Ledger::save(1,$input);
 $refundInput=array_replace($second,['tipo'=>'STORNO','importo'=>'20','reverses_payment_id'=>$first['payment_id']]);
 $refund=MI_Payment_Ledger::save(1,$refundInput);
 check(end(MI_Payment_Receipt_Email::$queued)[1]['movement_kind']==='STORNO','Comunicazione di storno mancante');
+check(end(MI_Payment_Receipt_Email::$queued)[1]['participation_confirmed']===false,'Storno senza conferma');
 check($refund['saved']&&MI_Payment_Ledger::save(1,$refundInput)['replayed'],'Storno collegato e retry');
 check(MI_Payment_Ledger::save(1,array_replace($refundInput,['reverses_payment_id'=>99]))['saved']===false,'Retry con incasso diverso');
 check((int)$wpdb->payments[1]['reverses_payment_id']===$first['payment_id'],'Collegamento non persistito');

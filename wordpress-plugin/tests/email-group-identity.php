@@ -107,3 +107,9 @@ MI_Modello_Email::salva_testo_portale(42, wp_slash('Conferma'), wp_slash('Ciao {
 $snapshot = MI_Modello_Email::crea_istantanea(42, $values);
 expect(str_contains($snapshot['html'], 'Ciao Maria Luisa,') && str_contains($snapshot['testo'], 'Ciao Maria Luisa,'), 'Saluto personalizzato o nome composto alterato');
 echo "First-name confirmation placeholder: OK\n";
+$GLOBALS['email_test_options']['mi_email_segreteria_eventi']='segreteria@example.invalid';
+unset($snapshot['identita_email']['indirizzo_risposte'], $snapshot['identita_email']['indirizzo_mittente']);
+$snapshot['attivo']=true;
+$prepare=new ReflectionMethod(MI_Spedizione_Email::class,'invia_istantanea');
+$prepared=$prepare->invoke(null,'prova@example.invalid',$snapshot,'test',true,null,true);
+expect($prepared['reply_to']==='segreteria@example.invalid' && $prepared['indirizzo_mittente']===MI_Modello_Email::EMAIL_SEGRETERIA,'Ripiego mittente e risposte');

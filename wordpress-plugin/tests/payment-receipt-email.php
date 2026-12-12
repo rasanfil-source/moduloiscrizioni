@@ -38,12 +38,14 @@ $deposit = array(
 	'payment_source' => 'BANK_TRANSFER', 'effective_at' => '2027-05-10 09:00:00',
 );
 $render_receipt = static function ( $definition, $total, $movement, $payments, $mode = 'DEPOSIT_BALANCE' ) use ( $wpdb, $registration ) {
-	$GLOBALS['email_meta'][42] = array( '_mi_balance_definition' => $definition );
+	$GLOBALS['email_meta'][42] = array( '_mi_email_style' => array( 'banner_url' => 'https://example.invalid/copertina-evento.jpg' ), '_mi_balance_definition' => $definition );
 	$wpdb->total = $total;
 	MI_Payment_Receipt_Email::enqueue( array_replace( $registration, array( 'total_cents' => $total, 'economic_mode' => $mode ) ), $movement, 9, $payments );
 	expect( 'PAYMENT_RECEIPT' === $wpdb->payload['template_type'], 'Ricevuta operativa non accodata' );
 	$snapshot = $wpdb->payload['email_preview'];
-	return array( MI_Modello_Email::componi_html( $snapshot ), MI_Modello_Email::componi_testo( $snapshot ) );
+	$html = MI_Modello_Email::componi_html( $snapshot );
+	expect( str_contains( $html, 'https://example.invalid/copertina-evento.jpg' ), 'Banner evento mancante' );
+	return array( $html, MI_Modello_Email::componi_testo( $snapshot ) );
 };
 
 foreach ( array( array( 'PENDING', 6000 ), array( 'PENDING', 14000 ), array( '', 6000 ) ) as list( $definition, $total ) ) {
@@ -64,5 +66,10 @@ foreach ( $render_receipt( 'DEFINED', 14000, $saldo, array( $deposit, $saldo ) )
 }
 foreach ( $render_receipt( '', 6000, $deposit, array( $deposit ), 'FULL_PAYMENT' ) as $body ) {
 	expect( str_contains( $body, 'La quota risulta interamente versata.' ), 'Quota unica interamente versata' );
+}
+foreach ( array( true, false ) as $confirmed ) {
+	foreach ( $render_receipt( 'DEFINED', 14000, $deposit + array( 'participation_confirmed' => $confirmed ), array( $deposit ) ) as $body ) {
+		expect( str_contains( $body, 'La partecipazione è confermata.' ) === $confirmed, 'Conferma solo al cambio di stato' );
+	}
 }
 echo "Ricevute verificate in HTML e testo semplice per caparra incassata, saldo esigibile e residuo definitivo zero.\n";

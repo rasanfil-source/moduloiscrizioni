@@ -7,7 +7,9 @@ foreach([str_repeat('A',107),str_repeat('é',54)] as $payload){
  try{MI_Code_Image::svg('QR',$payload);throw new RuntimeException('Oversized QR silently accepted');}catch(LengthException $expected){}
 }
 class WP_Error {public $code;function __construct($code,$message){$this->code=$code;}}
-function is_email($value){return true;}
+function get_option($key,$default=''){return $default;}
+function sanitize_email($value){return filter_var($value,FILTER_SANITIZE_EMAIL);}
+function is_email($value){return filter_var($value,FILTER_VALIDATE_EMAIL);}
 class MI_Modello_Email {const EMAIL_SEGRETERIA='test@example.invalid';static function ripara_istantanea_codifica($value){return $value;}}
 class MI_Workspace_Client {static function request(...$args){throw new RuntimeException('Invalid QR was sent to Google');}}
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-spedizione-email.php';

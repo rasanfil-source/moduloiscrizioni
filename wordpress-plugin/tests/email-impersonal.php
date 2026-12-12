@@ -24,11 +24,12 @@ expect( $custom['html'] === '<p>Buongiorno Ada Esempio.</p>Testo scritto in Mess
 expect( $custom['testo'] === "Buongiorno Ada Esempio.\n\nTesto scritto in Messaggi.", 'Introduzione automatica nel messaggio personalizzato testo' );
 expect( ! str_contains( $samples['PRE_DEPARTURE_REMINDER']['testo'], 'Ecco le informazioni aggiornate' ), 'Introduzione evento rimossa dal messaggio di sistema' );
 $samples['conferma-pagamento'] = MI_Modello_Email::crea_istantanea( 42, $paid_values );
-expect( str_contains( $samples['conferma-pagamento']['testo'], 'Indicazioni per il pagamento:' ), 'Pagamento richiesto eliminato dalla conferma' );
-expect( str_contains( $samples['conferma-pagamento']['testo'], 'utilizzare il codice' ) && ! preg_match( '/\b(usa|segui|concorda)\b/u', $samples['conferma-pagamento']['testo'] ), 'Istruzioni di pagamento confidenziali' );
+expect( str_contains( $samples['conferma-pagamento']['testo'], 'Importo da versare in un’unica soluzione: 10,00 €.' ), 'Pagamento richiesto eliminato dalla conferma' );
+expect( str_contains( $samples['conferma-pagamento']['testo'], 'Causale: TEST' ) && ! preg_match( '/\b(usa|segui|concorda)\b/u', $samples['conferma-pagamento']['testo'] ), 'Istruzioni di pagamento confidenziali' );
 foreach ( $samples as $name => $sample ) {
     foreach ( array( 'html', 'testo' ) as $format ) {
-        expect( str_contains( $sample[$format], 'Buongiorno Ada Esempio.' ), 'Saluto incompleto: ' . $name . '/' . $format );
+        $greeting = in_array($name, ['conferma','conferma-pagamento'],true) ? 'Buongiorno Ada,' : 'Buongiorno Ada Esempio.';
+        expect( str_contains( strip_tags($sample[$format]), $greeting ), 'Saluto incompleto: ' . $name . '/' . $format );
         expect( ! preg_match( '/\b(tua|tuo|tuoi|tue|puoi|devi|riceverai|rispondi|ti)\b/iu', str_replace( 'Rispondi alla proposta', '', strip_tags( $sample[$format] ) ) ), 'Tono confidenziale: ' . $name . '/' . $format );
     }
 }

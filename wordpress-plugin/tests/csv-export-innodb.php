@@ -7,6 +7,9 @@ function wp_unslash( $s ) { return $s; }
 function sanitize_key( $s ) { return $s; }
 function sanitize_text_field( $s ) { return $s; }
 function absint( $n ) { return abs( (int) $n ); }
+function wp_timezone(){return new DateTimeZone('Europe/Rome');}
+function get_post_meta($id,$key,$single){return 'PENDING';}
+function number_format_i18n($amount,$decimals){return number_format($amount,$decimals,',','.');}
 function get_the_title( $id ) { return 'Evento ' . $id; }
 function wp_die( $message ) { echo 'ERROR:' . $message; exit( 2 ); }
 class MI_Access { static function event_ids() { return 'ALL'; } static function activity_ids() { return 'ALL'; } static function can_access_event( $id ) { return true; } }
@@ -44,6 +47,7 @@ $wpdb = new CsvDatabase();
 if ( ( $argv[1] ?? '' ) === 'child' ) {
 	if ( ( $argv[3] ?? '' ) === 'workspace' ) $_GET = array( 'mi_workspace_status' => 'SYNCED' );
 	if ( ( $argv[3] ?? '' ) === 'empty' ) $_GET = array( 'event_id' => 99, 'payment_event_id' => 99 );
+	if ( ( $argv[3] ?? '' ) === 'person' ) $_GET = array( 'event_id' => 42, 'mi_search' => 'Person-501 3334567890' );
 	if ( ( $argv[3] ?? '' ) === 'filtered' ) $_GET = array( 'event_id' => 42, 'mi_search' => 'ORDER-2', 'payment_event_id' => 42, 'transaction_kind' => 'REFUND', 'payment_from' => '2026-01-01', 'payment_to' => '2026-01-01' );
 	if ( $argv[2] === 'payments' ) MI_Admin::export_payments(); else MI_Admin::export_registrations();
 	exit;
@@ -64,10 +68,11 @@ function seed_csv() {
 		sql_csv( "INSERT INTO csv_audit_mi_payments (id,registration_id,effective_at,transaction_kind,amount_cents) VALUES ($i,2,'$day','$kind',10)" );
 	}
 	sql_csv("UPDATE csv_audit_mi_participants SET status=IF(id=502,'CANCELLED','ACTIVE')");
+	sql_csv("UPDATE csv_audit_mi_payments SET effective_at='2026-01-01 23:00:00' WHERE id=1001");
 }
 function run_csv( $kind, $mode ) {
 	$tmp = tmpfile(); $errors = tmpfile();
-	$cmd = array( PHP_BINARY, '-d', 'extension_dir=' . dirname( PHP_BINARY ) . '/ext', '-d', 'extension=mysqli', '-d', 'error_reporting=24575', __FILE__, 'child', $kind, $mode );
+	$cmd = array( PHP_BINARY, '-d', 'extension_dir=' . dirname( PHP_BINARY ) . '/ext', '-d', 'extension=mysqli', '-d', 'extension=mbstring', '-d', 'error_reporting=24575', __FILE__, 'child', $kind, $mode );
 	$process = proc_open( $cmd, array( 0 => array( 'pipe', 'r' ), 1 => $tmp, 2 => $errors ), $pipes );
 	fclose( $pipes[0] ); $status = proc_close( $process ); rewind( $tmp ); rewind( $errors );
 	$content = stream_get_contents( $tmp ); $error = stream_get_contents( $errors ); fclose( $tmp ); fclose( $errors );
@@ -99,15 +104,23 @@ try {
 		$lines = explode( "\n", rtrim( substr( $baseline, 3 ) ) );
 		$rows = array_map( static function ( $line ) { return str_getcsv( $line, ';' ); }, $lines ); $headers = array_shift( $rows );
 		check_csv( count( $rows ) === $count, 'Lost or duplicate rows: ' . $kind );
+		if ( $kind === 'payments' ) {
+			check_csv( $rows[0][12] === '02/01/2026' && $rows[0][13] === '0,10' && $rows[1][13] === '-0,10', 'Data locale, segno o ordinamento errato' );
+		}
 		if ( $kind === 'registrations' ) {
 			check_csv( count( array_unique( array_column( $rows, 20 ) ) ) === 1202, 'Duplicate participant' );
 			check_csv( array_sum( array_map( 'intval', array_column( $rows, 10 ) ) ) === 40000, 'Duplicate totals' );
 			check_csv( array_sum( array_map( 'intval', array_column( $rows, 12 ) ) ) === 10, 'Incorrect net payments' );
 			check_csv( array_sum( array_map( 'intval', array_column( $rows, 13 ) ) ) === 39990, 'Incorrect balance' );
 			check_csv( in_array('Dato aggiuntivo (late)', $headers, true), 'Missing late dynamic column' );
-			check_csv( end($headers)==='Stato partecipante', 'Missing participant status column');
+			$columns = array_flip($headers);
 			$closed=array_values(array_filter($rows,static function($row){return $row[20]==='Person-502';}));
-			check_csv(count($closed)===1&&end($closed[0])==='CANCELLED','Cancelled participant exported without own status');
+			check_csv(count($closed)===1 && $closed[0][$columns['Stato partecipante']]==='CANCELLED' && end($closed[0])==='Partecipazione annullata','Cancelled participant exported without own status');
+			check_csv($closed[0][$columns['Descrizione stato iscrizione']]==='Confermata' && $closed[0][$columns['Descrizione sincronizzazione foglio evento']]==='Sincronizzata','Descrizioni iscrizione e sincronizzazione');
+			seed_csv();
+			sql_csv("UPDATE csv_audit_mi_participants SET extra_json=JSON_OBJECT('phone','333 456-7890') WHERE id=501");
+			$person=run_csv('registrations','person');
+			check_csv(substr_count($person,"\n")===502 && str_contains($person,'ORDER-2') && !str_contains($person,'ORDER-3'),'Ricerca partecipante e telefono');
 			$workspace=run_csv('registrations','workspace');
 			check_csv(substr_count($workspace,"\n")===501&&!str_contains($workspace,'ORDER-2')&&str_contains($workspace,'ORDER-3'),'Workspace export filter lost');
 			check_csv( strpos( $baseline, "'=formula" ) !== false, 'CSV injection protection lost' );
@@ -117,7 +130,14 @@ try {
 		seed_csv(); $filtered = run_csv( $kind, 'filtered' );
 		check_csv( substr_count( $filtered, "\n" ) === ( $kind === 'payments' ? 301 : 502 ), 'Filters changed export results' );
 	}
-	echo "CSV export InnoDB OK: multiple chunks, same-date payments, split registration, no participants, dynamic columns, balances, concurrent writes, failures, empty exports.\n";
+	sql_csv("INSERT INTO csv_audit_mi_registrations (id,event_id,status,economic_mode,total_cents,initial_due_cents) VALUES (10,87,'CONFIRMED','FULL_PAYMENT',10000,0),(11,87,'PENDING_PAYMENT','DEPOSIT_BALANCE',10000,3000),(12,87,'CANCELLED','FULL_PAYMENT',10000,0)");
+	foreach ([10,11,12] as $registration) {
+		sql_csv("INSERT INTO csv_audit_mi_participants (id,registration_id,ticket_type_code,status,deposit_due_cents) VALUES (2000+$registration,$registration,'base','ACTIVE',3000)");
+		sql_csv("INSERT INTO csv_audit_mi_registration_items (registration_id,ticket_type_code,unit_price_cents) VALUES ($registration,'base',10000)");
+	}
+	$residual = (new ReflectionMethod(MI_Admin::class,'event_balance_text'))->invoke(null,87);
+	check_csv(str_contains($residual,'130,00 €') && str_ends_with($residual,': 1'),'Residuo di prenotazioni senza movimenti e saldo provvisorio: '.$residual);
+	echo "CSV e residuo evento verificati su InnoDB.\n";
 } finally {
 	foreach ( array_reverse( $created_tables ) as $table ) $wpdb->query( 'DROP TABLE IF EXISTS csv_audit_mi_' . $table );
 }

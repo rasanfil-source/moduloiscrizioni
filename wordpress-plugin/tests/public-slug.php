@@ -8,6 +8,8 @@ function update_post_meta($id,$k,$v){$GLOBALS['meta'][$id][$k]=$v;}
 function get_page_by_path($p){return $p==='v/existing-page'?(object)['ID'=>1]:null;}
 function home_url($p){return 'https://example.invalid'.$p;}
 function absint($v){return abs((int)$v);}
+function sanitize_title($v){return trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($v)), '-');}
+function get_post_status($id){return 'publish';}
 function add_query_arg($k,$v,$url){return $url.'?'.$k.'='.$v;}
 class DB{public $prefix='wp_';function prepare($s,...$args){return $s;}function get_var($s){return 1;}}
 $wpdb=new DB();$options=[];$meta=[];

@@ -133,7 +133,8 @@ final class MI_Group_Links {
 		$event_id = self::next_event( $group_id, $slug );
 		if ( $event_id ) { wp_safe_redirect( MI_Shortcode::url_iscrizione( $event_id ), 302 ); exit; }
 		status_header( 200 );
-		wp_enqueue_style( 'mi-public', MI_PLUGIN_URL . 'assets/public.css', array(), MI_VERSION );
+		wp_enqueue_style( 'mi-ui-tokens', MI_PLUGIN_URL . 'assets/ui-tokens.css', array(), MI_VERSION );
+		wp_enqueue_style( 'mi-public', MI_PLUGIN_URL . 'assets/public.css', array( 'mi-ui-tokens' ), MI_VERSION );
 		?><!doctype html><html <?php language_attributes(); ?>><head><meta charset="<?php bloginfo( 'charset' ); ?>"><meta name="viewport" content="width=device-width, initial-scale=1"><title><?php echo esc_html( $group->post_title . ' — ' . $link['label'] ); ?></title><?php wp_print_styles( 'mi-public' ); ?></head><body class="mi-focused-page"><?php echo self::waiting_content( $group_id, $link ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- renderer con escaping. ?></body></html><?php
 		exit;
 	}

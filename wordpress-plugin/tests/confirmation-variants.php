@@ -1,8 +1,11 @@
 <?php
+define( 'MI_PLUGIN_URL', 'https://example.invalid/plugin/' );
 ob_start(); require __DIR__ . '/email-newlines.php'; ob_end_clean();
 
 $GLOBALS['email_meta'][42] = array();
 $values = MI_Modello_Email::valori_ordine( array( 'title' => 'Festa' ), 'TEST', 'Confermata', 1, 'Anna Rossi', array() );
+$default_email = MI_Modello_Email::crea_conferma_iscrizione( 42, $values );
+expect( str_contains( MI_Modello_Email::componi_html( $default_email ), 'src="https://example.invalid/plugin/assets/email-banner-default.png"' ), 'Banner parrocchiale PNG mancante' );
 foreach ( array( 'FIXED', 'ZERO' ) as $pricing ) {
 	$GLOBALS['email_meta'][42] = array( '_mi_pricing_mode' => $pricing );
 	$settings = MI_Modello_Email::impostazioni( 42 );

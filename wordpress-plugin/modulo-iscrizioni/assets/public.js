@@ -1211,27 +1211,32 @@
       notice.className = 'mi-registration__accommodation-notice';
       notice.tabIndex = -1;
       const title = document.createElement('h3');
-      title.textContent = 'Siamo sicuri?';
+      title.textContent = 'Manca la scelta dell’alloggio';
+      title.id = root.id + '-accommodation-title';
+      notice.setAttribute('role', 'group');
+      notice.setAttribute('aria-labelledby', title.id);
       const description = document.createElement('p');
+      description.id = root.id + '-accommodation-description';
+      notice.setAttribute('aria-describedby', description.id);
       const names = missing.map((row) => [row.querySelector('[data-mi-first-name]')?.value, row.querySelector('[data-mi-last-name]')?.value].map((value) => String(value || '').trim()).filter(Boolean).join(' ') || row.querySelector('legend')?.textContent || 'Iscritto');
       const namesLabel = names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}` : names[0];
       description.textContent = `${namesLabel} ${names.length === 1 ? 'non ha scelto' : 'non hanno scelto'} alloggio.`;
       const choose = document.createElement('button');
       choose.type = 'button';
-      choose.textContent = 'No, scegli l’alloggio';
+      choose.textContent = 'Scegli l’alloggio';
       choose.addEventListener('click', () => {
         notice.remove();
         missing[0].querySelector('[data-mi-choice-group="alloggio"]')?.focus();
       });
       const proceed = document.createElement('button');
       proceed.type = 'button';
-      proceed.textContent = 'Sì, prosegui';
+      proceed.textContent = 'Continua senza alloggio';
       proceed.addEventListener('click', () => {
         if (!currentStepIsValid()) return;
         notice.remove();
         showStep(3);
       });
-      notice.append(description, title, choose, proceed);
+      notice.append(title, description, choose, proceed);
       steps[1].append(notice);
       accommodationNotice = notice;
       notice.focus();

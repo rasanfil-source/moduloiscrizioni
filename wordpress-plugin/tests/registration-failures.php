@@ -124,6 +124,15 @@ class FaultDatabase {
 $event=['id'=>42,'title'=>'Evento sintetico','capacity'=>10,'opens_at'=>'','closes_at'=>'2099-01-01T12:00','pricing_mode'=>'ZERO','economic_mode'=>'REGISTRATION_ONLY','waitlist_enabled'=>false,'ticket_types'=>[['code'=>'a','name'=>'Quota','price_cents'=>0,'max_per_order'=>4,'capacity'=>10]],'participant_fields'=>[],'options'=>[],'privacy_url'=>'https://example.invalid/privacy','privacy_policy_version'=>'1','privacy_consent_id'=>'privacy-test'];
 $payload=['tickets'=>['a'=>1],'participants'=>[['ticket_type_code'=>'a','ticket_index'=>1,'first_name'=>'Persona','last_name'=>'Test']],'buyer'=>['first_name'=>'Persona','last_name'=>'Test','email'=>'test@example.invalid','phone'=>'+39 3330000000'],'privacy_accepted'=>true];
 $stored=['id'=>1,'event_id'=>42,'status'=>'WAITLISTED','capacity_released_at'=>null,'total_qty'=>2,'economic_mode'=>'REGISTRATION_ONLY','order_code'=>'TEST1','buyer_first_name'=>'Persona','buyer_last_name'=>'Test','buyer_email'=>'test@example.invalid'];
+class MI_Event_Deletion {
+ public static $held=false;
+ static function registration_event($id){return 42;}
+ static function participant_event($id){return 42;}
+ static function job($id){return null;}
+ static function has_lease($id){return self::$held;}
+ static function enter($id){self::$held=true;return true;}
+ static function release($id){self::$held=false;}
+}
 $failures=[];
 function check_case($condition,$label){global $failures;if(!$condition)$failures[]=$label;echo ($condition?'PASS: ':'FAIL: ').$label."\n";}
 foreach(['public_event_count','public_ticket_count'] as $failure){
@@ -131,6 +140,13 @@ foreach(['public_event_count','public_ticket_count'] as $failure){
  $result=MI_Registration_Service::public_event(42);
  check_case(is_wp_error($result)&&$result->code==='mi_availability_unavailable'&&$result->data['status']===503,$failure);
 }
+foreach([false,true] as $held){
+ $wpdb=new FaultDatabase();
+ MI_Event_Deletion::$held=$held;
+ $invalid=MI_Registration_Service::create(42,array_replace($payload,['privacy_accepted'=>false]),'synthetic-request-0001',false,'TEST',true);
+ check_case(is_wp_error($invalid)&&$invalid->code==='mi_privacy_required'&&MI_Event_Deletion::$held===$held,'early lease ownership '.(int)$held);
+}
+MI_Event_Deletion::$held=false;
 foreach(['START TRANSACTION','COMMIT','ticket_lock','scheduler','none'] as $failure){
  $wpdb=new FaultDatabase();$wpdb->failure=$failure;$GLOBALS['fail_schedule']=$failure==='scheduler';
  $result=MI_Registration_Service::create(42,$payload,'synthetic-request-0001',false,'TEST',true);

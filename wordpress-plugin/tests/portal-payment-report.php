@@ -23,7 +23,7 @@ function wp_die($v){throw new RuntimeException($v);}
 function home_url($p=''){return 'https://report.invalid/'.$p;}
 function admin_url($p){return home_url('wp-admin/'.$p);}
 function get_option($k,$default=[]){return $default;}
-function get_posts($args=[]){return $GLOBALS['no_events']||($args['post_type']??'')==='page'?[]:[(object)['ID'=>42,'post_title'=>'Evento dimostrativo']];}
+function get_posts($args=[]){return $GLOBALS['no_events']||($args['post_type']??'')==='page'?[]:[(object)['ID'=>42,'post_title'=>'Evento dimostrativo','post_status'=>'mi_archived']];}
 function add_query_arg($args,$url=null,$third=null){if(!is_array($args)){ $args=[$args=>$url];$url=$third; }$url=$url?:home_url('?'.http_build_query($_GET));$p=parse_url(html_entity_decode($url));parse_str($p['query']??'',$q);$q=array_merge($q,$args);return ($p['scheme']??'https').'://'.($p['host']??'report.invalid').($p['path']??'/').'?'.http_build_query($q);}
 function remove_query_arg($keys,$url=null){$url=$url?:home_url('?'.http_build_query($_GET));$p=parse_url($url);parse_str($p['query']??'',$q);foreach((array)$keys as $key)unset($q[$key]);return home_url('?'.http_build_query($q));}
 function wp_nonce_url($url,$action){return add_query_arg('_wpnonce','fixture',$url);}
@@ -42,7 +42,7 @@ class MI_Spedizione_Email {static $mode='OPERATIVO';static $ready=true;static fu
 class ReportDB {
  public $prefix='wp_',$posts='wp_posts',$queries=[];
  function prepare($q,...$args){$args=is_array($args[0]??null)?$args[0]:$args;return preg_replace_callback('/%[ds]/',function($m)use(&$args){$v=array_shift($args);return $m[0]==='%d'?(string)(int)$v:"'".addslashes($v)."'";},$q);}
- function get_results($q,$mode){$this->queries[]=$q;return $GLOBALS['reportFixture']??[['effective_at'=>'2026-09-24 08:00:00','order_code'=>'DEMO-001','event_title'=>'Evento dimostrativo','transaction_kind'=>'PAYMENT','installment_kind'=>'BALANCE','amount_cents'=>12500,'payment_source'=>'CARD','external_reference'=>'Riferimento <sicuro>','operator_label'=>'Operatore demo']];}
+ function get_results($q,$mode){$this->queries[]=$q;return $GLOBALS['reportFixture']??[['effective_at'=>'2026-09-24 08:00:00','referente'=>'Ada <Prova>','order_code'=>'DEMO-001','event_title'=>'Evento dimostrativo','transaction_kind'=>'PAYMENT','installment_kind'=>'BALANCE','amount_cents'=>12500,'payment_source'=>'CARD','external_reference'=>'Riferimento <sicuro>','operator_label'=>'Operatore demo']];}
  function get_var($q){$this->queries[]=$q;return 101;}
  function get_row($q,$mode){$this->queries[]=$q;return ['payments'=>12500,'refunds'=>1500,'bank_transfers'=>0,'cards'=>12500,'cash'=>-1500];}
 }
@@ -57,6 +57,7 @@ if(($argv[1]??'')==='--html'){parse_str($argv[2]??'', $query);$_GET=array_merge(
 check(str_contains(MI_Portal::render(),'mi-payment-report-title'),'Portal route missing');$wpdb->queries=[];
 $portal=report_html();$queries=$wpdb->queries;$wpdb->queries=[];report_html(false);check($queries===$wpdb->queries,'Admin and portal queries differ');
 $admin=report_html(false);
+check(str_contains($portal,'Evento dimostrativo (archiviato)') && str_contains($admin,'Evento dimostrativo (archiviato)'),'Evento archiviato nei due report');
 $base=$wpdb->get_results('',ARRAY_A)[0];$reportFixture=[];
 foreach(['DEPOSIT'=>'Acconto','BALANCE'=>'Saldo','FULL'=>'Quota intera','OTHER'=>'Altro'] as $kind=>$label) $reportFixture[]=array_replace($base,['installment_kind'=>$kind]);
 $reportFixture[]=array_replace($base,['transaction_kind'=>'REFUND','movement_kind'=>'STORNO','reverses_payment_id'=>12]);
@@ -66,8 +67,9 @@ unset($reportFixture);
 preg_match('/<form[^>]*class="mi-admin-filters"[^>]*>(.*?)<\/form>/s',$admin,$admin_form);
 foreach(['payment_from','payment_to'] as $key)check(str_contains($admin_form[1]??'','name="'.$key.'" value="'.$_GET[$key].'"'),'Admin date filter lost: '.$key);
 check(strpos($admin,'<div class="wrap">')<strpos($admin,'Azzera filtri'),'Admin filters outside wrapper');
-check(substr_count($portal,'scope="col"')===9,'Missing report columns');
+check(substr_count($portal,'scope="col"')===10,'Missing report columns');
 check(str_contains($portal,'Riferimento &lt;sicuro&gt;'),'Escaping lost');
+check(str_contains($portal,'Ada &lt;Prova&gt;') && str_contains($portal,'110,00'),'Referente o netto assente');
 check(str_contains($portal,'-15,00'),'Signed totals lost');
 check(!str_contains($portal,'edit.php'),'Admin page link remains');
 preg_match('/href="([^"]+mi_export_payments[^"]+)"/',$portal,$match);parse_str(parse_url(html_entity_decode($match[1]),PHP_URL_QUERY),$export);

@@ -9,6 +9,7 @@ function get_post_meta($id,$key,$single=true) {
 function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function wp_date($format,$time=null,$zone=null){return (new DateTimeImmutable('@'.($time??time())))->setTimezone($zone??wp_timezone())->format($format);}
 function wp_strip_all_tags($v){return strip_tags($v);}
+function sanitize_hex_color($v){return preg_match('/^#[a-f0-9]{6}$/i',$v)?$v:'';}
 function esc_attr($v){return htmlspecialchars($v,ENT_QUOTES);}
 function esc_url($v){return htmlspecialchars($v,ENT_QUOTES);}
 function add_query_arg($args,$url){return $url.'?'.http_build_query($args);}

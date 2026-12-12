@@ -2181,6 +2181,7 @@ class MI_Travel {
 			}
 		} catch ( Throwable $error ) { $message = 'Verifica temporaneamente non disponibile. Riprovi.'; }
 		echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Offerta di un posto in auto</title><style>';
+		readfile( __DIR__ . '/../assets/ui-tokens.css' );
 		readfile( __DIR__ . '/../assets/travel-page.css' );
 		echo '</style></head><body><main class="mi-travel-page"><h1>' . esc_html( get_the_title( $event_id ) ) . '</h1>';
 		if ( $message ) echo '<p role="status">' . esc_html( $message ) . '</p>';
@@ -2257,6 +2258,7 @@ class MI_Travel {
 		$title = 'Scheda di viaggio per ' . get_the_title( $event_id );
 		if ( 'DRIVER' === $row['mode'] && self::admitted( $row ) && (int) $row['seats'] > 0 ) $title .= ' · Posti offerti in auto: ' . (int) $row['seats'];
 		echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . esc_html( $title_intro . ' ' . $title ) . '</title><style>';
+		readfile( __DIR__ . '/../assets/ui-tokens.css' );
 		readfile( __DIR__ . '/../assets/travel-page.css' );
 		echo '</style></head><body><main class="mi-travel-page"><header><h1>' . esc_html( $title_intro ) . '<br><span class="travel-title-detail">' . esc_html( $title ) . '</span></h1></header>';
 

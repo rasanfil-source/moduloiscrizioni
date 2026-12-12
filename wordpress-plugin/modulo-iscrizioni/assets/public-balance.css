@@ -4,9 +4,9 @@
 
   body {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    color: #1a202c;
+    color: var(--mi-ui-ink,#1a202c);
     margin: 0;
-    background: #f0f2f5;
+    background: var(--mi-ui-surface,#f0f2f5);
     overflow-x: hidden;
     width: 100%;
   }
@@ -39,7 +39,7 @@
   aside {
     background: #fff;
     padding: 20px;
-    border-radius: 12px;
+    border-radius: var(--mi-ui-panel,12px);
     border: 1px solid #e2e8f0;
     box-shadow: 0 2px 8px rgba(0,0,0,.05);
     position: sticky;
@@ -70,7 +70,7 @@
     width: 100%;
     padding: 10px 12px;
     border: 1px solid #cbd5e0;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
     font-size: 1rem;
     transition: border-color .2s, box-shadow .2s;
     background: #fff;
@@ -111,7 +111,7 @@
   .readonly-box {
     background: #e2e8f0;
     padding: 10px 12px;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
     margin-bottom: 10px;
     color: #2d3748;
     font-weight: 500;
@@ -121,7 +121,7 @@
   .person-card {
     background: #fff;
     padding: 20px;
-    border-radius: 12px;
+    border-radius: var(--mi-ui-panel,12px);
     margin-bottom: 14px;
     box-shadow: 0 2px 8px rgba(0,0,0,.08);
     transition: box-shadow .2s;
@@ -165,7 +165,7 @@
     transition: background .15s;
   }
 
-  .btn-remove:hover { background: #c53030; }
+  .btn-remove:hover { background: var(--mi-ui-danger,#c53030); }
   .person-card.removable .btn-remove { display: flex; }
 
   /* Bottone "✎ Cambia" — visibile solo quando la card è bloccata */
@@ -237,7 +237,7 @@
   .promemoria-bozza {
     background: #f9fafb;
     padding: 12px;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
     border: 1px solid #e2e8f0;
   }
 
@@ -297,7 +297,7 @@
   /* ── Bottoni ── */
   button {
     padding: 10px 18px;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
     border: 1px solid #cbd5e0;
     background: #fff;
     cursor: pointer;
@@ -342,7 +342,7 @@
     color: #4a5568;
     padding: 14px;
     width: 100%;
-    border-radius: 12px;
+    border-radius: var(--mi-ui-panel,12px);
     font-weight: 600;
     margin-bottom: 14px;
     transition: border-color .2s, color .2s;
@@ -368,7 +368,7 @@
   #summaryBox {
     background: #f7fafc;
     padding: 12px;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
     min-height: 60px;
     font-size: .85rem;
     line-height: 1.6;
@@ -396,7 +396,7 @@
     font-size: .8rem;
     font-weight: 600;
     padding: 7px 12px;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
         margin-bottom: 12px;
     letter-spacing: .2px;
     line-height: 1.4;
@@ -410,7 +410,7 @@
     margin-top: 12px;
     font-size: 0.9rem;
     border: 1px solid #e2e8f0;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
     background: #f8fafc;
   }
 
@@ -424,7 +424,7 @@
   }
 
   #breakdownBox summary:hover { color: #1e293b; }
-  #breakdownBox summary:focus-visible { outline: 3px solid rgba(51,122,183,.22); outline-offset: 2px; }
+  #breakdownBox summary:focus-visible { outline: 3px solid var(--mi-ui-focus,#244fc2); outline-offset: 2px; }
   #breakdownBox[open] summary { border-bottom: 1px solid #e2e8f0; }
 
   .breakdown-content {
@@ -485,8 +485,8 @@
   }
 
   .status:empty { display: none; }
-  .status.ok    { color: #276749; background: #c6f6d5; }
-  .status.error { color: #c53030; background: #fed7d7; }
+  .status.ok    { color: var(--mi-ui-success,#276749); background: #c6f6d5; }
+  .status.error { color: var(--mi-ui-danger,#c53030); background: #fed7d7; }
   .status.loading { color: #744210; background: #fefcbf; }
 
   /* Spinner */
@@ -527,7 +527,7 @@
     display: none;
   }
 
-  #warmupBadge.ready { background: #c6f6d5; color: #276749; }
+  #warmupBadge.ready { background: #c6f6d5; color: var(--mi-ui-success,#276749); }
 
   /* ── Pulsante di calcolo fisso su schermi piccoli ── */
   #calcBtnContainer { margin-bottom: 18px; }
@@ -562,7 +562,7 @@
     padding: 10px 12px;
     background: #fff;
     border: 1px solid #e2e8f0;
-    border-radius: 12px;
+    border-radius: var(--mi-ui-panel,12px);
     box-shadow: 0 2px 10px rgba(0,0,0,.05);
   }
 
@@ -607,7 +607,7 @@
   }
 
   .step.is-active .step-dot  { border-color: #3182ce; color: #2b6cb0; }
-  .step.is-done   .step-dot  { border-color: #38a169; background: #c6f6d5; color: #276749; }
+  .step.is-done   .step-dot  { border-color: #38a169; background: #c6f6d5; color: var(--mi-ui-success,#276749); }
   .step.is-stale  .step-dot  { border-color: #dd6b20; background: #fffaf0; color: #9c4221; }
 
   .step-sep { width: 22px; height: 1px; background: #e2e8f0; flex-shrink: 0; }
@@ -628,7 +628,7 @@
     display: none;
     margin-top: 10px;
     padding: 10px 12px;
-    border-radius: 10px;
+    border-radius: var(--mi-ui-control,10px);
     background: #fffaf0;
     border: 2px solid #fbd38d;
     color: #7b341e;
@@ -651,7 +651,7 @@
     border: 1px solid #f6ad55;
     background: #fff;
     color: #7b341e;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
     padding: 6px 10px;
     font-weight: 700;
     width: auto;
@@ -675,7 +675,7 @@
 
   .popup-box {
     background: #fff;
-    border-radius: 14px;
+    border-radius: var(--mi-ui-panel,14px);
     padding: 26px 28px;
     max-width: 440px;
     width: 92%;
@@ -737,7 +737,7 @@
 
   .popup-field-value.importo {
     font-weight: 700;
-    color: #c53030;
+    color: var(--mi-ui-danger,#c53030);
     font-size: 1.05rem;
   }
 
@@ -769,7 +769,7 @@
     background: #e67e22;
     color: #fff;
     border: none;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
     padding: 11px 18px;
     font-size: 1rem;
     cursor: pointer;
@@ -783,7 +783,7 @@
   .popup-btn-dismiss {
     background: #fff;
     border: 1px solid #cbd5e0;
-    border-radius: 8px;
+    border-radius: var(--mi-ui-control,8px);
     padding: 11px 18px;
     font-size: .95rem;
     cursor: pointer;
@@ -839,53 +839,53 @@
 .candidate-buttons{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.candidate-buttons button.secondary{width:auto;font-size:.85rem;padding:4px 10px}.breakdown-row{gap:12px}.breakdown-row span:last-child{white-space:nowrap}.field-hint{height:auto}.promemoria-bozza .field-hint{display:block} [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
 
-.financial-summary,.payment-methods{margin:16px 0;padding:16px;border:1px solid var(--mi-line);border-radius:12px;background:#fff}
+.financial-summary,.payment-methods{margin:16px 0;padding:16px;border:1px solid var(--mi-line);border-radius:var(--mi-ui-panel,12px);background:#fff}
 .financial-summary h3,.payment-methods h3{margin:0 0 12px;color:var(--mi-ink);font-size:1.05rem}
 .financial-row{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:8px 0;border-bottom:1px solid #edf0f5}
 .financial-row:last-of-type{border-bottom:0}
 .financial-row strong{white-space:nowrap;color:var(--mi-ink)}
-.next-deadline{margin:12px 0 0;padding:10px 12px;border-radius:9px;background:#fff7e6;color:#7a4b00;line-height:1.45}
+.next-deadline{margin:12px 0 0;padding:10px 12px;border-radius:var(--mi-ui-control,9px);background:#fff7e6;color:#7a4b00;line-height:1.45}
 .payment-methods p{margin:6px 0;overflow-wrap:anywhere}
 .payment-iban-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .payment-methods button.secondary,.payment-methods a.secondary{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:36px;padding:7px 12px;text-decoration:none}
-#totalBox{margin-top:14px;padding:16px;border-radius:12px;background:var(--mi-ink);color:#fff;font-size:1.05rem}
+#totalBox{margin-top:14px;padding:16px;border-radius:var(--mi-ui-panel,12px);background:var(--mi-ink);color:#fff;font-size:1.05rem}
 #totalBox #saldoDaVersare{color:#fff;font-size:1.35rem;font-weight:800}
 @media(max-width:900px){.financial-summary,.payment-methods{padding:14px}.financial-row{font-size:.95rem}#totalBox{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:5;box-shadow:0 8px 22px rgba(21,27,56,.2)}}
 
 /* Interfaccia pubblica allineata alla Segreteria eventi. */
-:root{--mi-ink:#151b38;--mi-blue:#337ab7;--mi-paper:#fff;--mi-bg:#f6f8fc;--mi-line:#d9e1ec;--mi-muted:#64748b;--mi-success:#166534;--mi-danger:#b42318}
-body{background:var(--mi-bg);color:#111827;font-family:Arial,Helvetica,sans-serif}
+:root{--mi-ink:var(--mi-ui-primary,#151b38);--mi-blue:#337ab7;--mi-paper:#fff;--mi-bg:var(--mi-ui-surface,#f6f8fc);--mi-line:var(--mi-ui-border,#d9e1ec);--mi-muted:var(--mi-ui-muted,#64748b);--mi-success:var(--mi-ui-success,#166534);--mi-danger:var(--mi-ui-danger,#b42318)}
+body{background:var(--mi-bg);color:var(--mi-ui-ink,#111827);font-family:var(--mi-ui-font,system-ui)}
 .page{max-width:1180px;padding:32px 20px 72px}
 .balance-header{text-align:left;margin:0 0 22px;padding:0 2px}
 .balance-header .balance-eyebrow{display:block;color:var(--mi-blue);font-size:.76rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
 .balance-header h1{margin:7px 0 5px;text-align:left;color:var(--mi-ink);font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.08}
 .balance-header p{margin:0;color:var(--mi-muted);font-size:1rem}
 .layout{grid-template-columns:minmax(0,1.7fr) minmax(300px,.8fr);gap:22px;align-items:start}
-.stepper{margin:0 0 22px;border-color:var(--mi-line);border-radius:14px;box-shadow:none;padding:13px 16px}
-.step-dot{border-color:#b8c5d6}.step.is-active .step-dot{border-color:var(--mi-blue);background:#edf5fc;color:var(--mi-ink)}
-.person-card,aside{border:1px solid var(--mi-line);border-radius:16px;box-shadow:0 8px 24px rgba(21,27,56,.06)}
+.stepper{margin:0 0 22px;border-color:var(--mi-line);border-radius:var(--mi-ui-panel,14px);box-shadow:none;padding:13px 16px}
+.step-dot{border-color:var(--mi-ui-field,#b8c5d6)}.step.is-active .step-dot{border-color:var(--mi-blue);background:#edf5fc;color:var(--mi-ink)}
+.person-card,aside{border:1px solid var(--mi-line);border-radius:var(--mi-ui-card,16px);box-shadow:0 8px 24px rgba(21,27,56,.06)}
 .person-card{padding:22px;margin-bottom:16px}.card-title,aside h2{color:var(--mi-ink)}
 aside{top:18px;padding:22px}
-input[type="text"],input[type="email"]{min-height:44px;border-color:#b8c5d6;border-radius:9px;color:#111827}
+input[type="text"],input[type="email"]{min-height:44px;border-color:var(--mi-ui-field,#b8c5d6);border-radius:var(--mi-ui-control,9px);color:var(--mi-ui-ink,#111827)}
 input[type="text"]:focus,input[type="email"]:focus{border-color:var(--mi-blue);box-shadow:0 0 0 3px rgba(51,122,183,.16)}
-button{min-height:42px;border-radius:9px;font-weight:700}
+button{min-height:var(--mi-ui-target,44px);border-radius:var(--mi-ui-control,9px);font-weight:700}
 button.primary,.popup-btn-confirm{background:var(--mi-ink);border-color:var(--mi-ink)}
 button.primary:hover,.popup-btn-confirm:hover{background:#252d58;border-color:#252d58}
 button.secondary{color:var(--mi-ink);border-color:#aab8ca;background:#fff}
-button.secondary:hover:not(:disabled){background:#f8fafc;border-color:#94a3b8}
+button.secondary:hover:not(:disabled){background:#f8fafc;border-color:var(--mi-ui-field,#94a3b8)}
 #btnAddPerson{color:var(--mi-blue);border:1px solid var(--mi-blue);background:#fff}
 #totalBox{border-top-color:var(--mi-ink);color:#fff}
 .promemoria-bozza,#breakdownBox{background:#f8fafc;border-color:var(--mi-line)}
 .status.ok{color:var(--mi-success);background:#ecfdf3}.status.error{color:var(--mi-danger);background:#fef3f2}
-.popup-overlay{background:rgba(15,23,42,.58)}.popup-box{border:1px solid var(--mi-line);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24)}
-:focus-visible{outline:3px solid rgba(51,122,183,.38);outline-offset:3px}
+.popup-overlay{background:rgba(15,23,42,.58)}.popup-box{border:1px solid var(--mi-line);border-radius:var(--mi-ui-card,16px);box-shadow:0 24px 70px rgba(15,23,42,.24)}
+:focus-visible{outline:3px solid var(--mi-ui-focus,#244fc2);outline-offset:3px}
 @media(max-width:900px){.layout{grid-template-columns:1fr}.page{padding:22px 14px 150px}aside{position:static}.balance-header{padding:0}.person-card{padding:18px}}
 
 .financial-summary #totalBox {
   margin: .35rem 0 0;
   padding: .8rem 0 .25rem;
   border: 0;
-  border-top: 1px solid #dfe4e8;
+  border-top: 1px solid var(--mi-ui-border,#dfe4e8);
   border-radius: 0;
   background: transparent;
   color: var(--mi-ink,#172433);

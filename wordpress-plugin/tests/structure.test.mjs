@@ -913,7 +913,7 @@ test('la gratuità è visibile e compatibile soltanto con la sola iscrizione', a
   const shortcode = await read('includes/class-mi-shortcode.php');
   const admin = await read('includes/class-mi-admin.php');
   const script = await read('assets/admin.js');
-  assert.match(shortcode, /data-mi-step="2"(?:(?!data-mi-step="3")[\s\S])*?Dati e servizi<\/h2><div class="mi-registration__contact" hidden>/);
+  assert.match(shortcode, /data-mi-step="2"(?:(?!data-mi-step="3")[\s\S])*?Dati e servizi<\/h2><p class="mi-registration__hint">I campi contrassegnati con \* sono obbligatori\.<\/p><div class="mi-registration__contact" hidden>/);
   assert.match(admin, /registration_only_price/);
   assert.match(admin, /array\(\s*'NONE',\s*'ZERO'\s*\)/);
 	assert.match(admin, /“Gratuito” richiede “Nessun pagamento previsto”/);
@@ -1158,8 +1158,8 @@ test('il registro pagamenti filtra in SQL, pagina la UI ed esporta a blocchi', a
   const admin = await read('includes/class-mi-admin.php');
   assert.match(admin, /payment_where/);
   assert.match(admin, /LIMIT %d OFFSET %d/);
-  assert.match(admin, /ORDER BY p\.effective_at, p\.id LIMIT 500/);
-  assert.match(admin, /p\.effective_at > %s OR \(p\.effective_at = %s AND p\.id > %d\)/);
+  assert.match(admin, /ORDER BY p\.id DESC LIMIT 500/);
+  assert.match(admin, /p\.id < %d/);
   assert.match(admin, /START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY/);
   assert.match(admin, /payment_from/);
   assert.match(admin, /payment_to/);
@@ -1227,8 +1227,10 @@ test('gli importi italiani con migliaia sono normalizzati e il nome completo è 
   assert.doesNotMatch(admin, /str_replace\( ',', '\.', sanitize_text_field/);
   assert.match(admin, /MI_Amount::cents/);
   assert.match(await read('includes/class-mi-amount.php'), /str_replace\( array\( '\.', ',' \), array\( '', '\.' \), \$value \)/);
-  assert.match(admin, /CONCAT\(buyer_first_name, ' ', buyer_last_name\)/);
-  assert.match(admin, /CONCAT\(r\.buyer_first_name, ' ', r\.buyer_last_name\)/);
+  assert.equal(admin.match(/MI_Booking_Search::sql\( \$search \)/g)?.length, 2);
+  const search = await read('includes/class-mi-booking-search.php');
+  assert.match(search, /r\.buyer_first_name,r\.buyer_last_name,r\.buyer_email,r\.buyer_phone/);
+  assert.match(search, /person\.first_name,person\.last_name/);
 });
 
 test('i pagamenti Workspace possono essere riconciliati senza eco dei movimenti WordPress', async () => {
@@ -2280,7 +2282,7 @@ test('gli eventi gratuiti non mostrano riferimenti economici nella conferma', as
 	const balanceCss = await read('assets/public-balance.css');
 	assert.match(balanceTemplate, /Segreteria parrocchiale S\. Eugenio/);
 	assert.match(balanceTemplate, /Servizi e saldo/);
-	assert.match(balanceCss, /--mi-ink:#151b38/);
+	assert.match(balanceCss, /--mi-ink:var\(--mi-ui-primary,#151b38\)/);
   for (const placeholder of ['{{ordine.riepilogo_economico}}', '{{pagamento.istruzioni}}', '{{pagamento.scadenza}}', '{{pagamento.causale}}']) {
     assert.match(model, new RegExp(placeholder.replace(/[{}]/g, '\\$&')));
   }

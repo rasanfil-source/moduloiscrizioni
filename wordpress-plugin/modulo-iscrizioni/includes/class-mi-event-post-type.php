@@ -630,7 +630,8 @@ final class MI_Event_Post_Type {
 			return;
 		}
 		if ( self::GROUP_TYPE === $screen->post_type ) wp_enqueue_media();
-		wp_enqueue_style( 'mi-admin', MI_PLUGIN_URL . 'assets/admin.css', array(), MI_VERSION );
+		wp_enqueue_style( 'mi-ui-tokens', MI_PLUGIN_URL . 'assets/ui-tokens.css', array(), MI_VERSION );
+		wp_enqueue_style( 'mi-admin', MI_PLUGIN_URL . 'assets/admin.css', array( 'mi-ui-tokens' ), MI_VERSION );
 		wp_enqueue_script( 'mi-admin', MI_PLUGIN_URL . 'assets/admin.js', array(), MI_VERSION, true );
 	}
 }

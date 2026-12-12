@@ -84,7 +84,7 @@ $message=MI_Booking_Update_Email::snapshot(1);
 $position=MI_Payment_People::read($wpdb->registration,[]);
 $summary=MI_Payment_People::summary($position);
 evidence('email_after_partial_cancellation',['active_total_cents'=>$summary['total'],'message'=>$message['email_preview']['testo']]);
-if ($summary['total']!==10000 || !str_contains($message['email_preview']['testo'],'100,00 EUR') || str_contains($message['email_preview']['testo'],'200,00 EUR')) throw new RuntimeException('Email includes cancelled participant total');
+if ($summary['total']!==10000 || !str_contains($message['email_preview']['testo'],'100,00 €') || str_contains($message['email_preview']['testo'],'200,00 €')) throw new RuntimeException('Email includes cancelled participant total');
 
 for($i=1;$i<=200;$i++) $wpdb->offers[]=['id'=>$i,'event_id'=>42,'waitlist_offer_expires_at'=>gmdate('Y-m-d H:i:s',time()+3600)];
 $wpdb->offers[]=['id'=>201,'event_id'=>999,'waitlist_offer_expires_at'=>gmdate('Y-m-d H:i:s',time()+7200)];
