@@ -1703,6 +1703,17 @@ final class MI_Portal {
 		if ( 'delete_group' !== $action ) {
 			$sender_email = trim( (string) wp_unslash( $_POST['group_email_sender'] ?? '' ) );
 			if ( '' !== $sender_email && ! is_email( $sender_email ) ) return self::redirect_group_result( 'Indica un indirizzo mittente email valido.', true, $group_id );
+			if ( $sender_email && 0 !== strcasecmp( $sender_email, MI_Modello_Email::EMAIL_SEGRETERIA ) ) {
+				$previous_style = $group_id ? (array) get_post_meta( $group_id, '_mi_email_style', true ) : array();
+				$changed = 0 !== strcasecmp( $sender_email, $previous_style['sender_email'] ?? '' );
+				$check = MI_Workspace_Client::request( 'STATO_CANALE_EMAIL', array( 'indirizzo_mittente' => $sender_email ) );
+				if ( is_wp_error( $check ) || ( $check['checked_sender'] ?? '' ) !== strtolower( $sender_email ) || ! is_bool( $check['authorized'] ?? null ) ) {
+					$sender_warning = 'Verifica del mittente non disponibile. Controlla la connessione e la versione di MODULI AUTONOMO.';
+				} elseif ( ! $check['authorized'] ) {
+					$sender_warning = 'Google non autorizza questo mittente. Verificalo in Gmail, «Invia messaggio come», oppure svuota il campo per usare la segreteria.';
+				}
+				if ( $changed && isset( $sender_warning ) ) return self::redirect_group_result( 'Gruppo non salvato. ' . $sender_warning, true, $group_id );
+			}
 			try { $attendance_period = MI_Attendance_Report::submitted_period( $group_id, wp_unslash( $_POST ) ); }
 			catch ( InvalidArgumentException $e ) { return self::redirect_group_result( $e->getMessage(), true, $group_id ); }
 			if ( isset( $_POST['mi_group_links_present'] ) ) {
@@ -1774,6 +1785,7 @@ final class MI_Portal {
 		if ( $cover_id ) update_post_meta( $group_id, '_mi_group_cover_image_id', $cover_id );
 		$dependent_events = get_posts( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private' ), 'numberposts' => -1, 'fields' => 'ids', 'meta_key' => '_mi_activity_id', 'meta_value' => $group_id ) );
 		foreach ( $dependent_events as $event_id ) update_post_meta( $event_id, '_mi_needs_republish', '1' );
+		if ( isset( $sender_warning ) ) return self::redirect_group_result( 'Gruppo salvato. ' . $sender_warning, true, $group_id );
 		return self::redirect_group_result( 'create_group' === $action ? 'Gruppo creato. Ora è disponibile nella creazione degli eventi.' : 'Gruppo aggiornato.', false, $group_id );
 	}
 
@@ -1846,6 +1858,12 @@ final class MI_Portal {
 		<nav class="mi-portal-switcher" aria-label="Segreteria eventi"><a class="<?php echo in_array( $view, array( 'management', 'registrations' ), true ) ? 'is-active' : ''; ?>" <?php if ( in_array( $view, array( 'management', 'registrations' ), true ) ) echo 'aria-current="page"'; ?> href="<?php echo esc_url( ( isset( $_GET['mi_portal_event'] ) ? MI_Portal_Management::url( absint( $_GET['mi_portal_event'] ) ) : add_query_arg( 'mi_portal_view', 'management', self::base_url() ) ) ); ?>">Iscrizioni</a><a class="<?php echo 'manage' === $view ? 'is-active' : ''; ?>" <?php if ( 'manage' === $view ) echo 'aria-current="page"'; ?> href="<?php echo esc_url( add_query_arg( 'mi_portal_view', 'manage', self::base_url() ) ); ?>">Eventi</a><?php if ( $can_create ) : ?><a class="<?php echo 'create' === $view ? 'is-active' : ''; ?>" <?php if ( 'create' === $view ) echo 'aria-current="page"'; ?> href="<?php echo esc_url( add_query_arg( 'mi_portal_view', 'create', self::base_url() ) ); ?>">+ Crea evento</a><?php endif; ?><?php if ( MI_Portal_Payments::allowed() ) : ?><a class="<?php echo in_array( $view, array( 'payments', 'payment-report' ), true ) ? 'is-active' : ''; ?>" <?php if ( in_array( $view, array( 'payments', 'payment-report' ), true ) ) echo 'aria-current="page"'; ?> href="<?php echo esc_url( add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_portal_event' => absint( $_GET['mi_portal_event'] ?? 0 ) ), self::base_url() ) ); ?>">Pagamenti</a><?php endif; ?><?php if ( self::can_manage_communications() ) : ?><a class="<?php echo 'communications' === $view ? 'is-active' : ''; ?>" <?php if ( 'communications' === $view ) echo 'aria-current="page"'; ?> href="<?php echo esc_url( add_query_arg( 'mi_portal_view', 'communications', self::base_url() ) ); ?>">Messaggi</a><?php endif; ?><?php if ( $can_view_groups ) : ?><a class="<?php echo 'groups' === $view ? 'is-active' : ''; ?>" <?php if ( 'groups' === $view ) echo 'aria-current="page"'; ?> href="<?php echo esc_url( add_query_arg( 'mi_portal_view', 'groups', self::base_url() ) ); ?>">Gruppi</a><?php endif; ?><?php if ( self::can_manage_module_users() ) : ?><a class="<?php echo 'operators' === $view ? 'is-active' : ''; ?>" <?php if ( 'operators' === $view ) echo 'aria-current="page"'; ?> href="<?php echo esc_url( add_query_arg( 'mi_portal_view', 'operators', self::base_url() ) ); ?>">Operatori</a><?php endif; ?></nav>
 
 		<?php $notice_near_outputs = 'manage' === $view && ! empty( $_GET['mi_portal_event'] ) && ! empty( $_GET['mi_portal_outputs'] ); if ( ! $notice_near_outputs ) self::notice(); ?>
+		<?php if ( self::can_manage_groups() ) :
+			$failure = get_option( 'mi_last_alias_failure', array() );
+			if ( ! empty( $failure['sender'] ) && $failure['time'] > time() - 7 * DAY_IN_SECONDS ) : ?>
+				<p class="mi-portal-notice mi-portal-error" role="alert">Il <?php echo esc_html( wp_date( 'd/m/Y H:i', $failure['time'] ) ); ?> Google ha bloccato un invio dal mittente <?php echo esc_html( $failure['sender'] ); ?>. Verifica il mittente in Gruppi e controlla le email fallite nella coda WordPress.</p>
+			<?php endif; ?>
+		<?php endif; ?>
 		<?php if ( 'delete' === $view ) MI_Event_Deletion::render(); elseif ( 'create' === $view && ( $can_create || $can_edit_requested ) ) self::create_view( $requested_edit_id ); elseif ( 'management' === $view ) MI_Portal_Management::render(); elseif ( 'registrations' === $view ) MI_Portal_Management::render( absint( $_GET['mi_portal_booking'] ?? 0 ) ); elseif ( 'payments' === $view ) MI_Portal_Payments::render(); elseif ( 'payment-report' === $view ) MI_Portal_Payments::render_report(); elseif ( 'communications' === $view ) self::communications_view(); elseif ( 'groups' === $view && $can_view_groups ) self::groups_tab(); elseif ( 'operators' === $view && self::can_manage_module_users() ) self::operators_view(); else self::manage_view(); ?>
 		</main><?php
 		return ob_get_clean();

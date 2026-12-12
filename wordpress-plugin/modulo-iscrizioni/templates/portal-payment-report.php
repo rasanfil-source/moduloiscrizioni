@@ -20,22 +20,23 @@ $payments_url = add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_portal
 		<label>Al<input type="date" name="payment_to" value="<?php echo esc_attr( $filter_to ); ?>"></label>
 		<div class="mi-payment-report__actions"><button type="submit" class="mi-primary">Applica filtri</button><a class="mi-secondary" href="<?php echo esc_url( $report_url ); ?>">Azzera filtri</a></div>
 	</form>
+	<?php if ( $filter_event && MI_Access::can_access_event( $filter_event ) ) : ?><p><?php if ( $residual_text ) : echo esc_html( $residual_text ); else : ?><a href="<?php echo esc_url( add_query_arg( array( 'mi_event_balance' => '1' ) ) ); ?>">Calcola il residuo attuale dell’intero evento</a><?php endif; ?></p><?php endif; ?>
 	<dl class="mi-payment-report__totals" aria-label="Riepilogo del filtro">
-		<?php foreach ( array( 'PAYMENT' => 'Versamenti', 'REFUND' => 'Rimborsi e storni', 'BANK_TRANSFER' => 'Bonifici netti', 'CARD' => 'Carte nette', 'CASH' => 'Contanti netti' ) as $key => $label ) : ?>
+		<?php foreach ( array( 'PAYMENT' => 'Versamenti', 'REFUND' => 'Rimborsi e storni', 'NET' => 'Netto complessivo', 'BANK_TRANSFER' => 'Bonifici netti', 'CARD' => 'Carte nette', 'CASH' => 'Contanti netti' ) as $key => $label ) : ?>
 		<div><dt><?php echo esc_html( $label ); ?></dt><dd><?php echo esc_html( in_array( $key, array( 'PAYMENT', 'REFUND' ), true ) ? self::formatta_importo( $summary[$key] ) : self::formatta_importo_firmato( $summary[$key] ) ); ?></dd></div>
 		<?php endforeach; ?>
 	</dl>
 	<div class="mi-payment-report__heading"><p><strong><?php echo esc_html( $total_rows ); ?> movimenti</strong> nel filtro · <?php echo esc_html( count( $rows ) ); ?> in questa pagina</p><a class="mi-secondary" href="<?php echo esc_url( $export_url ); ?>">Esporta CSV</a></div>
 	<div class="mi-payment-report__table" role="region" aria-label="Movimenti registrati, scorri per leggere tutte le colonne" tabindex="0">
-		<table><thead><tr><th scope="col">Data</th><th scope="col">Ordine</th><th scope="col">Evento</th><th scope="col">Movimento</th><th scope="col">Rata</th><th scope="col">Importo</th><th scope="col">Fonte</th><th scope="col">Riferimento</th><th scope="col">Operatore</th></tr></thead><tbody>
-		<?php if ( ! $rows ) : ?><tr><td colspan="9">Nessun movimento registrato per i filtri selezionati.</td></tr><?php endif; ?>
+		<table><thead><tr><th scope="col">Data</th><th scope="col">Codice iscrizione</th><th scope="col">Referente</th><th scope="col">Evento</th><th scope="col">Movimento</th><th scope="col">Rata</th><th scope="col">Importo</th><th scope="col">Fonte</th><th scope="col">Riferimento</th><th scope="col">Operatore</th></tr></thead><tbody>
+		<?php if ( ! $rows ) : ?><tr><td colspan="10">Nessun movimento registrato per i filtri selezionati.</td></tr><?php endif; ?>
 		<?php foreach ( $rows as $row ) : ?><tr>
 			<td><?php echo esc_html( self::formatta_data_locale( $row['effective_at'] ) ); ?></td>
-			<td><code><?php echo esc_html( $row['order_code'] ); ?></code></td>
+			<td><code><?php echo esc_html( $row['order_code'] ); ?></code></td><td><?php echo esc_html( $row['referente'] ); ?></td>
 			<td><?php echo esc_html( $row['event_title'] ); ?></td>
 			<td><?php echo esc_html( self::payment_movement_label( $row ) ); ?></td>
 			<td><?php echo esc_html( self::payment_installment_label( $row['installment_kind'] ) ); ?></td>
-			<td><?php echo esc_html( self::formatta_importo( $row['amount_cents'] ) ); ?></td>
+			<td><?php echo esc_html( self::formatta_importo_firmato( self::movement_cents( $row ) ) ); ?></td>
 			<td><?php echo esc_html( $labels[$row['payment_source']] ?? $row['payment_source'] ); ?></td>
 			<td><?php echo esc_html( $row['external_reference'] ?: '—' ); ?><?php if ( ! empty( $row['reverses_payment_id'] ) ) : ?><br><small>Incasso di riferimento #<?php echo esc_html( (int) $row['reverses_payment_id'] ); ?></small><?php endif; ?></td>
 			<td><?php echo esc_html( $row['operator_label'] ?: '—' ); ?></td>

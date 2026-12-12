@@ -119,8 +119,13 @@ function init(root) {
     try {
       const body = new URLSearchParams({action:'mi_portal_payment', nonce:root.dataset.nonce, operation, ...data});
       const response = await fetch(root.dataset.endpoint, {method:'POST', credentials:'same-origin', cache:'no-store', body, signal:own.signal});
-      const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.data?.message || 'Risposta non disponibile. Verifica la connessione e riprova.');
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) {
+        const failure = new Error(result?.data?.message || 'Risposta non disponibile. Verifica la connessione e riprova.');
+        failure.rejected = [400, 403].includes(response.status) && result?.success === false && !result.data?.uncertain;
+        throw failure;
+      }
+      if (operation === 'save' && typeof result.data?.saved !== 'boolean') throw new Error('Esito non disponibile.');
       return result.data;
     } finally {
       clearTimeout(timeout);
@@ -128,6 +133,20 @@ function init(root) {
     }
   }
   function showDeposit(r) {
+      const {net_movements, inactive_paid} = r.individual || {};
+      let settlement = el('[data-settlement]');
+      if (!settlement) {
+        settlement = document.createElement('p');
+        settlement.dataset.settlement = '1';
+        el('[data-balance]').closest('.mi-payment-summary').append(settlement);
+      }
+      settlement.hidden = !Number.isInteger(net_movements) || inactive_paid === 0;
+      if (!settlement.hidden) {
+        const allocation = inactive_paid === null
+          ? 'Attribuzione dei versamenti da verificare con la segreteria.'
+          : 'Versato per le persone attive ' + money(r.versato) + ' · Da restituire per partecipazioni annullate ' + money(inactive_paid);
+        settlement.textContent = 'Netto dei movimenti ' + money(net_movements) + ' · ' + allocation;
+      }
       let deposit=el('[data-deposit-summary]');if(!deposit){deposit=document.createElement('p');deposit.dataset.depositSummary='1';el('[data-balance]').closest('.mi-payment-summary').append(deposit);}
       deposit.hidden=!r.deposit_plan;deposit.textContent=r.deposit_plan?(r.deposit_due===null?'Caparre individuali da verificare':'Caparra prevista '+money(r.deposit_due)+' · Ancora da coprire '+money(r.deposit_missing)+(r.deposit_covered&&r.residuo>0?' · Caparra coperta, saldo da completare':r.deposit_due===0?' · Nessuna caparra richiesta':'')):'';
   }
@@ -249,6 +268,7 @@ function init(root) {
     if (busy || !selected) return;
     if(!pending&&individual&&field('tipo').value==='INCASSO'&&(!individual.ready||!peopleBox.querySelector('input:checked'))){error.textContent=individual.message||'Seleziona almeno una persona.';return;}
     if(!pending&&individual&&field('tipo').value!=='INCASSO'&&individual.requires_refund_allocation&&peopleBox.querySelectorAll('input:checked').length!==1){error.textContent='Seleziona una sola persona a cui attribuire il rimborso o storno.';return;}
+    const retrying = Boolean(pending);
     if (!pending) {
       for (const input of form.querySelectorAll('[aria-invalid]')) input.removeAttribute('aria-invalid');
       const invalid = [...form.elements].find(input => input.willValidate && !input.validity.valid);
@@ -267,6 +287,7 @@ function init(root) {
     try {
       const data = await request('save', pending);
       if (!data.saved) {
+        save.textContent = 'Registra pagamento';
         pending = null; fields.disabled = false; searchFields.disabled = true;
         error.textContent = data.message; say('Operazione non registrata. Correggi i dati oppure seleziona di nuovo l’iscrizione per aggiornare il saldo.', true);
         field('importo').focus(); return;
@@ -276,6 +297,16 @@ function init(root) {
       try { const updated=await request('detail',{registration_id:selected.id});const r=updated.saldo;el('[data-total]').textContent=money(r.totale);el('[data-paid]').textContent=money(r.versato);el('[data-balance]').textContent=money(r.residuo);showHistory(r.movimenti||[]);showDeposit(r);root.dispatchEvent(new CustomEvent('mi:payment-updated',{bubbles:true,detail:r})); } catch(e) { say(data.message+' Saldo e storico richiedono un aggiornamento.');root.dispatchEvent(new CustomEvent('mi:payment-updated',{bubbles:true,detail:null})); }
        next.hidden = false; next.focus();
     } catch (e) {
+      if (e.rejected && !retrying) {
+        pending = null;
+        fields.disabled = false;
+        say('Operazione non registrata. ' + e.message, true);
+        return;
+      }
+      if (e.rejected) {
+        say(e.message + ' Verifica lo storico prima di inserire un nuovo movimento. Il primo tentativo resta senza conferma.', true);
+        return;
+      }
       say('Non abbiamo ricevuto conferma. Lascia aperta la pagina e premi «Riprova registrazione»: verificheremo l’esito senza duplicare l’operazione.' + (e.name === 'AbortError' ? ' La risposta sta tardando.' : ''), true);
       save.textContent = 'Riprova registrazione';
     } finally { busy = false; save.disabled = false; form.removeAttribute('aria-busy'); }

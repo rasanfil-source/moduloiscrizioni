@@ -953,7 +953,15 @@ final class MI_Spedizione_Email {
 			elseif ( is_array( $result ) && ! empty( $result['ok'] ) && 'GOOGLE_WORKSPACE' === ( $result['channel'] ?? '' ) ) $outcome = true;
 			else {
 				$code = sanitize_key( $result['error'] ?? 'EMAIL_RESULT_MISSING' );
+				if ( in_array( $code, array( 'email_alias_not_authorized', 'email_alias_check_failed' ), true ) ) {
+					update_option( 'mi_last_alias_failure', array(
+						'sender' => sanitize_email( $delivery['payload']['indirizzo_mittente'] ),
+						'time' => time(),
+					), false );
+				}
 				$messages = array(
+					'email_alias_not_authorized' => 'Invio fermato. Verifica il mittente del gruppo in Gmail, «Invia messaggio come».',
+					'email_alias_check_failed' => 'Invio fermato. Controlla le autorizzazioni Gmail di MODULI AUTONOMO.',
 					'email_quota_exceeded' => 'Quota giornaliera Google esaurita: invio sospeso, ripresa automatica.',
 					'email_delivery_uncertain' => 'Esito incerto: verifica la consegna prima di rigenerare. Reinvio automatico bloccato.',
 					'email_busy' => 'Google occupato: invio mantenuto in coda.',

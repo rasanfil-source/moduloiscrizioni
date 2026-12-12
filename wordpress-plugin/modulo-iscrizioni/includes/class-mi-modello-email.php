@@ -18,7 +18,7 @@ final class MI_Modello_Email {
 			'sender_email'    => self::EMAIL_SEGRETERIA,
 			'logo_url'        => '',
 			'logo_enabled'    => false,
-			'banner_url'      => defined( 'MI_PLUGIN_URL' ) ? MI_PLUGIN_URL . 'assets/email-banner-default.svg' : '',
+			'banner_url'      => defined( 'MI_PLUGIN_URL' ) ? MI_PLUGIN_URL . 'assets/email-banner-default.png' : '',
 			'primary_color'   => '#151b38',
 			'secondary_color' => '#337ab7',
 			'signature'       => self::NOME_SEGRETERIA,
@@ -89,6 +89,7 @@ final class MI_Modello_Email {
 	}
 	/** Crea una copia per email senza modificare l'immagine originale. */
 	public static function optimized_banner_url( $url ) {
+		if ( defined( 'MI_PLUGIN_URL' ) && $url === MI_PLUGIN_URL . 'assets/email-banner-default.png' ) return $url;
 		$url = esc_url_raw( (string) $url, array( 'https' ) );
 		if ( ! $url || preg_match( '/\.svg(?:\?|$)/i', $url ) || ! function_exists( 'wp_get_image_editor' ) || ! function_exists( 'wp_upload_dir' ) ) return $url;
 		static $resolved = array();
@@ -1411,6 +1412,9 @@ final class MI_Modello_Email {
 		$logo = '';
 		if ( ! empty( $identity['logo_url'] ) ) {
 			$logo = '<img src="' . esc_url( $identity['logo_url'] ) . '" alt="' . esc_attr( $identity['logo_alt'] ?: ( $identity['nome_attivita'] ?? '' ) ) . '" width="44" height="44" style="display:block;width:44px;height:44px;border:2px solid #ffffff;border-radius:50%;object-fit:cover;background:#ffffff;">';
+		}
+		if ( defined( 'MI_PLUGIN_URL' ) && ( $event['cover_url'] ?? '' ) === MI_PLUGIN_URL . 'assets/email-banner-default.svg' ) {
+			$event['cover_url'] = MI_PLUGIN_URL . 'assets/email-banner-default.png';
 		}
 		$event_banner = ! empty( $event['cover_url'] ) ? '<tr><td><img src="' . esc_url( $event['cover_url'] ) . '" alt="' . esc_attr( $title ) . '" width="600" height="132" style="display:block;width:100%;max-width:600px;height:132px;object-fit:cover;border:0;"></td></tr>' : '';
 		$event_url = ! empty( $event['url'] ) ? esc_url( $event['url'] ) : '';

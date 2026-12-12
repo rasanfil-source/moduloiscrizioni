@@ -41,10 +41,19 @@ function assicuraSpazioRicevuteEmail_(props, context) {
   keys.forEach(k=>props.deleteProperty(k));
 }
 
-function statoCanaleEmail_() {
+function statoCanaleEmail_(requested) {
   const sender = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
   const expected = String(PropertiesService.getScriptProperties().getProperty('MI_EMAIL_SENDER') || '').trim().toLowerCase();
   const authorized = expected && sender === expected;
+  if (authorized && requested) {
+    const address = String(requested).trim().toLowerCase();
+    try {
+      const verified = address === sender || GmailApp.getAliases().some(alias => alias.toLowerCase() === address);
+      return {ok:true, channel:'GOOGLE_WORKSPACE', sender, checked_sender:address, authorized:verified};
+    } catch (error) {
+      return {ok:false, error:'EMAIL_ALIAS_CHECK_FAILED'};
+    }
+  }
   return { ok: !!authorized, error: authorized ? '' : 'EMAIL_SENDER_NOT_AUTHORIZED', channel: 'GOOGLE_WORKSPACE', sender: sender };
 }
 

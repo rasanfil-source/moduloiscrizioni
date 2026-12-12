@@ -10,8 +10,15 @@ function setup({sender='info@parrocchiasanteugenio.it',quota=10,fail=false,alias
  vm.createContext(ctx);vm.runInContext(source,ctx);
  ctx.GmailApp={getAliases:()=>{if(aliasFailure)throw Error('authorization');return aliases;},sendEmail:(to,subject,body,options)=>{sent.push({...options,to,subject,body,gmail:true});if(fail)throw Error('uncertain');}};
  const payload={delivery_key:'a'.repeat(64),mode:'PROVA',destinatario:'test@example.invalid',oggetto:'[PROVA] Santiago',html:'<p>Conferma</p>',testo:'Conferma'};
- return {send:p=>ctx.inviaEmailConfermaDaWordPress_({...payload,...p}),sendTest:p=>ctx.inviaEmailProvaDaWordPress_({delivery_key:'b'.repeat(64),destinatario:'test@example.invalid',oggetto:'Prova',testo:'Testo',html:'<p>Testo</p>',...p}),sent,properties};
+ return {check:ctx.statoCanaleEmail_,send:p=>ctx.inviaEmailConfermaDaWordPress_({...payload,...p}),sendTest:p=>ctx.inviaEmailProvaDaWordPress_({delivery_key:'b'.repeat(64),destinatario:'test@example.invalid',oggetto:'Prova',testo:'Testo',html:'<p>Testo</p>',...p}),sent,properties};
 }
+test('controllo del mittente senza invio', () => {
+ const service = setup({aliases:['Gruppo@example.invalid']});
+ assert.equal(service.check('gruppo@example.invalid').authorized,true);
+ assert.equal(service.check('altro@example.invalid').authorized,false);
+ assert.equal(setup({aliasFailure:true}).check('gruppo@example.invalid').error,'EMAIL_ALIAS_CHECK_FAILED');
+ assert.equal(service.sent.length,0);
+});
 test('same accepted delivery is never sent twice',()=>{const s=setup();assert.equal(s.send().ok,true);assert.equal(s.send().replayed,true);assert.equal(s.sent.length,1);});
 test('wrong deployer cannot impersonate info',()=>{const s=setup({sender:'other@example.invalid'});assert.equal(s.send().error,'EMAIL_SENDER_NOT_AUTHORIZED');assert.equal(s.sent.length,0);});
 test('test destination cannot escape configured mailbox',()=>{const s=setup();assert.equal(s.send({destinatario:'other@example.invalid'}).error,'TEST_RECIPIENT_MISMATCH');assert.equal(s.sent.length,0);});

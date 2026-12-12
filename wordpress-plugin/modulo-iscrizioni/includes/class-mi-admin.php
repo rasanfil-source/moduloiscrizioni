@@ -282,7 +282,7 @@ final class MI_Admin {
 		$page = max( 1, absint( $_GET['paged'] ?? 1 ) );
 		$per_page = 100;
 		$offset = ( $page - 1 ) * $per_page;
-		$query = "SELECT p.*, r.order_code, r.event_id, event_post.post_title AS event_title FROM {$wpdb->prefix}mi_payments p INNER JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id {$payment_where} ORDER BY p.id DESC LIMIT %d OFFSET %d";
+		$query = "SELECT p.*, r.order_code, TRIM(CONCAT_WS(' ',r.buyer_first_name,r.buyer_last_name)) AS referente, r.event_id, event_post.post_title AS event_title FROM {$wpdb->prefix}mi_payments p INNER JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id {$payment_where} ORDER BY p.id DESC LIMIT %d OFFSET %d";
 		$rows = $wpdb->get_results( $wpdb->prepare( $query, array_merge( $payment_parameters, array( $per_page, $offset ) ) ), ARRAY_A );
 		$count_query = "SELECT COUNT(*) FROM {$wpdb->prefix}mi_payments p INNER JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id {$payment_where}";
 		$total_rows = (int) $wpdb->get_var( $payment_parameters ? $wpdb->prepare( $count_query, $payment_parameters ) : $count_query );
@@ -297,6 +297,11 @@ final class MI_Admin {
 		$labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contante' );
 		$export_url = wp_nonce_url( add_query_arg( array( 'action' => 'mi_export_payments', 'payment_event_id' => $filter_event, 'payment_source' => $filter_source, 'transaction_kind' => $filter_transaction, 'payment_from' => $filter_from, 'payment_to' => $filter_to ), admin_url( 'admin-post.php' ) ), 'mi_export_payments' );
 		$summary = array( 'PAYMENT' => (int) ( $summary_row['payments'] ?? 0 ), 'REFUND' => (int) ( $summary_row['refunds'] ?? 0 ), 'BANK_TRANSFER' => (int) ( $summary_row['bank_transfers'] ?? 0 ), 'CARD' => (int) ( $summary_row['cards'] ?? 0 ), 'CASH' => (int) ( $summary_row['cash'] ?? 0 ) );
+		$summary['NET'] = $summary['PAYMENT'] - $summary['REFUND'];
+		$residual_text = '';
+		if ( $filter_event && MI_Access::can_access_event( $filter_event ) && ! empty( $_GET['mi_event_balance'] ) ) {
+			$residual_text = self::event_balance_text( $filter_event );
+		}
 		$scope = MI_Access::event_ids();
 		$event_args = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'any', 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' );
 		if ( 'ALL' !== $scope ) $event_args['post__in'] = $scope ?: array( 0 );
@@ -311,8 +316,53 @@ final class MI_Admin {
 		echo '<a class="button" href="' . esc_url( admin_url( 'edit.php?post_type=' . MI_Event_Post_Type::EVENT_TYPE . '&page=mi-payments' ) ) . '">Azzera filtri</a>';
 		echo '<form method="get"><input type="hidden" name="post_type" value="' . esc_attr( MI_Event_Post_Type::EVENT_TYPE ) . '"><input type="hidden" name="page" value="mi-payments"><input type="hidden" name="payment_event_id" value="' . esc_attr( $filter_event ) . '"><input type="hidden" name="payment_source" value="' . esc_attr( $filter_source ) . '"><input type="hidden" name="transaction_kind" value="' . esc_attr( $filter_transaction ) . '"><label>Dal <input type="date" name="payment_from" value="' . esc_attr( $filter_from ) . '"></label> <label>Al <input type="date" name="payment_to" value="' . esc_attr( $filter_to ) . '"></label> <button class="button">Applica intervallo</button></form>';
 		echo '<p><strong>Movimenti:</strong> ' . esc_html( $total_rows ) . ' totali nel filtro · ' . esc_html( count( $rows ) ) . ' in questa pagina</p>';
-		echo '<p><strong>Riepilogo filtro:</strong> versamenti ' . esc_html( self::formatta_importo( $summary['PAYMENT'] ) ) . ' · rimborsi ' . esc_html( self::formatta_importo( $summary['REFUND'] ) ) . ' · bonifici ' . esc_html( self::formatta_importo_firmato( $summary['BANK_TRANSFER'] ) ) . ' · carte ' . esc_html( self::formatta_importo_firmato( $summary['CARD'] ) ) . ' · contanti ' . esc_html( self::formatta_importo_firmato( $summary['CASH'] ) ) . '</p>';
-		?><p>I movimenti vengono inseriti manualmente. Lo stato dell’iscrizione si aggiorna automaticamente quando la quota richiesta viene raggiunta o non risulta più raggiunta. <a class="button button-secondary" href="<?php echo esc_url( $export_url ); ?>">Esporta CSV</a></p><form method="get" class="mi-admin-filters"><input type="hidden" name="post_type" value="<?php echo esc_attr( MI_Event_Post_Type::EVENT_TYPE ); ?>"><input type="hidden" name="page" value="mi-payments"><input type="hidden" name="payment_from" value="<?php echo esc_attr( $filter_from ); ?>"><input type="hidden" name="payment_to" value="<?php echo esc_attr( $filter_to ); ?>"><label>Evento <select name="payment_event_id"><option value="0">Tutti</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $filter_event, $event->ID ); ?>><?php echo esc_html( $event->post_title ); ?></option><?php endforeach; ?></select></label> <label>Fonte <select name="payment_source"><option value="">Tutte</option><option value="BANK_TRANSFER" <?php selected( $filter_source, 'BANK_TRANSFER' ); ?>>Bonifico</option><option value="CARD" <?php selected( $filter_source, 'CARD' ); ?>>Carta</option><option value="CASH" <?php selected( $filter_source, 'CASH' ); ?>>Contante</option></select></label> <label>Movimento <select name="transaction_kind"><option value="">Tutte</option><option value="PAYMENT" <?php selected( $filter_transaction, 'PAYMENT' ); ?>>Versamenti</option><option value="REFUND" <?php selected( $filter_transaction, 'REFUND' ); ?>>Rimborsi e storni</option></select></label> <button class="button">Filtra</button></form><table class="widefat striped"><thead><tr><th>Data</th><th>Ordine</th><th>Evento</th><th>Movimento</th><th>Rata</th><th>Importo</th><th>Fonte</th><th>Riferimento</th><th>Operatore</th></tr></thead><tbody><?php if ( ! $rows ) : ?><tr><td colspan="9">Nessun movimento registrato.</td></tr><?php endif; foreach ( $rows as $row ) : ?><tr><td><?php echo esc_html( self::formatta_data_locale( $row['effective_at'] ) ); ?></td><td><code><?php echo esc_html( $row['order_code'] ); ?></code></td><td><?php echo esc_html( $row['event_title'] ); ?></td><td><?php echo esc_html( self::payment_movement_label( $row ) ); ?></td><td><?php echo esc_html( self::payment_installment_label( $row['installment_kind'] ) ); ?></td><td><?php echo esc_html( self::formatta_importo( $row['amount_cents'] ) ); ?></td><td><?php echo esc_html( $labels[ $row['payment_source'] ] ?? $row['payment_source'] ); ?></td><td><?php echo esc_html( $row['external_reference'] ?: '—' ); ?></td><td><?php echo esc_html( $row['operator_label'] ?: '—' ); ?></td></tr><?php endforeach; ?></tbody></table><?php self::render_pagination( $page, $per_page, $total_rows ); ?></div><?php
+		echo '<p><strong>Riepilogo filtro:</strong> versamenti ' . esc_html( self::formatta_importo( $summary['PAYMENT'] ) ) . ' · rimborsi ' . esc_html( self::formatta_importo( $summary['REFUND'] ) ) . ' · netto complessivo ' . esc_html( self::formatta_importo_firmato( $summary['NET'] ) ) . ' · bonifici ' . esc_html( self::formatta_importo_firmato( $summary['BANK_TRANSFER'] ) ) . ' · carte ' . esc_html( self::formatta_importo_firmato( $summary['CARD'] ) ) . ' · contanti ' . esc_html( self::formatta_importo_firmato( $summary['CASH'] ) ) . '</p>';
+		?><?php if ( $filter_event && MI_Access::can_access_event( $filter_event ) ) : ?><p><?php if ( $residual_text ) : echo esc_html( $residual_text ); else : ?><a href="<?php echo esc_url( add_query_arg( array( 'mi_event_balance' => '1' ) ) ); ?>">Calcola il residuo attuale dell’intero evento</a><?php endif; ?></p><?php endif; ?><p>I movimenti vengono inseriti manualmente. Lo stato dell’iscrizione si aggiorna automaticamente quando la quota richiesta viene raggiunta o non risulta più raggiunta. <a class="button button-secondary" href="<?php echo esc_url( $export_url ); ?>">Esporta CSV</a></p><form method="get" class="mi-admin-filters"><input type="hidden" name="post_type" value="<?php echo esc_attr( MI_Event_Post_Type::EVENT_TYPE ); ?>"><input type="hidden" name="page" value="mi-payments"><input type="hidden" name="payment_from" value="<?php echo esc_attr( $filter_from ); ?>"><input type="hidden" name="payment_to" value="<?php echo esc_attr( $filter_to ); ?>"><label>Evento <select name="payment_event_id"><option value="0">Tutti</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $filter_event, $event->ID ); ?>><?php echo esc_html( $event->post_title ); ?></option><?php endforeach; ?></select></label> <label>Fonte <select name="payment_source"><option value="">Tutte</option><option value="BANK_TRANSFER" <?php selected( $filter_source, 'BANK_TRANSFER' ); ?>>Bonifico</option><option value="CARD" <?php selected( $filter_source, 'CARD' ); ?>>Carta</option><option value="CASH" <?php selected( $filter_source, 'CASH' ); ?>>Contante</option></select></label> <label>Movimento <select name="transaction_kind"><option value="">Tutte</option><option value="PAYMENT" <?php selected( $filter_transaction, 'PAYMENT' ); ?>>Versamenti</option><option value="REFUND" <?php selected( $filter_transaction, 'REFUND' ); ?>>Rimborsi e storni</option></select></label> <button class="button">Filtra</button></form><table class="widefat striped"><thead><tr><th>Data</th><th>Codice iscrizione</th><th>Referente</th><th>Evento</th><th>Movimento</th><th>Rata</th><th>Importo</th><th>Fonte</th><th>Riferimento</th><th>Operatore</th></tr></thead><tbody><?php if ( ! $rows ) : ?><tr><td colspan="10">Nessun movimento registrato.</td></tr><?php endif; foreach ( $rows as $row ) : ?><tr><td><?php echo esc_html( self::formatta_data_locale( $row['effective_at'] ) ); ?></td><td><code><?php echo esc_html( $row['order_code'] ); ?></code></td><td><?php echo esc_html( $row['referente'] ); ?></td><td><?php echo esc_html( $row['event_title'] ); ?></td><td><?php echo esc_html( self::payment_movement_label( $row ) ); ?></td><td><?php echo esc_html( self::payment_installment_label( $row['installment_kind'] ) ); ?></td><td><?php echo esc_html( self::formatta_importo_firmato( self::movement_cents( $row ) ) ); ?></td><td><?php echo esc_html( $labels[ $row['payment_source'] ] ?? $row['payment_source'] ); ?></td><td><?php echo esc_html( $row['external_reference'] ?: '—' ); ?></td><td><?php echo esc_html( $row['operator_label'] ?: '—' ); ?></td></tr><?php endforeach; ?></tbody></table><?php self::render_pagination( $page, $per_page, $total_rows ); ?></div><?php
+	}
+
+	private static function movement_cents( $row ) {
+		return ( 'REFUND' === $row['transaction_kind'] ? -1 : 1 ) * (int) $row['amount_cents'];
+	}
+
+	private static function event_balance_text( $event_id ) {
+		global $wpdb;
+		$cursor = 0;
+		$total = 0;
+		$unknown = 0;
+		$definition = get_post_meta( $event_id, '_mi_balance_definition', true );
+		$transaction = false;
+		try {
+			if ( false === $wpdb->query( 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ' ) || false === $wpdb->query( 'START TRANSACTION WITH CONSISTENT SNAPSHOT' ) ) {
+				throw new RuntimeException( 'Lettura del residuo non disponibile.' );
+			}
+			$transaction = true;
+			do {
+				$rows = self::export_rows( $wpdb->prepare(
+					"SELECT id,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND id>%d AND status IN ('PENDING_PAYMENT','CONFIRMED') AND economic_mode IN ('FULL_PAYMENT','DEPOSIT_BALANCE') ORDER BY id LIMIT 200",
+					$event_id, $cursor
+				) );
+				$positions = MI_Payment_Ledger::positions( $rows );
+				foreach ( $rows as $row ) {
+					$cursor = (int) $row['id'];
+					$p = $positions[$cursor];
+					if ( empty( $p['individual']['payments_known'] ) || empty( $p['individual']['quotes_known'] ) ) {
+						$unknown++;
+						continue;
+					}
+					if ( 'DEPOSIT_BALANCE' === $row['economic_mode'] && ( 'PENDING' === $definition || MI_Payment_Deadline::balance_awaits_definition( $row['economic_mode'], $definition, $p['effective_balance'], $p['individual_deposit_missing'] ) ) ) {
+						$total += (int) $p['individual_deposit_missing'];
+						$unknown++;
+					} else {
+						$total += $p['effective_balance'];
+					}
+				}
+			} while ( 200 === count( $rows ) );
+			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Lettura del residuo incompleta.' );
+		} catch ( Throwable $error ) {
+			if ( $transaction ) $wpdb->query( 'ROLLBACK' );
+			return 'Residuo evento non disponibile. Riprova.';
+		}
+		return 'Residuo attuale dell’intero evento, importi definiti: ' . self::formatta_importo( $total ) . ( $unknown ? ' · Iscrizioni con importi ancora da definire o verificare: ' . $unknown : '' );
 	}
 
 	public static function export_payments() {
@@ -329,18 +379,23 @@ final class MI_Admin {
 		$labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contante' );
 		self::download_csv( 'pagamenti', static function ( $output ) use ( $payment_where, $payment_parameters, $labels ) {
 			global $wpdb;
-			self::export_csv_line( $output, array( 'Data UTC', 'Codice iscrizione', 'Evento', 'Tipo transazione', 'Rata', 'Importo centesimi', 'Fonte pagamento', 'Riferimento esterno', 'Operatore', 'Nota amministrativa', 'ID incasso di riferimento' ), ';' );
+			self::export_csv_line( $output, array( 'Data UTC', 'Codice iscrizione', 'Evento', 'Tipo transazione', 'Rata', 'Importo centesimi', 'Fonte pagamento', 'Riferimento esterno', 'Operatore', 'Nota amministrativa', 'ID incasso di riferimento', 'Referente', 'Data locale', 'Importo netto EUR' ), ';' );
 			$cursor = null;
 			do {
 				$where = $payment_where;
 				$args = $payment_parameters;
 				if ( $cursor ) {
-					$where .= ( $where ? ' AND ' : 'WHERE ' ) . '(p.effective_at > %s OR (p.effective_at = %s AND p.id > %d))';
-					$args = array_merge( $args, array( $cursor['effective_at'], $cursor['effective_at'], $cursor['id'] ) );
+					$where .= ( $where ? ' AND ' : 'WHERE ' ) . 'p.id < %d';
+					$args[] = $cursor['id'];
 				}
-				$query = "SELECT p.*, r.order_code, r.event_id, event_post.post_title AS event_title FROM {$wpdb->prefix}mi_payments p INNER JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id {$where} ORDER BY p.effective_at, p.id LIMIT 500";
+				$query = "SELECT p.*, r.order_code, TRIM(CONCAT_WS(' ',r.buyer_first_name,r.buyer_last_name)) AS referente, r.event_id, event_post.post_title AS event_title FROM {$wpdb->prefix}mi_payments p INNER JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id {$where} ORDER BY p.id DESC LIMIT 500";
 				$rows = self::export_rows( $args ? $wpdb->prepare( $query, $args ) : $query );
-				foreach ( $rows as $row ) { $line = array( $row['effective_at'], $row['order_code'], $row['event_title'], self::payment_movement_label( $row ), self::payment_installment_label( $row['installment_kind'] ), $row['amount_cents'], $labels[ $row['payment_source'] ] ?? $row['payment_source'], $row['external_reference'], $row['operator_label'], $row['administrative_note'], $row['reverses_payment_id'] ?? '' ); self::export_csv_line( $output, array_map( array( __CLASS__, 'safe_csv_value' ), $line ), ';' ); }
+				foreach ( $rows as $row ) { $line = array( $row['effective_at'], $row['order_code'], $row['event_title'], self::payment_movement_label( $row ), self::payment_installment_label( $row['installment_kind'] ), $row['amount_cents'], $labels[ $row['payment_source'] ] ?? $row['payment_source'], $row['external_reference'], $row['operator_label'], $row['administrative_note'], $row['reverses_payment_id'] ?? '', $row['referente'] );
+					$line = array_map( array( __CLASS__, 'safe_csv_value' ), $line );
+					$line[] = ( new DateTimeImmutable( $row['effective_at'], new DateTimeZone( 'UTC' ) ) )->setTimezone( wp_timezone() )->format( 'd/m/Y' );
+					$line[] = number_format( self::movement_cents( $row ) / 100, 2, ',', '' );
+					self::export_csv_line( $output, $line, ';' );
+				}
 				if ( $rows ) $cursor = end( $rows );
 			} while ( count( $rows ) === 500 );
 		} );
@@ -655,6 +710,9 @@ final class MI_Admin {
 					$headers[] = isset( $catalog[ $key ]['label'] ) ? $catalog[ $key ]['label'] : 'Dato aggiuntivo (' . $key . ')';
 				}
 				$headers[] = 'Stato partecipante';
+				$headers[] = 'Descrizione stato iscrizione';
+				$headers[] = 'Descrizione sincronizzazione foglio evento';
+				$headers[] = 'Descrizione stato partecipante';
 				self::export_csv_line( $output, $headers, ';' );
 				if ( ! rewind( $spool ) ) throw new RuntimeException( 'Lettura temporanea non disponibile.' );
 				$previous_id = null;
@@ -669,6 +727,10 @@ final class MI_Admin {
 						$line[] = isset( $answers[ $key ] ) ? $answers[ $key ] : '';
 					}
 					$line[] = $row['participant_status'] ?? '';
+					$line[] = self::etichetta_stato( $row['status'] );
+					$line[] = array( 'PENDING' => 'In attesa di sincronizzazione', 'SYNCED' => 'Sincronizzata' )[ $row['workspace_status'] ] ?? $row['workspace_status'];
+					$participant_status = $row['participant_status'] ?? '';
+					$line[] = array( 'ACTIVE' => 'Partecipazione attiva', 'CANCELLED' => 'Partecipazione annullata', 'EXPIRED' => 'Partecipazione scaduta' )[ $participant_status ] ?? $participant_status;
 					self::export_csv_line( $output, array_map( array( __CLASS__, 'safe_csv_value' ), $line ), ';' );
 				}
 				if ( ! feof( $spool ) ) throw new RuntimeException( 'Lettura temporanea incompleta.' );

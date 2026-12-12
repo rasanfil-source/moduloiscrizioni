@@ -1736,6 +1736,16 @@ final class MI_Registration_Service {
 			$lines[] = $line;
 		}
 		$subject = 'Scadenza del pagamento — ' . get_the_title( $event_id );
+		$names = implode( ', ', array_column( $unpaid, 'name' ) );
+		$released = count( $unpaid ) === 1 ? 'È stato liberato il posto per ' : 'Sono stati liberati i posti per ';
+		$buyer_paragraphs = array(
+			'Buongiorno,',
+			'Il termine per completare il pagamento per ' . get_the_title( $event_id ) . ' è trascorso. ' . $released . $names . '.',
+		);
+		foreach ( $unpaid as $person ) {
+			if ( $person['paid'] > 0 ) $buyer_paragraphs[] = 'Per ' . $person['name'] . ' risulta già versato un importo di ' . number_format( $person['paid'] / 100, 2, ',', '.' ) . ' €.';
+		}
+		$buyer_paragraphs[] = 'Per chiarimenti sul posto o su un versamento già effettuato, può rispondere a questa email.';
 		$message = 'Prenotazione ' . $registration['order_code'] . '. Il termine per completare il pagamento è trascorso. Il posto è stato liberato per ' . implode( ', ', $lines ) . '.';
 		$destinations = array( 'PAYMENT_EXPIRY_BUYER' => $registration['buyer_email'], 'PAYMENT_EXPIRY_OFFICE' => MI_Spedizione_Email::destinatario_evento( $event_id ) );
 		$seen = array();
@@ -1743,7 +1753,10 @@ final class MI_Registration_Service {
 			$key = strtolower( trim( (string) $recipient ) );
 			if ( ! is_email( $recipient ) || isset( $seen[$key] ) ) continue;
 			$seen[$key] = true;
-			$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, '', '<p>' . esc_html( $message ) . '</p>', $message, array(), 'PAYMENT_EXPIRY_BUYER' === $type );
+			$is_buyer = 'PAYMENT_EXPIRY_BUYER' === $type;
+			$paragraphs = $is_buyer ? $buyer_paragraphs : array( $message );
+			$html = '<p>' . implode( '</p><p>', array_map( 'esc_html', $paragraphs ) ) . '</p>';
+			$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, '', $html, implode( "\n\n", $paragraphs ), array(), $is_buyer );
 			$payload = wp_json_encode( array( 'event_id' => $event_id, 'order_code' => $registration['order_code'], 'email_preview' => $snapshot ) );
 			if ( false === $payload || false === $wpdb->insert( $wpdb->prefix . 'mi_email_outbox', array( 'registration_id' => $registration['id'], 'template_type' => $type, 'recipient' => $recipient, 'payload_json' => $payload, 'status' => MI_Spedizione_Email::stato_nuova_email( $snapshot ), 'created_at' => $now ) ) ) throw new RuntimeException( 'Avviso di scadenza non registrato.' );
 		}
