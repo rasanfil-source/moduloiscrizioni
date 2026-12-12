@@ -1184,6 +1184,13 @@ final class MI_Registration_Service {
 		return MI_Payment_Deadline::balance_awaits_definition( $mode, $definition, $balance, $deposit_missing );
 	}
 
+	public static function expiry_label( $registration_id ) {
+		global $wpdb;
+		$type = $wpdb->get_var( $wpdb->prepare( "SELECT event_type FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND to_status='EXPIRED' ORDER BY id DESC LIMIT 1", $registration_id ) );
+		$labels = array( 'WAITLIST_OFFER_EXPIRED' => 'Offerta di posto scaduta', 'WAITLIST_EXPIRE' => 'Offerta di posto scaduta', 'EXPIRED' => 'Scaduta per mancato pagamento' );
+		return $labels[ strtoupper( (string) $type ) ] ?? 'Scaduta';
+	}
+
 	public static function public_status( $order_code, $email = '', $token = '', $event_id = 0 ) {
 		global $wpdb;
 		$order_code = strtoupper( substr( sanitize_text_field( (string) $order_code ), 0, 32 ) );
@@ -1211,7 +1218,8 @@ final class MI_Registration_Service {
 		$definition = $split ? (string) get_post_meta( $registration['event_id'], '_mi_balance_definition', true ) : '';
 		$balance_pending = $collectible && self::balance_awaits_definition( $registration['economic_mode'], $definition, $balance, $deposit_missing );
 		$amount_unknown = $collectible && $split && null === $deposit_missing;
-		$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'CANCELLED' => 'Annullata', 'EXPIRED' => 'Scaduta per mancato pagamento' );
+		$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto', 'CANCELLED' => 'Annullata', 'EXPIRED' => 'Scaduta' );
+		if ( 'EXPIRED' === $registration['status'] ) $status_labels['EXPIRED'] = self::expiry_label( $registration['id'] );
 		if ( 'TRAVEL_PENDING' === $registration['status'] ) $payment_label = 'Nessun pagamento richiesto durante l’attesa del passaggio';
 		elseif ( 'WAITLISTED' === $registration['status'] ) $payment_label = 'Nessun pagamento richiesto durante la lista d’attesa';
 		elseif ( 'WAITLIST_OFFERED' === $registration['status'] ) $payment_label = 'Nessun pagamento richiesto prima dell’accettazione';
@@ -1705,6 +1713,19 @@ final class MI_Registration_Service {
 		return $next_status;
 	}
 
+	private static function queue_waitlist_expiry( $row, $released_places, $now ) {
+		global $wpdb;
+		if ( ! is_email( $row['buyer_email'] ) ) return;
+		$title = get_the_title( (int) $row['event_id'] );
+		$heading = 'Offerta di posto scaduta';
+		$release = 1 === $released_places ? 'Il posto è stato liberato.' : 'I posti sono stati liberati.';
+		$body = $heading . ' per ' . $title . '. Prenotazione ' . $row['order_code'] . '. ' . $release . ' Non occorre rispondere.';
+		$mail = MI_Modello_Email::crea_istantanea_istituzionale( $row['event_id'], $heading . ' — ' . $title, $heading . '.', '<p>' . esc_html( $body ) . '</p>', $body, array(), true );
+		$payload = wp_json_encode( array( 'event_id' => $row['event_id'], 'order_code' => $row['order_code'], 'email_preview' => $mail ) );
+		$notice = array( 'registration_id' => $row['id'], 'recipient' => $row['buyer_email'], 'template_type' => 'WAITLIST_OFFER_EXPIRED', 'payload_json' => $payload, 'status' => MI_Spedizione_Email::stato_nuova_email( $mail ), 'created_at' => $now );
+		if ( false === $payload || false === $wpdb->insert( $wpdb->prefix . 'mi_email_outbox', $notice ) ) throw new RuntimeException( 'Avviso di chiusura proposta non salvato.' );
+	}
+
 	private static function queue_expiry_notices( $registration, $unpaid, $now ) {
 		global $wpdb;
 		$event_id = (int) $registration['event_id'];
@@ -1864,6 +1885,7 @@ final class MI_Registration_Service {
 				$target = 'DECLINE' === $decision ? 'CANCELLED' : 'EXPIRED';
 				$closed = $wpdb->update( $registrations, array( 'status' => $target, 'capacity_released_at' => $now, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'waitlist_offer_closed' ), array( 'id' => $registration_id, 'status' => 'WAITLIST_OFFERED' ), array( '%s', '%s', '%s', '%s', '%s', '%s', '%s' ), array( '%d', '%s' ) );
 				if ( 1 !== $closed || ! self::append_registration_event( $registration_id, 'DECLINE' === $decision ? 'WAITLIST_DECLINED' : 'WAITLIST_OFFER_EXPIRED', 'WAITLIST_OFFERED', $target, $system_expiry ? 'SYSTEM_CRON' : 'PUBLIC_LINK' ) ) throw new RuntimeException( 'Chiusura proposta non salvata.' );
+				if ( 'EXPIRE' === $decision ) self::queue_waitlist_expiry( $row, $active_qty, $now );
 				self::mark_workspace_changed_locked( $registration_id );
 				$promoted = self::promote_waitlisted_locked( $event_id, $now );
 			}
