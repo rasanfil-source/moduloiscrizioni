@@ -72,9 +72,20 @@ final class MI_Payment_Receipt_Email {
 					$paragraphs[] = 'La quota risulta interamente versata. Grazie!';
 				} elseif ( $balance_cents > 0 ) {
 					$balance = number_format( $balance_cents / 100, 2, ',', '.' ) . ' €';
-					$paragraphs[] = 'Restano da versare ' . $balance . '.';
+					$deposit_outstanding = 'DEPOSIT_BALANCE' === $mode && $summary['deposit_missing'] > 0;
+					if ( $deposit_outstanding ) {
+						$remaining_deposit = min( $balance_cents, $summary['deposit_missing'] );
+						$paragraphs[] = 'Per completare la caparra restano da versare ' . number_format( $remaining_deposit / 100, 2, ',', '.' ) . ' €.';
+						if ( 'PENDING' === $definition ) {
+							$paragraphs[] = 'Il saldo successivo è ancora da definire.';
+						} elseif ( 'DEFINED' === $definition && $balance_cents > $remaining_deposit ) {
+							$paragraphs[] = 'Il saldo successivo è di ' . number_format( ( $balance_cents - $remaining_deposit ) / 100, 2, ',', '.' ) . ' €.';
+						}
+					} else {
+						$paragraphs[] = 'Restano da versare ' . $balance . '.';
+					}
 					$deadline = MI_Payment_Deadline::display( MI_Payment_Deadline::next_utc( $registration, $balance_cents, $summary['deposit_missing'] ) );
-					if ( $deadline ) $paragraphs[] = 'La scadenza per il prossimo versamento è il ' . $deadline . '.';
+					if ( $deadline ) $paragraphs[] = ( $deposit_outstanding ? 'La scadenza per completare la caparra è il ' : 'La scadenza per il prossimo versamento è il ' ) . $deadline . '.';
 				} else {
 					$paragraphs[] = 'La quota risulta coperta; la segreteria verificherà l’importo eccedente.';
 				}

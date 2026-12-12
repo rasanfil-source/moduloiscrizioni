@@ -734,9 +734,19 @@ final class MI_Spedizione_Email {
 			$processed++;
 			try {
 			if ( 'WAITLIST_OFFER' === $riga['template_type'] ) {
-				$start = MI_Travel::local_timestamp( get_post_meta( $event_id, '_mi_event_starts_at', true ) );
-				if ( $start && $start <= time() ) {
-					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'last_error' => 'Evento già iniziato.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+				$url = $event_payload['email_preview']['action_url'] ?? '';
+				$query = array();
+				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+				$registration_id = (int) $riga['registration_id'];
+				$token = $query['mi_waitlist_token'] ?? '';
+				$matches = $registration_id > 0 && ( $query['mi_waitlist_offer'] ?? '' ) === (string) $registration_id && is_string( $token );
+				$offer = $matches ? MI_Registration_Service::waitlist_offer_from_token( $registration_id, $token ) : null;
+				if ( is_wp_error( $offer ) && in_array( $offer->get_error_code(), array( 'mi_waitlist_read', 'mi_waitlist_offer_invalid_deadline' ), true ) ) {
+					$wpdb->update( $table, array( 'last_error' => 'Verifica della proposta non disponibile. Invio in attesa.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
+					continue;
+				}
+				if ( ! $offer || is_wp_error( $offer ) || get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) {
+					$wpdb->update( $table, array( 'status' => 'SUPERSEDED', 'last_error' => 'Proposta non più utilizzabile.' ), array( 'id' => $riga['id'], 'status' => $riga['status'] ) );
 					continue;
 				}
 			}
