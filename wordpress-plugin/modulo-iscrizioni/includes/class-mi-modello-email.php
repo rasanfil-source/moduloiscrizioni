@@ -1487,8 +1487,7 @@ final class MI_Modello_Email {
 			$footer_contact = '';
 		}
 
-			$header = '<tr><td bgcolor="' . esc_attr( $primary ) . '" style="background:' . esc_attr( $primary ) . ';padding:20px;color:' . esc_attr( $primary_text ) . ';font-family:Arial,Helvetica,sans-serif;">'
-			. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>'
+			$header = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>'
 			. ( $logo ? '<td width="60" valign="top" style="width:60px;padding-right:12px;">' . $logo . '</td>' : '' )
 			 . '<td valign="top">' . ( ! empty( $identity['nome'] ) ? '<div style="font-size:13px;font-weight:700;line-height:1.4;margin-bottom:16px;">' . self::testo_identita_html( $identity['nome'], $identity ) . '</div>' : '' ) . ( $confirmation ? '' : '<div style="font-size:15px;line-height:1.4;opacity:0.9;">' . esc_html( $title ) . '</div>' )
 			. '<div style="font-family:Georgia,serif;font-size:30px;font-weight:400;line-height:1.18;margin-top:5px;">' . esc_html( $communication_title ?: 'Comunicazione iscrizione' ) . '</div>'

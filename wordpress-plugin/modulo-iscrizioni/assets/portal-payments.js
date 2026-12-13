@@ -4,7 +4,7 @@ function init(root) {
   const el = selector => root.querySelector(selector);
   const search = el('#mi-payment-search'), results = el('[data-results]'), eventFilter = el('[data-payment-event]'), reportLink = el('[data-payment-report]');
   const status = el('[data-status]'), searchStatus = el('#mi-payment-search-status');
-  const pendingSection=el('[data-pending-section]'), pendingList=el('[data-pending-list]'), pendingStatus=el('[data-pending-status]');
+  const pendingSection=el('[data-pending-section]'), pendingList=el('[data-pending-list]'), pendingStatus=el('[data-pending-status]'), pendingMore=el('[data-pending-more]');
   const form = el('[data-payment-form]'), fields = el('[data-payment-fields]');
   const save = el('[data-save]'), next = el('[data-new]'), error = el('#mi-payment-error');
   const searchFields = el('[data-search-fields]'), retryDetail = el('[data-retry-detail]');
@@ -19,7 +19,7 @@ function init(root) {
   }
   const ids=new Map();root.querySelectorAll('[id]').forEach(element=>{const previous=element.id;const next=previous+'-'+crypto.randomUUID();ids.set(previous,next);element.id=next;});
   root.querySelectorAll('[for],[aria-describedby],[aria-labelledby]').forEach(element=>{for(const attribute of ['for','aria-describedby','aria-labelledby'])if(element.hasAttribute(attribute))element.setAttribute(attribute,element.getAttribute(attribute).split(/\s+/).map(id=>ids.get(id)||id).join(' '));});
-  let generation = 0, timer, hintTimer, controller, pendingController, queueGeneration=0, pendingItems=[], selected = null, pending = null, busy = false, foundCount=0;
+  let generation = 0, timer, hintTimer, controller, pendingController, queueGeneration=0, pendingItems=[], pendingCursor='', pendingLoading=false, pendingError=false, selected = null, pending = null, busy = false, foundCount=0;
   const publishDraft=()=>{root.dataset.paymentDraft='1';searchFields.disabled=true;root.closest('[data-mi-management]')?.querySelectorAll('form').forEach(other=>{if(other!==form)other.querySelectorAll('input,select,textarea,button').forEach(control=>{if(!control.disabled){control.dataset.paymentLocked='1';control.disabled=true;}});});};
   form.addEventListener('input',publishDraft);form.addEventListener('change',publishDraft);
   window.addEventListener('beforeunload',e=>{if(root.isConnected&&(pending||busy||root.dataset.paymentDraft==='1')){e.preventDefault();e.returnValue='';}});
@@ -120,9 +120,11 @@ function init(root) {
       const body = new URLSearchParams({action:'mi_portal_payment', nonce:root.dataset.nonce, operation, ...data});
       const response = await fetch(root.dataset.endpoint, {method:'POST', credentials:'same-origin', cache:'no-store', body, signal:own.signal});
       const result = await response.json().catch(() => null);
+      const sessionExpired=globalThis.miPortalSession?.(response,result);
       if (!response.ok || !result?.success) {
         const failure = new Error(result?.data?.message || 'Risposta non disponibile. Verifica la connessione e riprova.');
-        failure.rejected = [400, 403].includes(response.status) && result?.success === false && !result.data?.uncertain;
+        failure.rejected = (sessionExpired || [400, 403].includes(response.status)) && result?.success === false && !result.data?.uncertain;
+        failure.sessionExpired=Boolean(sessionExpired);
         throw failure;
       }
       if (operation === 'save' && typeof result.data?.saved !== 'boolean') throw new Error('Esito non disponibile.');
@@ -168,6 +170,10 @@ function init(root) {
   function invalidate() {
     clearTimeout(timer); clearTimeout(hintTimer); controller?.abort(); generation++;
     selected = null; form.hidden = true; retryDetail.hidden = true; results.replaceChildren();
+    if(root.dataset.initialOrder&&search.value.trim().length<2){
+      root.dataset.initialOrder='';
+      loadPending();
+    }
     say(''); error.textContent = '';
   }
   function normalize(value){return String(value||'').toLocaleLowerCase('it-IT').normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
@@ -176,29 +182,55 @@ function init(root) {
     const name=document.createElement('strong'),detail=document.createElement('small');name.textContent=p.nome;
     detail.textContent=p.evento+' · Codice '+p.codice+(p.partecipanti?.length>1?' · '+p.partecipanti.length+' persone nell’iscrizione':'');
     button.append(name,detail);
-    if(queue){const due=document.createElement('span');due.className='mi-payment-choice__due';due.textContent=(p.importo_da_verificare?'Da verificare: ':'Da incassare: ')+money(p.importo_da_incassare||0)+' · Scadenza: '+(p.scadenza||'non indicata');button.append(due);}
+    if(queue){const due=document.createElement('span');due.className='mi-payment-choice__due';due.textContent=p.importo_da_verificare?'Importo da verificare':'Da incassare: '+money(p.importo_da_incassare)+' · Scadenza: '+(p.scadenza||'non indicata');button.append(due);}
     if(p.stato_iscrizione){const state=document.createElement('span');state.className='mi-payment-choice__status';state.textContent=p.stato_iscrizione+(p.annullati?.length?': '+p.annullati.join(', '):'');button.append(state);}
-    if(!queue&&p.azioni?.length){const actions=document.createElement('span');actions.className='mi-payment-choice__actions';for(const action of p.azioni){const badge=document.createElement('span');badge.className='mi-payment-choice__action mi-payment-choice__action--'+action.codice;badge.textContent=action.etichetta+': '+money(action.importo_centesimi);actions.append(badge);}button.append(actions);}
+    if(!queue&&p.azioni?.length){const actions=document.createElement('span');actions.className='mi-payment-choice__actions';for(const action of p.azioni){const badge=document.createElement('span');badge.className='mi-payment-choice__action mi-payment-choice__action--'+action.codice;badge.textContent=action.etichetta+(action.importo_centesimi==null?'':': '+money(action.importo_centesimi));actions.append(badge);}button.append(actions);}
     button.addEventListener('click',()=>choose(p));host.append(button);
   }
   function renderPending(query='') {
-    if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder)return;
+    if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder||selected)return;
     const normalized=normalize(query);
     if(normalized.length>=2){pendingSection.hidden=true;return;}
     pendingSection.hidden=false;pendingList.replaceChildren();
     const shown=normalized?pendingItems.filter(p=>normalize([p.nome,p.evento,p.codice].join(' ')).includes(normalized)):pendingItems;
     shown.forEach(p=>appendChoice(p,pendingList,true));
-    if(!pendingItems.length)pendingStatus.textContent='Nessun pagamento da incassare per l’attività selezionata.';
-    else if(normalized&&!shown.length)pendingStatus.textContent='Nessuna corrispondenza tra le iscrizioni mostrate.';
-    else pendingStatus.textContent=pendingItems.length===6?'Mostro le 6 iscrizioni aperte da più tempo.':'Le iscrizioni sono ordinate dalla più vecchia.';
+    pendingMore.hidden=Boolean(normalized)||pendingLoading||pendingError==='session'||(!pendingCursor&&!pendingError);
+    pendingMore.textContent=pendingError?'Riprova':'Mostra altre iscrizioni';
+    pendingStatus.classList.toggle('mi-portal-error',pendingError);
+    if(pendingLoading)pendingStatus.textContent='Caricamento…';
+    else if(pendingError==='session')pendingStatus.textContent='Sessione scaduta. Riapri il portale per consultare gli incassi.';
+    else if(pendingError)pendingStatus.textContent='Elenco non disponibile. Riprova o usa la ricerca.';
+    else if(!pendingItems.length)pendingStatus.textContent='Nessun pagamento da incassare per l’attività selezionata.';
+    else if(normalized)pendingStatus.textContent=shown.length?'Risultati tra le iscrizioni già caricate.':'Nessuna corrispondenza tra le iscrizioni mostrate.';
+    else pendingStatus.textContent=pendingCursor?'Iscrizioni mostrate: '+shown.length+'. Altre iscrizioni disponibili.':'Iscrizioni da incassare: '+shown.length+'.';
   }
-  async function loadPending() {
-    if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder)return;
-    const ticket=++queueGeneration;pendingController?.abort();pendingController=new AbortController();pendingItems=[];
-    pendingSection.hidden=search.value.trim().length>=2;pendingStatus.classList.remove('mi-portal-error');pendingStatus.textContent='Caricamento…';pendingList.replaceChildren();
-    try{const data=await request('pending',{event_id:root.dataset.event||0},pendingController.signal);if(ticket!==queueGeneration)return;pendingStatus.classList.remove('mi-portal-error');pendingItems=data.iscrizioni||[];renderPending(search.value.trim());}
-    catch(e){if(ticket!==queueGeneration)return;pendingStatus.textContent='Elenco non disponibile. Puoi usare la ricerca.';pendingStatus.classList.add('mi-portal-error');}
+  async function loadPending(append=false) {
+    if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder||selected)return;
+    const ticket=++queueGeneration;
+    pendingController?.abort();
+    pendingController=new AbortController();
+    if(!append){pendingItems=[];pendingCursor='';}
+    const previousCount=pendingItems.length;
+    pendingLoading=true;pendingError=false;
+    renderPending(search.value.trim());
+    try{
+      const data=await request('pending',{event_id:root.dataset.event||0,cursor:pendingCursor},pendingController.signal);
+      if(ticket!==queueGeneration)return;
+      if(!Array.isArray(data.iscrizioni)||(data.has_more&&!data.next_cursor))throw new Error();
+      pendingItems=pendingItems.concat(data.iscrizioni);
+      pendingCursor=data.has_more?data.next_cursor:'';
+    }catch(e){
+      if(ticket!==queueGeneration)return;
+      pendingError=e.sessionExpired?'session':true;
+    }
+    pendingLoading=false;
+    renderPending(search.value.trim());
+    if(append&&!search.value.trim()&&!pendingSection.hidden&&document.activeElement===document.body){
+      const target=pendingError?pendingMore:pendingList.children[previousCount]||pendingList.lastElementChild;
+      target?.focus();
+    }
   }
+  pendingMore?.addEventListener('click',()=>loadPending(true));
   function updateSearch() {
     const query=search.value.trim(),length=query.length;
     clearTimeout(hintTimer);results.replaceChildren();
@@ -317,7 +349,7 @@ function init(root) {
   if(root.dataset.registrationId){searchFields.hidden=true;choose({id:Number(root.dataset.registrationId),nome:root.dataset.buyer,codice:root.dataset.order});}else if(root.dataset.initialOrder){if(pendingSection)pendingSection.hidden=true;search.value=root.dataset.initialOrder;el('[data-clear]').hidden=false;find();}else{loadPending();search.focus({preventScroll:true});}
   next.addEventListener('click', () => {
     if(root.dataset.registrationId){choose({id:Number(root.dataset.registrationId),nome:root.dataset.buyer,codice:root.dataset.order});return;}
-    searchFields.disabled = false; fields.disabled = false; search.value = '';
+    searchFields.disabled = false; fields.disabled = false; search.value = ''; root.dataset.initialOrder='';
     el('[data-clear]').hidden = true; invalidate(); form.reset();updateSearch();loadPending();search.focus({preventScroll:true});
   });
 }

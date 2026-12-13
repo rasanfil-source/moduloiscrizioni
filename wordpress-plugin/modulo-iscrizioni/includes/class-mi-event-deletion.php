@@ -302,6 +302,7 @@ final class MI_Event_Deletion {
 	}
 	public static function ajax() {
 		$result = self::submitted_step();
+		if ( is_wp_error( $result ) && 'mi_delete_nonce' === $result->get_error_code() ) wp_send_json_error( array( 'code' => 'mi_session_expired', 'message' => $result->get_error_message() ), 403 );
 		if ( is_wp_error( $result ) ) wp_send_json_error( array( 'message' => $result->get_error_message() ) );
 		wp_send_json_success( array( 'complete' => 'done' === ( $result['stage'] ?? '' ), 'message' => 'google' === ( $result['stage'] ?? '' ) ? 'Pulizia Google in corso. Proseguo con il prossimo blocco.' : 'Pulizia WordPress in corso.', 'url' => self::url( absint( $_POST['event_id'] ?? 0 ) ) ) );
 	}

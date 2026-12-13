@@ -88,7 +88,7 @@ final class MI_Admin {
 		return 'REFUND' === $row['transaction_kind'] ? 'Rimborso' : 'Versamento';
 	}
 	private static function payment_installment_label( $kind ) {
-		return array( 'DEPOSIT' => 'Acconto', 'BALANCE' => 'Saldo', 'FULL' => 'Quota intera', 'OTHER' => 'Altro' )[$kind] ?? $kind;
+		return array( 'DEPOSIT' => 'Caparra', 'BALANCE' => 'Saldo', 'FULL' => 'Quota intera', 'OTHER' => 'Altro' )[$kind] ?? $kind;
 	}
 	public static function save_payment_settings() {
 		if ( ! current_user_can( 'manage_options' ) ) wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
@@ -252,7 +252,7 @@ final class MI_Admin {
 		$registration_id = absint( $_POST['registration_id'] ?? 0 );
 		check_admin_referer( 'mi_add_payment_' . $registration_id );
 		$row = MI_Portal_Payments::registration( $registration_id );
-		if ( ! $row ) wp_die( 'Prenotazione non accessibile.' );
+		if ( ! $row ) wp_die( 'Iscrizione non accessibile.' );
 		wp_die( 'Questo modulo è stato ritirato. Nessun movimento è stato registrato. Apri la sezione Pagamenti del portale per registrarlo.' );
 	}
 
@@ -402,6 +402,40 @@ final class MI_Admin {
 		} );
 	}
 
+	/** Riepilogo delle sole persone attive, con evidenza separata dei versamenti storici. */
+	private static function registration_amounts( $row, $position ) {
+		$mode = $row['economic_mode'];
+		if ( ! in_array( $mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
+			return array( (int) $row['total_cents'] ? 'Totale ' . self::formatta_importo( $row['total_cents'] ) : 'Evento gratuito' );
+		}
+		if ( ! $position ) return array( 'Importi non disponibili' );
+		$net = 'Versato netto ' . self::formatta_importo_firmato( $position['paid'] );
+		if ( in_array( $row['status'], array( 'CANCELLED', 'EXPIRED' ), true ) ) {
+			return array( 'Nessun incasso richiesto', $net, 'Totale storico ' . self::formatta_importo( $row['total_cents'] ) );
+		}
+		if ( ! in_array( $row['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) ) {
+			return array( 'Pagamento non richiesto', 'Totale ' . self::formatta_importo( $row['total_cents'] ), $net );
+		}
+		if ( empty( $position['individual']['payments_known'] ) || empty( $position['individual']['quotes_known'] ) || empty( $position['individual_active_count'] ) ) {
+			return array( 'Importi da verificare', $net );
+		}
+		$split = 'DEPOSIT_BALANCE' === $mode;
+		$missing = $position['individual_deposit_missing'];
+		$definition = $split ? get_post_meta( $row['event_id'], '_mi_balance_definition', true ) : '';
+		$pending = $split && ( 'PENDING' === $definition || MI_Payment_Deadline::balance_awaits_definition( $mode, $definition, $position['effective_balance'], $missing ) );
+		$lines = array(
+			$pending ? 'Totale da definire' : 'Totale ' . self::formatta_importo( $position['effective_total'] ),
+			'Versato ' . self::formatta_importo( $position['effective_paid'] ),
+			$pending ? 'Saldo da definire' : 'Residuo ' . self::formatta_importo( $position['effective_balance'] ),
+		);
+		if ( $split && null === $missing ) $lines[] = 'Caparra da verificare';
+		elseif ( $split && $missing > 0 ) $lines[] = 'Caparra residua ' . self::formatta_importo( $missing );
+		if ( $position['individual_credit'] > 0 ) $lines[] = 'Credito ' . self::formatta_importo( $position['individual_credit'] );
+		$inactive = (int) $position['paid'] - (int) $position['effective_paid'];
+		if ( $inactive ) $lines[] = 'Netto annullati ' . self::formatta_importo_firmato( $inactive );
+		return $lines;
+	}
+
 	public static function registrations_page() {
 		if ( ! current_user_can( 'mi_view_registrations' ) ) {
 			wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
@@ -452,6 +486,15 @@ final class MI_Admin {
 			}
 		}
 		$rows = $wpdb->get_results( "SELECT id, order_code, event_id, status, workspace_status, workspace_attempts, buyer_first_name, buyer_last_name, buyer_email, total_qty, economic_mode, total_cents, initial_due_cents, balance_cents, created_at FROM {$table} r {$where} ORDER BY id DESC LIMIT {$per_page} OFFSET {$offset}", ARRAY_A );
+		$list_positions = array();
+		try {
+			$list_positions = MI_Payment_Ledger::positions( array_filter( (array) $rows, static function ( $row ) {
+				return in_array( $row['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
+			} ) );
+		} catch ( Throwable $error ) {
+			// Mantieni consultabili le iscrizioni senza mostrare importi presunti.
+			error_log( 'MI_REGISTRATION_LIST_PAYMENTS_UNAVAILABLE' );
+		}
 		$active_counts = array();
 		if ( $rows ) {
 			$row_ids = implode( ',', array_map( 'intval', array_column( $rows, 'id' ) ) );
@@ -501,7 +544,7 @@ final class MI_Admin {
 		<ul class="subsubsub" aria-label="Riepilogo repliche Workspace"><li><strong><?php echo esc_html( 'Sincronizzate: ' . $workspace_counts['SYNCED'] ); ?></strong> | </li><li><strong><?php echo esc_html( 'In attesa: ' . $workspace_counts['PENDING'] ); ?></strong></li></ul><div class="clear"></div>
 		<?php if ( isset( $_GET['mi_workspace_retry'] ) ) : ?>
 		<?php $retry_result = sanitize_key( wp_unslash( $_GET['mi_workspace_retry'] ) ); ?>
-		<?php $retry_messages = array( 'synced' => 'Replica Workspace sincronizzata.', 'started' => 'Richiesta di aggiornamento avviata. La proiezione aggregata dell’evento viene elaborata in background; il registro locale resta autorevole fino alla conferma.', 'queued' => 'Replica Workspace riaccodata. Il registro locale resta autorevole durante il nuovo tentativo.', 'pending' => 'Non è stato possibile avviare la replica Workspace. Consulta i dettagli tecnici della prenotazione.' ); ?>
+		<?php $retry_messages = array( 'synced' => 'Replica Workspace sincronizzata.', 'started' => 'Richiesta di aggiornamento avviata. La proiezione aggregata dell’evento viene elaborata in background; il registro locale resta autorevole fino alla conferma.', 'queued' => 'Replica Workspace riaccodata. Il registro locale resta autorevole durante il nuovo tentativo.', 'pending' => 'Non è stato possibile avviare la replica Workspace. Consulta i dettagli tecnici dell’iscrizione.' ); ?>
 		<?php $retry_class = in_array( $retry_result, array( 'started', 'queued' ), true ) ? 'notice-info' : ( 'pending' === $retry_result ? 'notice-warning' : 'notice-success' ); ?>
 		<div class="notice <?php echo esc_attr( $retry_class ); ?>"><p><?php echo esc_html( $retry_messages[ $retry_result ] ?? $retry_messages['pending'] ); ?></p></div>
 		<?php endif; ?>
@@ -519,28 +562,30 @@ final class MI_Admin {
 		<?php $export_url = wp_nonce_url( add_query_arg( array( 'action' => 'mi_export_registrations', 'event_id' => $event_id, 'mi_search' => $search, 'mi_workspace_status' => $workspace_filter ), admin_url( 'admin-post.php' ) ), 'mi_export_registrations' ); ?>
 		<a class="button button-secondary" href="<?php echo esc_url( $export_url ); ?>">Esporta CSV filtrato</a>
 		</form>
-		<div class="mi-responsive-table"><table class="widefat mi-bookings-table"><thead><tr><th>Prenotazione</th><th>Evento</th><th>Referente</th><th>Stato</th><th>Data</th><th>Importo</th><th><span class="screen-reader-text">Azioni</span></th></tr></thead><tbody>
+		<div class="mi-responsive-table"><table class="widefat mi-bookings-table"><thead><tr><th>Iscrizione</th><th>Evento</th><th>Referente</th><th>Stato</th><th>Data</th><th>Pagamenti</th><th><span class="screen-reader-text">Azioni</span></th></tr></thead><tbody>
 		<?php if ( ! $rows ) : ?><tr><td colspan="7">Nessuna iscrizione.</td></tr><?php endif; ?>
 		<?php foreach ( $rows as $row ) : ?>
 		<?php $detail_url = add_query_arg( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'page' => 'mi-registrations', 'event_id' => $event_id, 'mi_search' => $search, 'mi_workspace_status' => $workspace_filter, 'paged' => $page, 'registration_id' => (int) $row['id'] ), admin_url( 'edit.php' ) ); ?>
-		<?php $event_start = get_post_meta( (int) $row['event_id'], '_mi_event_starts_at', true ); $row_participant_count = in_array( $row['status'], array( 'CANCELLED', 'EXPIRED' ), true ) ? 0 : ( array_key_exists( (int) $row['id'], $active_counts ) ? $active_counts[(int) $row['id']] : (int) $row['total_qty'] ); ?><tr><td><a class="mi-booking-code" data-mi-booking-open href="<?php echo esc_url( $detail_url ); ?>"><?php echo esc_html( $row['order_code'] ); ?></a><small><?php echo esc_html( $row_participant_count . ( 1 === $row_participant_count ? ' partecipante attivo' : ' partecipanti attivi' ) ); ?></small></td><td><strong><?php echo esc_html( get_the_title( (int) $row['event_id'] ) ); ?></strong><small><?php echo esc_html( $event_start ? self::formatta_data_locale( $event_start ) : 'Data da definire' ); ?></small></td><td><strong><?php echo esc_html( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ); ?></strong><small><?php echo esc_html( $row['buyer_email'] ); ?></small></td><td><span class="mi-status-pill mi-status-<?php echo esc_attr( sanitize_html_class( strtolower( $row['status'] ) ) ); ?>"><?php echo esc_html( self::etichetta_stato( $row['status'] ) ); ?></span></td><td><?php echo esc_html( self::formatta_data_locale( $row['created_at'] ) ); ?></td><td><?php echo 'REGISTRATION_ONLY' === ( $row['economic_mode'] ?? '' ) && 0 === (int) $row['total_cents'] ? '<span class="mi-free-label">Evento gratuito</span>' : esc_html( self::formatta_importo( $row['total_cents'] ) ); ?></td><td><a class="button button-small" data-mi-booking-open href="<?php echo esc_url( $detail_url ); ?>">Apri</a></td></tr>
+		<?php $event_start = get_post_meta( (int) $row['event_id'], '_mi_event_starts_at', true ); $row_participant_count = in_array( $row['status'], array( 'CANCELLED', 'EXPIRED' ), true ) ? 0 : ( array_key_exists( (int) $row['id'], $active_counts ) ? $active_counts[(int) $row['id']] : (int) $row['total_qty'] ); ?><tr><td><a class="mi-booking-code" data-mi-booking-open href="<?php echo esc_url( $detail_url ); ?>"><?php echo esc_html( $row['order_code'] ); ?></a><small><?php echo esc_html( $row_participant_count . ( 1 === $row_participant_count ? ' partecipante attivo' : ' partecipanti attivi' ) ); ?></small></td><td><strong><?php echo esc_html( get_the_title( (int) $row['event_id'] ) ); ?></strong><small><?php echo esc_html( $event_start ? self::formatta_data_locale( $event_start ) : 'Data da definire' ); ?></small></td><td><strong><?php echo esc_html( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ); ?></strong><small><?php echo esc_html( $row['buyer_email'] ); ?></small></td><td><span class="mi-status-pill mi-status-<?php echo esc_attr( sanitize_html_class( strtolower( $row['status'] ) ) ); ?>"><?php echo esc_html( self::etichetta_stato( $row['status'] ) ); ?></span></td><td><?php echo esc_html( self::formatta_data_locale( $row['created_at'] ) ); ?></td><td><?php $amounts = self::registration_amounts( $row, $list_positions[(int) $row['id']] ?? null ); ?>
+			<strong><?php echo esc_html( array_shift( $amounts ) ); ?></strong>
+			<?php foreach ( $amounts as $line ) : ?><small><?php echo esc_html( $line ); ?></small><?php endforeach; ?></td><td><a class="button button-small" data-mi-booking-open href="<?php echo esc_url( $detail_url ); ?>">Apri</a></td></tr>
 		<?php endforeach; ?>
 		</tbody></table></div><?php self::render_pagination( $page, $per_page, $total_rows ); ?>
 		<?php if ( $detail ) : ?>
 		<?php $detail_event_id = (int) $detail['event_id']; $detail_image = get_the_post_thumbnail_url( $detail_event_id, 'medium_large' ); $detail_event_start = get_post_meta( $detail_event_id, '_mi_event_starts_at', true ); ?>
-		<div id="mi-booking-detail" class="mi-booking-detail"><hr><div class="mi-booking-title"><div><span class="mi-booking-eyebrow">Prenotazione</span><h2><?php echo esc_html( $detail['order_code'] ); ?></h2></div><a class="button" data-mi-booking-close href="<?php echo esc_url( remove_query_arg( 'registration_id' ) ); ?>">Torna all’elenco</a></div>
+		<div id="mi-booking-detail" class="mi-booking-detail"><hr><div class="mi-booking-title"><div><span class="mi-booking-eyebrow">Iscrizione</span><h2><?php echo esc_html( $detail['order_code'] ); ?></h2></div><a class="button" data-mi-booking-close href="<?php echo esc_url( remove_query_arg( 'registration_id' ) ); ?>">Torna all’elenco</a></div>
 		<section class="mi-booking-hero">
 		<div class="mi-booking-event"><?php if ( $detail_image ) : ?><img src="<?php echo esc_url( $detail_image ); ?>" alt=""><?php endif; ?><div><h3><?php echo esc_html( get_the_title( $detail_event_id ) ); ?></h3><p><?php echo esc_html( $detail_event_start ? self::formatta_data_locale( $detail_event_start ) : 'Data da definire' ); ?></p></div></div>
 		<div class="mi-booking-facts"><div><span>Referente</span><strong><?php echo esc_html( $detail['buyer_first_name'] . ' ' . $detail['buyer_last_name'] ); ?></strong><small><?php echo esc_html( $detail['buyer_email'] ); ?></small></div><div><span>Stato</span><strong><?php echo esc_html( $detail_label ); ?></strong></div><div><span>Partecipanti attivi</span><strong><?php echo esc_html( (string) $active_participant_count ); ?></strong><?php if ( $inactive_participant_count ) : ?><small><?php echo esc_html( $inactive_participant_count . ( 1 === $inactive_participant_count ? ' non attivo' : ' non attivi' ) ); ?></small><?php endif; ?></div><div><span><?php echo esc_html( $detail_closed ? 'Importo storico' : 'Importo attivo' ); ?></span><strong><?php echo 'REGISTRATION_ONLY' === ( $detail['economic_mode'] ?? '' ) && 0 === (int) $detail_position['effective_total'] ? 'Evento gratuito' : esc_html( self::formatta_importo( $detail_position['effective_total'] ) ); ?></strong></div><div><span>Creata il</span><strong><?php echo esc_html( self::formatta_data_locale( $detail['created_at'] ) ); ?></strong></div><div><span>Cellulare</span><strong><?php echo esc_html( $detail['buyer_phone'] ); ?></strong></div></div>
 		</section>
 		<section class="mi-participants-overview"><div class="mi-section-heading"><div><span class="mi-booking-eyebrow">Persone associate</span><h3>Partecipanti</h3></div><span><?php echo esc_html( $active_participant_count . ( 1 === $active_participant_count ? ' attivo' : ' attivi' ) . ( $inactive_participant_count ? ' · ' . $inactive_participant_count . ( 1 === $inactive_participant_count ? ' non attivo' : ' non attivi' ) : '' ) ); ?></span></div>
-		<?php if ( ! $participants ) : ?><p>Nessun partecipante associato.</p><?php else : ?><div class="mi-responsive-table"><table class="widefat"><thead><tr><th>Partecipante</th><th>Quota</th><th>Stato</th><th>Dati raccolti</th></tr></thead><tbody><?php foreach ( $participants as $participant ) : ?><?php $participant_answers = json_decode( (string) $participant['extra_json'], true ); $participant_answers = is_array( $participant_answers ) ? $participant_answers : array(); $participant_status_label = 'CANCELLED' === ( $participant['status'] ?? '' ) ? 'Annullata individualmente' : ( 'EXPIRED' === ( $participant['status'] ?? '' ) ? 'Scaduta per mancato pagamento' : ( $detail_closed ? ( 'EXPIRED' === $detail['status'] ? 'Scaduta con la prenotazione' : 'Annullata con la prenotazione' ) : 'Attiva' ) ); ?><tr><td><strong><?php echo esc_html( $participant['first_name'] . ' ' . $participant['last_name'] ); ?></strong></td><td><?php echo esc_html( $participant['ticket_type_code'] ?: 'Quota storica' ); ?></td><td><?php echo esc_html( $participant_status_label ); ?></td><td><?php echo esc_html( $participant_answers ? count( $participant_answers ) . ' campi' : 'Solo nome e cognome' ); ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
+		<?php if ( ! $participants ) : ?><p>Nessun partecipante associato.</p><?php else : ?><div class="mi-responsive-table"><table class="widefat"><thead><tr><th>Partecipante</th><th>Quota</th><th>Stato</th><th>Dati raccolti</th></tr></thead><tbody><?php foreach ( $participants as $participant ) : ?><?php $participant_answers = json_decode( (string) $participant['extra_json'], true ); $participant_answers = is_array( $participant_answers ) ? $participant_answers : array(); $participant_status_label = 'CANCELLED' === ( $participant['status'] ?? '' ) ? 'Annullata individualmente' : ( 'EXPIRED' === ( $participant['status'] ?? '' ) ? 'Scaduta per mancato pagamento' : ( $detail_closed ? ( 'EXPIRED' === $detail['status'] ? 'Scaduta con l’iscrizione' : 'Annullata con l’iscrizione' ) : 'Attiva' ) ); ?><tr><td><strong><?php echo esc_html( $participant['first_name'] . ' ' . $participant['last_name'] ); ?></strong></td><td><?php echo esc_html( $participant['ticket_type_code'] ?: 'Quota storica' ); ?></td><td><?php echo esc_html( $participant_status_label ); ?></td><td><?php echo esc_html( $participant_answers ? count( $participant_answers ) . ' campi' : 'Solo nome e cognome' ); ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
 		<div class="mi-registration-workspace">
 		<h3>Dati utili alla gestione</h3>
 		<table class="widefat striped mi-registration-summary"><tbody>
 		<tr><th scope="row">Evento</th><td><?php echo esc_html( get_the_title( (int) $detail['event_id'] ) ); ?></td></tr>
 		<tr><th scope="row">Stato</th><td><?php echo esc_html( $detail_label ); ?></td></tr>
-		<?php if ( $detail['expires_at'] ) : ?><tr><th scope="row">Scadenza prenotazione</th><td><?php echo esc_html( self::formatta_data_locale( $detail['expires_at'] ) ); ?></td></tr><?php endif; ?>
+		<?php if ( $detail['expires_at'] ) : ?><tr><th scope="row">Scadenza iscrizione</th><td><?php echo esc_html( self::formatta_data_locale( $detail['expires_at'] ) ); ?></td></tr><?php endif; ?>
 		<tr><th scope="row">Referente</th><td><?php echo esc_html( $detail['buyer_first_name'] . ' ' . $detail['buyer_last_name'] ); ?></td></tr>
 		<tr><th scope="row">Email</th><td><?php echo esc_html( $detail['buyer_email'] ); ?></td></tr>
 		<tr><th scope="row">Cellulare</th><td><?php echo esc_html( $detail['buyer_phone'] ); ?></td></tr>
@@ -549,7 +594,7 @@ final class MI_Admin {
 		<?php if ( 'REGISTRATION_ONLY' !== $detail['economic_mode'] || (int) $detail['total_cents'] > 0 ) : ?>
 		<tr><th scope="row">Modalità di pagamento richiesta</th><td><?php echo esc_html( self::etichetta_modalita_economica( $detail['economic_mode'] ) ); ?></td></tr>
 		<tr><th scope="row"><?php echo esc_html( $detail_closed ? 'Totale storico attribuito alle persone' : 'Totale delle persone attive' ); ?></th><td><?php echo esc_html( self::formatta_importo( $detail_position['effective_total'] ) ); ?></td></tr>
-		<?php if ( ! $detail_closed && (int) $detail_position['effective_total'] !== (int) $detail['total_cents'] ) : ?><tr><th scope="row">Totale storico della prenotazione</th><td><?php echo esc_html( self::formatta_importo( $detail['total_cents'] ) ); ?></td></tr><?php endif; ?>
+		<?php if ( ! $detail_closed && (int) $detail_position['effective_total'] !== (int) $detail['total_cents'] ) : ?><tr><th scope="row">Totale storico dell’iscrizione</th><td><?php echo esc_html( self::formatta_importo( $detail['total_cents'] ) ); ?></td></tr><?php endif; ?>
 		<?php $detail_initial_due = ! empty( $detail_position['individual_known'] ) ? (int) $detail_position['individual_deposit_due'] : (int) $detail['initial_due_cents']; ?>
 		<?php if ( $detail_initial_due > 0 ) : ?><tr><th scope="row"><?php echo esc_html( $detail_closed ? 'Primo versamento storico' : 'Primo versamento attivo' ); ?></th><td><?php echo esc_html( self::formatta_importo( $detail_initial_due ) ); ?></td></tr><?php endif; ?>
 		<?php $detail_second_installment = max( 0, (int) $detail_position['effective_total'] - $detail_initial_due ); ?>
@@ -576,10 +621,10 @@ final class MI_Admin {
 		</tbody></table>
 		</details>
 		<?php if ( $payment_rows || in_array( $detail['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) : ?><details class="mi-admin-details"><summary>Versamenti registrati</summary><div class="mi-responsive-table"><?php if ( ! $payment_rows ) : ?><p>Nessun versamento registrato.</p><?php else : ?><table class="widefat striped" style="max-width:900px"><thead><tr><th>Data</th><th>Rata</th><th>Importo</th><th>Fonte</th><th>Riferimento</th><th>Nota</th></tr></thead><tbody><?php $payment_labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contante' ); foreach ( $payment_rows as $payment ) : ?><tr><td><?php echo esc_html( self::formatta_data_locale( $payment['effective_at'] ) ); ?></td><td><?php echo esc_html( self::payment_installment_label( $payment['installment_kind'] ) ); ?></td><td><?php echo esc_html( self::formatta_importo( $payment['amount_cents'] ) ); ?></td><td><?php echo esc_html( $payment_labels[ $payment['payment_source'] ] ?? $payment['payment_source'] ); ?></td><td><?php echo esc_html( $payment['external_reference'] ?: '—' ); ?></td><td><?php echo esc_html( $payment['administrative_note'] ?: '—' ); ?></td></tr><?php endforeach; ?></tbody></table><?php endif; ?></div></details><?php endif; ?>
-		<p class="notice notice-info" style="max-width:900px;padding:12px"><strong>Gestione nel portale.</strong> Pagamenti, rimborsi, variazioni e ritiri si registrano dalla scheda della prenotazione. Nel foglio Google puoi correggere le celle azzurre e confermarle con Sincronizza.</p>
-		<details class="mi-admin-details"><summary>Tipologie e opzioni ordine</summary><div class="mi-responsive-table">
+		<p class="notice notice-info" style="max-width:900px;padding:12px"><strong>Gestione nel portale.</strong> Pagamenti, rimborsi, variazioni e ritiri si registrano dalla scheda dell’iscrizione. Nel foglio Google puoi correggere le celle azzurre e confermarle con Sincronizza.</p>
+		<details class="mi-admin-details"><summary>Tipologie e opzioni dell’iscrizione</summary><div class="mi-responsive-table">
 		<?php $detail_order_options = json_decode( (string) ( $detail['order_options_json'] ?? '' ), true ); if ( ! is_array( $detail_order_options ) && $registration_items ) { $detail_order_options = json_decode( (string) $registration_items[0]['options_json'], true ); } $detail_order_options = is_array( $detail_order_options ) ? $detail_order_options : array(); ?>
-		<?php if ( $detail_order_options ) : ?><p><strong>Opzioni ordine:</strong> <?php echo esc_html( implode( ', ', array_map( static function ( $option ) { return ( $option['name'] ?? $option['code'] ?? 'Opzione' ) . ' × ' . absint( $option['quantity'] ?? 0 ); }, $detail_order_options ) ) ); ?></p><?php else : ?><p>Nessuna opzione ordine.</p><?php endif; ?>
+		<?php if ( $detail_order_options ) : ?><p><strong>Opzioni dell’iscrizione:</strong> <?php echo esc_html( implode( ', ', array_map( static function ( $option ) { return ( $option['name'] ?? $option['code'] ?? 'Opzione' ) . ' × ' . absint( $option['quantity'] ?? 0 ); }, $detail_order_options ) ) ); ?></p><?php else : ?><p>Nessuna opzione dell’iscrizione.</p><?php endif; ?>
 		<?php if ( ! $registration_items ) : ?><p>Nessuna tipologia storica disponibile.</p><?php else : ?><table class="widefat striped" style="max-width:900px"><thead><tr><th>Codice</th><th>Nome</th><th>Quantità</th><th>Prezzo unitario</th></tr></thead><tbody><?php foreach ( $registration_items as $registration_item ) : ?><tr><td><code><?php echo esc_html( $registration_item['ticket_type_code'] ); ?></code></td><td><?php echo esc_html( $registration_item['ticket_type_name'] ?: 'Nome storico non disponibile' ); ?></td><td><?php echo esc_html( $registration_item['quantity'] ); ?></td><td><?php echo esc_html( self::formatta_importo( $registration_item['unit_price_cents'] ) ); ?></td></tr><?php endforeach; ?></tbody></table><?php endif; ?>
 		</div></details><?php if ( 'SYNCED' !== $detail['workspace_status'] ) : ?>
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:16px 0">
@@ -972,7 +1017,7 @@ final class MI_Admin {
 		echo '<section class="card" style="max-width:900px"><h2>Origine dell’annullamento</h2><p>Dati registrati al momento dell’annullamento.</p><dl><dt><strong>Origine registrata</strong></dt><dd>';
 		if ( '' === $actor ) echo 'Non presente nei dati conservati.';
 		else echo ( isset( $labels[$actor] ) ? esc_html( $labels[$actor] ) . ' — ' : '' ) . '<code>' . esc_html( $actor ) . '</code>';
-		echo '</dd><dt><strong>Prenotazione</strong></dt><dd>' . ( $order_code ? esc_html( $order_code ) . ' — ' : '' ) . 'ID ' . esc_html( absint( $detail['registration_id'] ?? 0 ) ) . '</dd><dt><strong>ID partecipante</strong></dt><dd>' . ( $participant_id ? esc_html( $participant_id ) : 'Non presente nei dati conservati.' ) . '</dd></dl>';
+		echo '</dd><dt><strong>Iscrizione</strong></dt><dd>' . ( $order_code ? esc_html( $order_code ) . ' — ' : '' ) . 'ID ' . esc_html( absint( $detail['registration_id'] ?? 0 ) ) . '</dd><dt><strong>ID partecipante</strong></dt><dd>' . ( $participant_id ? esc_html( $participant_id ) : 'Non presente nei dati conservati.' ) . '</dd></dl>';
 		if ( 'PARTICIPANT_LINK' === $actor ) echo '<p>Il valore indica che è stato confermato un collegamento personale valido. Da solo non identifica chi abbia premuto il pulsante di conferma.</p>';
 		echo '</section>';
 	}
@@ -1034,10 +1079,14 @@ final class MI_Admin {
 		}
 		$activity_id = isset( $_POST['mi_activity_id'] ) ? absint( $_POST['mi_activity_id'] ) : 0;
 		$post_id = absint( $postarr['ID'] ?? 0 );
-		$end = sanitize_text_field( wp_unslash( $_POST['mi_event_ends_at'] ?? '' ) );
+		$end = sanitize_text_field( wp_unslash( $_POST['mi_event_ends_at'] ?? get_post_meta( $post_id, '_mi_event_ends_at', true ) ) );
 		$end_valid = '' === $end ? true : MI_Registration_Service::validate_event_end( sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ), $end );
 		$limits_error = MI_Event_Limits::editor_error( $post_id, $_POST );
-		if ( ! MI_Amount::valid_event_prices( $_POST ) || is_wp_error( $end_valid ) || is_wp_error( $limits_error ) ) {
+		$invalid = ! MI_Amount::valid_event_prices( $_POST ) || is_wp_error( $end_valid ) || is_wp_error( $limits_error );
+		$check = $invalid ? true : MI_Event_Post_Type::validate_editor_schedule( $post_id );
+		if ( ! $invalid && ! is_wp_error( $check ) && class_exists( 'MI_Place_Links' ) ) $check = MI_Place_Links::validate_request( $post_id, true );
+		if ( $invalid || is_wp_error( $check ) ) {
+			if ( is_wp_error( $check ) ) set_transient( 'mi_publication_error_' . get_current_user_id(), $check->get_error_message(), MINUTE_IN_SECONDS );
 			MI_Event_Post_Type::reject_save( $post_id );
 			$previous = $post_id ? get_post( $post_id ) : null;
 			if ( $previous && 'publish' === $previous->post_status ) {

@@ -23,6 +23,7 @@
 .post-type-mi_event .mi-registration-technical[open] summary { margin-bottom: .75rem; }
 .post-type-mi_event .mi-responsive-table { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .post-type-mi_event .mi-bookings-table { min-width: 920px; border-collapse: separate; border-spacing: 0; }
+.post-type-mi_event .mi-bookings-table td:nth-child(6) { min-width: 10rem; font-variant-numeric: tabular-nums; }
 .post-type-mi_event .mi-bookings-table th { padding: .75rem; color: #50575e; font-size: .75rem; letter-spacing: .025em; text-transform: uppercase; }
 .post-type-mi_event .mi-bookings-table td { padding: .9rem .75rem; vertical-align: middle; border-bottom: 1px solid #e2e4e7; }
 .post-type-mi_event .mi-bookings-table tr:last-child td { border-bottom: 0; }

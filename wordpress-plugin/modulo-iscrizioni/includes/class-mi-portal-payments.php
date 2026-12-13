@@ -1,6 +1,7 @@
 <?php
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-booking-search.php';
+require_once __DIR__ . '/class-mi-payment-deadline.php';
 
 /** Interfaccia privata: WordPress autorizza, MySQL convalida e registra i pagamenti. */
 final class MI_Portal_Payments {
@@ -116,22 +117,26 @@ final class MI_Portal_Payments {
 		return $results;
 	}
 
-	public static function pending_queue( $event_id = 0, $limit = 6 ) {
+	public static function pending_queue( $event_id = 0, $limit = 6, $cursor = '' ) {
 		global $wpdb;
 		$event_id = absint( $event_id );
 		$limit = min( 10, max( 1, absint( $limit ) ) );
 		$scope = MI_Access::event_ids();
-		$empty = array( 'iscrizioni' => array(), 'has_more' => false );
+		$empty = array( 'iscrizioni' => array(), 'has_more' => false, 'next_cursor' => '' );
 		if ( ( 'ALL' !== $scope && ! $scope ) || ( $event_id && ! MI_Access::can_access_event( $event_id ) ) ) return $empty;
 		$where = '1=1';
 		if ( 'ALL' !== $scope ) $where = 'r.event_id IN (' . implode( ',', array_map( 'absint', $scope ) ) . ')';
 		if ( $event_id ) $where .= $wpdb->prepare( ' AND r.event_id=%d', $event_id );
 		$batch_size = 100;
-		$raw_offset = 0;
+		$after = '';
+		if ( '' !== $cursor ) {
+			if ( ! is_string( $cursor ) || ! preg_match( '/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\|([1-9]\d{0,18})$/D', $cursor, $parts ) ) return new WP_Error( 'mi_payment_cursor', 'Ricarica l’elenco degli incassi.' );
+			$after = $wpdb->prepare( ' AND (r.created_at > %s OR (r.created_at = %s AND r.id > %d))', $parts[1], $parts[1], $parts[2] );
+		}
 		$accepted = array();
 		$has_more = false;
-		while ( count( $accepted ) < $limit ) {
-			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,r.payment_deadline_at,r.expires_at,r.created_at,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY r.created_at ASC,r.id ASC LIMIT {$batch_size} OFFSET {$raw_offset}", ARRAY_A );
+		while ( true ) {
+			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,r.economic_mode,r.snapshot_json,r.payment_deadline_at,r.expires_at,r.created_at,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND r.status IN ('CONFIRMED','PENDING_PAYMENT'){$after} ORDER BY r.created_at ASC,r.id ASC LIMIT {$batch_size}", ARRAY_A );
 			if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_queue', 'Elenco degli incassi non disponibile. Riprova.' );
 			if ( ! $rows ) break;
 			try { $positions = MI_Payment_Ledger::positions( $rows ); }
@@ -144,17 +149,22 @@ final class MI_Portal_Payments {
 				$row['economic_actions'] = $due_actions;
 				$row['pending_amount_cents'] = array_sum( array_map( static function ( $action ) { return max( 0, absint( $action['importo_centesimi'] ?? 0 ) ); }, $due_actions ) );
 				$row['pending_amount_unverified'] = (bool) array_filter( $due_actions, static function ( $action ) { return 'importo-verifica' === ( $action['codice'] ?? '' ); } );
-				$deadline = (string) ( $row['payment_deadline_at'] ?: $row['expires_at'] );
+				$position = $positions[(int) $row['id']];
+				if ( ! $row['payment_deadline_at'] ) $row['payment_deadline_at'] = $row['expires_at'];
+				$deadline = MI_Payment_Deadline::next_utc( $row, $row['pending_amount_cents'], $position['individual_deposit_missing'] ?? null );
+				if ( $row['pending_amount_unverified'] ) unset( $row['pending_amount_cents'] );
 				$row['deadline_label'] = $deadline ? get_date_from_gmt( $deadline, 'd/m/Y H:i' ) : 'Scadenza non indicata';
 				$row['created_label'] = $row['created_at'] ? get_date_from_gmt( (string) $row['created_at'], 'd/m/Y' ) : '';
 				$accepted[] = $row;
 			}
-			$raw_offset += count( $rows );
 			if ( count( $rows ) < $batch_size ) break;
+			$last = end( $rows );
+			$after = $wpdb->prepare( ' AND (r.created_at > %s OR (r.created_at = %s AND r.id > %d))', $last['created_at'], $last['created_at'], $last['id'] );
 		}
 		$presented = self::present_results( $accepted );
 		if ( is_wp_error( $presented ) ) return $presented;
-		return array( 'iscrizioni' => $presented, 'has_more' => $has_more );
+		$last = end( $accepted );
+		return array( 'iscrizioni' => $presented, 'has_more' => $has_more, 'next_cursor' => $has_more ? $last['created_at'] . '|' . $last['id'] : '' );
 	}
 
 	private static function economic_actions( array $registration, array $position ) {
@@ -173,6 +183,7 @@ final class MI_Portal_Payments {
 		$balance_due = 0;
 		$refund_due = 0;
 		$refund_review = false;
+		$has_active = false;
 		$has_inactive = false;
 		foreach ( $people as $person ) {
 			$paid = (int) ( $person['paid'] ?? 0 );
@@ -183,6 +194,7 @@ final class MI_Portal_Payments {
 				elseif ( $paid > 0 ) $refund_review = true;
 				continue;
 			}
+			$has_active = true;
 			if ( $payments_known && $quotes_known ) $refund_due += max( 0, (int) ( $person['credit'] ?? 0 ) );
 			if ( ! $known || ! $managed ) continue;
 			if ( $deposit_plan && (int) ( $person['deposit_missing'] ?? 0 ) > 0 ) $deposit_due += (int) $person['deposit_missing'];
@@ -190,10 +202,12 @@ final class MI_Portal_Payments {
 		}
 		if ( $known && $managed ) {
 			if ( $deposit_due > 0 ) $actions[] = array( 'codice' => 'caparra', 'etichetta' => 'Caparra da versare', 'importo_centesimi' => $deposit_due );
-			if ( $balance_due > 0 ) $actions[] = array( 'codice' => 'saldo', 'etichetta' => $deposit_plan ? 'Saldo da versare' : 'Quota da versare', 'importo_centesimi' => $balance_due );
-		} elseif ( $collectible && $managed && ! $has_inactive ) {
-			$balance_due = max( 0, (int) ( $position['balance'] ?? 0 ) );
-			if ( $balance_due > 0 ) $actions[] = array( 'codice' => 'importo-verifica', 'etichetta' => 'Importo da verificare', 'importo_centesimi' => $balance_due );
+			if ( $balance_due > 0 && $deposit_plan && 'PENDING' === get_post_meta( $registration['event_id'], '_mi_balance_definition', true ) ) {
+				$actions[] = array( 'codice' => 'saldo-da-definire', 'etichetta' => 'Saldo da definire', 'importo_centesimi' => null );
+			} elseif ( $balance_due > 0 ) $actions[] = array( 'codice' => 'saldo', 'etichetta' => $deposit_plan ? 'Saldo da versare' : 'Quota da versare', 'importo_centesimi' => $balance_due );
+		} elseif ( $collectible && $managed && ( $has_active || ! $has_inactive ) ) {
+			// Il netto storico può comprendere quote e crediti di persone annullate.
+			if ( $has_inactive || (int) ( $position['balance'] ?? 0 ) > 0 ) $actions[] = array( 'codice' => 'importo-verifica', 'etichetta' => 'Importo da verificare', 'importo_centesimi' => null );
 		}
 		if ( ! $payments_known && ( $closed || $has_inactive ) && max( 0, (int) ( $position['paid'] ?? 0 ) ) > 0 ) $refund_review = true;
 		if ( $refund_due > 0 ) $actions[] = array( 'codice' => 'rimborso', 'etichetta' => 'Rimborso da registrare', 'importo_centesimi' => $refund_due );
@@ -202,11 +216,11 @@ final class MI_Portal_Payments {
 	}
 	public static function ajax() {
 		nocache_headers();
-		if ( ! self::allowed() ) wp_send_json_error( array( 'message' => 'Sessione scaduta o accesso non consentito. Accedi nuovamente al portale.' ), 403 );
-		if ( ! check_ajax_referer( 'mi_portal_payment', 'nonce', false ) ) wp_send_json_error( array( 'message' => 'Sessione scaduta. Riapri la sezione Pagamenti.' ), 403 );
+		if ( ! self::allowed() ) wp_send_json_error( array( 'message' => 'Accesso non consentito ai pagamenti.' ), 403 );
+		if ( ! check_ajax_referer( 'mi_portal_payment', 'nonce', false ) ) wp_send_json_error( array( 'code' => 'mi_session_expired', 'message' => 'Sessione scaduta. Ricarica il portale.' ), 403 );
 		$operation = sanitize_key( wp_unslash( $_POST['operation'] ?? '' ) );
 		if ( 'pending' === $operation ) {
-			$result = self::pending_queue( absint( $_POST['event_id'] ?? 0 ) );
+			$result = self::pending_queue( absint( $_POST['event_id'] ?? 0 ), 6, wp_unslash( $_POST['cursor'] ?? '' ) );
 			if ( is_wp_error( $result ) ) wp_send_json_error( array( 'message' => $result->get_error_message() ), 502 );
 			wp_send_json_success( $result );
 		}
@@ -249,7 +263,7 @@ final class MI_Portal_Payments {
 		<fieldset data-search-fields>
 		<label for="mi-payment-event">Filtra per attività</label><select id="mi-payment-event" data-payment-event><option value="0" <?php selected( 0, $selected_event ); ?>>Tutte le attività</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( (int) $event->ID ); ?>" <?php selected( (int) $event->ID, $selected_event ); ?>><?php echo esc_html( html_entity_decode( $event->post_title, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) . ( 'mi_archived' === ( $event->post_status ?? '' ) ? ' (archiviato)' : '' ) ); ?></option><?php endforeach; ?></select>
 		<?php if ( 'ALL' !== $scope ) : ?><p class="mi-portal-muted mi-payment-event-help"><?php echo $events ? 'Sono mostrate le attività assegnate al tuo profilo.' : 'Non hai attività con pagamenti assegnate.'; ?></p><?php endif; ?>
-		<section class="mi-payment-pending" data-pending-section aria-labelledby="mi-payment-pending-title"><h3 id="mi-payment-pending-title">Da incassare</h3><p class="mi-payment-pending__intro">Iscrizioni con importi da incassare. Le più vecchie sono in alto.</p><p data-pending-status role="status" aria-live="polite"></p><div data-pending-list class="mi-booking-list"></div></section>
+		<section class="mi-payment-pending" data-pending-section aria-labelledby="mi-payment-pending-title"><h3 id="mi-payment-pending-title">Da incassare</h3><p class="mi-payment-pending__intro">Iscrizioni con importi da incassare. Le più vecchie sono in alto.</p><p data-pending-status role="status" aria-live="polite"></p><div data-pending-list class="mi-booking-list"></div><button type="button" class="mi-secondary" data-pending-more hidden>Mostra altre iscrizioni</button></section>
 		<label for="mi-payment-search">Cerca iscritto</label>
 		<div class="mi-payment-search"><div class="mi-payment-search__control"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.4"></circle><path d="m16 16 4.5 4.5"></path></svg><input id="mi-payment-search" type="search" autocomplete="off" maxlength="80" placeholder="Nome, email, telefono o codice iscrizione" aria-describedby="mi-payment-search-status"><button type="button" data-clear aria-label="Cancella ricerca" title="Cancella ricerca" hidden><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"></path></svg></button></div></div>
 		<p id="mi-payment-search-status" role="status" aria-live="polite"></p><div data-results class="mi-booking-list"></div></fieldset>

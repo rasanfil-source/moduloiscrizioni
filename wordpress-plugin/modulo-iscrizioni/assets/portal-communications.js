@@ -1,11 +1,21 @@
 // Suggerimenti locali e bozze distinte per tipo.
 (() => {
   document.querySelectorAll('.mi-communication-test, .mi-communication-send').forEach((form) => {
-    form.addEventListener('submit', () => {
-      form.querySelectorAll('button[type="submit"]').forEach((button) => {
+    const restore = new Map();
+    form.addEventListener('submit', (event) => {
+      if (event.defaultPrevented) return;
+      form.querySelectorAll('button[type="submit"]:enabled').forEach((button) => {
+        restore.set(button, button.textContent);
         button.disabled = true;
         button.textContent = form.classList.contains('mi-communication-test') ? 'Invio della prova in corso…' : 'Preparazione in corso…';
       });
+    });
+    window.addEventListener('pageshow', () => {
+      for (const [button, label] of restore) {
+        button.textContent = label;
+        button.disabled = false;
+      }
+      restore.clear();
     });
   });
   document.querySelectorAll('[data-mi-email-progress]').forEach((panel) => {
@@ -18,6 +28,10 @@
       try {
         const response = await fetch(panel.dataset.url, {method: 'POST', credentials: 'same-origin', body: data, signal: controller.signal});
         const result = await response.json();
+        if (globalThis.miPortalSession?.(response,result)) {
+          panel.textContent = 'Sessione scaduta. Riapri il portale per verificare gli invii già richiesti.';
+          return;
+        }
         if (!response.ok || !result.success) throw new Error('Stato non disponibile');
         failures = 0;
         const s = result.data;
@@ -140,6 +154,7 @@
     try {
       const response = await fetch(form.dataset.eventsAjax, {method: 'POST', credentials: 'same-origin', body: data, signal: controller.signal});
       const result = await response.json().catch(() => null);
+      if (globalThis.miPortalSession?.(response,result)) throw new Error('Sessione scaduta. Riapri il portale per caricare gli eventi.');
       if (!response.ok || !result?.success || !Array.isArray(result.data?.events)) throw new Error(result?.data?.message || 'Elenco non disponibile. Riprova.');
       cache.set(target, result.data.events);
       showingPast = target;

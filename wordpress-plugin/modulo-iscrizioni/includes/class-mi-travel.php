@@ -1447,8 +1447,31 @@ class MI_Travel {
 			$active_people = array_values( array_filter( $position['people'], static function ( $person ) { return ! empty( $person['active'] ); } ) );
 			$active_totals = array_map( 'intval', array_column( $active_people, 'total' ) );
 			$economic = MI_Registration_Service::riepilogo_economico( $event, array_sum( $active_totals ), 'PENDING_PAYMENT', count( $active_people ), $active_totals );
+			if ( 'DEPOSIT_BALANCE' === $row['economic_mode'] ) {
+				// Le caparre già attribuite non cambiano per un passaggio. Ripartisci solo quelle mancanti.
+				$stored = self::check( $wpdb->get_results( $wpdb->prepare( "SELECT id,deposit_due_cents FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d ORDER BY id FOR UPDATE", $id ), ARRAY_A ) );
+				$deposits = array_column( $stored, 'deposit_due_cents', 'id' );
+				$fixed = 'FIXED' === strtoupper( (string) ( $event['deposit_mode'] ?? '' ) );
+				$projected = array();
+				if ( ! $fixed ) {
+					$event['deposit_mode'] = 'PERCENTAGE';
+					$plan = array( 'economic_mode' => $row['economic_mode'], 'snapshot_json' => wp_json_encode( array( 'event' => $event ) ) );
+					$projected = MI_Payment_People::projected_deposits( $plan, array( 'quotes_known' => true, 'people' => $active_people ), array(), array_sum( $active_totals ) );
+					if ( null === $projected ) throw new RuntimeException( 'Caparre individuali non disponibili.' );
+				}
+				foreach ( $position['people'] as $person ) {
+					$pid = (int) $person['id'];
+					if ( isset( $deposits[$pid] ) ) continue;
+					$amount = $fixed ? min( $person['total'], max( 0, (int) ( $event['deposit_fixed_cents'] ?? 0 ) ) ) : ( $projected[$pid] ?? 0 );
+					$deposits[$pid] = $person['active'] ? $amount : 0;
+					self::check( $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'deposit_due_cents' => $deposits[$pid] ), array( 'id' => $pid, 'registration_id' => $id ) ) );
+				}
+				// Il totale storico comprende gli annullati. covered() verifica solo le persone attive.
+				$economic['initial_due_cents'] = array_sum( $deposits );
+				$economic['balance_cents'] = (int) $row['total_cents'] - $economic['initial_due_cents'];
+			}
 			// La copertura è individuale: il credito di una persona non paga la quota di un'altra.
-			$repriced = MI_Payment_People::read( array_merge( $row, array( 'initial_due_cents' => $economic['initial_due_cents'] ) ), $payments );
+			$repriced = MI_Payment_People::read( array_merge( $row, array( 'status' => 'PENDING_PAYMENT', 'initial_due_cents' => $economic['initial_due_cents'] ) ), $payments );
 			$covered = MI_Payment_People::covered( $repriced, $row['economic_mode'] );
 			if ( ! in_array( $row['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) $covered = true;
 			if ( null === $covered ) throw new RuntimeException( 'Copertura dei pagamenti non disponibile.' );

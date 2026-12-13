@@ -2,7 +2,7 @@
 
 <!-- ═════════════════════════════════ STRUTTURA DELLA PAGINA ════════════════════════════════ -->
 <div class="page">
-  <header class="balance-header"><span class="balance-eyebrow">Segreteria parrocchiale S. Eugenio</span><h1>Servizi e saldo</h1><p><?php echo esc_html( $config['eventTitle'] ); ?></p></header>
+  <header class="balance-header"><span class="balance-eyebrow"><?php echo esc_html( $config['siteName'] ?? 'Segreteria' ); ?></span><h1>Servizi e saldo</h1><p><?php echo esc_html( $config['eventTitle'] ); ?></p></header>
 
   <!-- Indicatore dei tre passaggi -->
   <nav id="stepper" class="stepper" aria-label="Stato procedura">
@@ -100,7 +100,7 @@
           <p class="payment-iban-line">IBAN: <strong id="paymentIban"></strong> <button type="button" class="secondary" id="copyPaymentIban">Copia IBAN</button></p>
           <p>Causale: <strong id="paymentReference"></strong> <button type="button" class="secondary" id="copyPaymentReference">Copia causale</button></p>
         </div>
-        <div id="cardPaymentDetails" hidden><p><strong>Pagamento con carta</strong></p><p>Può pagare sulla pagina Banca Profilo usando lo stesso importo e la causale indicati sopra.</p><a id="cardPaymentLink" class="secondary" target="_blank" rel="noopener noreferrer">Apri la pagina Banca Profilo</a></div>
+        <div id="cardPaymentDetails" hidden><p><strong>Pagamento con carta</strong></p><p>Nella pagina di pagamento inserisci l’importo e la causale indicati sopra.</p><a id="cardPaymentLink" class="secondary" target="_blank" rel="noopener noreferrer">Apri la pagina di pagamento</a></div>
         <p id="paymentContactDetails" hidden>Per concordare il pagamento in contanti, contatti la segreteria.</p>
       </section>
 
@@ -204,7 +204,7 @@
   <div class="popup-box" role="document">
     <h3 id="popupTitle">Completa il pagamento con carta</h3>
     <p class="popup-subtitle">
-      Verrai reindirizzato alla pagina sicura di pagamento della Parrocchia S. Eugenio
+      Il pagamento prosegue sul sito esterno indicato dall’organizzatore.
     </p>
 
     <div class="popup-field">

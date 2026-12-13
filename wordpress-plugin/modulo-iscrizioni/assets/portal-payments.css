@@ -70,6 +70,8 @@
 .mi-payment-search__control [data-clear] svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .mi-payment-event-help{margin:6px 0 20px;font-size:.875rem;line-height:1.45}
 .mi-payment-pending{margin:22px 0 24px;padding:16px 0 0;border-top:1px solid var(--line,#d7dde6)}
+.mi-payment-pending [data-pending-more]{margin:12px 0;min-height:var(--mi-ui-target,44px)}
+.mi-payment-pending [data-pending-more][hidden]{display:none}
 .mi-payment-pending h3{margin:0 0 4px;font-size:1.1rem}
 .mi-payment-pending__intro{margin:0 0 12px;color:#526176;font-size:.875rem}
 .mi-payment-pending [data-pending-status]{margin:8px 0;color:#526176;font-size:.875rem}
