@@ -255,7 +255,8 @@ final class MI_Portal_Payments {
 		if ( 'ALL' !== $scope ) $event_query['post__in'] = $scope ? array_map( 'absint', $scope ) : array( 0 );
 		$events = get_posts( $event_query );
 		$selected_event = 0;
-		$requested_event = absint( $_GET['payment_event_id'] ?? 0 );
+		$requested = $_GET['payment_event_id'] ?? $_GET['mi_portal_event'] ?? 0;
+		$requested_event = is_scalar( $requested ) ? absint( $requested ) : 0;
 		foreach ( $events as $event ) if ( (int) $event->ID === $requested_event ) { $selected_event = $requested_event; break; }
 		?>
 		<section class="mi-payments" data-mi-payments data-event="<?php echo esc_attr( $selected_event ); ?>" data-initial-order="<?php echo esc_attr( sanitize_text_field( wp_unslash( $_GET['mi_order'] ?? '' ) ) ); ?>" data-endpoint="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( 'mi_portal_payment' ) ); ?>">

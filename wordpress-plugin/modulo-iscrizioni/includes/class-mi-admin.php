@@ -321,6 +321,36 @@ final class MI_Admin {
 		?><?php if ( $filter_event && MI_Access::can_access_event( $filter_event ) ) : ?><p><?php if ( $residual_text ) : echo esc_html( $residual_text ); else : ?><a href="<?php echo esc_url( add_query_arg( array( 'mi_event_balance' => '1' ) ) ); ?>">Calcola il residuo attuale dell’intero evento</a><?php endif; ?></p><?php endif; ?><p>I movimenti vengono inseriti manualmente. Lo stato dell’iscrizione si aggiorna automaticamente quando la quota richiesta viene raggiunta o non risulta più raggiunta. <a class="button button-secondary" href="<?php echo esc_url( $export_url ); ?>">Esporta CSV</a></p><form method="get" class="mi-admin-filters"><input type="hidden" name="post_type" value="<?php echo esc_attr( MI_Event_Post_Type::EVENT_TYPE ); ?>"><input type="hidden" name="page" value="mi-payments"><input type="hidden" name="payment_from" value="<?php echo esc_attr( $filter_from ); ?>"><input type="hidden" name="payment_to" value="<?php echo esc_attr( $filter_to ); ?>"><label>Evento <select name="payment_event_id"><option value="0">Tutti</option><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $filter_event, $event->ID ); ?>><?php echo esc_html( $event->post_title . ( 'mi_archived' === ( $event->post_status ?? '' ) ? ' (archiviato)' : '' ) ); ?></option><?php endforeach; ?></select></label> <label>Fonte <select name="payment_source"><option value="">Tutte</option><option value="BANK_TRANSFER" <?php selected( $filter_source, 'BANK_TRANSFER' ); ?>>Bonifico</option><option value="CARD" <?php selected( $filter_source, 'CARD' ); ?>>Carta</option><option value="CASH" <?php selected( $filter_source, 'CASH' ); ?>>Contante</option></select></label> <label>Movimento <select name="transaction_kind"><option value="">Tutte</option><option value="PAYMENT" <?php selected( $filter_transaction, 'PAYMENT' ); ?>>Versamenti</option><option value="REFUND" <?php selected( $filter_transaction, 'REFUND' ); ?>>Rimborsi e storni</option></select></label> <button class="button">Filtra</button></form><table class="widefat striped"><thead><tr><th>Data</th><th>Codice iscrizione</th><th>Referente</th><th>Evento</th><th>Movimento</th><th>Rata</th><th>Importo</th><th>Fonte</th><th>Riferimento</th><th>Operatore</th></tr></thead><tbody><?php if ( ! $rows ) : ?><tr><td colspan="10">Nessun movimento registrato.</td></tr><?php endif; foreach ( $rows as $row ) : ?><tr><td><?php echo esc_html( self::formatta_data_locale( $row['effective_at'] ) ); ?></td><td><code><?php echo esc_html( $row['order_code'] ); ?></code></td><td><?php echo esc_html( $row['referente'] ); ?></td><td><?php echo esc_html( $row['event_title'] ); ?></td><td><?php echo esc_html( self::payment_movement_label( $row ) ); ?></td><td><?php echo esc_html( self::payment_installment_label( $row['installment_kind'] ) ); ?></td><td><?php echo esc_html( self::formatta_importo_firmato( self::movement_cents( $row ) ) ); ?></td><td><?php echo esc_html( $labels[ $row['payment_source'] ] ?? $row['payment_source'] ); ?></td><td><?php echo esc_html( $row['external_reference'] ?: '—' ); ?></td><td><?php echo esc_html( $row['operator_label'] ?: '—' ); ?></td></tr><?php endforeach; ?></tbody></table><?php self::render_pagination( $page, $per_page, $total_rows ); ?></div><?php
 	}
 
+	private static function registration_movements( array $payment_rows ) {
+		$payment_labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contante' );
+		?>
+		<details class="mi-admin-details"><summary>Versamenti registrati</summary>
+			<div class="mi-responsive-table">
+			<?php if ( ! $payment_rows ) : ?>
+				<p>Nessun versamento registrato.</p>
+			<?php else : ?>
+				<table class="widefat striped" style="max-width:900px">
+					<thead><tr><th>Data</th><th>Movimento</th><th>Rata</th><th>Importo</th><th>Fonte</th><th>Riferimento</th><th>Nota</th></tr></thead>
+					<tbody>
+					<?php foreach ( $payment_rows as $payment ) : ?>
+						<tr>
+							<td><?php echo esc_html( self::formatta_data_locale( $payment['effective_at'] ) ); ?></td>
+							<td><?php echo esc_html( self::payment_movement_label( $payment ) ); ?></td>
+							<td><?php echo esc_html( self::payment_installment_label( $payment['installment_kind'] ) ); ?></td>
+							<td><?php echo esc_html( self::formatta_importo_firmato( self::movement_cents( $payment ) ) ); ?></td>
+							<td><?php echo esc_html( $payment_labels[ $payment['payment_source'] ] ?? $payment['payment_source'] ); ?></td>
+							<td><?php echo esc_html( $payment['external_reference'] ?: '—' ); ?></td>
+							<td><?php echo esc_html( $payment['administrative_note'] ?: '—' ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+			</div>
+		</details>
+		<?php
+	}
+
 	private static function movement_cents( $row ) {
 		return ( 'REFUND' === $row['transaction_kind'] ? -1 : 1 ) * (int) $row['amount_cents'];
 	}
@@ -620,7 +650,7 @@ final class MI_Admin {
 		<tr><th scope="row">Posti liberati il</th><td><?php echo esc_html( $detail['capacity_released_at'] ?: 'Non liberati' ); ?></td></tr>
 		</tbody></table>
 		</details>
-		<?php if ( $payment_rows || in_array( $detail['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) : ?><details class="mi-admin-details"><summary>Versamenti registrati</summary><div class="mi-responsive-table"><?php if ( ! $payment_rows ) : ?><p>Nessun versamento registrato.</p><?php else : ?><table class="widefat striped" style="max-width:900px"><thead><tr><th>Data</th><th>Rata</th><th>Importo</th><th>Fonte</th><th>Riferimento</th><th>Nota</th></tr></thead><tbody><?php $payment_labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contante' ); foreach ( $payment_rows as $payment ) : ?><tr><td><?php echo esc_html( self::formatta_data_locale( $payment['effective_at'] ) ); ?></td><td><?php echo esc_html( self::payment_installment_label( $payment['installment_kind'] ) ); ?></td><td><?php echo esc_html( self::formatta_importo( $payment['amount_cents'] ) ); ?></td><td><?php echo esc_html( $payment_labels[ $payment['payment_source'] ] ?? $payment['payment_source'] ); ?></td><td><?php echo esc_html( $payment['external_reference'] ?: '—' ); ?></td><td><?php echo esc_html( $payment['administrative_note'] ?: '—' ); ?></td></tr><?php endforeach; ?></tbody></table><?php endif; ?></div></details><?php endif; ?>
+		<?php if ( $payment_rows || in_array( $detail['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) self::registration_movements( $payment_rows ); ?>
 		<p class="notice notice-info" style="max-width:900px;padding:12px"><strong>Gestione nel portale.</strong> Pagamenti, rimborsi, variazioni e ritiri si registrano dalla scheda dell’iscrizione. Nel foglio Google puoi correggere le celle azzurre e confermarle con Sincronizza.</p>
 		<details class="mi-admin-details"><summary>Tipologie e opzioni dell’iscrizione</summary><div class="mi-responsive-table">
 		<?php $detail_order_options = json_decode( (string) ( $detail['order_options_json'] ?? '' ), true ); if ( ! is_array( $detail_order_options ) && $registration_items ) { $detail_order_options = json_decode( (string) $registration_items[0]['options_json'], true ); } $detail_order_options = is_array( $detail_order_options ) ? $detail_order_options : array(); ?>

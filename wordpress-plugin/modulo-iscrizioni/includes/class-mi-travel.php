@@ -1757,7 +1757,7 @@ class MI_Travel {
 				$audit_context = array( 'previous_mode' => $row['mode'] );
 				$row = array_merge( $row, $validated[0]['travel'] );
 				$row['decision_deadline_at'] = null;
-				self::write( $id, array( 'companion_of' => 0 ) );
+				$row['companion_of'] = 0;
 				$added_companions = array();
 				if ( '1' === ( $requested_details['extend_booking'] ?? '' ) ) {
 					$companions = self::driver_conversion_companions( $by_id[$id], $rows );
@@ -1798,7 +1798,8 @@ class MI_Travel {
 					$row['departure_at'] = $driver['departure_at'];
 					self::notify_locked( $driver, 'Nuovo passeggero', $row['first_name'] . ' ' . $row['last_name'] . ' ha scelto il suo passaggio. Il posto è assegnato.' );
 				}
-				self::write( $id, array( 'created_at' => current_time( 'mysql', true ), 'companion_of' => 0 ) );
+				$row['companion_of'] = 0;
+				self::write( $id, array( 'created_at' => current_time( 'mysql', true ) ) );
 			} elseif ( 'own' === $action && 'NEED' === $row['mode'] ) {
 				if ( ! empty( $row['driver_id'] ) && in_array( $row['state'], array( 'ASSIGNED', 'OFFERED' ), true ) ) {
 					if ( '1' !== ( $requested_details['confirm_release'] ?? '' ) || $row['state'] !== ( $requested_details['expected_state'] ?? '' ) || (int) $row['driver_id'] !== (int) $expected_driver || (string) ( $row['offer_expires_at'] ?? '' ) !== (string) $expected_expiry || ( ! $managed_event && (int) $row['offer_revision'] !== (int) ( $requested_details['offer_revision'] ?? 0 ) ) ) throw new InvalidArgumentException( 'Verifichi il passaggio attuale e confermi la liberazione del posto.' );
