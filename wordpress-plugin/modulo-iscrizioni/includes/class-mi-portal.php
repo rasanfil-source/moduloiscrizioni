@@ -1542,11 +1542,12 @@ final class MI_Portal {
 			$verified = MI_Registration_Service::public_status( $code, '', sanitize_text_field( wp_unslash( $_GET['token'] ) ), $requested_event );
 			if ( is_array( $verified ) && ! empty( $verified['collectible'] ) ) {
 				global $wpdb;
-				$registration = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s AND event_id=%d LIMIT 1", $code, $requested_event ), ARRAY_A );
+				$verified_event = absint( $verified['event_id'] );
+				$registration = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s AND event_id=%d LIMIT 1", $verified['order_code'], $verified_event ), ARRAY_A );
 				$participants = $registration ? $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", $registration['id'] ), ARRAY_A ) : array();
-				$prefill_people = array_map( static function ( $participant ) { return array( 'row' => (int) $participant['id'], 'nome' => $participant['first_name'], 'cognome' => $participant['last_name'] ); }, $participants );
+				$prefill_people = array_map( static function ( $participant ) { return array( 'row' => (int) $participant['id'], 'nome' => $participant['first_name'], 'cognome' => $participant['last_name'] ); }, $participants ?: array() );
 				$prefill = $prefill_people ? array_merge( $prefill_people[0], array( 'people' => $prefill_people ) ) : array();
-				MI_Public_Balance::render( (int) $registration['event_id'], $prefill ); exit;
+				MI_Public_Balance::render( $verified_event, $prefill ); exit;
 			}
 		}
 		if ( $protected && 'balance' === (string) $_GET['mi_status'] ) { MI_Public_Balance::render( $status_event ); exit; }
@@ -2302,7 +2303,8 @@ final class MI_Portal {
 		$initial_message = $edit['message'] ?? MI_Modello_Email::default_communication_message( $initial_type );
 		$initial_help = MI_Modello_Email::default_communication_help( $initial_type );
 		$invite = 'SIMILAR_EVENTS_INVITE' === $initial_type;
-		echo '</select></label><label>Destinatari<select name="future_only"><option value="0">Tutte le iscrizioni idonee al messaggio</option><option value="1" ' . selected( $invite || ! empty( $edit['future_only'] ), true, false ) . '>Solo iscritti interessati a eventi futuri</option><option value="group" ' . selected( 'group' === ( $edit['recipient_source'] ?? '' ), true, false ) . '>Contatti del gruppo per eventi simili</option></select><small>La lista del gruppo include soltanto email attive e viene aggiornata prima della preparazione dell’invio.</small></label>';
+		$group_audience = $invite && 'group' === ( $edit['recipient_source'] ?? '' );
+		echo '</select></label><label>Destinatari<select name="future_only"><option value="0">Tutte le iscrizioni idonee al messaggio</option><option value="1" ' . selected( ! $group_audience && ( $invite || ! empty( $edit['future_only'] ) ), true, false ) . '>Solo iscritti interessati a eventi futuri</option><option value="group" ' . selected( $group_audience, true, false ) . '>Contatti del gruppo per eventi simili</option></select><small>La lista del gruppo include soltanto email attive e viene aggiornata prima della preparazione dell’invio.</small></label>';
 		echo '<label data-mi-communication-subject>Oggetto dell’email<small>Lascia vuoto per usare l’oggetto previsto per il tipo di messaggio.</small><input name="subject" maxlength="180" value="' . esc_attr( $edit['subject'] ?? '' ) . '"></label>';
 		echo '<label>Messaggio<small data-mi-communication-help role="status" aria-live="polite">' . esc_html( $initial_help ) . '</small><textarea name="message" data-mi-communication-message rows="8" maxlength="4000">' . esc_textarea( $initial_message ) . '</textarea></label><button type="button" class="mi-secondary" data-mi-communication-reset hidden>Ripristina testo suggerito</button><p class="mi-portal-muted">Grassetto: **testo** · Corsivo: *testo* · Elenco: una riga per voce preceduta da - . I segnaposto disponibili cambiano in base al tipo di messaggio.</p><button class="mi-primary" type="submit">Controlla anteprima e destinatari</button></form>';
 		if ( current_user_can( 'mi_manage_all_events' ) || current_user_can( 'manage_options' ) ) {

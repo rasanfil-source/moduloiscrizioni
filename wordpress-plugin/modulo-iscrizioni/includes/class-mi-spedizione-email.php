@@ -396,30 +396,36 @@ final class MI_Spedizione_Email {
 		$contacts_table = $wpdb->prefix . 'mi_group_contacts';
 		$contact_ids = array();
 		$excluded = 0;
-		if ( ! empty( $payload['invite_from_event'] ) ) {
-			$order_codes = array_values( array_unique( array_filter( array_map( 'sanitize_text_field', array_keys( $recipient_state ) ) ) ) );
-			if ( ! $order_codes ) return array( 'ok' => true, 'count' => 0, 'excluded' => 0, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
-			$order_placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
-			$registrations_table = $wpdb->prefix . 'mi_registrations';
-			$matches = $wpdb->get_results( $wpdb->prepare( "SELECT c.id,r.order_code FROM {$contacts_table} c JOIN {$registrations_table} r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.email<>'' AND r.event_id=%d AND r.capacity_released_at IS NULL AND r.order_code IN ({$order_placeholders}) AND " . self::future_events_condition() . " ORDER BY c.id FOR UPDATE", array_merge( array( $group_id, $event_id ), $order_codes ) ), ARRAY_A );
-			if ( $wpdb->last_error || ! is_array( $matches ) ) return new WP_Error( 'mi_group_contacts_read', 'Contatti del gruppo non disponibili. Nessuna comunicazione preparata.' );
-			$matched_orders = array();
-			foreach ( $matches as $match ) {
-				$contact_ids[] = absint( $match['id'] );
-				$matched_orders[ $match['order_code'] ] = true;
-			}
-			$contact_ids = array_values( array_unique( array_filter( $contact_ids ) ) );
-			$excluded = max( 0, count( $order_codes ) - count( $matched_orders ) );
-		} else {
-			$contact_ids = array_values( array_unique( array_filter( array_map( static function ( $recipient ) { return absint( $recipient['group_contact_id'] ?? 0 ); }, $recipient_state ) ) ) );
-		}
-		if ( ! $contact_ids ) return array( 'ok' => true, 'count' => 0, 'excluded' => $excluded, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
-		$placeholders = implode( ',', array_fill( 0, count( $contact_ids ), '%d' ) );
 		$now = current_time( 'mysql', true );
 		$origin_keys = array();
 		$count = 0;
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
+			if ( ! empty( $payload['invite_from_event'] ) ) {
+				$order_codes = array_values( array_unique( array_filter( array_map( 'sanitize_text_field', array_keys( $recipient_state ) ) ) ) );
+				if ( ! $order_codes ) {
+					$wpdb->query( 'ROLLBACK' );
+					return array( 'ok' => true, 'count' => 0, 'excluded' => 0, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
+				}
+				$order_placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
+				$registrations_table = $wpdb->prefix . 'mi_registrations';
+				$matches = $wpdb->get_results( $wpdb->prepare( "SELECT c.id,r.order_code FROM {$contacts_table} c JOIN {$registrations_table} r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.email<>'' AND r.event_id=%d AND r.capacity_released_at IS NULL AND r.order_code IN ({$order_placeholders}) AND " . self::future_events_condition() . " ORDER BY c.id FOR UPDATE", array_merge( array( $group_id, $event_id ), $order_codes ) ), ARRAY_A );
+				if ( $wpdb->last_error || ! is_array( $matches ) ) throw new RuntimeException( 'Contatti del gruppo non disponibili.' );
+				$matched_orders = array();
+				foreach ( $matches as $match ) {
+					$contact_ids[] = absint( $match['id'] );
+					$matched_orders[ $match['order_code'] ] = true;
+				}
+				$contact_ids = array_values( array_unique( array_filter( $contact_ids ) ) );
+				$excluded = max( 0, count( $order_codes ) - count( $matched_orders ) );
+			} else {
+				$contact_ids = array_values( array_unique( array_filter( array_map( static function ( $recipient ) { return absint( $recipient['group_contact_id'] ?? 0 ); }, $recipient_state ) ) ) );
+			}
+			if ( ! $contact_ids ) {
+				$wpdb->query( 'ROLLBACK' );
+				return array( 'ok' => true, 'count' => 0, 'excluded' => $excluded, 'mode' => $effective_mode, 'origin_keys' => array(), 'message' => 'Nessun contatto attivo selezionato.' );
+			}
+			$placeholders = implode( ',', array_fill( 0, count( $contact_ids ), '%d' ) );
 			$contacts = $wpdb->get_results( $wpdb->prepare( "SELECT id,name,email FROM {$contacts_table} WHERE group_id=%d AND id IN ({$placeholders}) AND email<>'' ORDER BY id FOR UPDATE", array_merge( array( $group_id ), $contact_ids ) ), ARRAY_A );
 			if ( $wpdb->last_error || ! is_array( $contacts ) ) throw new RuntimeException( 'Contatti del gruppo non disponibili.' );
 			$excluded += count( $contact_ids ) - count( $contacts );
@@ -738,6 +744,7 @@ final class MI_Spedizione_Email {
 				$leases[$event_id] = true;
 			}
 			$processed++;
+			$claimed = false;
 			try {
 			if ( 'WAITLIST_OFFER' === $riga['template_type'] ) {
 				$url = $event_payload['email_preview']['action_url'] ?? '';
@@ -774,6 +781,7 @@ final class MI_Spedizione_Email {
 			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = %s, attempts = attempts + 1, processing_started_at = %s WHERE id = %d AND status = %s", $stato_invio, gmdate( 'Y-m-d H:i:s' ), $id, $riga['status'] ) ) ) {
 				continue;
 			}
+			$claimed = true;
 			if ( in_array( $riga['template_type'], array( 'WAITLIST_OFFER_EXPIRED', 'WAITLIST_OFFER_DECLINED' ), true ) ) {
 				$closed = $wpdb->get_row( $wpdb->prepare( "SELECT status,buyer_email FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $riga['registration_id'] ), ARRAY_A );
 				if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile verificare la proposta.' );
@@ -897,7 +905,7 @@ final class MI_Spedizione_Email {
 				$deliveries[] = array( 'row' => $riga, 'payload' => $request );
 			} else self::registra_esito( $riga, $request );
 			} catch ( Throwable $error ) {
-				if ( isset( $id ) ) self::registra_esito( $riga, new WP_Error( 'mi_email_prepare_failed', 'Preparazione email interrotta; tentativo conservato.' ) );
+				if ( $claimed ) self::registra_esito( $riga, new WP_Error( 'mi_email_prepare_failed', 'Preparazione email interrotta; tentativo conservato.' ) );
 			} finally { MI_Event_Deletion::release( $event_id ); }
 		}
 		}

@@ -20,18 +20,32 @@ final class MI_Booking_Search {
 		}
 		return true;
 	}
-	public static function sql( $query ) {
-		global $wpdb;
-		$clauses = array();
+	private static function phone_columns( $alias ) {
 		$buyer_phone = 'r.buyer_phone';
 		$person_phones = array();
-		foreach ( array( 'phone', 'participant_phone', 'mobile' ) as $key ) $person_phones[] = "IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.{$key}')),'')";
+		foreach ( array( 'phone', 'participant_phone', 'mobile' ) as $key ) $person_phones[] = "IF(JSON_VALID({$alias}.extra_json),JSON_UNQUOTE(JSON_EXTRACT({$alias}.extra_json,'$.{$key}')),'')";
 		foreach ( array( ' ', '+', '-', '(', ')', '.' ) as $separator ) {
 			$buyer_phone = "REPLACE({$buyer_phone},'{$separator}','')";
 			foreach ( $person_phones as &$phone ) $phone = "REPLACE({$phone},'{$separator}','')";
 			unset( $phone );
 		}
 		$person_phones = "CONCAT_WS(' '," . implode( ',', $person_phones ) . ')';
+		return array( $buyer_phone, $person_phones );
+	}
+
+	// Nella ricerca globale il numero personale deve appartenere alla riga corrente.
+	public static function person_phone_match( $word ) {
+		global $wpdb;
+		$digits = self::phone_term( $word );
+		if ( null === $digits ) return '';
+		list( $buyer, $phones ) = self::phone_columns( 'p' );
+		return $wpdb->prepare( " OR {$buyer} LIKE %s OR {$phones} LIKE %s", '%' . $digits . '%', '%' . $digits . '%' );
+	}
+
+	public static function sql( $query ) {
+		global $wpdb;
+		$clauses = array();
+		list( $buyer_phone, $person_phones ) = self::phone_columns( 'person' );
 		foreach ( self::words( $query ) as $word ) {
 			$like = '%' . $wpdb->esc_like( $word ) . '%';
 			$digits = self::phone_term( $word );
