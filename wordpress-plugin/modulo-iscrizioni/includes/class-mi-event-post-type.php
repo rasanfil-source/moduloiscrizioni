@@ -327,6 +327,55 @@ final class MI_Event_Post_Type {
 		<?php
 	}
 
+	private static function validate_editor_deadlines( $post_id ) {
+		$submitted_economic_mode_raw = $_POST['mi_economic_mode'] ?? '';
+		$submitted_pricing_mode_raw = $_POST['mi_pricing_mode'] ?? '';
+		$submitted_economic_mode = is_scalar( $submitted_economic_mode_raw ) ? strtoupper( sanitize_key( wp_unslash( $submitted_economic_mode_raw ) ) ) : '';
+		$submitted_pricing_mode = is_scalar( $submitted_pricing_mode_raw ) ? strtoupper( sanitize_key( wp_unslash( $submitted_pricing_mode_raw ) ) ) : '';
+		$collects_payment = in_array( $submitted_economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && in_array( $submitted_pricing_mode, array( 'FIXED', 'CALCULATED' ), true );
+		if ( ! $collects_payment ) return true;
+		$current_deadline_time = current_time( 'Y-m-d\\TH:i' );
+		$read_deadline = static function ( $key ) {
+			$value = $_POST[ $key ] ?? '';
+			return is_scalar( $value ) ? sanitize_text_field( wp_unslash( $value ) ) : '';
+		};
+		$valid_deadline = static function ( $value ) {
+			$date = DateTimeImmutable::createFromFormat( '!Y-m-d\\TH:i', (string) $value, wp_timezone() );
+			return $date instanceof DateTimeImmutable && $date->format( 'Y-m-d\\TH:i' ) === (string) $value;
+		};
+		$deadline_error = '';
+		if ( $collects_payment && 'FULL_PAYMENT' === $submitted_economic_mode ) {
+			$full_deadline = $read_deadline( 'mi_full_payment_deadline_at' );
+			$previous_deadline = (string) ( get_post_meta( $post_id, '_mi_full_payment_deadline_at', true ) ?: get_post_meta( $post_id, '_mi_payment_deadline_at', true ) );
+			if ( ! $full_deadline || ! $valid_deadline( $full_deadline ) ) $deadline_error = 'Indica una scadenza valida per il pagamento dell’intera quota.';
+			elseif ( $full_deadline < $current_deadline_time && $full_deadline !== $previous_deadline ) $deadline_error = 'La scadenza del pagamento deve essere futura.';
+		} elseif ( $collects_payment && 'DEPOSIT_BALANCE' === $submitted_economic_mode ) {
+			$deposit_deadline = $read_deadline( 'mi_deposit_payment_deadline_at' );
+			$balance_deadline = $read_deadline( 'mi_balance_payment_deadline_at' );
+			$previous_deposit_deadline = (string) ( get_post_meta( $post_id, '_mi_deposit_deadline_at', true ) ?: get_post_meta( $post_id, '_mi_payment_deadline_at', true ) );
+			$previous_balance_deadline = (string) get_post_meta( $post_id, '_mi_balance_deadline_at', true );
+			if ( ! $deposit_deadline || ! $balance_deadline || ! $valid_deadline( $deposit_deadline ) || ! $valid_deadline( $balance_deadline ) ) $deadline_error = 'Indica una scadenza valida per la caparra e una per il saldo.';
+			elseif ( $balance_deadline <= $deposit_deadline ) $deadline_error = 'La scadenza del saldo deve essere successiva a quella della caparra.';
+			elseif ( $deposit_deadline < $current_deadline_time && $deposit_deadline !== $previous_deposit_deadline ) $deadline_error = 'La scadenza della caparra deve essere futura.';
+			elseif ( $balance_deadline < $current_deadline_time && $balance_deadline !== $previous_balance_deadline ) $deadline_error = 'La scadenza del saldo deve essere futura.';
+		}
+		if ( $deadline_error ) return new WP_Error( 'mi_editor_deadline', $deadline_error );
+		return MI_Registration_Service::validate_payment_deadlines( array(
+			'economic_mode' => $submitted_economic_mode,
+			'event_starts_at' => $read_deadline( 'mi_event_starts_at' ),
+			'opens_at' => $read_deadline( 'mi_registration_opens_at' ),
+			'payment_deadline_full_at' => $full_deadline ?? '',
+			'payment_deadline_deposit_at' => $deposit_deadline ?? '',
+			'payment_deadline_balance_at' => $balance_deadline ?? '',
+		) );
+	}
+
+	public static function validate_editor_schedule( $post_id ) {
+		$valid = self::validate_editor_deadlines( $post_id );
+		if ( is_wp_error( $valid ) ) return $valid;
+		return class_exists( 'MI_Travel' ) ? MI_Travel::validate_event_start( $post_id, sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ) ) : true;
+	}
+
 	public static function save_event( $post_id, $post ) {
 		if ( ! isset( $_POST['mi_event_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) {
 			return;
@@ -354,48 +403,15 @@ final class MI_Event_Post_Type {
 			set_transient( 'mi_publication_error_' . get_current_user_id(), $end_valid->get_error_message(), MINUTE_IN_SECONDS );
 			return;
 		}
-		$submitted_economic_mode_raw = $_POST['mi_economic_mode'] ?? '';
-		$submitted_pricing_mode_raw = $_POST['mi_pricing_mode'] ?? '';
-		$submitted_economic_mode = is_scalar( $submitted_economic_mode_raw ) ? strtoupper( sanitize_key( wp_unslash( $submitted_economic_mode_raw ) ) ) : '';
-		$submitted_pricing_mode = is_scalar( $submitted_pricing_mode_raw ) ? strtoupper( sanitize_key( wp_unslash( $submitted_pricing_mode_raw ) ) ) : '';
-		$collects_payment = in_array( $submitted_economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && in_array( $submitted_pricing_mode, array( 'FIXED', 'CALCULATED' ), true );
-		$current_deadline_time = current_time( 'Y-m-d\\TH:i' );
-		$read_deadline = static function ( $key ) {
-			$value = $_POST[ $key ] ?? '';
-			return is_scalar( $value ) ? sanitize_text_field( wp_unslash( $value ) ) : '';
-		};
-		$valid_deadline = static function ( $value ) {
-			$date = DateTimeImmutable::createFromFormat( '!Y-m-d\\TH:i', (string) $value, wp_timezone() );
-			return $date instanceof DateTimeImmutable && $date->format( 'Y-m-d\\TH:i' ) === (string) $value;
-		};
-		$deadline_error = '';
-		if ( $collects_payment && 'FULL_PAYMENT' === $submitted_economic_mode ) {
-			$full_deadline = $read_deadline( 'mi_full_payment_deadline_at' );
-			$previous_deadline = (string) ( get_post_meta( $post_id, '_mi_full_payment_deadline_at', true ) ?: get_post_meta( $post_id, '_mi_payment_deadline_at', true ) );
-			if ( ! $full_deadline || ! $valid_deadline( $full_deadline ) ) $deadline_error = 'Indica una scadenza valida per il pagamento dell’intera quota.';
-			elseif ( $full_deadline < $current_deadline_time && $full_deadline !== $previous_deadline ) $deadline_error = 'La scadenza del pagamento deve essere futura.';
-		} elseif ( $collects_payment && 'DEPOSIT_BALANCE' === $submitted_economic_mode ) {
-			$deposit_deadline = $read_deadline( 'mi_deposit_payment_deadline_at' );
-			$balance_deadline = $read_deadline( 'mi_balance_payment_deadline_at' );
-			$previous_deposit_deadline = (string) ( get_post_meta( $post_id, '_mi_deposit_deadline_at', true ) ?: get_post_meta( $post_id, '_mi_payment_deadline_at', true ) );
-			$previous_balance_deadline = (string) get_post_meta( $post_id, '_mi_balance_deadline_at', true );
-			if ( ! $deposit_deadline || ! $balance_deadline || ! $valid_deadline( $deposit_deadline ) || ! $valid_deadline( $balance_deadline ) ) $deadline_error = 'Indica una scadenza valida per la caparra e una per il saldo.';
-			elseif ( $balance_deadline <= $deposit_deadline ) $deadline_error = 'La scadenza del saldo deve essere successiva a quella della caparra.';
-			elseif ( $deposit_deadline < $current_deadline_time && $deposit_deadline !== $previous_deposit_deadline ) $deadline_error = 'La scadenza della caparra deve essere futura.';
-			elseif ( $balance_deadline < $current_deadline_time && $balance_deadline !== $previous_balance_deadline ) $deadline_error = 'La scadenza del saldo deve essere futura.';
-		}
-		if ( $deadline_error ) {
+		$schedule = self::validate_editor_schedule( $post_id );
+		if ( is_wp_error( $schedule ) ) {
 			self::reject_save( $post_id );
-			set_transient( 'mi_publication_error_' . get_current_user_id(), $deadline_error, MINUTE_IN_SECONDS );
+			set_transient( 'mi_publication_error_' . get_current_user_id(), $schedule->get_error_message(), MINUTE_IN_SECONDS );
 			return;
 		}
+		$maps_place = MI_Place_Links::save_from_request( $post_id );
+		if ( is_wp_error( $maps_place ) ) { self::reject_save( $post_id ); set_transient( 'mi_publication_error_' . get_current_user_id(), $maps_place->get_error_message(), MINUTE_IN_SECONDS ); return; }
 		$current_activity_id = absint( get_post_meta( $post_id, '_mi_activity_id', true ) );
-		$travel_dates = class_exists( 'MI_Travel' ) ? MI_Travel::validate_event_start( $post_id, sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ) ) : true;
-		if ( is_wp_error( $travel_dates ) ) {
-			self::reject_save( $post_id );
-			set_transient( 'mi_publication_error_' . get_current_user_id(), $travel_dates->get_error_message(), MINUTE_IN_SECONDS );
-			return;
-		}
 		if ( $current_activity_id && $activity_id !== $current_activity_id ) {
 			global $wpdb;
 			$has_registrations = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d LIMIT 1", $post_id ) );
@@ -413,8 +429,6 @@ final class MI_Event_Post_Type {
 		}
 
 		$capacity = isset( $_POST['mi_capacity'] ) ? min( 10000, max( 1, absint( $_POST['mi_capacity'] ) ) ) : 30;
-		$maps_place = MI_Place_Links::save_from_request( $post_id );
-		if ( is_wp_error( $maps_place ) ) { self::reject_save( $post_id ); set_transient( 'mi_publication_error_' . get_current_user_id(), $maps_place->get_error_message(), MINUTE_IN_SECONDS ); return; }
 		update_post_meta( $post_id, '_mi_capacity', $capacity );
 		update_post_meta( $post_id, '_mi_waitlist_enabled', isset( $_POST['mi_waitlist_enabled'] ) ? '1' : '0' );
 		update_post_meta( $post_id, '_mi_waitlist_capacity', min( 10000, max( 1, absint( $_POST['mi_waitlist_capacity'] ?? 20 ) ) ) );
@@ -431,7 +445,11 @@ final class MI_Event_Post_Type {
 			$key = 'mi_registration_' . $field;
 			$value = isset( $_POST[ $key ] ) ? sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) : '';
 			if ( ( 'opens_at' === $field && isset( $_POST[ $key ] ) && '' === $value ) || preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $value ) ) {
+				$manual_close = 'closes_at' === $field && $value !== (string) get_post_meta( $post_id, '_mi_registration_closes_at', true );
 				update_post_meta( $post_id, '_mi_registration_' . $field, $value );
+				if ( $manual_close && $value === get_post_meta( $post_id, '_mi_registration_closes_at', true ) ) {
+					update_post_meta( $post_id, '_mi_registration_closes_auto', '0' );
+				}
 			}
 		}
 		$event_starts_at = isset( $_POST['mi_event_starts_at'] ) ? sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ) ) : '';

@@ -19,7 +19,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, openssl
+          extensions: mbstring, openssl, gd
           coverage: none
       - name: Install build and test dependencies
         run: npm ci --prefix tools/asset-build
@@ -34,9 +34,16 @@ jobs:
           php wordpress-plugin/tests/payment-settings-audit.php
           php wordpress-plugin/tests/travel-availability-audit.php
           php wordpress-plugin/tests/portal-payment-report.php
+          php wordpress-plugin/tests/portal-pwa.php
+          php wordpress-plugin/tests/balance-prefill-unavailable.php
+          php wordpress-plugin/tests/public-balance-one-scope.php
+          php wordpress-plugin/tests/management-one-scope.php
           php wordpress-plugin/tests/event-duplication-cancellation.php
           php wordpress-plugin/tests/travel.php
           php wordpress-plugin/tests/email-travel.php
+          php wordpress-plugin/tests/confirmation-variants.php
+          php wordpress-plugin/tests/email-banner-optimization.php
+          php wordpress-plugin/tests/email-template-matrix.php
           php wordpress-plugin/tests/travel-driver-summary.php
           php wordpress-plugin/tests/travel-driver-preview.php
           php wordpress-plugin/tests/travel-driver-communication.php
@@ -131,6 +138,7 @@ jobs:
       - name: Verify economic logic with MariaDB
         run: |
           php wordpress-plugin/tests/payment-people-innodb.php
+          php wordpress-plugin/tests/payment-list-innodb.php
           php wordpress-plugin/tests/individual-management-innodb.php
           php wordpress-plugin/tests/combined-services-innodb.php
           php wordpress-plugin/tests/attendance-inline-innodb.php

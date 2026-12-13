@@ -96,7 +96,7 @@ class AuditQueueDatabase {
         $normal=str_contains($sql,"status IN ('PENDING')");$test=str_contains($sql,"status IN ('TEST_PENDING')");
         return array_slice(array_values(array_filter($this->rows, fn($r) => $r['id']>$after && (!$target || $target===$r['id']) && $r['attempts']<5 && ($target ? ($r['status']==='TEST_PENDING' && $r['template_type']==='PORTAL_COMMUNICATION_TEST') : (($normal && $r['status']==='PENDING') || ($test && $r['status']==='TEST_PENDING') || ($r['status']==='TEST_PENDING' && $r['template_type']==='PORTAL_COMMUNICATION_TEST'))))),0,10);
     }
-    function get_var($sql) { if(str_contains($sql,'GET_LOCK')||str_contains($sql,'RELEASE_LOCK'))return 1; if(str_starts_with($sql,'SELECT id FROM')){foreach($this->rows as $r)if($r['status']==='TEST_PENDING'&&$r['template_type']==='PORTAL_COMMUNICATION_TEST'&&$r['attempts']<5)return $r['id'];return 0;} return count(array_filter($this->rows, fn($r) => in_array($r['status'], ['PENDING', 'TEST_PENDING']) && $r['attempts'] < 5)); }
+    function get_var($sql) { if(str_contains($sql,'mi_group_contacts') && !empty($GLOBALS['fail_contact_check'])) throw new RuntimeException('Controllo contatto interrotto'); if(str_contains($sql,'GET_LOCK')||str_contains($sql,'RELEASE_LOCK'))return 1; if(str_starts_with($sql,'SELECT id FROM')){foreach($this->rows as $r)if($r['status']==='TEST_PENDING'&&$r['template_type']==='PORTAL_COMMUNICATION_TEST'&&$r['attempts']<5)return $r['id'];return 0;} return count(array_filter($this->rows, fn($r) => in_array($r['status'], ['PENDING', 'TEST_PENDING']) && $r['attempts'] < 5)); }
     function update($table, $data, $where, ...$args) { $this->rows[$where['id']] = array_merge($this->rows[$where['id']], $data); return 1; }
 }
 require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-spedizione-email.php';
@@ -165,3 +165,11 @@ foreach (['PENDING'=>'OPERATIVO','TEST_PENDING'=>'PROVA'] as $pending=>$mode) {
     $prefix=$mode==='PROVA' ? 'TEST_' : '';
     if ($wpdb->rows[1]['status']!==$prefix.'SENT' || $wpdb->rows[2]['status']!==$prefix.'FAILED' || count(MI_Workspace_Client::$recipients)!==1) throw new RuntimeException('Recovery or missing registration handled incorrectly');
 }
+
+seed_queue(0,2);
+$fail_contact_check=true;
+$wpdb->rows[2]['template_type']='SIMILAR_EVENTS_INVITE';
+$wpdb->rows[2]['payload_json']=json_encode(['event_id'=>43,'group_contact_id'=>123,'group_id'=>5]);
+MI_Spedizione_Email::spedisci_coda();
+if($wpdb->rows[1]['status']!=='SENT'||$wpdb->rows[2]['status']!=='PENDING'||$wpdb->rows[2]['attempts']!==0||get_option('mi_email_retry_after',0)>time()) throw new RuntimeException('Errore di verifica prima della presa in carico ha bloccato la coda');
+echo "PASS isolamento della verifica preliminare tra righe.\n";

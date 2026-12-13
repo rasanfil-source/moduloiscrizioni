@@ -1980,7 +1980,7 @@ test('la conferma multipersona anticipa il riepilogo e richiude il dettaglio dei
   const script = await read('assets/public.js');
   const css = await read('assets/public.css');
   assert.match(script, /participantCosts\.length > 1 && total > 0/);
-  assert.match(script, /title\.textContent = 'Riepilogo della prenotazione'/);
+  assert.match(script, /title\.textContent = 'Riepilogo dell’iscrizione'/);
   assert.match(script, /heading\.textContent = `\$\{cost\.participant\.firstName\} \$\{cost\.participant\.lastName\}`/);
   assert.match(script, /amount\.className = 'mi-registration__booking-amount'/);
   assert.match(script, /amount\.textContent = formatCurrency\(cost\.subtotal\)/);
@@ -2280,7 +2280,8 @@ test('gli eventi gratuiti non mostrano riferimenti economici nella conferma', as
 	assert.match(portal, /Controlla iscrizione/);
 	const balanceTemplate = await read('templates/public-balance.php');
 	const balanceCss = await read('assets/public-balance.css');
-	assert.match(balanceTemplate, /Segreteria parrocchiale S\. Eugenio/);
+	assert.match(balanceTemplate, /esc_html\( \$config\['siteName'\]/);
+	assert.doesNotMatch(balanceTemplate, /S\. Eugenio|Banca Profilo/);
 	assert.match(balanceTemplate, /Servizi e saldo/);
 	assert.match(balanceCss, /--mi-ink:var\(--mi-ui-primary,#151b38\)/);
   for (const placeholder of ['{{ordine.riepilogo_economico}}', '{{pagamento.istruzioni}}', '{{pagamento.scadenza}}', '{{pagamento.causale}}']) {
@@ -2447,14 +2448,14 @@ test('il percorso guidato limita le persone comprese in una prenotazione', async
 	const portalScript = await read('assets/portal.js');
 	const publicScript = await read('assets/public.js');
 	const service = await read('includes/class-mi-registration-service.php');
-	assert.match(portal, /Quante persone può comprendere una prenotazione\?/);
+	assert.match(portal, /Quante persone può comprendere un’iscrizione\?/);
 	assert.match(portal, /name="booking_limit_mode" value="ONE"/);
 	assert.match(portal, /name="booking_limit_mode" value="MULTIPLE"/);
 	assert.match(portal, /name="max_per_order" min="2" max="20"/);
 	assert.match(portal, /'max_per_order' => \$max_per_order/);
 	assert.match(portal, /data-mi-max-per-order/);
 	assert.match(portalScript, /updateBookingLimit/);
-	assert.match(portalScript, /Massimo per prenotazione:/);
+	assert.match(portalScript, /Massimo per iscrizione:/);
 	assert.match(service, /\$item_quantity > \(int\) \$allowed\[ \$code \]\['max_per_order'\]/);
   assert.match(publicScript, /max: input\.getAttribute\('max'\) \|\| input\.dataset\.miTicketMax/);
 });
@@ -2580,7 +2581,8 @@ test('l email non duplica il codice e il collegamento apre la prenotazione nel p
 	assert.match(portal, /WHERE order_code=%s AND event_id=%d LIMIT 1/);
 	assert.match(portal, /get_results[\s\S]*SELECT id,first_name,last_name[\s\S]*registration_id=%d[\s\S]*status='ACTIVE'[\s\S]*ORDER BY id/);
 	assert.match(portal, /'people' => \$prefill_people/);
-	assert.match(portal, /MI_Public_Balance::render\( \(int\) \$registration\['event_id'\], \$prefill \)/);
+	assert.match(portal, /\$verified_event = absint\( \$verified\['event_id'\] \)/);
+	assert.match(portal, /MI_Public_Balance::render\( \$verified_event, \$prefill \)/);
 	assert.match(balance, /public static function render\( \$event, \$prefill = array\(\) \)/);
 	assert.match(balance, /'prefill' => \$prefill/);
 	assert.match(balance, /'people' => array_map/);

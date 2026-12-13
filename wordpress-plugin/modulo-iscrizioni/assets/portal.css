@@ -614,3 +614,19 @@
 	.mi-payment-data-row__status { grid-column: 1; }
 	.mi-public-status__search-form .mi-primary { width: 100%; }
 }
+
+.mi-session-expired {
+  position:fixed; z-index:100000; inset:auto 12px 12px; margin:auto; max-width:42rem;
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:16px;
+  max-height:70vh; overflow:auto; background:white; color:var(--mi-ui-ink,#172033);
+  border:2px solid var(--mi-ui-primary,#1b2b52); border-radius:var(--mi-ui-panel,12px);
+  font:1rem/1.5 var(--mi-ui-font,system-ui); box-shadow:0 6px 24px #17203330;
+}
+.mi-session-expired p { margin:0 0 4px; }
+.mi-session-expired :is(a,button) {
+  display:inline-flex; align-items:center; box-sizing:border-box; min-height:44px;
+  font:inherit; font-weight:600; padding:8px 12px; border:1px solid currentColor;
+  color:var(--mi-ui-primary,#1b2b52); background:white; border-radius:8px; cursor:pointer;
+}
+.mi-session-expired a { background:var(--mi-ui-primary,#1b2b52); color:white; }
+.mi-session-expired :focus-visible { outline:3px solid var(--mi-ui-focus,#244fc2); outline-offset:2px; }

@@ -34,6 +34,10 @@ foreach ( $previews as $label => $snapshot ) {
 		expect( str_contains( $body, 'La partecipazione è confermata.' ) === ! $pending, $label . ': stato del posto' );
 	}
 	$html = MI_Modello_Email::componi_html( $snapshot );
+	foreach ( array( $html, $branded, MI_Modello_Email::componi_html( $default_email ) ) as $document ) {
+		expect( ! preg_match( '/<td\b[^>]*>\s*<tr\b/i', $document ), 'Riga direttamente nella cella' );
+		foreach ( array( 'tr', 'td', 'table' ) as $tag ) expect( substr_count( $document, '<' . $tag ) === substr_count( $document, '</' . $tag . '>' ), 'Tag email sbilanciato ' . $tag );
+	}
 	$text = MI_Modello_Email::componi_testo( $snapshot );
 	foreach ( array( $html, $text ) as $output ) {
 		foreach ( array( 'Quando', 'Dove', 'Codice prenotazione', 'Annullare la partecipazione di Anna Rossi', 'Pagina dell’evento', 'Un saluto,' ) as $part ) {

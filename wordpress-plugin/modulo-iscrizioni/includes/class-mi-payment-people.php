@@ -144,7 +144,8 @@ final class MI_Payment_People {
 		$deposit_total = min( $sum, max( 0, (int) ( $registration['initial_due_cents'] ?? 0 ) ) );
 		$event = $snapshot['event'] ?? array(); $remainders = array(); $assigned = 0;
 		$deposits = array_column( $people, 'deposit_due_cents', 'id' );
-		if ( $deposit_plan && $sum > 0 ) {
+		// Durante l'attesa non è esigibile alcuna rata. Le caparre registrate restano in archivio.
+		if ( $deposit_plan && $sum > 0 && 'TRAVEL_PENDING' !== ( $registration['status'] ?? '' ) ) {
 			foreach ( $rows as $id => &$row ) {
 				if ( isset( $deposits[$id] ) ) {
 					$row['deposit'] = min( $row['total'], (int) $deposits[$id] );

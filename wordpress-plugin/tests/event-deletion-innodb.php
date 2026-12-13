@@ -26,7 +26,8 @@ function get_option($k,$default=false){global $options;return $options[$k]??$def
 function update_option($k,$v,...$args){global $options;$options[$k]=$v;return true;}
 function get_post($id){global $posts;return $posts[$id]??null;}function get_post_type($id){return get_post($id)->post_type??null;}
 function get_post_meta($id,$key=null,$single=false){global $meta;return $key?($meta[$id][$key]??''):($meta[$id]??[]);}
-function wp_delete_post($id,$force){global $posts,$meta;unset($posts[$id],$meta[$id]);return true;}
+function delete_option($key){global $options;if(!empty($GLOBALS['fail_slug']))return false;unset($options[$key]);return true;}
+function wp_delete_post($id,$force){global $posts,$meta;if(!empty($GLOBALS['fail_delete']))return false;unset($posts[$id],$meta[$id]);return true;}
 function get_users($args){return [7];}function get_user_meta($id,$key,$single){global $scopes;return $scopes[$id]??[];}
 function update_user_meta($id,$key,$value){global $scopes;$scopes[$id]=$value;return true;}
 function check($yes,$message){if(!$yes)throw new RuntimeException($message);}
@@ -53,6 +54,7 @@ foreach([42,43]as$id){
  $wpdb->query("INSERT INTO wp_mi_email_outbox (registration_id,recipient,template_type,payload_json,status,created_at) VALUES (0,'test@example.invalid','EVENT_MANAGER_READY','{\"event_id\":$id}','PREVIEW',NOW())");
 }
 $wpdb->query("INSERT INTO wp_mi_cancellation_tokens (participant_id,token_hash,created_at) VALUES (42,REPEAT(CHAR(97),64),NOW()),(43,REPEAT(CHAR(98),64),NOW())");
+$meta[42]['_mi_public_slug']='bozza42';$options['mi_public_slug_bozza42']=42;
 $request='12345678-1234-4234-8234-123456789abc';$preview=MI_Event_Deletion::preview(42);
 $wpdb->query('ALTER TABLE wp_mi_registrations ADD COLUMN background_tick INT NOT NULL DEFAULT 0');
 $wpdb->query('UPDATE wp_mi_registrations SET background_tick=1 WHERE event_id=42');
@@ -79,8 +81,14 @@ check((int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_registrations')===2,'SQL r
 MI_Workspace_Client::$fail=false;$wpdb->fail='DELETE c FROM wp_mi_payments';
 check(is_wp_error(MI_Event_Deletion::advance(42)),'SQL failure hidden');
 check((int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_participants')===2,'SQL rollback failed');
+$fail_delete=true;
+check(is_wp_error(MI_Event_Deletion::advance(42)) && get_option('mi_public_slug_bozza42')===42 && isset($posts[42]),'Indirizzo rilasciato prima della cancellazione');
+$fail_delete=false;$fail_slug=true;
+check(is_wp_error(MI_Event_Deletion::advance(42)) && !isset($posts[42]) && get_option('mi_public_slug_bozza42')===42,'Errore di rilascio non recuperabile');
+$fail_slug=false;
 $calls=MI_Workspace_Client::$calls;
 $result=MI_Event_Deletion::advance(42);check(!is_wp_error($result)&&$result['stage']==='done','Retry did not finish');
+check(!get_option('mi_public_slug_bozza42') && !isset($result['draft_slug']),'Indirizzo bozza non liberato');
 check(MI_Workspace_Client::$calls===$calls,'Repeated successful Google phase');
 foreach(['registrations','participants','payments','rooms','travel','cancellation_tokens']as$table)check((int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_'.$table)===1,'Wrong cleanup '.$table);
 $notice=$wpdb->get_row("SELECT * FROM wp_mi_email_outbox WHERE template_type='EVENT_DELETED_NOTICE'",ARRAY_A);
@@ -94,3 +102,19 @@ check(!isset($posts[42])&&isset($posts[43]),'Wrong post removed');check($scopes[
 check(MI_Event_Deletion::advance(42)['stage']==='done','Retry not idempotent');
 check(is_wp_error(MI_Event_Deletion::enter(42)),'Deleted event accepts delayed write');
 echo "Eliminazione InnoDB: permessi, riepilogo obsoleto, titolo, blocco scritture, Google offline, rollback SQL, ripresa, isolamento e retry verificati.\n";
+
+foreach ([44=>'publish',45=>'draft',46=>'draft',47=>'draft'] as $eid=>$status) {
+ $posts[$eid]=(object)['ID'=>$eid,'post_type'=>'mi_event','post_status'=>$status,'post_title'=>'Bozza','post_modified_gmt'=>'2026-09-09 00:00:00'];
+ $meta[$eid]['_mi_public_slug']='prova'.$eid;
+ if($eid===45)$meta[$eid]['_mi_published_revision_id']=99;
+ $options['mi_public_slug_prova'.$eid]=$eid;
+ $preview=MI_Event_Deletion::preview($eid);
+ $job=MI_Event_Deletion::begin($eid,$preview['fingerprint'],$request,'keep','Bozza',true);
+ check(!is_wp_error($job),'Avvio eliminazione di prova');
+ if($eid===46)$options['mi_public_slug_prova46']=43;
+ $done=MI_Event_Deletion::advance($eid);
+ check(!is_wp_error($done) && $done['stage']==='done','Eliminazione di prova interrotta');
+ $expected=match($eid){46=>43,47=>false,default=>$eid};
+ check(get_option('mi_public_slug_prova'.$eid)===$expected,'Rilascio non corretto '.$eid);
+}
+echo "PASS indirizzi bozza, pubblicati e cambio proprietario.\n";

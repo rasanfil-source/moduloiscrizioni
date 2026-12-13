@@ -89,6 +89,12 @@ check_links(MI_Group_Links::next_event(12,'12cesteeventi')===102,'Categorie sepa
 $published[101]['closes_at']='2026-10-28T12:00';check_links(MI_Group_Links::next_event(12,'12cesteroma')===101,'Stato iscrizioni chiuse gestito dal modulo esistente');
 add_event(110,12,'12cesteroma','2026-10-29T08:00');check_links(MI_Group_Links::next_event(12,'12cesteroma')===110,'Evento resta visibile nel giorno corrente');
 unset($posts[110]);
+add_event(111,12,'12cesteroma','2026-10-27T09:00');
+foreach(['2026-10-30T12:00'=>111,'2026-10-29T01:00'=>111,'2026-10-28T23:59'=>101,'bad'=>101,'2026-10-26T09:00'=>101] as $end=>$expected){
+ $published[111]['event_ends_at']=$end;
+ check_links(MI_Group_Links::next_event(12,'12cesteroma')===$expected,'Fine pubblicata su più giorni '.$end);
+}
+unset($posts[111]);
 $_SERVER['REQUEST_URI']='/12cesteroma?mi_iscrizione=999';
 $pages['12cesteroma']->post_status='publish';
 check_links(MI_Group_Links::route()===null,'Pagina pubblicata successivamente oscurata dal link del gruppo');

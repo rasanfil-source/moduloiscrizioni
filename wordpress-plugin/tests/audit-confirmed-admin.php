@@ -40,6 +40,17 @@ $guard=MI_Admin::guard_publication(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,
 MI_Event_Post_Type::save_event(42,(object)$guard);$stored=get_post_meta(42,'_mi_ticket_types')[0]['price_cents'];
 expect($parsed===120000&&$guard['post_status']==='publish'&&$stored===120000,'Price mismatch not reproduced');
 result('3_price_raw_post',['passed'=>true,'input'=>'1.200,00','guard_cents'=>$parsed,'guard_status'=>$guard['post_status'],'stored_cents'=>$stored,'scope'=>'raw POST; normal UI uses type=number']);
+$editorInput=$_POST;
+$beforeClose=get_post_meta(42,'_mi_registration_closes_at');
+update_post_meta(42,'_mi_registration_closes_auto','1');
+MI_Event_Post_Type::save_event(42,(object)['post_status'=>'publish']);
+expect(get_post_meta(42,'_mi_registration_closes_auto')==='1','Salvataggio senza modifica disattiva chiusura automatica');
+$_POST['mi_registration_closes_at']='2099-01-02T11:15';
+MI_Event_Post_Type::save_event(42,(object)['post_status'=>'publish']);
+expect(get_post_meta(42,'_mi_registration_closes_auto')==='0' && get_post_meta(42,'_mi_registration_closes_at')==='2099-01-02T11:15','Chiusura manuale non conservata');
+$_POST=$editorInput;
+update_post_meta(42,'_mi_registration_closes_at',$beforeClose);
+
 $_POST=['mi_activity_nonce'=>'synthetic','mi_attendance_from_month'=>'','mi_attendance_to_month'=>''];
 MI_Event_Post_Type::save_activity(5,(object)[]);
 $defaults=[get_post_meta(5,'_mi_attendance_from_month'),get_post_meta(5,'_mi_attendance_to_month')];

@@ -45,6 +45,12 @@ $data['options']['bus-andata']=1;$result=MI_Management_Service::save(1,'change_o
 check((int)$wpdb->get_var('SELECT total_cents FROM wp_mi_registrations WHERE id=1')===62500,'aggiunta non ricalcolata');
 $list=MI_Management_Service::all_people([42,43],'Gustavo Lora');check(count($list['items'])===1&&$list['items'][0]['number']==2,'ricerca persona non referente');
 check(!MI_Management_Service::all_people([43],'')['items'],'scope non rispettato');
+$wpdb->query("UPDATE wp_mi_registrations SET buyer_phone='+39 333 123-4567' WHERE id=1");
+$wpdb->query("UPDATE wp_mi_participants SET extra_json=JSON_SET(COALESCE(NULLIF(extra_json,''),'{}'),'$.mobile','+39 (345) 765.4321') WHERE id=2");
+check(count(MI_Management_Service::all_people([42],'3331234567')['items'])===2,'Telefono referente formattato');
+$phoneRows=MI_Management_Service::all_people([42,43],'3457654321')['items'];
+check(count($phoneRows)===1 && (int)$phoneRows[0]['id']===2,'Telefono personale attribuito a un altro partecipante');
+check(!MI_Management_Service::all_people([43],'3457654321')['items'],'Telefono fuori ambito');
 $foreign=$data;$foreign['participant_id']=999;check(is_wp_error(MI_Management_Service::options_preview(1,$foreign,version())),'persona estranea');
 $GLOBALS['test_payment_permission']=false;
 check(is_wp_error(MI_Management_Service::options_preview(1,$data,version())),'anteprima servizi senza permesso pagamenti');

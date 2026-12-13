@@ -99,7 +99,7 @@ final class MI_Modello_Email {
 		$attachment = function_exists( 'attachment_url_to_postid' ) ? attachment_url_to_postid( $url ) : 0;
 		if ( ! $attachment && function_exists( 'attachment_url_to_postid' ) ) $attachment = attachment_url_to_postid( preg_replace( '/-\d+x\d+(?=\.(?:jpe?g|png|webp)(?:\?|$))/i', '', $url ) );
 		if ( $attachment ) $source = (string) get_attached_file( $attachment );
-		$key = 'mi_email_banner_' . hash( 'sha256', 'v1|' . $url . ( $source && is_file( $source ) ? '|' . filemtime( $source ) . '|' . filesize( $source ) : '' ) );
+		$key = 'mi_email_banner_' . hash( 'sha256', 'v2|' . $url . ( $source && is_file( $source ) ? '|' . filemtime( $source ) . '|' . filesize( $source ) : '' ) );
 		$cached = get_transient( $key );
 		if ( is_array( $cached ) && ( empty( $cached['file'] ) || is_file( $cached['file'] ) ) ) return $resolved[ $url ] = $cached['url'];
 		try {
@@ -119,7 +119,7 @@ final class MI_Modello_Email {
 			$info = wp_getimagesize( $source );
 			$mime = $info['mime'] ?? '';
 			if ( ! in_array( $mime, array( 'image/jpeg', 'image/png', 'image/webp' ), true ) || $info[0] * $info[1] > 40000000 ) return $resolved[ $url ] = $url;
-			if ( filesize( $source ) <= 180 * 1024 && $info[0] <= 960 && $info[1] <= 640 ) {
+			if ( filesize( $source ) <= 180 * 1024 || ( $info[0] <= 1200 && $info[1] <= 800 ) ) {
 				set_transient( $key, array( 'url' => $url ), WEEK_IN_SECONDS );
 				return $resolved[ $url ] = $url;
 			}
@@ -130,19 +130,15 @@ final class MI_Modello_Email {
 			if ( ! empty( $uploads['error'] ) || ! wp_mkdir_p( $directory ) ) return $resolved[ $url ] = $url;
 			$extension = array( 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp' )[ $mime ];
 			$filename = substr( hash( 'sha256', $key ), 0, 32 ) . '.' . $extension;
-			$editor->set_quality( 78 );
-			if ( ( $info[0] > 960 || $info[1] > 640 ) && is_wp_error( $editor->resize( 960, 640, false ) ) ) return $resolved[ $url ] = $url;
+			// Una sola riduzione per conservare scritte e dettagli anche sugli schermi ad alta densità.
+			if ( is_wp_error( $editor->set_quality( 88 ) ) ) return $resolved[ $url ] = $url;
+			if ( is_wp_error( $editor->resize( 1200, 800, false ) ) ) return $resolved[ $url ] = $url;
 			$saved = $editor->save( $directory . '/' . $filename, $mime );
 			if ( is_wp_error( $saved ) ) return $resolved[ $url ] = $url;
-			if ( filesize( $saved['path'] ) > 200 * 1024 ) {
-				$editor->set_quality( 65 );
-				$size = $editor->get_size();
-				if ( $size['width'] > 600 || $size['height'] > 400 ) $editor->resize( 600, 400, false );
-				$smaller = $editor->save( $directory . '/' . $filename, $mime );
-				if ( ! is_wp_error( $smaller ) ) $saved = $smaller;
-			}
+			clearstatcache( true, $saved['path'] );
 			$optimized = trailingslashit( $uploads['baseurl'] ) . 'mi-email-banners/' . $filename;
-			if ( filesize( $saved['path'] ) >= filesize( $source ) ) $optimized = $url;
+			$bytes = filesize( $saved['path'] );
+			if ( ! $bytes || $bytes > 0.9 * filesize( $source ) ) $optimized = $url;
 			set_transient( $key, array( 'url' => $optimized, 'file' => $optimized === $url ? '' : $saved['path'] ), WEEK_IN_SECONDS );
 			return $resolved[ $url ] = $optimized;
 		} catch ( Throwable $error ) { return $resolved[ $url ] = $url; }
@@ -1487,8 +1483,7 @@ final class MI_Modello_Email {
 			$footer_contact = '';
 		}
 
-			$header = '<tr><td bgcolor="' . esc_attr( $primary ) . '" style="background:' . esc_attr( $primary ) . ';padding:20px;color:' . esc_attr( $primary_text ) . ';font-family:Arial,Helvetica,sans-serif;">'
-			. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>'
+			$header = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>'
 			. ( $logo ? '<td width="60" valign="top" style="width:60px;padding-right:12px;">' . $logo . '</td>' : '' )
 			 . '<td valign="top">' . ( ! empty( $identity['nome'] ) ? '<div style="font-size:13px;font-weight:700;line-height:1.4;margin-bottom:16px;">' . self::testo_identita_html( $identity['nome'], $identity ) . '</div>' : '' ) . ( $confirmation ? '' : '<div style="font-size:15px;line-height:1.4;opacity:0.9;">' . esc_html( $title ) . '</div>' )
 			. '<div style="font-family:Georgia,serif;font-size:30px;font-weight:400;line-height:1.18;margin-top:5px;">' . esc_html( $communication_title ?: 'Comunicazione iscrizione' ) . '</div>'

@@ -85,3 +85,18 @@ expect(str_contains($wpdb->last_select, MI_Spedizione_Email::future_events_condi
 prepare_recipient_audit('PRE_DEPARTURE_REMINDER');
 expect(!str_contains($wpdb->last_select, MI_Spedizione_Email::future_events_condition()), 'Filtro applicato anche senza richiesta');
 echo "PASS: recapiti esclusi, prova anonima, caparra coperta/residua, annullamenti e limite esplicito.\n";
+
+class InviteLockDatabase extends AuditReminderDatabase {
+    public $log=[];
+    function query($sql){ $this->log[]=$sql; return 1; }
+    function get_results($sql,...$args){
+        $this->log[]=str_contains($sql,'FOR UPDATE')?'lock':'unlocked';
+        return count($this->log)===2 ? [['id'=>1,'order_code'=>'AUDIT1']] : [];
+    }
+}
+$wpdb=new InviteLockDatabase();
+$GLOBALS['email_meta'][42]['_mi_activity_id']=7;
+$method=new ReflectionMethod(MI_Spedizione_Email::class,'enqueue_group_contact_message');
+$invite=$method->invoke(null,['group_id'=>7,'invite_from_event'=>true],[],['AUDIT1'=>[]],42,'SIMILAR_EVENTS_INVITE','test','Test','Prova','ANTEPRIMA',false,'','wp_mi_email_outbox');
+expect(!is_wp_error($invite) && $wpdb->log===['START TRANSACTION','lock','lock','COMMIT'],'Abbinamento contatti esterno alla transazione');
+echo "PASS verifiche dei contatti nella stessa transazione.\n";

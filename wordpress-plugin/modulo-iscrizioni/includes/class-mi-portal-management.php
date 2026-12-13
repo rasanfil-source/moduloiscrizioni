@@ -9,7 +9,8 @@ final class MI_Portal_Management {
 	public static function ajax() {
 		global $wpdb;
 		nocache_headers();
-		if ( ! self::allowed() || ! check_ajax_referer( 'mi_portal_management', 'nonce', false ) ) wp_send_json_error( array( 'message' => 'Accesso non consentito o sessione scaduta.' ), 403 );
+		if ( ! self::allowed() ) wp_send_json_error( array( 'message' => 'Accesso non consentito alla gestione delle iscrizioni.' ), 403 );
+		if ( ! check_ajax_referer( 'mi_portal_management', 'nonce', false ) ) wp_send_json_error( array( 'code' => 'mi_session_expired', 'message' => 'Sessione scaduta. Ricarica il portale.' ), 403 );
 		$operation = sanitize_key( wp_unslash( $_POST['operation'] ?? '' ) );
 		if ( 'all_people' === $operation ) {
 			$period = 'past' === ( $_POST['period'] ?? '' ) ? 'past' : 'current'; $ids = array();
@@ -123,7 +124,7 @@ final class MI_Portal_Management {
 			global $wpdb;
 			$code = sanitize_text_field( wp_unslash( $_POST['order_code'] ?? '' ) );
 			$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,order_code,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s AND event_id=%d", $code, $event_id ), ARRAY_A );
-			if ( ! $row ) wp_send_json_error( array( 'message' => 'Prenotazione non accessibile.' ), 403 );
+			if ( ! $row ) wp_send_json_error( array( 'message' => 'Iscrizione non accessibile.' ), 403 );
 			$payload = array( 'event_id' => (string) $event_id, 'order_code' => $row['order_code'], 'operator_label' => mb_substr( 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name, 0, 100 ) );
 			if ( 'options_preview' === $operation ) {
 				$result = MI_Management_Service::options_preview( (int) $row['id'], json_decode( wp_unslash( $_POST['data'] ?? '{}' ), true ), sanitize_text_field( wp_unslash( $_POST['version'] ?? '' ) ) );
@@ -147,7 +148,7 @@ final class MI_Portal_Management {
 				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'message' => 'Collegamento precedente revocato. Il nuovo invio al referente è stato accodato.' );
 			} elseif ( 'cancel_registration' === $operation ) {
 				$result = MI_Registration_Service::cancel_registration( (int) $row['id'], 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
-				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'saved' => true, 'message' => 'Prenotazione annullata. Controlla Pagamenti per eventuali rimborsi da registrare.' );
+				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'saved' => true, 'message' => 'Iscrizione annullata. Controlla Pagamenti per eventuali rimborsi da registrare.' );
 			} elseif ( 'cancel' === $operation ) {
 				$participant_id = absint( $_POST['participant_id'] ?? 0 );
 				$belongs = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d", $participant_id, $row['id'] ) );

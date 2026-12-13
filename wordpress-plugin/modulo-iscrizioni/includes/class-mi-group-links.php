@@ -107,7 +107,11 @@ final class MI_Group_Links {
 			if ( is_wp_error( $event ) ) continue;
 			$raw = (string) ( $event['event_starts_at'] ?? '' );
 			$date = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', $raw, wp_timezone() );
-			if ( ! $date || $date->format( 'Y-m-d\TH:i' ) !== $raw || $date < $today ) continue;
+			if ( ! $date || $date->format( 'Y-m-d\TH:i' ) !== $raw ) continue;
+			$end_raw = (string) ( $event['event_ends_at'] ?? '' );
+			$end = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', $end_raw, wp_timezone() );
+			if ( ! $end || $end->format( 'Y-m-d\TH:i' ) !== $end_raw || $end < $date ) $end = $date;
+			if ( $end < $today ) continue;
 			if ( $date->getTimestamp() < $first ) { $first = $date->getTimestamp(); $next = (int) $id; }
 		}
 		return $next;
@@ -165,7 +169,7 @@ final class MI_Group_Links {
 
 	public static function group_fields( $group_id = 0 ) {
 		$links = self::links( $group_id ); ?>
-		<details class="mi-group-links" data-mi-group-links><summary>Link permanenti per le iscrizioni</summary><p>Un indirizzo da condividere per ogni categoria, per esempio Catechesi o Gite. Aprirà il prossimo evento pubblicato collegato, anche se le iscrizioni non sono ancora aperte.</p><input type="hidden" name="mi_group_links_present" value="1"><div data-mi-link-rows>
+		<details class="mi-group-links" data-mi-group-links><summary>Link permanenti per le iscrizioni</summary><p>Un indirizzo da condividere per ogni categoria, per esempio Catechesi o Gite. Il collegamento resta sull’evento fino all’ultimo giorno pubblicato, poi apre il successivo anche se le iscrizioni non sono ancora aperte.</p><input type="hidden" name="mi_group_links_present" value="1"><div data-mi-link-rows>
 		<?php $index = 0; foreach ( $links as $slug => $link ) self::link_fields( $index++, $slug, $link ); ?>
 		</div><template data-mi-link-template><?php self::link_fields( '__INDEX__', '', array() ); ?></template><button type="button" class="mi-secondary" data-mi-add-link <?php disabled( count( $links ) >= self::LIMIT ); ?>>Aggiungi link permanente</button><p class="mi-portal-muted">Fino a 20 link per gruppo. Gli indirizzi salvati restano riservati; puoi disattivarli e riattivarli. L’immagine e il messaggio compaiono soltanto quando non ci sono eventi futuri pubblicati nella categoria.</p><noscript><p>Attiva JavaScript per aggiungere nuovi link permanenti.</p></noscript></details>
 		<?php
@@ -182,7 +186,7 @@ final class MI_Group_Links {
 	}
 
 	public static function event_field( $groups, $selected ) { ?>
-		<div data-mi-event-group-link-panel><label>Quale link permanente del gruppo vuoi usare?<select name="group_link" data-mi-event-group-link aria-describedby="mi-event-group-link-help mi-event-group-link-address"><option value="">Scegli una categoria del gruppo</option><?php foreach ( $groups as $group ) : foreach ( self::links( $group->ID ) as $slug => $link ) : if ( empty( $link['enabled'] ) && $slug !== $selected ) continue; ?><option value="<?php echo esc_attr( $slug ); ?>" data-group="<?php echo esc_attr( $group->ID ); ?>" data-address="<?php echo esc_url( home_url( '/' . $slug ) ); ?>" <?php selected( $slug, $selected ); ?>><?php echo esc_html( $link['label'] . ( empty( $link['enabled'] ) ? ' (disattivato)' : '' ) ); ?></option><?php endforeach; endforeach; ?></select></label><p id="mi-event-group-link-help" class="mi-portal-muted">Alla pubblicazione l’evento sarà associato alla categoria scelta. Il link del gruppo apre il prossimo evento pubblicato della categoria; resta disponibile anche il link individuale dell’evento.</p><p id="mi-event-group-link-address" class="mi-portal-muted" data-mi-event-group-link-address></p></div>
+		<div data-mi-event-group-link-panel><label>Quale link permanente del gruppo vuoi usare?<select name="group_link" data-mi-event-group-link aria-describedby="mi-event-group-link-help mi-event-group-link-address"><option value="">Scegli una categoria del gruppo</option><?php foreach ( $groups as $group ) : foreach ( self::links( $group->ID ) as $slug => $link ) : if ( empty( $link['enabled'] ) && $slug !== $selected ) continue; ?><option value="<?php echo esc_attr( $slug ); ?>" data-group="<?php echo esc_attr( $group->ID ); ?>" data-address="<?php echo esc_url( home_url( '/' . $slug ) ); ?>" <?php selected( $slug, $selected ); ?>><?php echo esc_html( $link['label'] . ( empty( $link['enabled'] ) ? ' (disattivato)' : '' ) ); ?></option><?php endforeach; endforeach; ?></select></label><p id="mi-event-group-link-help" class="mi-portal-muted">Alla pubblicazione l’evento sarà associato alla categoria scelta. Il link del gruppo resta sull’evento fino all’ultimo giorno pubblicato, poi apre il successivo della categoria. Resta disponibile anche il link individuale.</p><p id="mi-event-group-link-address" class="mi-portal-muted" data-mi-event-group-link-address></p></div>
 		<?php
 	}
 }

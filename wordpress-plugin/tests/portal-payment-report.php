@@ -55,14 +55,38 @@ function check($v,$message){if(!$v)throw new RuntimeException($message);}
 $_GET=['mi_portal'=>1,'mi_portal_view'=>'payment-report','payment_event_id'=>42,'payment_source'=>'CARD','transaction_kind'=>'PAYMENT','payment_from'=>'2026-09-01','payment_to'=>'2026-09-30'];
 if(($argv[1]??'')==='--html'){parse_str($argv[2]??'', $query);$_GET=array_merge($_GET,$query);echo MI_Portal::render();exit;}
 check(str_contains(MI_Portal::render(),'mi-payment-report-title'),'Portal route missing');$wpdb->queries=[];
+$reportRequest=$_GET;
+foreach ([
+ [ ['mi_portal_event'=>42], 42 ],
+ [ ['mi_portal_event'=>42,'payment_event_id'=>0], 0 ],
+ [ ['mi_portal_event'=>0,'payment_event_id'=>42], 42 ],
+ [ ['mi_portal_event'=>99], 0 ],
+ [ ['mi_portal_event'=>[42]], 0 ],
+] as [$params,$expected]) {
+ $_GET=$params;
+ ob_start(); MI_Portal_Payments::render(); $view=ob_get_clean();
+ check(str_contains($view,'data-event="'.$expected.'"') && str_contains($view,'value="'.$expected.'" selected="selected"'),'Filtro attività incoerente');
+}
+$_GET=$reportRequest;
 $portal=report_html();$queries=$wpdb->queries;$wpdb->queries=[];report_html(false);check($queries===$wpdb->queries,'Admin and portal queries differ');
 $admin=report_html(false);
 check(str_contains($portal,'Evento dimostrativo (archiviato)') && str_contains($admin,'Evento dimostrativo (archiviato)'),'Evento archiviato nei due report');
 $base=$wpdb->get_results('',ARRAY_A)[0];$reportFixture=[];
-foreach(['DEPOSIT'=>'Acconto','BALANCE'=>'Saldo','FULL'=>'Quota intera','OTHER'=>'Altro'] as $kind=>$label) $reportFixture[]=array_replace($base,['installment_kind'=>$kind]);
+$detailRows=[];
+foreach (['INCASSO'=>12500,'RIMBORSO'=>2500,'STORNO'=>1000] as $kind=>$amount) {
+ $detailRows[]=array_replace($base,['transaction_kind'=>$kind==='INCASSO'?'PAYMENT':'REFUND','movement_kind'=>$kind,'amount_cents'=>$amount,'administrative_note'=>'']);
+}
+ob_start();
+(new ReflectionMethod(MI_Admin::class,'registration_movements'))->invoke(null,$detailRows);
+$detailHtml=ob_get_clean();
+foreach (['Versamento'=>'125,00 €','Rimborso'=>'-25,00 €','Storno'=>'-10,00 €'] as $label=>$amount) {
+ check((bool)preg_match('~<td>'.$label.'</td>\s*<td>Saldo</td>\s*<td>'.$amount.'</td>~',$detailHtml),'Dettaglio movimento errato: '.$label);
+}
+check(!str_contains($detailHtml,'<sicuro>'),'Riferimento non protetto');
+foreach(['DEPOSIT'=>'Caparra','BALANCE'=>'Saldo','FULL'=>'Quota intera','OTHER'=>'Altro'] as $kind=>$label) $reportFixture[]=array_replace($base,['installment_kind'=>$kind]);
 $reportFixture[]=array_replace($base,['transaction_kind'=>'REFUND','movement_kind'=>'STORNO','reverses_payment_id'=>12]);
 $reportFixture[]=array_replace($base,['transaction_kind'=>'REFUND','movement_kind'=>'RIMBORSO']);
-foreach([true,false] as $portalMode){$rendered=report_html($portalMode);foreach(['Acconto','Saldo','Quota intera','Altro','Storno','Rimborso','Versamento'] as $label)check(str_contains($rendered,'>'.$label.'</td>'),'Missing report label: '.$label);foreach(['DEPOSIT','BALANCE','FULL','OTHER'] as $raw)check(!str_contains($rendered,'>'.$raw.'</td>'),'Raw installment shown');}
+foreach([true,false] as $portalMode){$rendered=report_html($portalMode);foreach(['Caparra','Saldo','Quota intera','Altro','Storno','Rimborso','Versamento'] as $label)check(str_contains($rendered,'>'.$label.'</td>'),'Missing report label: '.$label);foreach(['DEPOSIT','BALANCE','FULL','OTHER'] as $raw)check(!str_contains($rendered,'>'.$raw.'</td>'),'Raw installment shown');}
 unset($reportFixture);
 preg_match('/<form[^>]*class="mi-admin-filters"[^>]*>(.*?)<\/form>/s',$admin,$admin_form);
 foreach(['payment_from','payment_to'] as $key)check(str_contains($admin_form[1]??'','name="'.$key.'" value="'.$_GET[$key].'"'),'Admin date filter lost: '.$key);
@@ -83,3 +107,11 @@ $_GET['payment_event_id']=0;MI_Access::$scope=[];$wpdb->queries=[];report_html()
 $no_events=true;$_GET=[];$method=new ReflectionMethod('MI_Portal','communications_view');
 foreach([['OPERATIVO',true,''],['PROVA',true,'esclusivamente'],['PROVA',false,'Configura un indirizzo'],['ANTEPRIMA',false,'Preparazione senza invio']] as [$mode,$ready,$expected]){MI_Spedizione_Email::$mode=$mode;MI_Spedizione_Email::$ready=$ready;ob_start();$method->invoke(null);$html=ob_get_clean();check(!str_contains($html,'Modalità operativa'),'Operational notice remains');check($expected?str_contains($html,$expected):!str_contains($html,'mi-portal-notice'),'Other notice changed');}
 echo "PASS: report query parity, columns, escaping, totals, CSV filters and nonce, pagination, access and event scopes, communication notices.\n";
+
+function get_transient($key){return ['event_id'=>42,'template_type'=>'SIMILAR_EVENTS_INVITE','recipient_source'=>'group','future_only'=>true,'message'=>'Prova'];}
+function get_post_meta($id,$key,$single=true){return '';}
+function get_post_status($id){return 'publish';}
+MI_Access::$scope=[42];$_GET=['mi_comm_edit'=>'sample'];
+ob_start();$method->invoke(null);$html=ob_get_clean();
+preg_match('/<select name="future_only">(.*?)<\\/select>/s',$html,$matches);
+check(substr_count($matches[1],'selected="selected"')===1 && str_contains($matches[1],'value="group" selected="selected"'),'Bozza con destinatari ambigui');

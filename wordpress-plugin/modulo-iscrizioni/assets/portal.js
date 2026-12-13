@@ -267,6 +267,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const response = await fetch(form.dataset.miPaymentPreview, {method: 'POST', body: data});
         const result = await response.json();
         if (requestId !== previewId) return false;
+        globalThis.miPortalSession?.(response,result);
         if (!result.success) throw new Error('Anteprima non disponibile');
         quotePreview = result.data;
         skipPayments = !result.data.positive;
@@ -428,7 +429,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		  if (busChoice?.checked && !busChoice.disabled) transports.push('Trasferimenti organizzati in pullman');
 		  const category = form.querySelector('[data-mi-event-group-link]');
 		  const dateText = name => value(name).replace(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}).*$/, '$3/$2/$1 $4');
-		  const lines = [value('title'), 'Luogo: ' + value('location'), `Inizio: ${dateText('starts_at')}`, `Chiusura iscrizioni: ${effectiveClosingText()}`, `Posti all’evento: ${value('capacity')}`, `Massimo per prenotazione: ${bookingLimit}`, `Lista d’attesa per partecipare all’evento: ${form.querySelector('[data-mi-waitlist]')?.checked ? 'attiva' : 'non attiva'}`];
+		  const lines = [value('title'), 'Luogo: ' + value('location'), `Inizio: ${dateText('starts_at')}`, `Chiusura iscrizioni: ${effectiveClosingText()}`, `Posti all’evento: ${value('capacity')}`, `Massimo per iscrizione: ${bookingLimit}`, `Lista d’attesa per partecipare all’evento: ${form.querySelector('[data-mi-waitlist]')?.checked ? 'attiva' : 'non attiva'}`];
 		  const pricingChoice = form.querySelector('[data-mi-pricing]');
 		  const paymentSettings = form.querySelector('[data-mi-payment]');
 		  const paymentApplicable = !skipPayments && ['FIXED', 'CALCULATED'].includes(pricingChoice?.value) && paymentSettings && !paymentSettings.hidden;
@@ -1538,7 +1539,7 @@ form.addEventListener('submit', (event) => {
   modal.className = 'mi-portal-modal';
   modal.dataset.miPortalScope = 'reserved';
   modal.hidden = true;
-  modal.innerHTML = '<div class="mi-portal-modal__backdrop" data-mi-portal-booking-close></div><section class="mi-portal-modal__dialog" role="dialog" aria-modal="true" aria-label="Scheda prenotazione"><div class="mi-portal-modal__toolbar"><button type="button" class="mi-portal-modal__nav mi-portal-modal__nav--previous" data-mi-portal-booking-previous aria-label="Scheda precedente" title="Scheda precedente">◀</button><button type="button" class="mi-portal-modal__nav mi-portal-modal__nav--next" data-mi-portal-booking-next aria-label="Scheda successiva" title="Scheda successiva">▶</button><button type="button" class="mi-portal-modal__close" data-mi-portal-booking-close aria-label="Chiudi la scheda">×</button></div><div class="mi-portal-modal__content" aria-live="polite"></div></section>';
+  modal.innerHTML = '<div class="mi-portal-modal__backdrop" data-mi-portal-booking-close></div><section class="mi-portal-modal__dialog" role="dialog" aria-modal="true" aria-label="Scheda iscrizione"><div class="mi-portal-modal__toolbar"><button type="button" class="mi-portal-modal__nav mi-portal-modal__nav--previous" data-mi-portal-booking-previous aria-label="Scheda precedente" title="Scheda precedente">◀</button><button type="button" class="mi-portal-modal__nav mi-portal-modal__nav--next" data-mi-portal-booking-next aria-label="Scheda successiva" title="Scheda successiva">▶</button><button type="button" class="mi-portal-modal__close" data-mi-portal-booking-close aria-label="Chiudi la scheda">×</button></div><div class="mi-portal-modal__content" aria-live="polite"></div></section>';
   document.body.append(modal);
   const content = modal.querySelector('.mi-portal-modal__content');
   const closeButton = modal.querySelector('.mi-portal-modal__close');
@@ -1599,7 +1600,7 @@ form.addEventListener('submit', (event) => {
 	}
 	modal.hidden = false;
     document.body.classList.add('mi-portal-modal-open');
-    content.innerHTML = '<p class="mi-portal-modal__loading">Apertura della prenotazione…</p>';
+    content.innerHTML = '<p class="mi-portal-modal__loading">Apertura dell’iscrizione…</p>';
     closeButton.focus();
     try {
       const detail = await detailCache.get(link.href);
@@ -1677,8 +1678,9 @@ function miSetupDeletion(form) {
     status.textContent='Pulizia in corso. Attendo la risposta del server…';
     try {
       const response=await fetch(form.dataset.miDeleteAjax,{method:'POST',body,credentials:'same-origin'});
-      if(!response.ok)throw new Error('Risposta del server non disponibile.');
-      const result=await response.json();
+      const result=await response.json().catch(()=>null);
+      if(globalThis.miPortalSession?.(response,result)){status.textContent='Sessione scaduta. Riapri il portale per verificare lo stato dell’eliminazione.';return;}
+      if(!response.ok||!result)throw new Error('Risposta del server non disponibile.');
       if(!result.success)throw new Error(result.data?.message||'Eliminazione non completata.');
       if(result.data.complete){status.textContent='Eliminazione completata.';location.assign(result.data.url);return;}
       status.textContent=result.data.message;
@@ -1783,3 +1785,40 @@ document.querySelectorAll('[name="mi_annual_attendance_report"]').forEach(toggle
   if (document.body) observer.observe(document.body, { childList: true, subtree: true });
   scan();
 })();
+
+// I 403 per permessi mancanti restano distinti dai controlli WordPress scaduti.
+function miPortalSession(response, result) {
+  const expired = ((response.status === 401 || response.status === 403) && result?.data?.code === 'mi_session_expired')
+    || (response.status === 403 && result === -1);
+  if (!expired) return false;
+  if (document.querySelector('[data-mi-session-expired]')) return true;
+  const notice = document.createElement('aside');
+  notice.className = 'mi-session-expired';
+  notice.dataset.miSessionExpired = '1';
+  notice.setAttribute('aria-label', 'Sessione scaduta');
+  const message = document.createElement('p');
+  message.setAttribute('role', 'alert');
+  const open = document.createElement('a');
+  open.href = location.href;
+  open.target = '_blank';
+  open.rel = 'noopener noreferrer';
+  open.textContent = 'Apri in una nuova scheda';
+  const reload = document.createElement('button');
+  reload.type = 'button';
+  reload.textContent = 'Ricarica il portale';
+  reload.addEventListener('click', () => {
+    if (window.confirm('Ricaricando la pagina perderai le modifiche non salvate. Continuare?')) {
+      const url = new URL(location.href);
+      url.hash = '';
+      location.assign(url.href);
+    }
+  });
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = 'Chiudi';
+  close.addEventListener('click', () => notice.remove());
+  notice.append(message, open, reload, close);
+  document.body.append(notice);
+  message.textContent = 'Sessione scaduta. Riapri il portale per continuare. Per conservare le modifiche in questa pagina usa una nuova scheda. Se un pagamento è senza conferma, controlla lo storico prima di riprovare.';
+  return true;
+}

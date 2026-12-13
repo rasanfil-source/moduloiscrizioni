@@ -1378,3 +1378,44 @@ $replacementMail = $wpdb->get_results($wpdb->prepare("SELECT recipient,payload_j
 check_travel(is_string($newLink) && $newLink !== $mixedLink && $newLink === MI_Travel::url($mixedDriverId), 'Il collegamento con email valida non è stato sostituito');
 check_travel(count($replacementMail) === 1 && 'ada@example.invalid' === $replacementMail[0]['recipient'], 'La sostituzione con email valida non ha accodato un solo avviso');
 echo "PASS MariaDB: equipaggio e contatori stabili durante l’attesa di un altro partecipante, sostituzione del link con recapito valido.\n";
+// Ripristino del piano con una quota storica annullata e una persona ancora attiva.
+$refresh = new ReflectionMethod(MI_Travel::class, 'refresh_booking_locked');
+foreach (['FIXED','PERCENTAGE'] as $mode) {
+ $wpdb->query('START TRANSACTION');
+ try {
+  $snapshot = ['event'=>['deposit_mode'=>$mode,'deposit_percentage'=>30,'deposit_fixed_cents'=>600,'reservation_minutes'=>60]];
+  $wpdb->update('wp_mi_registrations',['status'=>'CONFIRMED','total_cents'=>4000,'initial_due_cents'=>1200,'economic_mode'=>'DEPOSIT_BALANCE','snapshot_json'=>json_encode($snapshot)],['id'=>$mixedRegistrationId]);
+  $wpdb->update('wp_mi_registration_items',['unit_price_cents'=>2000],['registration_id'=>$mixedRegistrationId]);
+  $wpdb->update('wp_mi_participants',['status'=>'CANCELLED','deposit_due_cents'=>600],['id'=>$mixedDriverId]);
+  $wpdb->update('wp_mi_participants',['status'=>'ACTIVE','deposit_due_cents'=>$mode==='FIXED'?600:null],['id'=>$mixedOtherId]);
+  $wpdb->update('wp_mi_travel',['required_ride'=>1,'state'=>'WAITING'],['participant_id'=>$mixedOtherId]);
+  $readBooking = static fn()=> $wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$mixedRegistrationId));
+  $refresh->invoke(null,$mixedRegistrationId,false);
+  $waiting=$readBooking();
+  $position=MI_Payment_People::read($waiting,[]);
+  check_travel($waiting['status']==='TRAVEL_PENDING' && $position['ready'] && MI_Payment_People::summary($position)['deposit_missing']===0,'Incoerenza in attesa '.$mode);
+  $wpdb->update('wp_mi_travel',['state'=>'ASSIGNED'],['participant_id'=>$mixedOtherId]);
+  $refresh->invoke(null,$mixedRegistrationId,false);
+  $resumed=$readBooking();
+  $position=MI_Payment_People::read($resumed,[]);
+  check_travel($resumed['status']==='PENDING_PAYMENT' && $position['ready'] && MI_Payment_People::summary($position)['deposit_missing']===600 && $position['people'][0]['deposit']===600,'Ripristino caparre '.$mode);
+ } finally { $wpdb->query('ROLLBACK'); }
+}
+echo "PASS caparre e passaggi con quota storica.\n";
+
+foreach ([1816=>'driver',1817=>'need'] as $eid=>$action) {
+ audit_event($eid);
+ $payload=$groupPayload;
+ $payload['travel_booking']=array_replace($driverChoice,['seats'=>2]);
+ $booking=MI_Registration_Service::create($eid,$payload,bin2hex(random_bytes(16)),false,'TEST',true);
+ check_travel(!is_wp_error($booking),'Gruppo di prova non creato');
+ $leader=travel_row($booking);
+ $pid=(int)$wpdb->get_var($wpdb->prepare('SELECT participant_id FROM wp_mi_travel WHERE companion_of=%d',$leader['participant_id']));
+ check_travel($pid>0,'Accompagnatore iniziale assente');
+ $choice=$action==='driver'?$driverChoice:['ride'=>'queue','origin'=>'Roma, Piazza Esempio','fallback'=>'ANYWAY'];
+ $ok=MI_Travel::management_mode($pid,$eid,(int)$leader['registration_id'],$action,$choice);
+ check_travel($ok===true,'Cambio modalità '.$action.' fallito: '.(is_wp_error($ok)?$ok->message:''));
+ $saved=$wpdb->get_row($wpdb->prepare('SELECT mode,companion_of FROM wp_mi_travel WHERE participant_id=%d',$pid));
+ check_travel($saved['mode']===strtoupper($action) && (int)$saved['companion_of']===0,'Accompagnatore ancora collegato dopo '.$action);
+}
+echo "PASS cambio accompagnatore in conducente o richiedente passaggio.\n";

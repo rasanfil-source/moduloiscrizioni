@@ -21,19 +21,29 @@ class BannerImageEditor {
  function get_size(){return ['width'=>imagesx($this->image),'height'=>imagesy($this->image)];}
  function set_quality($quality){$this->quality=$quality;return true;}
  function resize($w,$h,$crop){$size=$this->get_size();$scale=min(1,$w/$size['width'],$h/$size['height']);$next=imagecreatetruecolor((int)round($size['width']*$scale),(int)round($size['height']*$scale));imagecopyresampled($next,$this->image,0,0,0,0,imagesx($next),imagesy($next),$size['width'],$size['height']);$this->image=$next;return true;}
- function save($path,$mime){imagejpeg($this->image,$path,$this->quality);clearstatcache(true,$path);return ['path'=>$path];}
+ function save($path,$mime){imagejpeg($this->image,$path,$this->quality);
+ $GLOBALS['qualities'][]=$this->quality;
+ if(!empty($GLOBALS['minimal_gain'])) { $fp=fopen($path,'ab'); ftruncate($fp,(int)(filesize(get_attached_file(1))*0.95)); fclose($fp); }
+ return ['path'=>$path];}
 }
 function wp_get_image_editor($path){return new BannerImageEditor($path);}
 $im=imagecreatetruecolor(1600,900);mt_srand(42);
 for($y=0;$y<900;$y++)for($x=0;$x<1600;$x++)imagesetpixel($im,$x,$y,mt_rand(0,0xffffff));
-imagejpeg($im,$fixture.'/original.jpg',95);$before=hash_file('sha256',$fixture.'/original.jpg');
+imagejpeg($im,$fixture.'/original.jpg',95);$initial_bytes=filesize($fixture.'/original.jpg');$before=hash_file('sha256',$fixture.'/original.jpg');
 $optimized=MI_Modello_Email::optimized_banner_url('https://example.invalid/original.jpg');
 $file=$fixture.'/mi-email-banners/'.basename($optimized);$size=getimagesize($file);
-expect(is_file($file)&&$size[0]<=960&&$size[1]<=640,'image not reduced');
+expect(is_file($file)&&$size[0]===1200&&$size[1]===675,'image not reduced');
 expect(filesize($file)<filesize($fixture.'/original.jpg'),'image not compressed');
 expect(hash_file('sha256',$fixture.'/original.jpg')===$before,'original image modified');
 $remote_calls=0;$remote=MI_Modello_Email::optimized_banner_url('https://remote.example.invalid/banner.jpg');
 expect(str_contains($remote,'/mi-email-banners/'),'external banner not optimized');
 expect(MI_Modello_Email::optimized_banner_url('https://remote.example.invalid/banner.jpg')===$remote&&$remote_calls===1,'remote banner downloaded again');
+expect(filesize($file)>200*1024 && $qualities===[88,88],'Compressione eccessiva o ripetuta');
+$minimal_gain=true;
+$url='https://remote.example.invalid/retry.jpg';
+expect(MI_Modello_Email::optimized_banner_url($url)===$url,'Risparmio minimo, originale perso');
+imagejpeg(imagecreatetruecolor(1800,600),get_attached_file(1),95);
+$url='https://remote.example.invalid/light.jpg';
+expect(MI_Modello_Email::optimized_banner_url($url)===$url && count($qualities)===3,'Banner leggero ricompresso');
 expect(count(glob($fixture.'/download-*'))===0,'temporary download retained');
-echo 'PASS: banner '.filesize($fixture.'/original.jpg').' → '.filesize($file)." bytes; original preserved; local and remote copies cached.\n";
+echo 'PASS: banner '.$initial_bytes.' → '.filesize($file)." bytes; original preserved; local and remote copies cached.\n";

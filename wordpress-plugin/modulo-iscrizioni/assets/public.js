@@ -620,7 +620,7 @@
         const overview = document.createElement('section');
         overview.className = 'mi-registration__booking-overview';
         const title = document.createElement('h3');
-        title.textContent = 'Riepilogo della prenotazione';
+        title.textContent = 'Riepilogo dell’iscrizione';
         const bookingName = document.createElement('p');
         bookingName.className = 'mi-registration__booking-name';
         const bookingNameLabel = document.createElement('span');
