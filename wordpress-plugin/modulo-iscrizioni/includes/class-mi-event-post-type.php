@@ -445,7 +445,11 @@ final class MI_Event_Post_Type {
 			$key = 'mi_registration_' . $field;
 			$value = isset( $_POST[ $key ] ) ? sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) : '';
 			if ( ( 'opens_at' === $field && isset( $_POST[ $key ] ) && '' === $value ) || preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $value ) ) {
+				$manual_close = 'closes_at' === $field && $value !== (string) get_post_meta( $post_id, '_mi_registration_closes_at', true );
 				update_post_meta( $post_id, '_mi_registration_' . $field, $value );
+				if ( $manual_close && $value === get_post_meta( $post_id, '_mi_registration_closes_at', true ) ) {
+					update_post_meta( $post_id, '_mi_registration_closes_auto', '0' );
+				}
 			}
 		}
 		$event_starts_at = isset( $_POST['mi_event_starts_at'] ) ? sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ) ) : '';

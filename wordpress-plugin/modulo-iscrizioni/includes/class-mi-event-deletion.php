@@ -208,6 +208,16 @@ final class MI_Event_Deletion {
 			if ( ! hash_equals( $preview['fingerprint'], $fingerprint ) ) throw new RuntimeException( 'I dati sono cambiati. Controlla il riepilogo aggiornato e conferma nuovamente.' );
 			if ( $preview['counts']['Iscrizioni'] && html_entity_decode( (string) $title, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) !== html_entity_decode( (string) $preview['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) throw new RuntimeException( 'Riscrivi esattamente il titolo dell’evento.' );
 			$job = array( 'request' => $request, 'mode' => $mode, 'stage' => 'google', 'title' => $preview['title'], 'sheet_url' => $preview['sheet_url'], 'sheet_id' => $preview['sheet_id'], 'page_id' => $preview['page_id'], 'actor' => get_current_user_id(), 'error' => '' );
+			// Dopo la fase SQL non rimangono le revisioni per distinguere una bozza mai pubblicata.
+			if ( 'draft' === $preview['status'] && ! get_post_meta( $id, '_mi_published_revision_id', true ) ) {
+				$slug = (string) get_post_meta( $id, '_mi_public_slug', true );
+				if ( preg_match( '/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug ) ) {
+					global $wpdb;
+					$revision = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_event_revisions WHERE event_id=%d LIMIT 1", $id ) );
+					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica delle revisioni non disponibile.' );
+					if ( ! $revision ) $job['draft_slug'] = $slug;
+				}
+			}
 			self::save_job( $id, $job );
 			return $job;
 		} catch ( Throwable $error ) { return new WP_Error( 'mi_delete_error', $error->getMessage() ); }
@@ -275,9 +285,21 @@ final class MI_Event_Deletion {
 					if ( $owned && ! $shared ) { if ( ! wp_delete_post( $page->ID, true ) ) throw new RuntimeException( 'Pagina non eliminata.' ); }
 					else $job['page_warning'] = 'La pagina collegata è stata conservata perché contiene altri contenuti o è condivisa.';
 				}
+				$event = get_post( $id );
+				if ( $event && isset( $job['draft_slug'] ) && ( 'draft' !== $event->post_status || get_post_meta( $id, '_mi_published_revision_id', true ) || $job['draft_slug'] !== get_post_meta( $id, '_mi_public_slug', true ) ) ) {
+					unset( $job['draft_slug'] );
+					self::save_job( $id, $job );
+				}
 				self::$finalizing = (int) $id;
 				try { if ( get_post( $id ) && ! wp_delete_post( $id, true ) ) throw new RuntimeException( 'Evento non eliminato.' ); } finally { self::$finalizing = 0; }
 				clean_post_cache( $id );
+				if ( isset( $job['draft_slug'] ) ) {
+					$key = 'mi_public_slug_' . $job['draft_slug'];
+					if ( (int) get_option( $key, 0 ) === (int) $id && ! delete_option( $key ) && (int) get_option( $key, 0 ) === (int) $id ) {
+						throw new RuntimeException( 'Rilascio dell’indirizzo breve non riuscito. Riprendi l’eliminazione.' );
+					}
+					unset( $job['draft_slug'] );
+				}
 				$job['stage'] = 'done'; $job['error'] = ''; unset( $job['title'] ); self::save_job( $id, $job );
 				MI_Spedizione_Email::pianifica_spedizione();
 			}
