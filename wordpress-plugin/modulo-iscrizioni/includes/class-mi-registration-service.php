@@ -1724,8 +1724,9 @@ final class MI_Registration_Service {
 		$heading = $declined ? 'Rinuncia al posto registrata' : 'Offerta di posto scaduta';
 		$release = 1 === $released_places ? 'Il posto è stato liberato.' : 'I posti sono stati liberati.';
 		if ( ! empty( $row['waitlist_partial_type'] ) ) $release .= ' Entrambe le persone sono uscite dalla lista d’attesa.';
-		$body = $heading . ' per ' . $title . '. Iscrizione ' . $row['order_code'] . '. ' . $release . ' Non occorre rispondere.';
-		$mail = MI_Modello_Email::crea_istantanea_istituzionale( $row['event_id'], $heading . ' — ' . $title, $heading . '.', '<p>' . esc_html( $body ) . '</p>', $body, array(), true );
+		$greeting = 'Buongiorno' . ( ! empty( $row['buyer_first_name'] ) ? ' ' . $row['buyer_first_name'] : '' ) . ',';
+		$body = $greeting . "\n\n" . $heading . ' per ' . $title . '. Codice prenotazione: ' . $row['order_code'] . '. ' . $release . ' Non occorre rispondere.';
+		$mail = MI_Modello_Email::crea_istantanea_istituzionale( $row['event_id'], $heading . ' — ' . $title, $heading . '.', '<p>' . nl2br( esc_html( $body ) ) . '</p>', $body, array(), true );
 		$payload = wp_json_encode( array( 'event_id' => $row['event_id'], 'order_code' => $row['order_code'], 'email_preview' => $mail ) );
 		$notice = array( 'registration_id' => $row['id'], 'recipient' => $row['buyer_email'], 'template_type' => $declined ? 'WAITLIST_OFFER_DECLINED' : 'WAITLIST_OFFER_EXPIRED', 'payload_json' => $payload, 'status' => MI_Spedizione_Email::stato_nuova_email( $mail ), 'created_at' => $now );
 		if ( false === $payload || false === $wpdb->insert( $wpdb->prefix . 'mi_email_outbox', $notice ) ) throw new RuntimeException( 'Avviso di chiusura proposta non salvato.' );
@@ -1744,7 +1745,7 @@ final class MI_Registration_Service {
 		$names = implode( ', ', array_column( $unpaid, 'name' ) );
 		$released = count( $unpaid ) === 1 ? 'È stato liberato il posto per ' : 'Sono stati liberati i posti per ';
 		$buyer_paragraphs = array(
-			'Buongiorno,',
+			'Buongiorno' . ( ! empty( $registration['buyer_first_name'] ) ? ' ' . $registration['buyer_first_name'] : '' ) . ',',
 			'Il termine per completare il pagamento per ' . get_the_title( $event_id ) . ' è trascorso. ' . $released . $names . '.',
 		);
 		foreach ( $unpaid as $person ) {
@@ -1761,7 +1762,7 @@ final class MI_Registration_Service {
 			$is_buyer = 'PAYMENT_EXPIRY_BUYER' === $type;
 			$paragraphs = $is_buyer ? $buyer_paragraphs : array( $message );
 			$html = '<p>' . implode( '</p><p>', array_map( 'esc_html', $paragraphs ) ) . '</p>';
-			$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, '', $html, implode( "\n\n", $paragraphs ), array(), $is_buyer );
+			$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, $released . $names . '.', $html, implode( "\n\n", $paragraphs ), array(), $is_buyer );
 			$payload = wp_json_encode( array( 'event_id' => $event_id, 'order_code' => $registration['order_code'], 'email_preview' => $snapshot ) );
 			if ( false === $payload || false === $wpdb->insert( $wpdb->prefix . 'mi_email_outbox', array( 'registration_id' => $registration['id'], 'template_type' => $type, 'recipient' => $recipient, 'payload_json' => $payload, 'status' => MI_Spedizione_Email::stato_nuova_email( $snapshot ), 'created_at' => $now ) ) ) throw new RuntimeException( 'Avviso di scadenza non registrato.' );
 		}
@@ -2020,6 +2021,7 @@ final class MI_Registration_Service {
 		if ( $management ) $values['_confirmation_names'] = implode( ', ', array_column( $management, 'name' ) );
 		$values['_confirmation_requested'] = 'TRAVEL_PENDING' !== $target;
 		$snapshot = 'TRAVEL_PENDING' === $target ? MI_Travel::pending_email( (int) $row['event_id'], $management, $row['order_code'], $economic ) : MI_Modello_Email::crea_istantanea( (int) $row['event_id'], $values );
+		if ( ! empty( $snapshot['conferma_iscrizione'] ) ) $snapshot['dalla_lista'] = true;
 		if ( class_exists( 'MI_Travel' ) ) $snapshot = MI_Travel::booking_cards( $snapshot, $event, (int) $row['id'] );
 		if ( 'TRAVEL_PENDING' !== $target && in_array( $economic['mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && (int) ( $economic['total_cents'] ?? 0 ) > 0 ) {
 			$snapshot['status_url'] = MI_Portal::status_url( (int) $row['id'], $row['order_code'], $row['buyer_email'] );

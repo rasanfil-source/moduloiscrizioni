@@ -94,14 +94,15 @@
 
       <section id="paymentMethodsSection" class="payment-methods" hidden>
         <h3>Come versare</h3>
+        <p id="nextPaymentAmount" hidden></p>
         <div id="bankPaymentDetails" hidden>
           <p><strong>Bonifico bancario</strong></p>
           <p>Intestatario: <strong id="paymentHolder"></strong></p>
           <p class="payment-iban-line">IBAN: <strong id="paymentIban"></strong> <button type="button" class="secondary" id="copyPaymentIban">Copia IBAN</button></p>
           <p>Causale: <strong id="paymentReference"></strong> <button type="button" class="secondary" id="copyPaymentReference">Copia causale</button></p>
         </div>
-        <div id="cardPaymentDetails" hidden><p><strong>Pagamento con carta</strong></p><p>Nella pagina di pagamento inserisci l’importo e la causale indicati sopra.</p><a id="cardPaymentLink" class="secondary" target="_blank" rel="noopener noreferrer">Apri la pagina di pagamento</a></div>
-        <p id="paymentContactDetails" hidden>Per concordare il pagamento in contanti, contatti la segreteria.</p>
+        <div id="cardPaymentDetails" hidden><p><strong>Pagamento con carta</strong></p><p>Nella pagina di pagamento inserisci l’importo da versare.</p><a id="cardPaymentLink" class="secondary" target="_blank" rel="noopener noreferrer">Apri la pagina di pagamento</a></div>
+        <p id="paymentContactDetails" hidden>Contanti presso <?php echo esc_html( $config['cashDetails'] ?? $config['cashPlace'] ?? 'la segreteria' ); ?>.</p>
       </section>
 
       <!-- Indirizzo email per il riepilogo, visibile dopo il caricamento della prenotazione -->
@@ -110,7 +111,7 @@
         <input type="email" id="emailInput" placeholder="email@example.invalid"
                autocomplete="email" inputmode="email">
         <div style="font-size:.75rem; color:#718096; margin-top:4px;">
-          Riceverai importi, IBAN e causale
+          Riceverai il riepilogo e le modalità di pagamento
         </div>
       </div>
 

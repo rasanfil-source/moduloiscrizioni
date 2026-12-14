@@ -1,6 +1,7 @@
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-email-date.php';
 require_once __DIR__ . '/class-mi-payment-deadline.php';
 
 final class MI_Spedizione_Email {
@@ -330,7 +331,7 @@ final class MI_Spedizione_Email {
 					$deposit_missing = $full_payment ? (int) $balance : ( $position['individual_known'] ? (int) ( $position['individual_deposit_missing'] ?? max( 0, $initial_due - (int) $paid ) ) : max( 0, $initial_due - (int) $paid ) );
 					if ( 'DEPOSIT_REMINDER' === $template_type && ( ! $position['managed'] || $balance < 1 || $deposit_missing < 1 ) ) continue;
 					$economic = $test_only
-						? array( 'mode' => 'DEPOSIT_BALANCE', 'total_cents' => 25000, 'initial_due_cents' => 5000, 'balance_cents' => 20000, 'payment_methods' => array( 'BANK_TRANSFER' ) )
+						? array()
 						: array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $position['effective_total'], 'initial_due_cents' => $initial_due, 'balance_cents' => $balance, 'payment_methods' => json_decode( (string) $registration['payment_methods_json'], true ) ?: array() );
 					$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare', 'TRAVEL_PENDING' => 'In attesa di passaggio', 'WAITLISTED' => 'Lista d’attesa', 'WAITLIST_OFFERED' => 'Posto proposto' );
 					if ( ! $test_only && in_array( $template_type, array( 'DEPOSIT_REMINDER', 'BALANCE_REMINDER' ), true ) ) $economic['initial_due_cents'] = $deposit_missing;
@@ -340,10 +341,10 @@ final class MI_Spedizione_Email {
 					$registration_event = $event;
 					if ( ! $test_only && in_array( $template_type, array( 'DEPOSIT_REMINDER', 'BALANCE_REMINDER' ), true ) ) {
 						$registration['event_id'] = $event_id;
-						$registration_event['next_payment_deadline'] = MI_Payment_Deadline::display( MI_Payment_Deadline::next_utc( $registration, $balance, $deposit_missing ) );
+						$registration_event['next_payment_deadline'] = MI_Email_Date::utc( MI_Payment_Deadline::next_utc( $registration, $balance, $deposit_missing ) );
 					}
 					$values = $test_only
-						? MI_Modello_Email::valori_ordine( $registration_event, 'PROVA', 'Esempio', 1, 'Persona di prova', $economic, array(), 'Persona' )
+						? MI_Modello_Email::esempio_operativo( $registration_event, $template_type )
 						: MI_Modello_Email::valori_ordine( $registration_event, $registration['order_code'], $status_labels[ $registration['status'] ] ?? $registration['status'], $participant_count, trim( $registration['buyer_first_name'] . ' ' . $registration['buyer_last_name'] ), $economic, array(), $registration['buyer_first_name'] );
 					$status_url = $test_only ? '' : MI_Portal::status_url( $registration['id'], $registration['order_code'], $registration['buyer_email'] );
 					if ( ! $test_only && 'BALANCE_REMINDER' === $template_type ) $status_url = MI_Portal::balance_url( $registration['id'], $registration['order_code'], $registration['buyer_email'] );
@@ -551,6 +552,7 @@ final class MI_Spedizione_Email {
 		}
 		$oggetto = 'Prova Modulo Iscrizioni — ' . wp_date( 'd/m/Y, H:i' );
 		$istantanea = array(
+			'titolo' => 'Email di prova',
 			'preheader' => 'Anteprima sintetica del nuovo modello email.',
 			'html' => '<p>Questa è una <strong>email sintetica di prova</strong> del Modulo Iscrizioni.</p><p>Evento: Evento dimostrativo<br>Iscrizione a nome di: Persona Esempio</p><p>Nessun dato di un’iscrizione reale è stato utilizzato.</p>',
 			'testo' => "Questa è una email sintetica di prova del Modulo Iscrizioni.\nEvento: Evento dimostrativo\nIscrizione a nome di: Persona Esempio\nNessun dato di un’iscrizione reale è stato utilizzato.",
@@ -562,12 +564,10 @@ final class MI_Spedizione_Email {
 		);
 		$corpo = MI_Modello_Email::componi_html( $istantanea );
 		self::$corpo_testo = MI_Modello_Email::componi_testo( $istantanea );
-		add_action( 'phpmailer_init', array( __CLASS__, 'incorpora_codice' ) );
 		// La prova usa esclusivamente il canale firmato verso Apps Script.
 		// La posta generale di WordPress e degli altri plugin resta invariata.
 		$risposta_workspace = MI_Workspace_Client::request( 'INVIA_EMAIL_PROVA', array( 'delivery_key' => hash( 'sha256', home_url() . '|settings-test|' . bin2hex( random_bytes( 16 ) ) ), 'indirizzo_mittente' => MI_Modello_Email::EMAIL_SEGRETERIA, 'destinatario' => $destinatario, 'oggetto' => $oggetto, 'html' => $corpo, 'testo' => self::$corpo_testo ) );
 		$inviata = ! is_wp_error( $risposta_workspace ) && ! empty( $risposta_workspace['ok'] );
-		remove_action( 'phpmailer_init', array( __CLASS__, 'incorpora_codice' ) );
 		self::$corpo_testo = '';
 		if ( $inviata ) {
 			update_option( self::OPZIONE_PROVA_VERIFICATA, self::impronta_destinatario( $destinatario ), false );
@@ -862,7 +862,10 @@ final class MI_Spedizione_Email {
 				$istantanea['oggetto'] = $subject . ' — ' . $title;
 				$istantanea['titolo'] = $subject;
 				$istantanea['evento']['titolo'] = $title;
-				$istantanea['preheader'] = preg_replace( '/^Buongiorno[^,]*,\s*/u', '', trim( $istantanea['testo'] ?? '' ) );
+				$summary = trim( $istantanea['testo'] ?? '' );
+				$summary = preg_replace( '/^Buongiorno[^\r\n,]*?(?:,|\.(?=\s|$))\s*/u', '', $summary );
+				if ( preg_match( '/^(?:Partenza da |Ritrovo: |Partenza: )[^\r\n]+/mu', $summary, $departure ) ) $summary = $departure[0];
+				$istantanea['preheader'] = $summary;
 				$istantanea['preheader'] = mb_substr( $istantanea['preheader'], 0, 130 );
 			}
 			if ( 'TRAVEL_DRIVER_SUMMARY' === $riga['template_type'] ) {
@@ -947,7 +950,7 @@ final class MI_Spedizione_Email {
 		if ( $balance < 1 || $due < 1 ) return self::supersede_payment_reminder( $row, 'Promemoria superato: il pagamento risulta già registrato.' );
 		$event = MI_Registration_Service::public_event( (int) $registration['event_id'], true );
 		if ( is_wp_error( $event ) ) throw new RuntimeException( 'Evento non disponibile per aggiornare il promemoria.' );
-		$event['next_payment_deadline'] = MI_Payment_Deadline::display( MI_Payment_Deadline::next_utc( $registration, $balance, $deposit_missing ) );
+		$event['next_payment_deadline'] = MI_Email_Date::utc( MI_Payment_Deadline::next_utc( $registration, $balance, $deposit_missing ) );
 		$economic = array( 'mode' => (string) $registration['economic_mode'], 'total_cents' => (int) $position['effective_total'], 'initial_due_cents' => $deposit_missing, 'balance_cents' => $balance, 'payment_methods' => json_decode( (string) ( $registration['payment_methods_json'] ?? '' ), true ) ?: array() );
 		$quantity = (int) ( $position['individual_active_count'] ?? 0 ) ?: (int) $registration['total_qty'];
 		$status_labels = array( 'CONFIRMED' => 'Confermata', 'PENDING_PAYMENT' => 'Da pagare' );
@@ -1030,8 +1033,12 @@ final class MI_Spedizione_Email {
 		$destinatario_originale = sanitize_email( $destinatario_originale );
 		$avviso_html = '<div style="margin:0 0 20px;padding:12px 16px;border:1px solid #C9D3E1;border-radius:8px;background:#F6F8FB;color:#111827;"><strong>' . ( $portal_test_copy ? 'Email di prova della comunicazione.' : 'Modalità prova.' ) . '</strong><br>' . ( $portal_test_copy ? 'Campione anonimizzato: nessuna email è stata inviata agli iscritti.' : 'Destinatario originale: ' . esc_html( $destinatario_originale ) ) . '</div>';
 		$istantanea['oggetto'] = '[PROVA] ' . (string) ( $istantanea['oggetto'] ?? '' );
-		$istantanea['html'] = $avviso_html . (string) ( $istantanea['html'] ?? '' );
-		$istantanea['testo'] = $portal_test_copy ? "EMAIL DI PROVA DELLA COMUNICAZIONE\nCampione anonimizzato: nessuna email è stata inviata agli iscritti.\n\n" . (string) ( $istantanea['testo'] ?? '' ) : "MODALITÀ PROVA\nDestinatario originale: {$destinatario_originale}\n\n" . (string) ( $istantanea['testo'] ?? '' );
+		$standard = ! empty( $istantanea['conferma_iscrizione'] );
+		if ( $standard ) $istantanea['avviso_prova_html'] = $avviso_html;
+		else $istantanea['html'] = $avviso_html . (string) ( $istantanea['html'] ?? '' );
+		$avviso_testo = $portal_test_copy ? "EMAIL DI PROVA DELLA COMUNICAZIONE\nCampione anonimizzato: nessuna email è stata inviata agli iscritti.\n\n" . (string) ( $istantanea['testo'] ?? '' ) : "MODALITÀ PROVA\nDestinatario originale: {$destinatario_originale}\n\n";
+		if ( $standard ) $istantanea['avviso_prova_testo'] = trim( $avviso_testo );
+		else $istantanea['testo'] = $avviso_testo . (string) ( $istantanea['testo'] ?? '' );
 		if ( ! $portal_test_copy && isset( $istantanea['identita_email'] ) && is_array( $istantanea['identita_email'] ) ) $istantanea['identita_email']['indirizzo_risposte'] = self::destinatario_prova();
 		return $istantanea;
 	}

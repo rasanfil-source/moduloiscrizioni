@@ -1,5 +1,7 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-email-date.php';
+require_once __DIR__ . '/class-mi-payment-reference.php';
 require_once __DIR__ . '/class-mi-payment-deadline.php';
 require_once __DIR__ . '/class-mi-rate-window.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
@@ -67,11 +69,17 @@ final class MI_Public_Balance {
 		$group_id = $event ? absint( get_post_meta( $event, '_mi_activity_id', true ) ) : 0;
 		$event_cash_place = $event ? trim( sanitize_text_field( (string) get_post_meta( $event, '_mi_cash_payment_place', true ) ) ) : '';
 		$group_cash_place = $group_id ? trim( sanitize_text_field( (string) get_post_meta( $group_id, '_mi_cash_payment_place', true ) ) ) : '';
+		$place = $event_cash_place ?: ( $group_cash_place ?: self::DEFAULT_CASH_PAYMENT_PLACE );
+		$hours = $event ? trim( sanitize_text_field( get_post_meta( $event, '_mi_cash_payment_hours', true ) ) ) : '';
+		if ( ! $hours && ! $event_cash_place && $group_id ) $hours = trim( sanitize_text_field( get_post_meta( $group_id, '_mi_cash_payment_hours', true ) ) );
+		if ( ! $hours && self::DEFAULT_CASH_PAYMENT_PLACE === $place && ! $event_cash_place ) $hours = 'ogni giorno feriale dalle 9 alle 12';
 		return array(
 			'iban' => (string) ( $event ? get_post_meta( $event, '_mi_balance_iban', true ) : '' ) ?: (string) ( $defaults['iban'] ?? '' ),
 			'holder' => (string) ( $event ? get_post_meta( $event, '_mi_balance_holder', true ) : '' ) ?: (string) ( $defaults['holder'] ?? '' ),
 			'cardUrl' => self::normalize_card_url( ( $event ? get_post_meta( $event, '_mi_balance_card_url', true ) : '' ) ?: ( $defaults['cardUrl'] ?? '' ) ),
-			'cashPlace' => $event_cash_place ?: ( $group_cash_place ?: self::DEFAULT_CASH_PAYMENT_PLACE ),
+			'cashPlace' => $place,
+			'cashHours' => $hours,
+			'cashDetails' => $place . ( $hours ? ' — ' . $hours : '' ),
 			'contact' => $event ? MI_Spedizione_Email::destinatario_evento( $event ) : MI_Spedizione_Email::destinatario_segreteria(),
 			'methods' => $event ? (array) get_post_meta( $event, '_mi_payment_methods', true ) : array(),
 		);
@@ -187,7 +195,7 @@ final class MI_Public_Balance {
 		$fixed = $managed ? (int) $individual['total'] - $editable_selected : 0;
 		$extra = self::decode( $p['extra_json'] ); $email = self::participant_email( $extra, $r['buyer_email'] ?? '' );
 		$deadline = $managed ? MI_Payment_Deadline::next_utc( $r, $individual['balance'], $individual['deposit_missing'] ) : '';
-		return array( 'success' => true, 'row' => $id, 'persona' => array( 'deadline' => $deadline ? MI_Payment_Deadline::display( $deadline ) : '', 'balancePending' => $managed && self::balance_pending( $event, $r, $individual['balance'], $individual['deposit_missing'] ), 'nome' => $p['first_name'], 'cognome' => $p['last_name'], 'email_masked' => self::masked_email( $email ), 'siglaAlloggio' => $p['room_code'], 'alloggio' => $p['room_code'], 'locked' => $locked, 'services' => $editable, 'fixed' => $fixed, 'paid' => $managed ? (int) $individual['paid'] : 0, 'deposit' => $managed && 'DEPOSIT_BALANCE' === $r['economic_mode'] ? (int) $individual['deposit'] : 0, 'managed' => $managed, 'shared' => count( $active ) > 1, 'token' => self::token( $event, $id ), 'version' => $b['version'] ) );
+		return array( 'success' => true, 'row' => $id, 'persona' => array( 'deadline' => $deadline ? MI_Email_Date::utc( $deadline ) : '', 'balancePending' => $managed && self::balance_pending( $event, $r, $individual['balance'], $individual['deposit_missing'] ), 'nome' => $p['first_name'], 'cognome' => $p['last_name'], 'email_masked' => self::masked_email( $email ), 'siglaAlloggio' => $p['room_code'], 'alloggio' => $p['room_code'], 'locked' => $locked, 'services' => $editable, 'fixed' => $fixed, 'paid' => $managed ? (int) $individual['paid'] : 0, 'deposit' => $managed && 'DEPOSIT_BALANCE' === $r['economic_mode'] ? (int) $individual['deposit'] : 0, 'managed' => $managed, 'shared' => count( $active ) > 1, 'token' => self::token( $event, $id ), 'version' => $b['version'] ) );
 	}
 	/** Risolve i nomi storici del campo email personale prima del recapito del referente. */
 	private static function participant_email( $extra, $fallback = '' ) {
@@ -225,10 +233,12 @@ final class MI_Public_Balance {
 		$deadlines = self::instalment_lines( $receipt );
 		$text = 'Riepilogo — ' . get_the_title( $event ) . "\n\n" . self::email_balance_status( $receipt );
 		if ( $receipt['balance'] > 0 ) {
+			if ( ! empty( $receipt['nextDue'] ) && $receipt['nextDue'] < $receipt['balance'] ) $text .= "\nProssimo versamento: " . $money( $receipt['nextDue'] );
 			if ( $deadlines ) $text .= "\nProssimi versamenti:\n" . implode( "\n", $deadlines );
-			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $text .= "\n\nPaga con carta: " . $payment['cardUrl'];
+			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $text .= "\n\nPagare con carta: " . $payment['cardUrl'];
 			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $text .= "\n\nIntestatario: " . $payment['holder'] . "\nIBAN: " . $payment['iban'];
-			$text .= "\nCausale: " . $receipt['causale'];
+			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) && ! empty( $receipt['causale'] ) ) $text .= "\nCausale: " . $receipt['causale'];
+			if ( in_array( 'CASH', $payment['methods'], true ) ) $text .= "\nContanti: " . $payment['cashDetails'];
 		}
 		$text .= "\n\nDettaglio della prenotazione\n";
 		foreach ( $receipt['people'] as $person ) {
@@ -241,7 +251,7 @@ final class MI_Public_Balance {
 		foreach ( $receipt['people'] as $person ) if ( ! empty( $person['missing'] ) ) $text .= "\n\nInformazioni da completare — " . $person['name'] . ': ' . implode( ', ', $person['missing'] ) . '. È sufficiente rispondere a questa email con le informazioni richieste.';
 		$snapshot = MI_Modello_Email::crea_istantanea( $event, array() );
 		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo del saldo e istruzioni di pagamento — ' . get_the_title( $event ); $snapshot['testo'] = $text;
-		$snapshot['titolo'] = 'Riepilogo del saldo'; $snapshot['chiusura_sobria'] = true; if ( 'A presto!' === ( $snapshot['footer'] ?? '' ) ) $snapshot['footer'] = ''; $snapshot['preheader'] = 'Importi, scadenze e indicazioni aggiornate.'; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
+		$snapshot['titolo'] = 'Riepilogo del saldo'; $snapshot['chiusura_sobria'] = true; $snapshot['footer'] = 'Un saluto,'; $snapshot['preheader'] = self::email_balance_status( $receipt ); $snapshot['html'] = self::email_body( $event, $receipt, $payment, $snapshot['identita']['secondary_color'] ?? '' );
 		$snapshot['identita_email']['indirizzo_risposte'] = $payment['contact'];
 		$snapshot['identificativo'] = array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' );
 		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
@@ -252,10 +262,10 @@ final class MI_Public_Balance {
 	private static function instalment_lines( $receipt ) {
 		$lines = array();
 		foreach ( $receipt['people'] as $person ) {
-			if ( empty( $person['deadline'] ) ) continue;
-			$position = self::payment_position( $person['total'], $person['deposit'], $person['paid'] );
+			if ( ! empty( $person['balancePending'] ) ) continue;
+			$position = self::payment_position( $person['total'] ?? 0, $person['deposit'] ?? 0, $person['paid'] ?? 0 );
 			$due = $position['depositDue'] ?: $position['balance'];
-			if ( $due > 0 ) $lines[] = $person['name'] . ' — ' . ( $position['depositDue'] ? 'caparra ' : '' ) . number_format( $due / 100, 2, ',', '.' ) . ' € entro il ' . $person['deadline'];
+			if ( $due > 0 ) $lines[] = $person['name'] . ' — ' . ( $position['depositDue'] ? 'caparra ' : '' ) . number_format( $due / 100, 2, ',', '.' ) . ' €' . ( ! empty( $person['deadline'] ) ? ' entro ' . MI_Email_Date::articolo( $person['deadline'] ) : ' · scadenza da concordare con la segreteria' );
 		}
 		return $lines;
 	}
@@ -279,7 +289,7 @@ final class MI_Public_Balance {
 		return $amounts;
 	}
 
-	private static function email_body( $event, $receipt, $payment ) {
+	private static function email_body( $event, $receipt, $payment, $color = '' ) {
 		$money = static function ( $cents ) { return number_format( $cents / 100, 2, ',', '.' ) . ' €'; };
 		$rows = ''; $missing = ''; $instalments = self::instalment_lines( $receipt );
 		foreach ( $receipt['people'] as $person ) {
@@ -288,12 +298,14 @@ final class MI_Public_Balance {
 			$rows .= '</p>';
 			if ( ! empty( $person['missing'] ) ) $missing .= '<p><strong>' . esc_html( $person['name'] ) . '</strong></p><ul><li>' . implode( '</li><li>', array_map( 'esc_html', $person['missing'] ) ) . '</li></ul>';
 		}
-		$html = '<h2 style="margin:0 0 20px;">' . esc_html( self::email_balance_status( $receipt ) ) . '</h2>';
+		$html = '<h2 style="font-size:18px;margin:0 0 20px;">' . esc_html( self::email_balance_status( $receipt ) ) . '</h2>';
+		if ( ! empty( $receipt['nextDue'] ) && $receipt['nextDue'] < $receipt['balance'] ) $html .= '<p><strong>Prossimo versamento: ' . esc_html( $money( $receipt['nextDue'] ) ) . '</strong></p>';
 		if ( $instalments ) $html .= '<h2 style="font-size:18px;margin:18px 0 8px;">Prossimi versamenti</h2><ul><li>' . implode( '</li><li>', array_map( 'esc_html', $instalments ) ) . '</li></ul>';
 		if ( $receipt['balance'] > 0 ) {
-			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $html .= '<p><a class="mi-email-button" href="' . esc_url( $payment['cardUrl'], array( 'https' ) ) . '" style="display:inline-block;padding:12px 19px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:22px;color:#ffffff;background-color:#151b38;text-decoration:none;font-weight:700;border-radius:8px;">Paga con carta</a></p>';
+			if ( in_array( 'CARD', $payment['methods'], true ) && ! empty( $payment['cardUrl'] ) ) $html .= MI_Modello_Email::pulsante_email( 'Pagare con carta', $payment['cardUrl'], $color );
 			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) ) $html .= '<h2 style="font-size:18px;margin:24px 0 12px;">Coordinate per il bonifico</h2><p><strong>Intestatario</strong><br>' . esc_html( $payment['holder'] ) . '</p><p><strong>IBAN</strong><br><span style="overflow-wrap:anywhere;word-break:break-all;">' . esc_html( $payment['iban'] ) . '</span></p>';
-			$html .= '<p><strong>Causale</strong><br>' . esc_html( $receipt['causale'] ) . '</p>';
+			if ( in_array( 'BANK_TRANSFER', $payment['methods'], true ) && ! empty( $receipt['causale'] ) ) $html .= '<p><strong>Causale</strong><br><code>' . nl2br( esc_html( $receipt['causale'] ) ) . '</code></p>';
+			if ( in_array( 'CASH', $payment['methods'], true ) ) $html .= '<p><strong>Contanti</strong><br>' . esc_html( $payment['cashDetails'] ?? $payment['cashPlace'] ?? '' ) . '</p>';
 		}
 		$costs = self::email_amounts( $receipt );
 		$html .= '<h2 style="font-size:18px;margin:26px 0 12px;">Dettaglio della prenotazione</h2>' . $rows . '<table style="width:100%;border-collapse:collapse;">';
@@ -305,7 +317,7 @@ final class MI_Public_Balance {
 
 	public static function email_html( $event, $receipt, $payment ) {
 		$snapshot = MI_Modello_Email::crea_istantanea( $event, array() );
-		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo — ' . get_the_title( $event ); $snapshot['titolo'] = 'Riepilogo del saldo'; $snapshot['chiusura_sobria'] = true; if ( 'A presto!' === ( $snapshot['footer'] ?? '' ) ) $snapshot['footer'] = ''; $snapshot['html'] = self::email_body( $event, $receipt, $payment );
+		$snapshot['attivo'] = true; $snapshot['oggetto'] = 'Riepilogo — ' . get_the_title( $event ); $snapshot['titolo'] = 'Riepilogo del saldo'; $snapshot['chiusura_sobria'] = true; $snapshot['footer'] = 'Un saluto,'; $snapshot['html'] = self::email_body( $event, $receipt, $payment, $snapshot['identita']['secondary_color'] ?? '' );
 		return MI_Modello_Email::componi_html( $snapshot );
 	}
 	public static function save( $event, $data, $preview = false ) {
@@ -395,6 +407,7 @@ final class MI_Public_Balance {
 				$registration_updates[$rid] = array( 'total_cents' => $new_total, 'initial_due_cents' => $initial, 'balance_cents' => $new_total - $initial ) + MI_Payment_People::payment_deadline_changes( $r, $covered, $economic_change );
 			}
 			foreach ( array( 'deposit', 'depositPaid', 'depositDue', 'saldoDue', 'balance' ) as $field ) $receipt[$field] = 0;
+			$references = array();
 			foreach ( $receipt['people'] as &$receipt_person ) {
 				$rid = (int) $receipt_person['registration_id'];
 				$deposit = (int) ( $projected_by_registration[(int) $receipt_person['registration_id']][(int) $receipt_person['row']] ?? $receipt_person['deposit'] );
@@ -408,7 +421,12 @@ final class MI_Public_Balance {
 					$amounts['saldoDue'] = $amounts['balance'] = 0;
 				}
 				$deadline = MI_Payment_Deadline::next_utc( $registration, $amounts['balance'], $amounts['depositDue'] );
-				$receipt_person['deadline'] = $deadline && function_exists( 'get_date_from_gmt' ) ? MI_Payment_Deadline::display( $deadline ) : $deadline;
+				if ( $amounts['balance'] > 0 ) {
+					$code = (string) ( $registration['order_code'] ?? '' );
+					$stage = 'DEPOSIT_BALANCE' === $registration['economic_mode'] ? ( $amounts['depositDue'] ? 'deposit' : 'balance' ) : 'full';
+					$references[$code][$stage] = ( $references[$code][$stage] ?? 0 ) + ( $amounts['depositDue'] ?: $amounts['balance'] );
+				}
+				$receipt_person['deadline'] = $deadline && function_exists( 'get_date_from_gmt' ) ? MI_Email_Date::utc( $deadline ) : $deadline;
 				foreach ( $amounts as $field => $amount ) $receipt[$field] += $amount;
 			} unset( $receipt_person );
 			if ( '' === $email ) {
@@ -423,7 +441,9 @@ final class MI_Public_Balance {
 					$receipt['email'] = $email;
 				}
 			}
-			$receipt['causale'] = 'Saldo ' . get_the_title( $event ) . ' — ' . implode( ', ', array_column( $receipt['people'], 'name' ) );
+			$receipt['nextDue'] = array_sum( array_map( 'array_sum', $references ) );
+			$receipt['causale'] = in_array( 'BANK_TRANSFER', (array) get_post_meta( $event, '_mi_payment_methods', true ), true )
+				? MI_Payment_Reference::combine( $references ) : '';
 			// La scadenza riaperta parte dall'ora di conferma. Il riepilogo economico resta valido
 			// il riepilogo economico resta valido anche se la seconda richiesta arriva prima della conferma.
 			// L'impronta include la scadenza salvata per rilevare le modifiche della segreteria.

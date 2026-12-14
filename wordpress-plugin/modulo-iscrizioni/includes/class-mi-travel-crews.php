@@ -189,9 +189,9 @@ final class MI_Travel_Crews extends MI_Travel {
 				self::write( $row['participant_id'], $data ); $row = array_merge( $row, $data );
 				$name = trim( $row['first_name'] . ' ' . $row['last_name'] );
 				$old_name = $from ? trim( $from['first_name'] . ' ' . $from['last_name'] ) : ( $previous_driver ? trim( $previous_driver['first_name'] . ' ' . $previous_driver['last_name'] ) : '' ); $new_name = trim( $to['first_name'] . ' ' . $to['last_name'] );
-				$message = $offered ? 'La precedente proposta di passaggio con ' . $old_name . ' è stata annullata. È stata riemessa la seguente proposta con ' . $new_name . ': ' : 'Il precedente passaggio confermato è stato annullato. La segreteria propone di cambiare dall’auto di ' . $old_name . ' all’auto di ' . $new_name . ': ';
-				if ( ! $from ) $message = 'La segreteria le propone un passaggio con ' . $new_name . ': ';
-				if ( $reissued_expired_offer ) $message = 'La proposta precedente è scaduta. La segreteria rinnova la proposta di passaggio con ' . $new_name . ': ';
+				$message = $offered ? 'La precedente proposta di passaggio con ' . $old_name . ' è stata annullata. La segreteria propone ora un passaggio con ' . $new_name . ': ' : 'Il precedente passaggio confermato è stato annullato. La segreteria propone di cambiare dall’auto di ' . $old_name . ' all’auto di ' . $new_name . '.';
+				if ( ! $from ) $message = 'La segreteria le propone un passaggio con ' . $new_name . '.';
+				if ( $reissued_expired_offer ) $message = 'La proposta precedente è scaduta. La segreteria rinnova la proposta di passaggio con ' . $new_name . '.';
 				$message .= "\n\nConducente: " . $new_name . "\nRitrovo: " . $row['origin'] . "\nPartenza: " . self::travel_date( strtotime( $row['departure_at'] . ' UTC' ) ) . "\nRimborso spese: " . ( $row['price_cents'] ? number_format( $row['price_cents'] / 100, 2, ',', '.' ) . ' € a persona per andata e ritorno.' : 'non previsto.' );
 				$old_price = (int) $before['price_cents'];
 				$new_price = (int) $row['price_cents'];
@@ -236,7 +236,7 @@ final class MI_Travel_Crews extends MI_Travel {
 				}
 				$message = $name . ': ' . $message;
 				$html = self::notice_paragraphs( $message );
-				$action = array( 'participant_id' => $row['participant_id'], 'label' => 'Risponda alla proposta per ' . $name, 'offer' => self::offer_block( $row, $message, $html ) );
+				$action = array( 'participant_id' => $row['participant_id'], 'label' => 'Rispondere alla proposta per ' . $name, 'offer' => self::offer_block( $row, $message, $html ) );
 				self::notify_locked( $row, 'Equipaggi aggiornati', $message, array( $action ), false, $html );
 			}
 			if ( $increases || $plan ) self::maintain_locked( $event_id );
