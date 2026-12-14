@@ -10,8 +10,8 @@ function section(file,from,to){
 }
 
 test('saldo: rimozione e sblocco riallineano la maschera e conservano un indirizzo manuale',()=>{
- const first={index:1,loaded:true,model:{email_masked:'a***@example.it'}};
- const second={index:2,loaded:true,model:{email_masked:'b***@example.it'}};
+ const first={index:1,loaded:true,model:{email_masked:'a***@example.invalid'}};
+ const second={index:2,loaded:true,model:{email_masked:'b***@example.invalid'}};
  const emailInput={value:'',dataset:{}},persone=[first,second];
  const noop=()=>{};
  const ctx={emailInput,persone,cancelLookup:noop,updateCardTitles:noop,resetCalcState:noop,setSearchBtnVisible:noop,setCardStatus:noop};
@@ -24,8 +24,8 @@ test('saldo: rimozione e sblocco riallineano la maschera e conservano un indiriz
  const card={style:{},querySelector:()=>card,querySelectorAll:()=>[],classList:{remove:noop},focus:noop};
  card.parentElement=card;ctx.unlockCard(card,2);
  assert.equal(emailInput.value,first.model.email_masked);
- emailInput.value='scelto@example.it';ctx.removeCard(1);
- assert.equal(emailInput.value,'scelto@example.it');assert.equal(emailInput.dataset.registeredMask,'');
+ emailInput.value='scelto@example.invalid';ctx.removeCard(1);
+ assert.equal(emailInput.value,'scelto@example.invalid');assert.equal(emailInput.dataset.registeredMask,'');
 });
 
 test('passaggi: prevale la nuova auto capiente in entrambe le direzioni',()=>{
