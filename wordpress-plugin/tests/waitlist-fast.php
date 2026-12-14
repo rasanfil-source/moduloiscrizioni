@@ -26,6 +26,6 @@ $deadline = '18 novembre 2026, ore 14:37';
 $urgent = 'Risponda entro il ' . $deadline;
 $mail = MI_Modello_Email::avviso_coda_rapida(['html'=>'<p>Buongiorno.</p><p>Dettagli</p>', 'testo'=>"Buongiorno.\n\nDettagli", 'action_url'=>'https://example.invalid'], $deadline, 'Assisi');
 check_fast($mail['oggetto'] === $urgent . ' — Assisi' && str_starts_with($mail['preheader'], $urgent), 'Scadenza assente dall’oggetto o dall’anteprima');
-foreach (['html','testo'] as $format) check_fast(strpos($mail[$format], 'Buongiorno.') < strpos($mail[$format], $urgent) && str_contains($mail[$format], 'Dettagli'), 'Ordine dei contenuti errato');
+foreach (['html','testo'] as $format) check_fast(strpos($mail[$format], $urgent) < strpos($mail[$format], 'Buongiorno.') && str_contains($mail[$format], 'Dettagli'), 'Ordine dei contenuti errato');
 check_fast($mail['action_url']==='https://example.invalid', 'Collegamento alterato');
 echo "PASS: coda rapida, soglie e scadenza effettiva nella proposta.\n";

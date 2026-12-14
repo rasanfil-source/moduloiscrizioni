@@ -22,7 +22,7 @@ expect( $participant['identita_email']['indirizzo_mittente'] === 'mittente@examp
 $offer = MI_Modello_Email::crea_istantanea_offerta_lista_attesa( 42, $values, 'https://example.invalid/proposta', '4 dicembre alle 18:00' );
 foreach ( array( MI_Modello_Email::componi_html( $offer ), MI_Modello_Email::componi_testo( $offer ) ) as $body ) {
 	expect( substr_count( $body, 'https://example.invalid/proposta' ) === 1, 'Azione duplicata nell’offerta' );
-	expect( strpos( $body, '4 dicembre' ) < strpos( $body, 'Rispondi alla proposta' ), 'Scadenza dopo l’azione' );
+	expect( strpos( $body, '4 dicembre' ) < strpos( $body, 'Rispondere alla proposta' ), 'Scadenza dopo l’azione' );
 }
 $proof = (new ReflectionMethod( 'MI_Spedizione_Email', 'prepara_istantanea_prova' ))->invoke( null, $offer, '', true );
 expect( str_contains( MI_Modello_Email::componi_html( $proof ), 'gruppo.jpg' ), 'Banner perso nella prova' );

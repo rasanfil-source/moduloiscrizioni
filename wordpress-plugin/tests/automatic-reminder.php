@@ -35,7 +35,7 @@ $due=1000;
 expect(MI_Automatic_Reminder::refresh($message),'Aggiornamento');
 $mail=json_decode($message['payload_json'],true)['email_preview'];
 $html=MI_Modello_Email::componi_html($mail);
-foreach(['cover42.jpg','10,00 €','caparra','bgcolor="#ffee88"','background-color:#ffee88',MI_Payment_Deadline::display($deadline)] as $expected) expect(str_contains($html,$expected),$expected);
+foreach(['cover42.jpg','10,00 €','caparra','bgcolor="#ffee88"','background-color:#ffee88',MI_Email_Date::utc($deadline)] as $expected) expect(str_contains($html,$expected),$expected);
 expect(str_contains(MI_Modello_Email::componi_testo($mail),'10,00 €'),'Testo semplice');
 $due=0;
 expect(!MI_Automatic_Reminder::refresh($message),'Caparra pagata');

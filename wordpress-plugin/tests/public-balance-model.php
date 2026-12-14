@@ -10,7 +10,9 @@ function sanitize_text_field($s){return strip_tags($s);} function remove_accents
 function get_post_meta($id,$key,$single=true){if($key==='_mi_economic_mode')return 'DEPOSIT_BALANCE';if($key==='_mi_payment_methods')return ['BANK_TRANSFER','CARD'];if($key==='_mi_options')return [['code'=>'pullman-a','name'=>'Roma → Fiumicino','category'=>'pullman','scope'=>'TICKET','price_cents'=>1000,'max_quantity'=>1]];return '';}
 class MI_Event_Post_Type{const EVENT_TYPE='mi_event';}
 class MI_Management_Service{static function lock_room_event($id){}}
-class MI_Modello_Email{static function crea_istantanea($id,$values){return [];}}
+class MI_Modello_Email{
+ static function pulsante_email($label,$url,$color){return '<a href="'.esc_url($url).'">'.esc_html($label).'</a>';}
+ static function crea_istantanea($id,$values){return [];}}
 class MI_Spedizione_Email{static function destinatario_evento($id){return 'segreteria@example.invalid';}static function destinatario_segreteria(){return 'segreteria@example.invalid';}static function stato_nuova_email($s){return 'PREVIEW';}static function email_da_spedire($status){return in_array($status,['PENDING','TEST_PENDING'],true);}static function pianifica_spedizione(){}}
 class MI_Registration_Service{static function reopened_payment_deadline($registration,$now=null){$now=$now??time();$deadline=trim((string)($registration['payment_deadline_at']??''));$timestamp=$deadline===''?false:strtotime($deadline.' UTC');return false!==$timestamp&&$timestamp>$now?$deadline:gmdate('Y-m-d H:i:s',$now+48*3600);}static function mark_workspace_changed_locked($id){}static function accoda_iscrizione_workspace($id){}static function append_registration_event($id,$type,$from,$to,$key,$data){global $wpdb;$wpdb->events[$key]=$data;return true;}}
 class BalanceDB{

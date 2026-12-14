@@ -393,6 +393,11 @@ document.addEventListener('DOMContentLoaded', () => {
 		'{{pagamento.link_carta}}': 'Collegamento per pagare con carta',
 	  };
 	  const fill = (value) => Object.entries(replacements).reduce((result, [placeholder, replacement]) => result.split(placeholder).join(replacement), value);
+	  if (form.querySelector('[name="mi_confirmation_mode"]')?.value === 'standard') {
+		subjectPreview.textContent = 'Conferma standard';
+		textPreview.textContent = 'Il messaggio riporta i dati della prenotazione e le eventuali istruzioni di pagamento in base alla quota dovuta.';
+		return;
+	  }
 	  subjectPreview.textContent = fill(subjectInput.value);
 	  textPreview.textContent = fill(textInput.value);
 	};
@@ -914,7 +919,7 @@ form.addEventListener('submit', (event) => {
 	  const confirmationText = form.querySelector('[name="confirmation_email_text"]');
 	  const freePlaceholders = form.querySelector('[data-mi-email-free-placeholders]');
 	  const paidPlaceholders = form.querySelector('[data-mi-email-paid-placeholders]');
-	  if (freeEvent && confirmationText) {
+	  if (freeEvent && confirmationText && form.querySelector('[name="mi_confirmation_mode"]')?.value !== 'standard') {
 		const cleanedText = removeFreePaymentEmailReferences(confirmationText.value);
 		if (cleanedText !== confirmationText.value) confirmationText.value = cleanedText;
 	  }
@@ -922,6 +927,7 @@ form.addEventListener('submit', (event) => {
 	  if (paidPlaceholders) paidPlaceholders.hidden = freeEvent;
 	  renderConfirmationPreview();
 	};
+    form.querySelector('[name="mi_confirmation_mode"]')?.addEventListener('change', updatePricing);
     pricing?.addEventListener('change', () => { updatePricing(); updateDateLimits(); });
     form.querySelector('[data-mi-accessory-enabled]')?.addEventListener('change', updatePricing);
     economic?.addEventListener('change', () => { updateEconomic(); updateDateLimits(); });

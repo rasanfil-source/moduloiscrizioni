@@ -30,14 +30,14 @@ $rendered = array();
 foreach ( $samples as $name => $snapshot ) {
 	$before = $snapshot;
 	$rendered[$name] = MI_Modello_Email::componi_html( $snapshot );
-	preg_match_all('/<td[^>]*bgcolor="([^"]+)"[^>]*>\s*<a[^>]*style="([^"]*display:inline-block[^"]*)"/i', $rendered[$name], $buttons, PREG_SET_ORDER);
+	preg_match_all('/<td[^>]*bgcolor="([^"]+)"[^>]*>\s*<a[^>]*style="([^"]*display:block[^"]*)"/i', $rendered[$name], $buttons, PREG_SET_ORDER);
 	foreach ($buttons as $button) {
 		expect(strtolower($button[1]) === strtolower($snapshot['identita']['secondary_color'] ?? '#151b38'), 'Colore pulsante diverso dal tema: '.$name);
 		expect(stripos($button[2], 'color:'.($snapshot['identita']['secondary_text_color'] ?? '#ffffff')) !== false, 'Contrasto pulsante errato: '.$name);
 	}
 	expect( $snapshot === $before, 'Snapshot modificata durante la composizione: ' . $name );
 	expect( substr_count( $rendered[$name], '<!doctype html>' ) === 1 && str_contains( $rendered[$name], 'width="600" cellspacing="0"' ), 'Struttura condivisa assente: ' . $name );
-	expect( str_contains( $rendered[$name], 'font-size:' . ( 'maggiore' === $name ? '20' : '17' ) . 'px;line-height:1.68;' ), 'Formato comune assente: ' . $name );
+	expect( str_contains( $rendered[$name], 'font-size:17px;line-height:1.68;' ), 'Formato comune assente: ' . $name );
 }
 expect( str_contains( $rendered['maggiore'], 'margin:8px;color:#123456' ), 'Stili non tipografici modificati' );
 expect( str_contains( $rendered['maggiore'], '<h2 style="font-size:24px"><span>Titolo</span></h2>' ), 'Titolo o suoi discendenti ridotti' );
@@ -46,8 +46,8 @@ $normalize = new ReflectionMethod( 'MI_Modello_Email', 'uniforma_tipografia_corp
 $encoded_style = $normalize->invoke( null, '<p style="background-image:url(&quot;https://example.invalid/image?a=1&amp;b=2&quot;)">Testo</p>' );
 expect( str_contains( $encoded_style, 'url(&quot;https://example.invalid/image?a=1&amp;b=2&quot;)' ), 'Entita negli stili codificate piu volte' );
 foreach ( array( 'font-size:22px' => 22, 'font-size:150%' => 25.5, 'font:italic 700 20px/1.4 Arial !important' => 20 ) as $style => $expected ) {
-	$html = $normalize->invoke( null, '<p>Saluto</p><div style="' . $style . '">Corpo</div>' );
-	expect( substr_count( $html, 'font-size:' . $expected . 'px' ) === 3, 'Formato maggiore non applicato a saluto e corpo: ' . $style );
+	$html = $normalize->invoke( null, '<p>Saluto</p><div style="' . $style . '">Corpo</div><small>Nota</small><code>Codice</code>' );
+	expect( substr_count( $html, 'font-size:17px' ) === 3 && str_contains( $html, 'font-size:15px' ) && str_contains( $html, 'font-size:16px' ), 'Gerarchia del corpo alterata: ' . $style );
 }
 if ( in_array( '--render', $argv, true ) ) {
 	$target = dirname( __DIR__, 2 ) . '/output/tipografia-email-3.27.39';

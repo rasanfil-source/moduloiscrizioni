@@ -1,5 +1,7 @@
 <?php
+require_once __DIR__ . '/class-mi-email-copy.php';
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-email-date.php';
 require_once __DIR__ . '/class-mi-payment-deadline.php';
 
 /** Ricevuta email dopo la registrazione di un nuovo incasso nella contabilità. */
@@ -33,23 +35,19 @@ final class MI_Payment_Receipt_Email {
 		$buyer_name = trim( sanitize_text_field( (string) ( $registration['buyer_first_name'] ?? '' ) . ' ' . (string) ( $registration['buyer_last_name'] ?? '' ) ) );
 		$amount = number_format( max( 0, (int) ( $payment['amount_cents'] ?? 0 ) ) / 100, 2, ',', '.' ) . ' €';
 		$method_code = strtoupper( (string) ( $payment['payment_source'] ?? '' ) );
-		$method = array( 'BANK_TRANSFER' => 'bonifico', 'CARD' => 'carta', 'CASH' => 'contanti' )[ $method_code ] ?? 'metodo registrato';
+		$method = array( 'BANK_TRANSFER' => 'bonifico', 'CARD' => 'carta', 'CASH' => 'contanti' )[ $method_code ] ?? '';
 		$effective_at = (string) ( $payment['effective_at'] ?? '' );
-		try {
-			$payment_date = ( new DateTimeImmutable( $effective_at, new DateTimeZone( 'UTC' ) ) )->setTimezone( wp_timezone() )->format( 'd/m/Y' );
-		} catch ( Exception $error ) {
-			$payment_date = '';
-		}
+		$payment_date = MI_Email_Date::utc( $effective_at, false );
 
 		$kind = $payment['movement_kind'] ?? 'INCASSO';
 		$headings = array( 'INCASSO' => 'Pagamento registrato', 'RIMBORSO' => 'Rimborso registrato', 'STORNO' => 'Rettifica contabile registrata' );
-		$heading = $headings[$kind];
+		$heading = $headings[$kind] ?? 'Movimento registrato';
 		$details = array(
 			'INCASSO' => 'Abbiamo registrato un versamento di ',
 			'RIMBORSO' => 'Abbiamo registrato un rimborso di ',
 			'STORNO' => 'Abbiamo rettificato la registrazione contabile di ',
 		);
-		$description = $details[$kind] . $amount . ' per ' . $title . ' (' . $method . ')' . ( $payment_date ? ' il ' . $payment_date : '' ) . '.';
+		$description = ( $details[$kind] ?? 'Abbiamo registrato un movimento di ' ) . $amount . ' per ' . $title . ( $method ? ' (' . $method . ')' : '' ) . ( $payment_date ? ' ' . MI_Email_Date::articolo( $payment_date ) : '' ) . '.';
 		$paragraphs = array( 'Buongiorno' . ( $buyer_name ? ' ' . $buyer_name : '' ) . ',', $description );
 		if ( ! empty( $payment['participation_confirmed'] ) ) $paragraphs[] = 'La partecipazione è confermata.';
 		$mode = $registration['economic_mode'] ?? '';
@@ -65,10 +63,10 @@ final class MI_Payment_Receipt_Email {
 				$balance_pending = MI_Payment_Deadline::balance_awaits_definition( $mode, $definition, $balance_cents, $summary['deposit_missing'] );
 				if ( $balance_pending ) {
 					$paragraphs[] = $summary['deposit_due'] > 0 && $summary['paid'] > 0
-						? 'Caparra incassata. Saldo ancora da versare.'
-						: 'Saldo ancora da determinare.';
+						? 'Abbiamo ricevuto la caparra. ' . MI_Email_Copy::SALDO_SERVIZI
+						: MI_Email_Copy::SALDO_SERVIZI;
 				} elseif ( 'DEPOSIT_BALANCE' === $mode && null === $summary['deposit_missing'] ) {
-					$paragraphs[] = 'La situazione della caparra è in verifica presso la segreteria.';
+					$paragraphs[] = 'Per i dettagli della caparra può rivolgersi alla segreteria.';
 				} elseif ( 0 === $balance_cents && empty( $summary['credit'] ) ) {
 					$paragraphs[] = 'La quota risulta interamente versata. Grazie!';
 				} elseif ( $balance_cents > 0 ) {
@@ -78,20 +76,20 @@ final class MI_Payment_Receipt_Email {
 						$remaining_deposit = min( $balance_cents, $summary['deposit_missing'] );
 						$paragraphs[] = 'Per completare la caparra restano da versare ' . number_format( $remaining_deposit / 100, 2, ',', '.' ) . ' €.';
 						if ( 'PENDING' === $definition ) {
-							$paragraphs[] = 'Il saldo successivo è ancora da definire.';
+							$paragraphs[] = MI_Email_Copy::SALDO_SERVIZI;
 						} elseif ( 'DEFINED' === $definition && $balance_cents > $remaining_deposit ) {
 							$paragraphs[] = 'Il saldo successivo è di ' . number_format( ( $balance_cents - $remaining_deposit ) / 100, 2, ',', '.' ) . ' €.';
 						}
 					} else {
 						$paragraphs[] = 'Restano da versare ' . $balance . '.';
 					}
-					$deadline = MI_Payment_Deadline::display( MI_Payment_Deadline::next_utc( $registration, $balance_cents, $summary['deposit_missing'] ) );
-					if ( $deadline ) $paragraphs[] = ( $deposit_outstanding ? 'La scadenza per completare la caparra è il ' : 'La scadenza per il prossimo versamento è il ' ) . $deadline . '.';
+					$deadline = MI_Email_Date::utc( MI_Payment_Deadline::next_utc( $registration, $balance_cents, $summary['deposit_missing'] ) );
+					if ( $deadline ) $paragraphs[] = ( $deposit_outstanding ? 'La scadenza per completare la caparra è ' : 'La scadenza per il prossimo versamento è ' ) . MI_Email_Date::articolo( $deadline ) . '.';
 				} else {
 					$paragraphs[] = 'La quota risulta coperta; la segreteria verificherà l’importo eccedente.';
 				}
 			} else {
-				$paragraphs[] = 'Il movimento è registrato. La situazione complessiva delle quote è in verifica; può consultare il riepilogo aggiornato dal collegamento qui sotto.';
+				$paragraphs[] = 'Può consultare il riepilogo aggiornato dal collegamento qui sotto.';
 			}
 		}
 
@@ -104,6 +102,9 @@ final class MI_Payment_Receipt_Email {
 		$snapshot['html'] = implode( '', array_map( static function ( $paragraph ) {
 			return '<p>' . esc_html( $paragraph ) . '</p>';
 		}, $paragraphs ) );
+		if ( isset( $paid, $balance ) && empty( $balance_pending ) && empty( $summary['credit'] ) && ! ( ! empty( $deposit_outstanding ) && 'PENDING' === $definition ) ) {
+			$snapshot['html'] .= MI_Modello_Email::riepilogo_email( array( 'Versato finora' => $paid, 'Residuo' => $balance ) );
+		}
 		$snapshot['identificativo'] = array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' );
 		$snapshot['gestione_partecipanti'] = array();
 		$snapshot['status_url'] = $managed ? MI_Portal::balance_url( (int) $registration['id'], (string) $registration['order_code'], (string) $registration['buyer_email'] ) : '';

@@ -46,7 +46,7 @@ if ($amounts->invoke(null, $deposit_paid) !== $expected) throw new RuntimeExcept
 $settled = array_replace($deposit_paid, ['paid'=>12000, 'balance'=>0, 'saldoDue'=>0]);
 if ($amounts->invoke(null, $settled) !== ['Quota complessiva'=>12000, 'Versato, esclusi i rimborsi'=>12000]) throw new RuntimeException('Righe residue a saldo estinto');
 $status = new ReflectionMethod(MI_Public_Balance::class, 'email_balance_status');
-if ($status->invoke(null, ['balance'=>0, 'balancePending'=>true]) !== 'Saldo da determinare') throw new RuntimeException('Saldo da determinare mostrato come estinto');
+if ($status->invoke(null, ['balance'=>0, 'balancePending'=>true]) !== 'Il saldo sarà calcolato in base ai servizi scelti da ciascuno.') throw new RuntimeException('Saldo da determinare mostrato come estinto');
 if ($status->invoke(null, ['balance'=>0]) !== 'Quota interamente coperta') throw new RuntimeException('Saldo definitivo a zero');
 if (!str_contains($status->invoke(null, ['balance'=>1200, 'balancePending'=>true]), '12,00 €')) throw new RuntimeException('Quota già esigibile omessa dal riepilogo misto');
 exit($passed?0:1);

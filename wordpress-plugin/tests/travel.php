@@ -149,11 +149,11 @@ $expiredMessage = new ReflectionMethod('MI_Travel','offer_followup_message');
 $testDeadline = MI_Travel::local_timestamp('2026-12-05T07:30');
 foreach ([[120,48,24],[24,18,12],[24,8,0],[84,36,24]] as [$hoursToEventAfterDeadline,$hoursLeft,$cutoffHours]) {
  $message = $expiredMessage->invoke(null,['first_name'=>'Ada','last_name'=>'Esempio','event_id'=>42,'required_ride'=>1],$testDeadline,$testDeadline+$hoursToEventAfterDeadline*3600,$testDeadline-$hoursLeft*3600);
- check_travel(str_contains($message,'Il termine delle assegnazioni è il '.wp_date('j F Y',$testDeadline).' alle ore 07:30') && str_contains($message,'sarà annullata automaticamente'),'Final assignment deadline or cancellation missing');
+ check_travel(str_contains($message,'Il termine delle assegnazioni è il '.MI_Email_Date::utc(gmdate('Y-m-d H:i:s',$testDeadline))) && str_contains($message,'sarà annullata automaticamente'),'Final assignment deadline or cancellation missing');
  check_travel(str_contains($message,'«Rientri in lista d’attesa auto»') === ($cutoffHours>0),'Wrong rejoin action after expiry');
  if ($cutoffHours) {
   $cutoff=$testDeadline-$cutoffHours*3600;
-  check_travel(str_contains($message,'chiusura del '.wp_date('j F Y',$cutoff).' alle ore '.wp_date('H:i',$cutoff)),'Wrong rejoin deadline after expiry');
+  check_travel(str_contains($message,'chiusura del '.MI_Email_Date::utc(gmdate('Y-m-d H:i:s',$cutoff))),'Wrong rejoin deadline after expiry');
  }
 }
 if(!getenv('MI_TRAVEL_TEST_PORT'))exit;
@@ -310,8 +310,8 @@ $expiryLabel=(new ReflectionMethod('MI_Travel','travel_date'))->invoke(null,strt
 check_travel(str_contains($earlyNotice['testo'],'il passaggio entro il '.$expiryLabel)&&str_contains($earlyNotice['html'],'<strong>Può accettare o rifiutare il passaggio entro il '.$expiryLabel.'</strong>'),'Offer deadline missing or not emphasized');
 $greetedPerson=$wpdb->get_row($wpdb->prepare('SELECT first_name,last_name FROM wp_mi_participants WHERE id=%d',$firstRow['participant_id']));
 check_travel(str_starts_with($earlyNotice['testo'],'Buongiorno Ada Esempio,') && str_contains($earlyNotice['testo'],'Per '.$greetedPerson['first_name'].' '.$greetedPerson['last_name'].' è disponibile'),'Proposal must address the buyer and identify the passenger');
-check_travel(str_contains($earlyNotice['testo'],'Partenza da '.$firstRow['origin'].', il '.wp_date('j F Y',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).' alle ore '.wp_date('H:i',strtotime($firstRow['departure_at'].' UTC'),wp_timezone()).'.'),'Proposal must describe event, departure day and time in full sentences');
-check_travel(str_contains($earlyNotice['testo'],"\n\nÈ previsto un rimborso spese di €12,00 a persona per l’intero viaggio di andata e ritorno, da versare direttamente al conducente.")&&str_contains($earlyNotice['testo'],"\n\nPer concordare i dettagli del viaggio, può contattare il referente della prenotazione:"),'Proposal must separate reimbursement and contact paragraphs');
+check_travel(str_contains($earlyNotice['testo'],'Partenza da '.$firstRow['origin'].', il '.MI_Email_Date::utc($firstRow['departure_at']).'.'),'Proposal must describe event, departure day and time in full sentences');
+check_travel(str_contains($earlyNotice['testo'],"\n\nÈ previsto un rimborso spese di 12,00 € a persona per l’intero viaggio di andata e ritorno, da versare direttamente al conducente.")&&str_contains($earlyNotice['testo'],"\n\nPer concordare i dettagli del viaggio, può contattare il referente della prenotazione:"),'Proposal must separate reimbursement and contact paragraphs');
 $counter=$wpdb->get_row('SELECT * FROM wp_mi_event_counters WHERE event_id=42');check_travel((int)$counter['confirmed_count']===3,'Travel pending must reserve event capacity');
 $token=travel_link_token($firstRow['participant_id']);
 $passengerNotices=$wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC",$firstRow['registration_id']);
@@ -329,7 +329,7 @@ foreach (['html','testo'] as $format) {
 check_travel(count($driverNotice['azioni'])===1 && $driverNotice['azioni'][0]['url']===MI_Travel::url($driverRow['participant_id']),'Acceptance notice must open the driver’s own travel page');
 check_travel(count($acceptedNotices)===$beforeAcceptance+1,'Acceptance must send one passenger travel email');
 $acceptedBody=json_decode($acceptedNotices[0]['payload_json'],true)['email_preview']['testo'];
-check_travel(str_contains($acceptedBody,'Il passaggio per '.$greetedPerson['first_name'].' '.$greetedPerson['last_name'].' è confermato')&&str_contains($acceptedBody,'Riepilogo e pagamento')&&str_contains($acceptedBody,'Importo ancora da versare: 20,00 €')&&str_contains($acceptedBody,'€12,00'),'Acceptance must combine the ride details and resumed event payment');
+check_travel(str_contains($acceptedBody,'Il passaggio per '.$greetedPerson['first_name'].' '.$greetedPerson['last_name'].' è confermato')&&str_contains($acceptedBody,'Riepilogo e pagamento')&&str_contains($acceptedBody,'Importo ancora da versare: 20,00 €')&&str_contains($acceptedBody,'12,00 €'),'Acceptance must combine the ride details and resumed event payment');
 $status=$wpdb->get_row($wpdb->prepare('SELECT * FROM wp_mi_registrations WHERE id=%d',$firstRow['registration_id']));check_travel($status['status']==='PENDING_PAYMENT'&&(int)$status['initial_due_cents']===2000,'Payment did not start after ride acceptance');
 $driverToken=travel_link_token($driverRow['participant_id']);
 $beforeWithdrawal=(int)$wpdb->get_var('SELECT MAX(id) FROM wp_mi_email_outbox');
@@ -371,7 +371,7 @@ check_travel(travel_row($second)['state']==='DECLINED','Declined passenger autom
 $releaseNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=(SELECT registration_id FROM wp_mi_travel WHERE participant_id=%d) AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$secondRow['driver_id'])),true)['email_preview'];
 check_travel($releaseNotice['oggetto']==='Posto auto liberato' && str_starts_with($releaseNotice['testo'],'Buongiorno ') && str_contains($releaseNotice['testo'],'ha rifiutato il passaggio da lei offerto per Evento sintetico.') && str_contains($releaseNotice['testo'],'Il posto nella sua auto è di nuovo disponibile.'),'Missing driver notice after refusal');
 $declinedNotice=json_decode($wpdb->get_var($wpdb->prepare("SELECT payload_json FROM wp_mi_email_outbox WHERE registration_id=%d AND template_type='TRAVEL_UPDATE' ORDER BY id DESC LIMIT 1",$secondRow['registration_id'])),true)['email_preview'];
-check_travel($declinedNotice['oggetto']==='Proposta di passaggio rifiutata' && str_contains($declinedNotice['testo'],'il rifiuto per ') && str_contains($declinedNotice['testo'],'sarà annullata automaticamente'),'Missing decline confirmation for required passenger');
+check_travel($declinedNotice['oggetto']==='Proposta di passaggio rifiutata' && str_contains($declinedNotice['testo'],'il rifiuto del passaggio proposto a ') && str_contains($declinedNotice['testo'],'sarà annullata automaticamente'),'Missing decline confirmation for required passenger');
 check_travel(true===MI_Travel::decide($secondRow['participant_id'],$secondToken,'rejoin'),'Explicit rejoin failed');
 // Deadline cancels only the participants who required a ride, releasing event capacity.
 $GLOBALS['meta'][42]['_mi_travel']['deadline']=wp_date('Y-m-d\TH:i',time()-60);
@@ -1219,7 +1219,7 @@ foreach (['FIXED'=>1250,'DRIVER'=>675] as $mode=>$expectedCents) {
  parse_str(parse_url(json_decode($payload,true)['email_preview']['seat_url'],PHP_URL_QUERY),$invite);
  $source=(int)$invite['mi_cancellation_seat'];
  $page=seat_page_read(seat_page_start('GET',$id,$source,$workerOptions,$eventId));
- check_travel(str_contains($page,$mode==='FIXED'?'€12,50':'name="price"') && (int)travel_row($family)['seats']===0,'First seat or displayed contribution incorrect before confirmation');
+ check_travel(str_contains($page,$mode==='FIXED'?'12,50 €':'name="price"') && (int)travel_row($family)['seats']===0,'First seat or displayed contribution incorrect before confirmation');
  $workers=[];
  for($i=0;$i<2;$i++) $workers[]=seat_page_start('POST',$id,$source,$workerOptions,$eventId,'6.75');
  foreach($workers as [$proc,$pipes]) check_travel(trim(fgets($pipes[2]))==='READY','Confirmation worker not ready');

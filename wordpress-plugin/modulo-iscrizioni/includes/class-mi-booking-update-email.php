@@ -15,16 +15,17 @@ final class MI_Booking_Update_Email {
 			$position = MI_Payment_People::read( $r, $payments );
 		} catch ( InvalidArgumentException $error ) {
 			// Una ripartizione storica incoerente non deve annullare una modifica
-			// gestionale: accodiamo l’email senza importi e chiediamo verifica.
+			// gestionale: accodiamo l’email senza importi.
 		}
 		$people = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name,options_json,room_code,extra_json,status FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d ORDER BY id", $id ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti non disponibili per la comunicazione.' );
 		$title = get_the_title( $r['event_id'] );
 		$buyer_name = trim( ( $r['buyer_first_name'] ?? '' ) . ' ' . ( $r['buyer_last_name'] ?? '' ) );
-		$lines = array( 'Buongiorno' . ( $buyer_name ? ' ' . $buyer_name : '' ) . '.', '', 'La segreteria ha aggiornato la prenotazione per ' . $title . '.', 'Di seguito la situazione attuale.' );
+		$lines = array( 'Buongiorno' . ( $buyer_name ? ' ' . $buyer_name : '' ) . ',', '', 'la segreteria ha aggiornato la prenotazione per ' . $title . '.', 'Di seguito la situazione attuale.' );
 		$individual = is_array( $position ) ? array_column( $position['people'], null, 'id' ) : array();
 		$managed = in_array( $r['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
 		$money = static function ( $cents ) { return number_format( $cents / 100, 2, ',', '.' ) . ' €'; };
+		$summaries = array();
 		foreach ( $people as $person ) {
 			if ( 'ACTIVE' !== $person['status'] ) continue;
 			$lines[] = ''; $lines[] = trim( $person['first_name'] . ' ' . $person['last_name'] );
@@ -35,8 +36,9 @@ final class MI_Booking_Update_Email {
 			if ( ! empty( $fields['pullman'] ) ) $lines[] = 'Pullman assegnato: ' . $fields['pullman'];
 			$p = $individual[$person['id']] ?? null;
 			if ( $managed && $p && $position['quotes_known'] && $position['payments_known'] ) {
+				$summaries[count( $lines )] = array( 'Quota' => $money( $p['total'] ), 'Versato netto' => $money( $p['paid'] ), $p['paid'] > $p['total'] ? 'Importo versato in più' : 'Residuo da versare' => $money( abs( $p['total'] - $p['paid'] ) ) );
 				$lines[] = 'Quota: ' . $money( $p['total'] ) . ' — Versato netto: ' . $money( $p['paid'] );
-				$lines[] = $p['paid'] > $p['total'] ? 'Credito da restituire: ' . $money( $p['paid'] - $p['total'] ) : 'Residuo da versare: ' . $money( max( 0, $p['total'] - $p['paid'] ) );
+				$lines[] = $p['paid'] > $p['total'] ? 'Importo versato in più: ' . $money( $p['paid'] - $p['total'] ) : 'Residuo da versare: ' . $money( max( 0, $p['total'] - $p['paid'] ) );
 			}
 		}
 		$common = json_decode( $r['order_options_json'] ?? '[]', true ) ?: array();
@@ -44,14 +46,17 @@ final class MI_Booking_Update_Email {
 			$lines[] = ''; $lines[] = 'Servizi comuni della prenotazione:';
 			foreach ( $common as $option ) if ( ! empty( $option['quantity'] ) ) $lines[] = '- ' . ( $option['name'] ?? $option['code'] ) . ' × ' . (int) $option['quantity'];
 		}
-		if ( $managed && is_array( $position ) ) {
-			$summary = MI_Payment_People::summary( $position );
-			$lines[] = ''; $lines[] = $summary['totals_known'] ? 'Quota complessiva dei partecipanti attivi: ' . $money( $summary['total'] ) : 'Quota complessiva da verificare con la segreteria.';
-			if ( ! $position['quotes_known'] || ! $position['payments_known'] ) $lines[] = 'La situazione individuale dei versamenti è in verifica presso la segreteria.';
-		} elseif ( $managed ) {
-			$lines[] = ''; $lines[] = 'La situazione economica è da verificare con la segreteria.';
+		$details = false;
+		if ( $managed ) {
+			$summary = is_array( $position ) ? MI_Payment_People::summary( $position ) : array();
+			if ( ! empty( $summary['totals_known'] ) ) {
+				$lines[] = '';
+				$lines[] = 'Quota complessiva dei partecipanti attivi: ' . $money( $summary['total'] );
+			}
+			$details = empty( $summary['totals_known'] ) || empty( $position['quotes_known'] ) || empty( $position['payments_known'] );
 		}
-		$lines[] = ''; $lines[] = 'Per chiarimenti è possibile contattare la segreteria.';
+		$lines[] = '';
+		$lines[] = $details ? 'Per il dettaglio delle quote e dei versamenti può rivolgersi alla segreteria.' : 'Per chiarimenti è possibile contattare la segreteria.';
 		$snapshot = MI_Modello_Email::crea_istantanea( (int) $r['event_id'], array() );
 		// Una notifica di modifica gestionale e distinta dalla conferma iniziale.
 		$snapshot['attivo'] = true;
@@ -60,7 +65,15 @@ final class MI_Booking_Update_Email {
 		$snapshot['preheader'] = 'Servizi, assegnazioni e situazione aggiornata.';
 		if ( $changes ) array_splice( $lines, 3, 0, array_merge( array( '', 'Modifiche della segreteria' ), $changes, array( '' ) ) );
 		$snapshot['testo'] = implode( "\n", $lines );
-		$snapshot['html'] = MI_Modello_Email::formatta_comunicazione( $snapshot['testo'] );
+		$snapshot['html'] = '';
+		$start = 0;
+		foreach ( $summaries as $index => $summary ) {
+			$index += $changes ? count( $changes ) + 3 : 0;
+			$snapshot['html'] .= MI_Modello_Email::formatta_comunicazione( implode( "\n", array_slice( $lines, $start, $index - $start ) ) );
+			$snapshot['html'] .= MI_Modello_Email::riepilogo_email( $summary );
+			$start = $index + 2;
+		}
+		$snapshot['html'] .= MI_Modello_Email::formatta_comunicazione( implode( "\n", array_slice( $lines, $start ) ) );
 		$snapshot['identificativo'] = array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' );
 		$snapshot['gestione_partecipanti'] = array();
 		$snapshot['status_url'] = $managed ? MI_Portal::balance_url( $id, $r['order_code'], $r['buyer_email'] ) : '';
@@ -81,7 +94,12 @@ final class MI_Booking_Update_Email {
 			foreach ( $after + $before as $code => $option ) {
 				$old = (int) ( $before[$code]['quantity'] ?? 0 );
 				$new = (int) ( $after[$code]['quantity'] ?? 0 );
-				if ( $old !== $new ) $lines[] = '- ' . $prefix . ( $option['name'] ?? $code ) . ': ' . $old . ' → ' . $new;
+				if ( $old === $new ) continue;
+				$service = $option['name'] ?? $code;
+				if ( 0 === $old && 1 === $new ) $change = 'Servizio aggiunto: ' . $service;
+				elseif ( 1 === $old && 0 === $new ) $change = 'Servizio rimosso: ' . $service;
+				else $change = $service . ': da ' . $old . ' a ' . $new;
+				$lines[] = '- ' . $prefix . $change;
 			}
 		}
 		foreach ( $detail['assignments'] ?? array() as $assignment ) {

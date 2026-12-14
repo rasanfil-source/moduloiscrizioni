@@ -40,7 +40,7 @@ foreach (['componi_html','componi_testo'] as $render) {
     $reference_body = MI_Modello_Email::$render($invite);
     $personal_body = MI_Modello_Email::$render($personal);
     expect(str_contains(strip_tags($reference_body),'Buongiorno Ada,') && str_contains(strip_tags($reference_body),'È stata annullata soltanto la partecipazione di Giulia Rossi.'),'L’invito al referente ha cancellato i dettagli della disiscrizione');
-    expect(str_contains(strip_tags($reference_body),'Se Giulia doveva viaggiare nella sua auto, desidera offrire un posto in più a chi cerca un passaggio?') && str_contains($reference_body,'Offri un posto in più') && str_contains($reference_body,'mi_cancellation_seat=37'),'Proposta assente nella conferma al referente');
+    expect(str_contains(strip_tags($reference_body),'Se Giulia doveva viaggiare nella sua auto, desidera offrire un posto in più a chi cerca un passaggio?') && str_contains($reference_body,'Offrire un posto in più') && str_contains($reference_body,'mi_cancellation_seat=37'),'Proposta assente nella conferma al referente');
     expect(str_contains($personal_body,'Buongiorno Giulia') && !str_contains($personal_body,'mi_cancellation_seat'),'Conferma personale errata');
 }
 $travel_cancel = MI_Modello_Email::crea_istantanea_annullamento_partecipazione_iscritto(42, 'Persona Esempio', 'TRAVEL_DEADLINE');
@@ -77,12 +77,12 @@ foreach ($snapshots as $snapshot) {
     $snapshot['identita']['firma'] = "Il Team 12 Gruppo & Esempio\nA presto!";
     $snapshot['identita']['contatto'] = 'contact@example.invalid';
     $html = MI_Modello_Email::componi_html($snapshot);
-    $link = '<a href="mailto:contact@example.invalid" style="color:inherit;text-decoration:none;">12 Gruppo &amp; Esempio</a>';
-    expect(substr_count($html, $link) === 2, 'nome non collegato al contatto in firma e footer');
+    $link = '<a href="mailto:contact@example.invalid" style="color:#294c6a;text-decoration:none;">12 Gruppo &amp; Esempio</a>';
+    expect(substr_count($html, $link) === 1 && preg_match('/mailto:contact@example.invalid" style="color:#(?:ffffff|000000);text-decoration:none;">12 Gruppo/i',$html), 'nome non collegato al contatto in firma e footer');
     expect(str_contains($html, 'Il Team ' . $link . '<br'), 'firma o a capo alterati');
     expect(str_contains(MI_Modello_Email::componi_testo($snapshot), "Il Team 12 Gruppo & Esempio\nA presto!"), 'firma testo semplice alterata');
     $snapshot['identita']['contatto'] = 'invalid';
-    expect(!str_contains(MI_Modello_Email::componi_html($snapshot), 'style="color:inherit;text-decoration:none;"'), 'link identità creato senza contatto valido');
+    expect(!str_contains(MI_Modello_Email::componi_html($snapshot), 'mailto:invalid'), 'link identità creato senza contatto valido');
 }
 echo "Explicit signature contact links: OK\n";
 

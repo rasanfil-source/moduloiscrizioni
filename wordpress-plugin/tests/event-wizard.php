@@ -27,7 +27,7 @@ class MI_Event_Post_Type {
 class MI_Access {static function is_suspended(){return false;}static function can_access_event($id){return $id===42;}static function activity_ids(){return 'ALL';}}
 class MI_Field_Schema {static function catalog(){return ['email'=>['label'=>'Email']];}}
 class MI_Extra_Services {static function render($options){}}
-class MI_Modello_Email {static function mostra_anteprime_conferma($id){} static function impostazioni($id){return ['subject'=>$id?'Oggetto copiato':'Oggetto nuovo','text'=>'Testo'];}static function stile_risolto($id){return self::stile_default();}static function stile_default(){return ['primary_color'=>'#123456','secondary_color'=>'#654321'];}}
+class MI_Modello_Email{static function scelta_modello($settings){echo '<select name="mi_confirmation_mode"></select>';}static function mostra_anteprime_conferma($id){} static function impostazioni($id){return ['subject'=>$id?'Oggetto copiato':'Oggetto nuovo','text'=>'Testo'];}static function stile_risolto($id){return self::stile_default();}static function stile_default(){return ['primary_color'=>'#123456','secondary_color'=>'#654321'];}}
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-travel.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-group-links.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-place-links.php';

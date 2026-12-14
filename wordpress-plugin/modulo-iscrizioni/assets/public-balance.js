@@ -889,8 +889,8 @@ function resetCalcState() {
 // ─── PAGA CON CARTA ──────────────────────────────────────────────────────────
 async function openPayPopup() {
   if(!lastCalcResult)return;
-  document.getElementById('popupImporto').textContent=formatEuro(lastCalcResult.balance/100);
-  document.getElementById('popupCausale').textContent=lastCalcResult.causale;
+  document.getElementById('popupImporto').textContent=formatEuro((lastCalcResult.nextDue||lastCalcResult.balance)/100);
+  displayTransferReference('popupCausale',lastCalcResult.causale);
   openModal('payPopup');
 }
 
@@ -911,6 +911,16 @@ document.getElementById('copyPaymentIban')?.addEventListener('click', async (eve
   try{await navigator.clipboard.writeText(value);button.textContent='Copiato';setTimeout(()=>button.textContent='Copia IBAN',1800)}
   catch{prompt('Copia manualmente l’IBAN:',value)}
 });
+function displayTransferReference(id,reference){
+  const field=document.getElementById(id);
+  if(!field)return;
+  field.textContent=reference||'';
+  if(id==='popupCausale' && field.parentElement)field.parentElement.hidden=!reference||reference.includes('\n');
+  field.style.whiteSpace='pre-line';
+  const copy=id==='paymentReference'?document.getElementById('copyPaymentReference'):field.parentElement?.querySelector('button');
+  if(copy)copy.hidden=!reference||reference.includes('\n');
+}
+
 document.getElementById('copyPaymentReference')?.addEventListener('click', async (event) => {
   const button=event.currentTarget;const value=document.getElementById('paymentReference')?.textContent||'';
   try{await navigator.clipboard.writeText(value);button.textContent='Copiata';setTimeout(()=>button.textContent='Copia causale',1800)}
@@ -972,8 +982,13 @@ function updatePaymentMethods(result){
   const hasCard=pending&&methods.includes('CARD')&&Boolean(MIBalance.cardUrl);
   const hasCash=pending&&methods.includes('CASH');
   paymentMethodsSection.hidden=!(hasBank||hasCard||hasCash);
+  const nextPayment=document.getElementById('nextPaymentAmount');
+  if(nextPayment){
+    nextPayment.hidden=!(result.nextDue>0 && result.nextDue<result.balance);
+    nextPayment.textContent=nextPayment.hidden?'':'Prossimo versamento: '+formatEuro(result.nextDue/100);
+  }
   bankPaymentDetails.hidden=!hasBank;cardPaymentDetails.hidden=!hasCard;paymentContactDetails.hidden=!hasCash;
-  if(hasBank){document.getElementById('paymentHolder').textContent=MIBalance.holder;document.getElementById('paymentIban').textContent=MIBalance.iban;document.getElementById('paymentReference').textContent=result.causale||'';}
+  if(hasBank){document.getElementById('paymentHolder').textContent=MIBalance.holder;document.getElementById('paymentIban').textContent=MIBalance.iban;displayTransferReference('paymentReference',result.causale);}
   if(hasCard){const link=document.getElementById('cardPaymentLink');link.href=MIBalance.cardUrl;}
 }
 

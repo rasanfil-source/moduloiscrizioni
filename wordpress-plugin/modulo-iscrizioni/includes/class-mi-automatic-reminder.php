@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-email-date.php';
 
 final class MI_Automatic_Reminder {
 	public static function hours() {
@@ -79,12 +80,14 @@ final class MI_Automatic_Reminder {
 		$subject = $deposit ? 'Promemoria caparra' : 'Promemoria pagamento';
 		$amount = number_format( $due / 100, 2, ',', '.' ) . ' €';
 		$lines = array(
-			'Buongiorno,',
-			'per ' . $title . ' restano da versare ' . $amount . ( $deposit ? ' per completare la caparra' : '' ) . ' entro il ' . MI_Payment_Deadline::display( $row['expires_at'] ) . '.',
+			'Buongiorno' . ( ! empty( $row['buyer_first_name'] ) ? ' ' . $row['buyer_first_name'] : '' ) . ',',
+			'per ' . $title . ' restano da versare ' . $amount . ( $deposit ? ' per completare la caparra' : '' ) . ' entro ' . MI_Email_Date::articolo( MI_Email_Date::utc( $row['expires_at'] ) ) . '.',
 			'Il versamento è necessario per confermare il posto. Se il pagamento è già stato effettuato, non occorre ripeterlo.',
-			'Per chiarimenti è possibile rispondere a questa email.',
+			'Codice prenotazione: ' . $row['order_code'],
+			'Per chiarimenti può rispondere a questa email.',
 		);
-		$mail = MI_Modello_Email::crea_istantanea_istituzionale( $id, $subject . ' — ' . $title, $subject, '<p>' . implode( '</p><p>', array_map( 'esc_html', $lines ) ) . '</p>', implode( "\n\n", $lines ), array(), true );
+		$mail = MI_Modello_Email::crea_istantanea_istituzionale( $id, $subject . ' — ' . $title, $amount . ' entro ' . MI_Email_Date::articolo( MI_Email_Date::utc( $row['expires_at'] ) ), '<p>' . implode( '</p><p>', array_map( 'esc_html', $lines ) ) . '</p>', implode( "\n\n", $lines ), array(), true );
+		$mail['html'] = MI_Modello_Email::riepilogo_email( array( 'Da versare' => $amount, 'Scadenza' => MI_Email_Date::utc( $row['expires_at'] ) ) ) . $mail['html'];
 		$mail['status_url'] = MI_Portal::balance_url( (int) $row['id'], $row['order_code'], $row['buyer_email'] );
 		return wp_json_encode( array( 'event_id' => $id, 'deadline' => $row['expires_at'], 'email_preview' => $mail ) );
 	}

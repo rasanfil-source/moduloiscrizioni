@@ -48,9 +48,10 @@ foreach (['BALANCE_REMINDER','DEPOSIT_REMINDER'] as $template) {
     $result = MI_Spedizione_Email::accoda_comunicazione_operativa(['event_id'=>42,'communication_id'=>'audit-deadline','template_type'=>$template,'recipients'=>$recipients]);
     expect(!is_wp_error($result) && $result['count']===5, 'preparazione promemoria non riuscita');
     expect(!str_contains($wpdb->last_select, "'TRAVEL_PENDING'"), "$template non deve includere chi è in attesa di passaggio");
-    foreach ([1=>'07/10/2026, 18:00',2=>'07/12/2026, 18:00',3=>'da concordare con la segreteria',4=>'da concordare con la segreteria',5=>'da concordare con la segreteria'] as $id=>$expected) {
+    foreach ([1=>'7 ottobre 2026, ore 18:00',2=>'7 dicembre 2026, ore 18:00',3=>'Per concordare la scadenza, può contattare la segreteria',4=>'Per concordare la scadenza, può contattare la segreteria',5=>'Per concordare la scadenza, può contattare la segreteria'] as $id=>$expected) {
         foreach (['testo','html'] as $format) {
             $body=$wpdb->payloads[$id]['email_preview'][$format];
+            expect(!str_contains($body, 'entro da concordare'), 'scadenza senza data');
             expect(str_contains($body, $expected), "$template $format: scadenza errata per $id");
             expect(!str_contains($body, '01/10/2026'), 'scadenza evento riutilizzata');
             if ($id!==1) expect(!str_contains($body, '07/10/2026'), 'scadenza propagata da altra prenotazione');

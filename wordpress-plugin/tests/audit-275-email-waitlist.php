@@ -50,6 +50,7 @@ class MI_Event_Deletion {
 }
 class MI_Modello_Email {
  static function crea_istantanea(...$args) { return []; }
+ static function riepilogo_email($rows) { return esc_html(implode(' ', $rows)); }
  static function formatta_comunicazione($text) { return nl2br(esc_html($text)); }
 }
 class MI_Portal { static function balance_url(...$args) { return 'https://example.invalid/saldo'; } }

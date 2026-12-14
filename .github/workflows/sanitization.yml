@@ -42,6 +42,7 @@ jobs:
           php wordpress-plugin/tests/travel.php
           php wordpress-plugin/tests/email-travel.php
           php wordpress-plugin/tests/confirmation-variants.php
+          php wordpress-plugin/tests/email-revision.php
           php wordpress-plugin/tests/email-banner-optimization.php
           php wordpress-plugin/tests/email-template-matrix.php
           php wordpress-plugin/tests/travel-driver-summary.php

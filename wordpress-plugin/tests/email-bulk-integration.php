@@ -79,6 +79,7 @@ class MI_Payment_Ledger{
  static function positions($rows){$out=[];foreach($rows as $r)$out[$r['id']]=['effective_paid'=>0,'effective_balance'=>100,'managed'=>true,'effective_total'=>100,'individual_known'=>false,'individual_people_count'=>1,'individual_active_count'=>1];return $out;}
 }
 class MI_Modello_Email{
+ static function esempio_operativo($event,$type){return self::valori_ordine($event,'PROVA','Esempio',1,'Persona di prova');}
  const EMAIL_SEGRETERIA='sender@example.invalid';const NOME_SEGRETERIA='Gruppo';
  static function valori_ordine($event,$code,$status,$qty,$buyer,...$v){return ['buyer'=>$buyer,'code'=>$code];}
  static function crea_istantanea_operativa($event,$values,...$v){return ['attivo'=>true,'oggetto'=>'Evento','html'=>'<p>Ciao '.$values['buyer'].'</p>','testo'=>'Ciao '.$values['buyer']];}

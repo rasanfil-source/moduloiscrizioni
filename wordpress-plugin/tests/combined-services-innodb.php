@@ -5,6 +5,7 @@ function is_email($v){return filter_var($v,FILTER_VALIDATE_EMAIL)!==false;}
 function esc_html($v){return htmlspecialchars($v,ENT_QUOTES,'UTF-8');}
 class MI_Modello_Email {
  static function crea_istantanea($id,$values){return ['attivo'=>true];}
+ static function riepilogo_email($rows){return esc_html(implode(' ', $rows));}
  static function formatta_comunicazione($text){return nl2br(esc_html($text));}
 }
 class MI_Spedizione_Email {static function stato_nuova_email($snapshot){return $GLOBALS['test_email_mode']??'PREVIEW';}static function pianifica_spedizione(){}}

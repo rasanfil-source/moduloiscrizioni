@@ -13,7 +13,7 @@ async function run() {
       env: { ...process.env, MI_CONFIRMATION_PREVIEW_DIR: dir }
     });
     browser = await chromium.launch({ channel: 'msedge', headless: true });
-    for (const width of [375, 800]) {
+    for (const width of [320, 360, 375, 800]) {
       const page = await browser.newPage({ viewport: { width, height: 820 } });
       await page.route('**/*', route => route.abort());
       for (const file of fs.readdirSync(dir).filter(name => name.endsWith('.html'))) {
@@ -27,7 +27,7 @@ async function run() {
       }
       await page.close();
     }
-    console.log('PASS sette anteprime a 375 e 800 px, immagini bloccate.');
+    console.log('PASS sette anteprime a 320, 360, 375 e 800 px, immagini bloccate.');
   } finally {
     if (browser) await browser.close();
     fs.rmSync(dir, {recursive:true, force:true});

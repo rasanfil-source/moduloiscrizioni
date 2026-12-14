@@ -35,7 +35,10 @@ $file=$fixture.'/mi-email-banners/'.basename($optimized);$size=getimagesize($fil
 expect(is_file($file)&&$size[0]===1200&&$size[1]===675,'image not reduced');
 expect(filesize($file)<filesize($fixture.'/original.jpg'),'image not compressed');
 expect(hash_file('sha256',$fixture.'/original.jpg')===$before,'original image modified');
-$remote_calls=0;$remote=MI_Modello_Email::optimized_banner_url('https://remote.example.invalid/banner.jpg');
+$remote_calls=0;
+MI_Modello_Email::optimized_banner_url('https://remote.example.invalid/banner.jpg',true);
+expect($remote_calls===0,'download durante la registrazione');
+$remote=MI_Modello_Email::optimized_banner_url('https://remote.example.invalid/banner.jpg');
 expect(str_contains($remote,'/mi-email-banners/'),'external banner not optimized');
 expect(MI_Modello_Email::optimized_banner_url('https://remote.example.invalid/banner.jpg')===$remote&&$remote_calls===1,'remote banner downloaded again');
 expect(filesize($file)>200*1024 && $qualities===[88,88],'Compressione eccessiva o ripetuta');

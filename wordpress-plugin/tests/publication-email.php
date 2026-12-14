@@ -24,7 +24,7 @@ function wp_schedule_single_event(...$args){$GLOBALS['scheduled']=true;$GLOBALS[
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-spedizione-email.php';
 $GLOBALS['email_meta']=[42=>['_mi_activity_id'=>9,'_mi_event_starts_at'=>'2026-10-12T09:30','_mi_event_location'=>'Assisi'],9=>['_mi_email_style'=>['contact_email'=>'group@example.invalid','logo_url'=>'https://example.invalid/logo.png','logo_enabled'=>true,'banner_url'=>'https://example.invalid/banner.png']]];
 $snapshot=MI_Modello_Email::crea_istantanea_pubblicazione_evento(42);$html=MI_Modello_Email::componi_html($snapshot);
-expect($snapshot['oggetto']==='L’evento è stato pubblicato.','subject');
+expect($snapshot['oggetto']==='Evento pubblicato — '.get_the_title(42),'subject');
 expect(!str_contains($html,'logo.png')&&!str_contains($html,'banner.png'),'testata interna sobria');
 expect(str_contains($html,'Assisi')&&str_contains($html,'09:30')&&str_contains($html,'Data di inizio'),'data e luogo');
 expect(MI_Modello_Email::stile_risolto(42)['banner_url']==='https://example.invalid/banner.png','banner ereditato');

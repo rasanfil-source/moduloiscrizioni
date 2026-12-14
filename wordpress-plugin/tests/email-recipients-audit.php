@@ -42,7 +42,7 @@ foreach (array('testo','html') as $format) expect(str_contains($snapshot[$format
 expect($snapshot['status_url'] === '' && $snapshot['evento']['url'] === '', 'Invito con link alla vecchia prenotazione');
 $old_invite = MI_Modello_Email::crea_istantanea_operativa(42, [], 'SIMILAR_EVENTS_INVITE', "Un nuovo appuntamento.\n\nA presto!", '', [], false, false, 'https://example.invalid/revoca');
 foreach (array(MI_Modello_Email::componi_html($old_invite), MI_Modello_Email::componi_testo($old_invite)) as $body) {
-    expect(substr_count($body, 'A presto') === 1 && str_contains($body, 'https://example.invalid/revoca'), 'Saluto duplicato o revoca assente');
+    expect(substr_count($body, 'Un saluto,') === 1 && !str_contains($body,'A presto') && str_contains($body, 'https://example.invalid/revoca'), 'Saluto duplicato o revoca assente');
 }
 $old_invite['chiusura_sobria'] = true;
 expect(!str_contains(MI_Modello_Email::componi_html($old_invite), 'A presto') && !str_contains(MI_Modello_Email::componi_testo($old_invite), 'A presto'), 'Chiusura sobria ignorata');

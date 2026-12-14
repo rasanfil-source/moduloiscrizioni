@@ -21,7 +21,7 @@ expect( str_contains( $multiday_text, "Quando: 31 dicembre 2027 – 2 gennaio 20
 expect( ! str_contains( $multiday_text, 'Ritrovo:' ), 'L’orario di inizio è stato presentato come ritrovo' );
 $GLOBALS['email_meta'][42]['_mi_email_style'] = array( 'banner_url' => 'https://example.invalid/banner.jpg', 'logo_url' => 'https://example.invalid/logo.png', 'logo_enabled' => true );
 $branded = MI_Modello_Email::componi_html( MI_Modello_Email::crea_conferma_iscrizione( 42, $multiday ) );
-expect( str_contains( $branded, 'alt="Campo" width="600" height="132"' ) && ! str_contains( $branded, 'background-image:' ), 'Banner senza alternativa testuale o dipendente dallo sfondo' );
+expect( str_contains( $branded, 'alt="Campo" width="600" style="display:block;width:100%;max-width:600px;height:auto;' ) && ! str_contains( $branded, 'background-image:' ), 'Banner senza alternativa testuale o dipendente dallo sfondo' );
 if ( getenv( 'MI_CONFIRMATION_PREVIEW_DIR' ) ) file_put_contents( getenv( 'MI_CONFIRMATION_PREVIEW_DIR' ) . '/banner-email.html', $branded );
 expect( str_contains( $branded, 'src="https://example.invalid/banner.jpg"' ) && str_contains( $branded, 'src="https://example.invalid/logo.png"' ), 'Il modello standard usa banner e logo configurati' );
 $GLOBALS['email_meta'][42] = array();
@@ -48,7 +48,7 @@ foreach ( $previews as $label => $snapshot ) {
 		expect( ! str_contains( $output, 'Se il pagamento con carta è andato a buon fine' ), $label . ': nota mostrata senza clic' );
 	}
 	expect( str_contains( $html, 'text-align:left;' ), $label . ': firma allineata a sinistra' );
-	expect( str_contains( $html, '<strong>Codice prenotazione:</strong> <span style="white-space:nowrap;">' . $snapshot['conferma_dati']['codice'] . '</span>' ), $label . ': codice su una riga' );
+	expect( preg_match( '~<strong>Codice prenotazione:</strong> <code style="white-space:nowrap;[^"]*">' . preg_quote( $snapshot['conferma_dati']['codice'], '~' ) . '</code>~', $html ), $label . ': codice su una riga' );
 	expect( preg_match( '~Pagina dell’evento\nhttps://[^\n]+\n\nUn saluto,~u', $text ) === 1, $label . ': URL su riga autonoma' );
 	if ( 'Evento gratuito' === $label ) {
 		expect( ! preg_match( '~€|Quota e saldo|Modalità di pagamento~u', $html . $text . $snapshot['preheader'] ), 'Termini economici nell’email gratuita' );
@@ -56,7 +56,7 @@ foreach ( $previews as $label => $snapshot ) {
 		$has_status_link = 'Caparra e saldo' === $label;
 		expect( $has_status_link === str_contains( $text, 'Quota e saldo' ) && $has_status_link === str_contains( $html, 'Quota e saldo' ), $label . ': visibilità della consultazione' );
 		$next = $has_status_link ? 'Quota e saldo' : 'Quando';
-		expect( strpos( $text, 'Pagare ' ) < strpos( $text, $next ) && strpos( $text, $next ) <= strpos( $text, 'Quando' ), $label . ': ordine delle azioni' );
+		expect( strpos( $text, 'Quando' ) < strpos( $text, 'Pagare ' ) && ( ! $has_status_link || strpos( $text, 'Pagare ' ) < strpos( $text, $next ) ), $label . ': ordine delle azioni' );
 		expect( str_contains( $text, 'Intestatario' ) && str_contains( $text, 'IBAN' ) && str_contains( $text, 'Causale' ), $label . ': istruzioni incomplete' );
 		expect( str_contains( $html, '<strong>IBAN:</strong><br>' ) && str_contains( $html, '<strong>Causale:</strong><br>' ), $label . ': etichette del bonifico' );
 		expect( str_contains( $text, "IBAN:\nDEMO 0000 0000 0000 0000 0000 000\nCausale:\n" ), $label . ': IBAN o causale da copiare' );
@@ -66,7 +66,7 @@ foreach ( $previews as $label => $snapshot ) {
 		expect( str_contains( $text, "La caparra è di 60,00 € complessivi per le due persone iscritte.\nDa versare entro il 10 maggio 2027, ore 22:00." ), 'Importo della caparra prima della scadenza' );
 		expect( str_contains( $html, '<strong>Quando:</strong> 12–13 giugno 2027' ), 'Durata dell’evento nell’HTML' );
 		expect( str_contains( $text, "Quando: 12–13 giugno 2027\nRitrovo: 12 giugno 2027, ore 08:00" ), 'Durata dell’evento e ritrovo separati' );
-		expect( str_contains( $text, 'Il saldo andrà versato entro il 1º giugno 2027, ore 22:00. L’importo sarà determinato dai servizi scelti.' ), 'Termine del saldo' );
+		expect( str_contains( $text, 'Il saldo andrà versato entro l’1º giugno 2027, ore 22:00. Il saldo sarà calcolato in base ai servizi scelti da ciascuno.' ), 'Termine del saldo' );
 		expect( ! str_contains( $text, '200,00 €' ) && ! str_contains( $text, '140,00 €' ), 'Il primo invio anticipa il saldo' );
 	}
 	if ( getenv( 'MI_CONFIRMATION_PREVIEW_DIR' ) ) {
@@ -96,7 +96,7 @@ $deposit['conferma_dati']['pagamento']['deadline'] = '1º giugno 2027, ore 22:00
 expect( str_contains( MI_Modello_Email::componi_testo( $deposit ), 'Pagare il saldo con carta · 140,00 €' ), 'Azione del saldo successivo' );
 $preheader = new ReflectionMethod( MI_Modello_Email::class, 'anteprima_pagamento_conferma' );
 $data = $deposit['conferma_dati'];
-expect( $preheader->invoke( null, $data, $data['pagamento'] ) === 'Saldo di 140,00 € da versare entro il 1º giugno 2027, ore 22:00', 'Anteprima del saldo successivo' );
+expect( $preheader->invoke( null, $data, $data['pagamento'] ) === 'Saldo di 140,00 € da versare entro l’1º giugno 2027, ore 22:00', 'Anteprima del saldo successivo' );
 $deposit['conferma_dati']['pagamento']['due'] = 0;
 $deposit['conferma_dati']['pagamento']['paid'] = true;
 $text = MI_Modello_Email::componi_testo( $deposit );
@@ -129,15 +129,15 @@ expect( ! MI_Registration_Service::balance_awaits_definition( 'DEPOSIT_BALANCE',
 expect( ! MI_Registration_Service::balance_awaits_definition( 'FULL_PAYMENT', '', 0, 0 ), 'Quota unica saldata' );
 
 $pending = MI_Modello_Email::aggiorna_pagamento_conferma( $initial, array_replace( $settled_position, array( 'balance_pending' => true, 'final_balance' => false ) ), 'test' );
-expect( 'Caparra incassata. Saldo ancora da versare.' === $pending['preheader'], 'Anteprima dopo la registrazione della caparra' );
+expect( 'Abbiamo ricevuto la caparra. Il saldo sarà calcolato in base ai servizi scelti da ciascuno.' === $pending['preheader'], 'Anteprima dopo la registrazione della caparra' );
 foreach ( array( MI_Modello_Email::componi_html( $pending ), MI_Modello_Email::componi_testo( $pending ) ) as $output ) {
-	expect( str_contains( $output, 'Caparra incassata.' ) && str_contains( $output, 'Saldo ancora da versare.' ) && ! str_contains( $output, 'Non resta nulla da versare' ) && ! str_contains( $output, 'Pagare ' ), 'Dicitura e azioni dopo l’incasso della caparra' );
+	expect( str_contains( $output, 'Abbiamo ricevuto la caparra.' ) && str_contains( $output, 'Il saldo sarà calcolato in base ai servizi scelti da ciascuno.' ) && ! str_contains( $output, 'Non resta nulla da versare' ) && ! str_contains( $output, 'Pagare ' ), 'Dicitura e azioni dopo l’incasso della caparra' );
 	expect( str_contains( $output, 'Quota e saldo' ), 'Link mancante mentre il saldo è in definizione' );
 }
 $pending_unpaid = MI_Modello_Email::aggiorna_pagamento_conferma( $initial, array_replace( $settled_position, array( 'balance_pending' => true, 'paid_cents' => 0 ) ), 'test' );
-expect( 'Saldo ancora da determinare' === $pending_unpaid['preheader'] && ! str_contains( MI_Modello_Email::componi_testo( $pending_unpaid ), 'Caparra incassata' ), 'Caparra dichiarata incassata senza un versamento' );
+expect( 'Il saldo sarà calcolato in base ai servizi scelti da ciascuno.' === $pending_unpaid['preheader'] && ! str_contains( MI_Modello_Email::componi_testo( $pending_unpaid ), 'Abbiamo ricevuto la caparra' ), 'Caparra dichiarata incassata senza un versamento' );
 $due = MI_Modello_Email::aggiorna_pagamento_conferma( $initial, array_replace( $settled_position, array( 'next_payment_cents' => 8000, 'balance_cents' => 8000, 'payment_deadline' => '2027-06-01 20:00:00' ) ), 'test' );
-expect( 'Saldo di 80,00 € da versare entro il 1º giugno 2027, ore 22:00' === $due['preheader'], 'Anteprima del saldo definitivo dovuto' );
+expect( 'Saldo di 80,00 € da versare entro l’1º giugno 2027, ore 22:00' === $due['preheader'], 'Anteprima del saldo definitivo dovuto' );
 expect( str_contains( MI_Modello_Email::componi_testo( $due ), 'Saldo da versare' ), 'Saldo definitivo dovuto' );
 foreach ( array( $due, $pending ) as $confirmed ) {
 	foreach ( array( MI_Modello_Email::componi_html( $confirmed ), MI_Modello_Email::componi_testo( $confirmed ) ) as $body ) {

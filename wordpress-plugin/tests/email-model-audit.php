@@ -21,15 +21,15 @@ expect( str_contains( $s['html'], '<a href="https://example.invalid/event?a=1&am
 $s = MI_Modello_Email::crea_istantanea_operativa( 42, $values, 'PARTICIPATION_CANCELLATION_REMINDER', '', '' );
 expect( ! str_contains( $s['testo'], 'collegamento personale riportato qui sotto' ) && ! $s['gestione_partecipanti'], 'Promesso un link non presente' );
 $money = MI_Modello_Email::valori_ordine( array( 'payment_deadline_at' => '2027-11-22T15:00' ), 'AUDIT', 'Confermata', 1, 'Persona', array( 'total_cents' => 10000, 'initial_due_cents' => 0, 'balance_cents' => 10000, 'payment_methods' => array( 'BANK_TRANSFER' ) ) );
-expect( $money['{{pagamento.causale}}'] === 'AUDIT' && $money['{{pagamento.scadenza}}'] !== 'Non applicabile' && str_contains( $money['{{pagamento.istruzioni}}'], 'Bonifico' ), 'Saldo positivo trattato come assenza di pagamento' );
+expect( $money['{{pagamento.causale}}'] === 'AUDIT - Quota' && $money['{{pagamento.scadenza}}'] !== 'Non applicabile' && str_contains( $money['{{pagamento.istruzioni}}'], 'Bonifico' ), 'Saldo positivo trattato come assenza di pagamento' );
 $reminderEconomic = array( 'mode' => 'FULL_PAYMENT', 'total_cents' => 1500, 'initial_due_cents' => 1500, 'balance_cents' => 1500, 'payment_methods' => array( 'CASH' ) );
 $reminderValues = MI_Modello_Email::valori_ordine( array( 'title' => 'Evento sintetico', 'economic_mode' => 'FULL_PAYMENT' ), 'AUDIT', 'Da pagare', 1, 'Persona Esempio', $reminderEconomic, array(), 'Persona' );
 $reminder = MI_Modello_Email::crea_istantanea_operativa( 42, $reminderValues, 'BALANCE_REMINDER', 'Resta da versare {{pagamento.saldo}}.', '' );
 $refreshedReminder = MI_Modello_Email::aggiorna_promemoria_pagamento( $reminder, 'BALANCE_REMINDER', 'Resta da versare {{pagamento.saldo}}.', $reminderValues );
-expect( str_contains( $refreshedReminder['testo'], 'Resta da versare 15,00 €.' ) && str_contains( $refreshedReminder['html'], '15,00 €' ) && ! str_contains( $refreshedReminder['testo'], '{{' ), 'Promemoria riaccodato con importo vecchio o segnaposto irrisolto' );
+expect( str_contains( $refreshedReminder['testo'], 'resta da versare 15,00 €.' ) && str_contains( $refreshedReminder['html'], '15,00 €' ) && ! str_contains( $refreshedReminder['testo'], '{{' ), 'Promemoria riaccodato con importo vecchio o segnaposto irrisolto' );
 $depositValues = MI_Modello_Email::valori_ordine( array( 'title' => 'Evento sintetico', 'economic_mode' => 'FULL_PAYMENT' ), 'AUDIT', 'Da pagare', 1, 'Persona Esempio', array_replace( $reminderEconomic, array( 'initial_due_cents' => 1500, 'balance_cents' => 1500 ) ), array(), 'Persona' );
 $depositReminder = MI_Modello_Email::aggiorna_promemoria_pagamento( array(), 'DEPOSIT_REMINDER', '', $depositValues );
-expect( str_contains( $depositReminder['testo'], 'un pagamento di 15,00 €' ) && ! str_contains( $depositReminder['testo'], 'una caparra' ), 'Promemoria caparra convertito senza rispettare pagamento intero' );
+expect( str_contains( $depositReminder['testo'], 'l’importo da versare è di 15,00 €' ) && ! str_contains( $depositReminder['testo'], 'una caparra' ), 'Promemoria caparra convertito senza rispettare pagamento intero' );
 $GLOBALS['email_meta'][42] = array( '_mi_email_template' => array( 'subject' => 'Prima' ), '_mi_email_style' => array( 'identity_name' => 'Prima' ) );
 $_POST = wp_slash( array( 'mi_modello_email_nonce' => 'valid', 'mi_email_subject' => '{{segnaposto.inesistente}}', 'mi_email_event_identity_enabled' => '1', 'mi_email_event_identity_name' => 'Dopo' ) );
 MI_Modello_Email::salva( 42, (object) array( 'ID' => 42 ) );
@@ -50,7 +50,7 @@ foreach ([['REGISTRATION_ONLY',0,false],['FULL_PAYMENT',0,false],['DEPOSIT_BALAN
     foreach (['html','testo'] as $format) {
         expect(str_contains($wait[$format],$expected?'Al momento non sono richiesti pagamenti né altre azioni.':'Al momento non sono richieste altre azioni.'),'Istruzione attesa incoerente: '.$mode.'/'.$total.'/'.$format);
         expect(str_contains($offer[$format],'Il pagamento potrà essere effettuato')===$expected,'Istruzione offerta incoerente: '.$mode.'/'.$total.'/'.$format);
-        expect(str_contains($offer[$format],'Accetta il posto')&&str_contains($offer[$format],'Rinuncia'),'Scelte offerta perse');
+        expect(str_contains($offer[$format],'accettare il posto')&&str_contains($offer[$format],'rinunciare'),'Scelte offerta perse');
     }
     expect($offer['action_url']==='https://example.invalid/offer?token=test','Link risposta alterato');
 }

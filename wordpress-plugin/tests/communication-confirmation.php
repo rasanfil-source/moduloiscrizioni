@@ -27,6 +27,10 @@ function home_url(){return 'https://example.invalid/';}
 function wp_safe_redirect($u){throw new Redirected($u);}
 function is_wp_error($v){return false;}
 class MI_Access{static function is_suspended(){return false;}static function can_access_event($id){return true;}static function event_ids(){return 'ALL';}}
+class MI_Registration_Service {
+ static function public_event($id,$preview){return ['id'=>$id,'title'=>get_the_title($id),'event_starts_at'=>'2099-12-31T12:00','event_location'=>'Oratorio'];}
+}
+function esc_url_raw($url){return $url;}
 class MI_Payment_Ledger{static function positions($rows){return [1=>['paid'=>0,'balance'=>100,'effective_paid'=>0,'effective_balance'=>100,'managed'=>true]];}}
 class MI_Spedizione_Email{
  static $calls=[]; static $mode='OPERATIVO';
@@ -118,6 +122,6 @@ $transients['mi_comm_7_testtoken']['message']=$legacy;
 $_GET=['mi_comm_edit'=>'testtoken'];ob_start();$view->invoke(null);$form=ob_get_clean();
 if(!str_contains($form,$legacy.'</textarea>'))throw new Exception('Saved draft wording changed in the editor');
 $_GET=['mi_comm_preview'=>'testtoken'];ob_start();$view->invoke(null);$preview=ob_get_clean();
-if(!str_contains($preview,$legacy))throw new Exception('Saved draft wording changed in the preview');
+if(!str_contains($preview,str_replace('{{evento.titolo}}','Evento di prova',lcfirst($legacy))))throw new Exception('Saved draft wording changed in the preview');
 if($transients['mi_comm_7_testtoken']['message']!==$legacy)throw new Exception('Rendering overwrote stored draft');
 echo "PASS: Messaggi, tre testi precompilati impersonali, bozze storiche e anteprima coerenti senza sovrascrittura.\n";

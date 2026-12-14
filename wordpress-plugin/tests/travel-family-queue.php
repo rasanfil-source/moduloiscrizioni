@@ -40,5 +40,5 @@ foreach (['html','testo'] as $format) {
     foreach(['Giulia',MI_Travel::url(21),(new ReflectionMethod('MI_Travel','travel_date'))->invoke(null,strtotime($queued['travel_offers'][0]['offer_expires_at'].' UTC'))] as $value)
         expect(!str_contains($body,$value),'Residuo della proposta scaduta in '.$format);
 }
-expect((bool)preg_match('~<a\b[^>]*href="'.preg_quote(esc_url(MI_Travel::url(22)),'~').'"[^>]*>Risponda alla proposta per Marco Bianchi</a>~',$sent[0]['html']),'Pulsante di Marco errato');
+expect((bool)preg_match('~<a\b[^>]*href="'.preg_quote(esc_url(MI_Travel::url(22)),'~').'"[^>]*>Rispondere alla proposta per Marco Bianchi</a>~',$sent[0]['html']),'Pulsante di Marco errato');
 echo "PASS: una email a Maria con il solo nome, termine e pulsante di Marco.\n";

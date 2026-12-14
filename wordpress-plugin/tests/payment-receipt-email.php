@@ -50,19 +50,19 @@ $render_receipt = static function ( $definition, $total, $movement, $payments, $
 
 foreach ( array( array( 'PENDING', 6000 ), array( 'PENDING', 14000 ), array( '', 6000 ) ) as list( $definition, $total ) ) {
 	foreach ( $render_receipt( $definition, $total, $deposit, array( $deposit ) ) as $body ) {
-		expect( str_contains( $body, 'Caparra incassata. Saldo ancora da versare.' ), 'Dicitura dopo l’incasso della caparra' );
+		expect( str_contains( $body, 'Abbiamo ricevuto la caparra. Il saldo sarà calcolato in base ai servizi scelti da ciascuno.' ), 'Dicitura dopo l’incasso della caparra' );
 		expect( ! str_contains( $body, 'interamente versata' ) && ! str_contains( $body, '80,00 €' ) && ! str_contains( $body, 'La scadenza per il prossimo versamento' ), 'Saldo provvisorio comunicato come definitivo' );
 	}
 }
 foreach ( $render_receipt( 'DEFINED', 6000, $deposit, array( $deposit ) ) as $body ) {
-	expect( str_contains( $body, 'La quota risulta interamente versata.' ) && ! str_contains( $body, 'Saldo ancora da versare' ), 'Zero definitivo dopo la caparra' );
+	expect( str_contains( $body, 'La quota risulta interamente versata.' ) && ! str_contains( $body, 'Il saldo sarà calcolato in base ai servizi scelti da ciascuno.' ), 'Zero definitivo dopo la caparra' );
 }
 foreach ( $render_receipt( 'DEFINED', 14000, $deposit, array( $deposit ) ) as $body ) {
 	expect( str_contains( $body, 'Restano da versare 80,00 €.' ), 'Saldo definito ancora da versare' );
 }
 $saldo = array_replace( $deposit, array( 'amount_cents' => 8000 ) );
 foreach ( $render_receipt( 'DEFINED', 14000, $saldo, array( $deposit, $saldo ) ) as $body ) {
-	expect( str_contains( $body, 'La quota risulta interamente versata.' ) && ! str_contains( $body, 'Saldo ancora da versare' ), 'Residuo azzerato versando il saldo' );
+	expect( str_contains( $body, 'La quota risulta interamente versata.' ) && ! str_contains( $body, 'Il saldo sarà calcolato in base ai servizi scelti da ciascuno.' ), 'Residuo azzerato versando il saldo' );
 }
 foreach ( $render_receipt( '', 6000, $deposit, array( $deposit ), 'FULL_PAYMENT' ) as $body ) {
 	expect( str_contains( $body, 'La quota risulta interamente versata.' ), 'Quota unica interamente versata' );
