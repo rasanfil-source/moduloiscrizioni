@@ -158,7 +158,7 @@ final class MI_Event_Post_Type {
 		$has_priced_options = (bool) array_filter( $options, static function ( $option ) { return is_array( $option ) && absint( $option['price_cents'] ?? 0 ) > 0; } );
 		$ticket_prices_are_zero = ! array_filter( $ticket_types, static function ( $ticket ) { return is_array( $ticket ) && absint( $ticket['price_cents'] ?? 0 ) > 0; } );
 		$service_pricing_saved = $has_priced_options && ( 'NONE' === strtoupper( (string) $pricing_mode ) || ( 'CALCULATED' === strtoupper( (string) $pricing_mode ) && $ticket_prices_are_zero ) );
-		$reopened_payment_visible = $service_pricing_saved && in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
+		$reopened_payment_visible = in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
 		$activities = get_posts( array( 'post_type' => self::GROUP_TYPE, 'post_status' => array( 'publish', 'draft' ), 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
 		if ( class_exists( 'MI_Access' ) && 'ALL' !== MI_Access::activity_ids() ) {
 			$scope = MI_Access::activity_ids();

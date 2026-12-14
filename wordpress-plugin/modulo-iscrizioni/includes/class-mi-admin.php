@@ -236,6 +236,7 @@ final class MI_Admin {
 			if ( 'email' === $type ) $value = $email;
 			elseif ( 'tel' === $type ) $value = $phone;
 			elseif ( 'date' === $type ) $value = 'future' === ( $field['date_rule'] ?? '' ) ? '2030-12-31' : '198' . ( $index + 1 ) . '-0' . ( ( $index % 6 ) + 1 ) . '-15';
+			elseif ( 'yesno' === $type ) $value = 'Sì';
 			elseif ( 'select' === $type ) $value = (string) ( $field['options'][0] ?? '' );
 			elseif ( 'nationality' === $key ) $value = 'Italiana';
 			elseif ( 'document_number' === $key ) $value = 'DEMO-' . ( $index + 1 );
@@ -1127,12 +1128,11 @@ final class MI_Admin {
 			return $data;
 		}
 		$current_activity_id = $post_id ? absint( get_post_meta( $post_id, '_mi_activity_id', true ) ) : 0;
-		$activity_stable = true;
 		if ( $post_id && $current_activity_id && $activity_id !== $current_activity_id ) {
 			global $wpdb;
 			$activity_stable = ! (bool) $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d LIMIT 1", $post_id ) );
 			// save_event conserva il gruppo selezionato; verifica la configurazione risultante.
-			if ( ! $activity_stable ) { $activity_id = $current_activity_id; $activity_stable = true; }
+			if ( ! $activity_stable ) { $activity_id = $current_activity_id; }
 		}
 		$opens = isset( $_POST['mi_registration_opens_at'] ) ? sanitize_text_field( wp_unslash( $_POST['mi_registration_opens_at'] ) ) : '';
 		$closes = isset( $_POST['mi_registration_closes_at'] ) ? sanitize_text_field( wp_unslash( $_POST['mi_registration_closes_at'] ) ) : '';
@@ -1162,12 +1162,10 @@ final class MI_Admin {
 		$fixed_price_valid = $uses_price && 'FIXED' === $pricing_mode && null !== $fixed_price_cents && $fixed_price_cents > 0;
 		$valid_economic = ( $registration_only_price || $calculated_price || $fixed_price_valid ) && ( ! $collects_payment || ! empty( $payment_methods ) );
 		$valid_economic = $valid_economic && self::valid_deposit_configuration( $economic_mode, strtoupper( (string) ( $_POST['mi_deposit_mode'] ?? 'PERCENTAGE' ) ), self::parse_importo_centesimi( wp_unslash( $_POST['mi_deposit_fixed'] ?? '' ) ), (int) ( $_POST['mi_deposit_percentage'] ?? 0 ), $pricing_mode, $fixed_price_cents );
-		if ( ! $activity_id || MI_Event_Post_Type::ACTIVITY_TYPE !== get_post_type( $activity_id ) || ! $activity_stable || ! $valid_dates || ! $has_ticket || ! $valid_economic || ! $valid_posted_amounts || ! $privacy_valid || ! $marketing_valid ) {
+		if ( ! $activity_id || MI_Event_Post_Type::ACTIVITY_TYPE !== get_post_type( $activity_id ) || ! $valid_dates || ! $has_ticket || ! $valid_economic || ! $valid_posted_amounts || ! $privacy_valid || ! $marketing_valid ) {
 			$data['post_status'] = 'draft';
 			$message = 'Evento mantenuto in bozza: completa gruppo, date e tipologie.';
-			if ( ! $activity_stable ) {
-				$message = 'Evento mantenuto in bozza: il gruppo non può cambiare dopo la prima iscrizione senza una migrazione amministrativa esplicita.';
-			} elseif ( ! $valid_posted_amounts ) {
+			if ( ! $valid_posted_amounts ) {
 				$message = 'Evento mantenuto in bozza: correggi i prezzi vuoti o non validi prima di pubblicare.';
 			} elseif ( ! $valid_economic ) {
 				$message = 'Evento mantenuto in bozza: “Gratuito” richiede “Nessun pagamento previsto”; le altre modalità richiedono una quota positiva e, quando previsto, almeno una fonte di pagamento.';

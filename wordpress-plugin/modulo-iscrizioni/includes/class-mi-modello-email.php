@@ -107,13 +107,22 @@ final class MI_Modello_Email {
 		if ( $attachment ) $source = (string) get_attached_file( $attachment );
 		$key = 'mi_email_banner_' . hash( 'sha256', 'v2|' . $url . ( $source && is_file( $source ) ? '|' . filemtime( $source ) . '|' . filesize( $source ) : '' ) );
 		$cached = get_transient( $key );
-		if ( is_array( $cached ) && ( empty( $cached['file'] ) || is_file( $cached['file'] ) ) ) return $resolved[ $url ] = $cached['url'];
+		if ( is_array( $cached ) && ( empty( $cached['file'] ) || is_file( $cached['file'] ) ) ) {
+			// Rinnova in background solo le copertine ancora utilizzate.
+			if ( ! empty( $cached['renew_at'] ) && time() >= $cached['renew_at'] ) {
+				if ( $cache_only ) {
+					self::schedule_banner( $url );
+				} else {
+					$cached['renew_at'] = time() + WEEK_IN_SECONDS - 86400;
+					set_transient( $key, $cached, WEEK_IN_SECONDS );
+				}
+			}
+			return $resolved[ $url ] = $cached['url'];
+		}
 		if ( $cache_only ) {
 			// Non elaborare immagini nel percorso di registrazione, nemmeno a cache fredda.
-			if ( function_exists( 'wp_next_scheduled' ) && ! wp_next_scheduled( 'mi_prepare_email_banner', array( $url ) ) ) {
-				wp_schedule_single_event( time() + 5, 'mi_prepare_email_banner', array( $url ) );
-			}
-			return defined( 'MI_PLUGIN_URL' ) ? MI_PLUGIN_URL . 'assets/email-banner-default.png' : $url;
+			self::schedule_banner( $url );
+			return $url;
 		}
 		try {
 			if ( ! $source || ! is_file( $source ) ) {
@@ -133,7 +142,7 @@ final class MI_Modello_Email {
 			$mime = $info['mime'] ?? '';
 			if ( ! in_array( $mime, array( 'image/jpeg', 'image/png', 'image/webp' ), true ) || $info[0] * $info[1] > 40000000 ) return $resolved[ $url ] = $url;
 			if ( filesize( $source ) <= 180 * 1024 || ( $info[0] <= 1200 && $info[1] <= 800 ) ) {
-				set_transient( $key, array( 'url' => $url ), WEEK_IN_SECONDS );
+				set_transient( $key, array( 'url' => $url, 'renew_at' => time() + WEEK_IN_SECONDS - 86400 ), WEEK_IN_SECONDS );
 				return $resolved[ $url ] = $url;
 			}
 			$editor = wp_get_image_editor( $source );
@@ -152,13 +161,31 @@ final class MI_Modello_Email {
 			$optimized = trailingslashit( $uploads['baseurl'] ) . 'mi-email-banners/' . $filename;
 			$bytes = filesize( $saved['path'] );
 			if ( ! $bytes || $bytes > 0.9 * filesize( $source ) ) $optimized = $url;
-			set_transient( $key, array( 'url' => $optimized, 'file' => $optimized === $url ? '' : $saved['path'] ), WEEK_IN_SECONDS );
+			set_transient( $key, array( 'url' => $optimized, 'file' => $optimized === $url ? '' : $saved['path'], 'renew_at' => time() + WEEK_IN_SECONDS - 86400 ), WEEK_IN_SECONDS );
 			return $resolved[ $url ] = $optimized;
 		} catch ( Throwable $error ) { return $resolved[ $url ] = $url; }
 		finally { if ( $temporary && is_file( $temporary ) ) wp_delete_file( $temporary ); }
 	}
 
+	private static function schedule_banner( $url ) {
+		if ( $url && function_exists( 'wp_next_scheduled' ) && ! wp_next_scheduled( 'mi_prepare_email_banner', array( $url ) ) ) {
+			wp_schedule_single_event( time() + 5, 'mi_prepare_email_banner', array( $url ) );
+		}
+	}
+
+	public static function banner_changed( $meta_id, $post_id, $key, $value ) {
+		if ( ! in_array( $key, array( '_thumbnail_id', '_mi_group_cover_image_id', '_mi_group_cover_image_url', '_mi_email_style' ), true ) ) return;
+		if ( ! in_array( get_post_type( $post_id ), array( MI_Event_Post_Type::EVENT_TYPE, MI_Event_Post_Type::ACTIVITY_TYPE ), true ) ) return;
+		if ( '_mi_email_style' === $key ) $url = $value['banner_url'] ?? '';
+		elseif ( '_mi_group_cover_image_url' === $key ) $url = $value;
+		elseif ( '_thumbnail_id' === $key && MI_Event_Post_Type::EVENT_TYPE !== get_post_type( $post_id ) ) return;
+		else $url = wp_get_attachment_image_url( absint( $value ), 'medium_large' );
+		self::schedule_banner( esc_url_raw( (string) $url, array( 'https' ) ) );
+	}
+
 	public static function avvia() {
+		add_action( 'added_post_meta', array( __CLASS__, 'banner_changed' ), 10, 4 );
+		add_action( 'updated_post_meta', array( __CLASS__, 'banner_changed' ), 10, 4 );
 		add_action( 'mi_prepare_email_banner', array( __CLASS__, 'optimized_banner_url' ) );
 		add_action( 'add_meta_boxes', array( __CLASS__, 'aggiungi_riquadro' ) );
 		add_action( 'save_post_' . MI_Event_Post_Type::EVENT_TYPE, array( __CLASS__, 'salva' ), 20, 2 );

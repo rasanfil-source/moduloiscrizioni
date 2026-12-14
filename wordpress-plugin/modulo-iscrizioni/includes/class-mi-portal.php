@@ -279,6 +279,7 @@ final class MI_Portal {
 			if ( ! $existing_event || MI_Event_Post_Type::EVENT_TYPE !== $existing_event->post_type || ! in_array( $existing_event->post_status, $allowed_statuses, true ) || get_post_meta( $existing_event_id, '_mi_event_cancelled_at', true ) || ! MI_Access::can_access_event( $existing_event_id ) ) wp_die( 'Evento non accessibile.', 403 );
 		}
 		foreach ( array_slice( (array) ( $_POST['custom_question_label'] ?? array() ), 0, 20, true ) as $index => $label ) {
+			if ( ! empty( $_POST['custom_question_removed'][ $index ] ) ) { $_POST['custom_question_label'][ $index ] = ''; continue; }
 			if ( 'select' !== ( $_POST['custom_question_type'][ $index ] ?? '' ) ) continue;
 			if ( '' === sanitize_text_field( wp_unslash( $label ) ) ) return self::wizard_field_error( 'custom_question_label[' . (int) $index . ']', 'Inserisci il testo della domanda a scelta.' );
 			$options = wp_unslash( $_POST['custom_question_options'][ $index ] ?? '' );
@@ -673,7 +674,7 @@ final class MI_Portal {
 			if ( ! empty( $_POST['event_email_banner_enabled'] ) ) $email_style['banner_url'] = $_POST['event_email_banner_url'] ?? '';
 			$email_style = MI_Modello_Email::logo_override( $email_style, $_POST['event_email_logo_mode'] ?? null, get_post_meta( $event_id, '_mi_email_style', true ) );
 			$email_style = MI_Modello_Email::sanitizza_stile( wp_unslash( $email_style ) );
-			if ( $email_style ) update_post_meta( $event_id, '_mi_email_style', $email_style ); else delete_post_meta( $event_id, '_mi_email_style' );
+			if ( $email_style ) update_post_meta( $event_id, '_mi_email_style', wp_slash( $email_style ) ); else delete_post_meta( $event_id, '_mi_email_style' );
 		}
 		$email_result = MI_Modello_Email::salva_testo_portale( $event_id, $_POST['confirmation_email_subject'] ?? '', $_POST['confirmation_email_text'] ?? '', $_POST['mi_confirmation_mode'] ?? '' );
 		if ( is_wp_error( $email_result ) ) return self::redirect_result( 'I dati dell’evento sono stati salvati, ma il testo dell’email richiede una correzione: ' . $email_result->get_error_message(), true, $event_id );
@@ -1785,7 +1786,7 @@ final class MI_Portal {
 		$email_style = MI_Modello_Email::logo_override( $email_style, $_POST['group_email_logo_mode'] ?? null, get_post_meta( $group_id, '_mi_email_style', true ) );
 		if ( ! empty( $_POST['group_email_colors_enabled'] ) ) $email_style = array_merge( $email_style, array( 'primary_color' => $_POST['group_email_primary_color'] ?? '', 'secondary_color' => $_POST['group_email_secondary_color'] ?? '' ) );
 		$email_style = MI_Modello_Email::sanitizza_stile( wp_unslash( $email_style ) );
-		if ( $email_style ) update_post_meta( $group_id, '_mi_email_style', $email_style ); else delete_post_meta( $group_id, '_mi_email_style' );
+		if ( $email_style ) update_post_meta( $group_id, '_mi_email_style', wp_slash( $email_style ) ); else delete_post_meta( $group_id, '_mi_email_style' );
 		$annual_attendance_report = isset( $_POST['mi_annual_attendance_report'] ) && '1' === wp_unslash( $_POST['mi_annual_attendance_report'] ) ? '1' : '0';
 		$cash_payment_place = mb_substr( sanitize_text_field( wp_unslash( $_POST['group_cash_payment_place'] ?? '' ) ), 0, 180 );
 		if ( isset( $_POST['group_cash_payment_hours'] ) ) update_post_meta( $group_id, '_mi_cash_payment_hours', mb_substr( sanitize_text_field( wp_unslash( $_POST['group_cash_payment_hours'] ) ), 0, 180 ) );
@@ -1947,6 +1948,7 @@ final class MI_Portal {
 				$result = MI_Registration_Service::public_status_by_name( $event_id, $first_name, $last_name );
 			}
 		}
+		if ( is_array( $result ) ) $event_id = (int) ( $result['event_id'] ?? $event_id );
 		$hide_amounts = is_array( $result ) && $event_id && '1' === get_post_meta( $event_id, '_mi_balance_phone_check', true );
 		$free_result = is_array( $result ) && ! empty( $result['is_free'] );
 		$payment_config = is_array( $result ) && ! $free_result ? MI_Public_Balance::payment_config( (int) ( $result['event_id'] ?? $event_id ) ) : array();
@@ -2857,6 +2859,8 @@ final class MI_Portal {
 					<label>Risposta<select name="custom_question_type[]"><option value="text" <?php selected( $question_type, 'text' ); ?>>Breve</option><option value="yesno" <?php selected( $question_type, 'yesno' ); ?>>Sì / No</option><option value="textarea" <?php selected( $question_type, 'textarea' ); ?>>Testo libero</option><option value="date" <?php selected( $question_type, 'date' ); ?>>Data</option><option value="email" <?php selected( $question_type, 'email' ); ?>>Email</option><option value="tel" <?php selected( $question_type, 'tel' ); ?>>Telefono</option><option value="select" <?php selected( $question_type, 'select' ); ?>>Scelta</option></select></label>
 					<label class="mi-custom-question-options" data-mi-custom-question-options <?php echo 'select' === $question_type ? '' : 'hidden'; ?>>Opzioni <small>Inseriscine almeno due, una per riga.</small><textarea name="custom_question_options[<?php echo esc_attr( $i ); ?>]" rows="2" <?php disabled( 'select' !== $question_type ); ?>><?php echo esc_textarea( $question_options ); ?></textarea></label>
 					<label class="mi-check"><input type="checkbox" name="custom_question_required[<?php echo esc_attr( $i ); ?>]" value="1" <?php checked( ! empty( $question['required'] ) ); ?>> Obbligatoria</label>
+					<input type="hidden" name="custom_question_removed[<?php echo esc_attr( $i ); ?>]" value="0" data-mi-question-removed>
+					<button type="button" class="mi-secondary" data-mi-remove-question>Rimuovi domanda</button>
 				</div>
 			<?php endfor; ?>
 			</div><button type="button" class="mi-secondary" data-mi-add-question>Aggiungi domanda</button>

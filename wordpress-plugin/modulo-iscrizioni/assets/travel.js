@@ -191,7 +191,7 @@
       selectionNotice='';
       if(party.length>1&&event.target.matches('[data-travel="ride_offer"]')&&event.target.checked){
         const checked=Array.from(rides.querySelectorAll('[data-travel="ride_offer"]:checked'));
-        const whole=checked.find(input=>Number(input.dataset.seats)>=party.length);
+        const whole=Number(event.target.dataset.seats)>=party.length?event.target:checked.find(input=>Number(input.dataset.seats)>=party.length);
         if(whole){for(const input of checked)if(input!==whole)input.checked=false;}
       }
       if (loadedOnce) host.dataset.travelBackupAssignments = JSON.stringify(Array.from(rides.querySelectorAll('[data-travel="ride_offer"]:checked')).map(input => ({ route_key: input.dataset.routeKey, driver_id: Number(input.dataset.driverId), seats: Number(input.dataset.seats), price_cents: Number(input.dataset.priceCents) })));

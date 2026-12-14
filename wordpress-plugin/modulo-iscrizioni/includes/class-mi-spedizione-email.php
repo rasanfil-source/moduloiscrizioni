@@ -1036,7 +1036,7 @@ final class MI_Spedizione_Email {
 		$standard = ! empty( $istantanea['conferma_iscrizione'] );
 		if ( $standard ) $istantanea['avviso_prova_html'] = $avviso_html;
 		else $istantanea['html'] = $avviso_html . (string) ( $istantanea['html'] ?? '' );
-		$avviso_testo = $portal_test_copy ? "EMAIL DI PROVA DELLA COMUNICAZIONE\nCampione anonimizzato: nessuna email è stata inviata agli iscritti.\n\n" . (string) ( $istantanea['testo'] ?? '' ) : "MODALITÀ PROVA\nDestinatario originale: {$destinatario_originale}\n\n";
+		$avviso_testo = $portal_test_copy ? "EMAIL DI PROVA DELLA COMUNICAZIONE\nCampione anonimizzato: nessuna email è stata inviata agli iscritti.\n\n" : "MODALITÀ PROVA\nDestinatario originale: {$destinatario_originale}\n\n";
 		if ( $standard ) $istantanea['avviso_prova_testo'] = trim( $avviso_testo );
 		else $istantanea['testo'] = $avviso_testo . (string) ( $istantanea['testo'] ?? '' );
 		if ( ! $portal_test_copy && isset( $istantanea['identita_email'] ) && is_array( $istantanea['identita_email'] ) ) $istantanea['identita_email']['indirizzo_risposte'] = self::destinatario_prova();

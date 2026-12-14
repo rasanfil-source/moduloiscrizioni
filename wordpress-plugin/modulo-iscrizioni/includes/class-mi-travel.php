@@ -1637,6 +1637,7 @@ class MI_Travel {
 	private static function apply_decision( $id, $token, $action, $expected_driver, $expected_expiry, $requested_seats, array $requested_details, $managed_event = 0, $managed_registration = 0 ) {
 		global $wpdb;
 		$event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d", $id ) );
+		$owns_event_lease = class_exists( 'MI_Event_Deletion' ) && ! MI_Event_Deletion::has_lease( $event_id );
 		try {
 			if ( class_exists( 'MI_Event_Deletion' ) && is_wp_error( MI_Event_Deletion::enter( $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile.' );
 			self::check( $wpdb->query( 'START TRANSACTION' ) ); MI_Management_Service::lock_room_event( $event_id );
@@ -1995,10 +1996,13 @@ class MI_Travel {
 				if ( (int) $offered !== $selected_driver ) throw new InvalidArgumentException( 'Il posto non è più disponibile. Ricarichi la scheda e scelga di nuovo.' );
 			}
 			self::check( $wpdb->query( 'COMMIT' ) );
-			try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $ignored ) {}
-			return true;
 		} catch ( Throwable $error ) { $wpdb->query( 'ROLLBACK' ); return new WP_Error( 'mi_travel_decision', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Aggiornamento non riuscito. Riprovi.' ); }
-		finally { self::$batched_notices = null; }
+		finally {
+			self::$batched_notices = null;
+			if ( $owns_event_lease ) MI_Event_Deletion::release( $event_id );
+		}
+		try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $ignored ) {}
+		return true;
 	}
 	private static function lost_ride_description( $state ) {
 		if ( 'ASSIGNED' === $state ) return 'il passaggio che lei aveva accettato';

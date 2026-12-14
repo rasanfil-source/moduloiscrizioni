@@ -35,7 +35,7 @@ function home_url($path=''){return 'https://example.invalid'.$path;}
 function add_query_arg($args,$url=null,$base=null){return is_array($args)?$url.'?'.http_build_query($args):$base.'?'.$args.'='.$url;}
 function wp_safe_redirect($url){parse_str(parse_url($url,PHP_URL_QUERY),$query);$GLOBALS['rejected_field']=$query['mi_wizard_field']??'';throw new TransportRejected($query['mi_portal_message']??$url);}
 class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';}
-class MI_Registration_Service {static function validate_event_end(...$args){return true;}static function validate_payment_deadlines(...$args){return true;}}
+if (!defined('MI_QUICK_UPDATE_FIXTURE')) { class MI_Registration_Service {static function validate_event_end(...$args){return true;}static function validate_payment_deadlines(...$args){return true;}} }
 class MI_Access {static function can_access_event(...$args){return true;}static function can_access_activity(...$args){return true;}}
 class MI_Extra_Services {static function parse($raw){return [];}}
 class MI_Shortcode {static function validate_public_slug(...$args){return '';}static function save_public_slug(...$args){return true;}}
@@ -62,6 +62,7 @@ function transport_save($mode,$enabled=true,$overrides=[], $tickets=[], $priorMo
  try {MI_Portal::handle_actions();throw new RuntimeException('Salvataggio non intercettato');}catch(TransportSaved $done){}
  return array_column($GLOBALS['transport_meta']['_mi_options'],null,'code');
 }
+if (defined('MI_QUICK_UPDATE_FIXTURE')) return;
 foreach (["Uno", "Uno\nUno", " \nUno\n "] as $options) {
  try { transport_save('ZERO',false,['custom_question_label'=>['Nome','Preferenza'],'custom_question_type'=>['text','select'],'custom_question_options'=>[1=>$options]]); throw new RuntimeException('Domanda incompleta salvata'); }
  catch (TransportRejected $error) { transport_check(!$GLOBALS['transport_writes'] && $GLOBALS['rejected_field']==='custom_question_options[1]', 'La domanda deve essere respinta prima della scrittura e identificata per indice'); }

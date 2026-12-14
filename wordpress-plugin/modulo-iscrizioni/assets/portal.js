@@ -219,7 +219,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const choices = new Set(input.value.split(/[\r\n|]+/).map(option => option.trim()).filter(Boolean));
         input.setCustomValidity(enabled && choices.size < 2 ? 'Inserisci almeno due opzioni diverse, una per riga.' : '');
       };
-      row.addEventListener('input', updateOptions);
+      const removed = row.querySelector('[data-mi-question-removed]');
+      row.querySelector('[data-mi-remove-question]')?.addEventListener('click', () => {
+        row.querySelector('[name="custom_question_label[]"]').value = '';
+        row.querySelector('input[type="checkbox"]').checked = false;
+        input.value = '';
+        type.value = 'text';
+        removed.value = '1';
+        updateOptions();
+        row.querySelector('[name="custom_question_label[]"]').focus();
+      });
+      row.addEventListener('input', () => { if (removed) removed.value = '0'; updateOptions(); });
       type.addEventListener('change', updateOptions);
       updateOptions();
     });
@@ -312,7 +322,6 @@ document.addEventListener('DOMContentLoaded', () => {
 		value: field.value,
 		checked: field.type === 'checkbox' || field.type === 'radio' ? field.checked : null,
 		selected: field.tagName === 'SELECT' && field.multiple ? [...field.selectedOptions].map((option) => option.value) : null,
-		disabled: field.disabled,
 	})));
 	let initialEconomicSnapshot = null;
 	// Lo snapshot si acquisisce dopo aver renderizzato i campi dinamici e prima del ripristino.
@@ -520,6 +529,12 @@ form.addEventListener('submit', (event) => {
       }
       const invalid = [...form.elements].find((field) => !field.disabled && field.validity && !field.validity.valid);
       if (!invalid) {
+        const keptRoutes = new Set([...form.querySelectorAll('[name="bus_route_id[]"]')].map(field => field.value));
+        if (savedBusIds.some(id => pricing.value !== 'CALCULATED' || !busEnabled?.checked || !keptRoutes.has(id))
+            && !window.confirm('Il salvataggio eliminerà una o più tratte del pullman. Vuoi continuare?')) {
+          event.preventDefault();
+          return;
+        }
 		if (form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot()) {
 			const pricing = form.elements.namedItem('pricing_mode');
             const modeImpact = pricing?.value !== 'CALCULATED' && pricing?.querySelector('option[value="CALCULATED"]')?.defaultSelected
@@ -699,9 +714,10 @@ form.addEventListener('submit', (event) => {
 	const busEnabled = form.querySelector('[data-mi-bus-enabled]');
 	const travelEnabled = form.querySelector('[name="travel_enabled"]');
 	const transportNone = form.querySelector('[data-mi-transport-none]');
+	const savedBusIds = [...form.querySelectorAll('[name="bus_route_id[]"]')].map(field => field.value).filter(Boolean);
 	const updateBusRoutes = () => {
 	  const active = pricing?.value === 'CALCULATED';
-      if (!active && busEnabled) busEnabled.checked = false;
+      // La modalità temporanea non modifica la scelta salvata.
 	  const extra = form.querySelector('[data-mi-extra-services]');
 	  if(extra){extra.hidden=!active;extra.querySelectorAll('input,select').forEach(input=>{input.disabled=!active;});}
 	  const panel = form.querySelector('[data-mi-bus-services]');
@@ -740,9 +756,9 @@ form.addEventListener('submit', (event) => {
 	    if (deadline) deadline.required = enabled;
 	  }
 	  form.querySelectorAll('[data-mi-travel-waitlist-notice]').forEach(note => { note.hidden = !enabled; });
-	  const requiresTransportChoice=!enabled&&!busEnabled?.checked;
+	  const requiresTransportChoice = !enabled && !(pricing?.value === 'CALCULATED' && busEnabled?.checked);
 	  if (transportNone) { transportNone.checked=requiresTransportChoice; transportNone.required=requiresTransportChoice; }
-	  if (busEnabled?.checked && !busRoutesList?.children.length) addBusRoute();
+	  if (pricing?.value === 'CALCULATED' && busEnabled?.checked && !busRoutesList?.children.length) addBusRoute();
 	  updateBusRoutes();
 	};
 	transportNone?.addEventListener('change', () => {
@@ -812,7 +828,7 @@ form.addEventListener('submit', (event) => {
 		const field = label?.querySelector('[data-mi-payment-deadline-display]');
 		const picker = label?.querySelector('[data-mi-date-picker]');
 		if (!field || !picker) return;
-		let message = '';
+		let message = visible && field.value && !picker.value ? 'Inserisci una data e un’ora valide.' : '';
 		if (visible && picker.value) {
 			const parsed = new Date(picker.value).getTime();
 			if (!Number.isFinite(parsed)) message = 'Inserisci una scadenza valida.';
@@ -856,9 +872,6 @@ form.addEventListener('submit', (event) => {
 	const depositMode = form.querySelector('select[name="deposit_mode"]');
 	const depositPercentage = form.querySelector('[data-mi-deposit-percentage]');
 	const depositFixed = form.querySelector('[data-mi-deposit-fixed]');
-	initialEconomicSnapshot = economicSnapshot();
-	restoreWizardState();
-	if (wizardRestoreRequested) questions.forEach(row => row.querySelector('select').dispatchEvent(new Event('change', {bubbles:true})));
 	const updateDeposit = () => {
 	  const fixed = depositMode?.value === 'FIXED';
 	  const plan = pricing?.value !== 'ZERO' && economic?.value === 'DEPOSIT_BALANCE';
@@ -913,7 +926,7 @@ form.addEventListener('submit', (event) => {
       const accessory = form.querySelector('[data-mi-accessory-details]');
       if (accessory) accessory.hidden = pricing.value !== 'CALCULATED' || !form.querySelector('[data-mi-accessory-enabled]')?.checked;
       form.querySelectorAll('[data-mi-service-fee]').forEach(input => { input.disabled = pricing.value !== 'CALCULATED' || !form.querySelector('[data-mi-accessory-enabled]')?.checked; });
-	  updateBusRoutes();
+	  updateTransport();
 	  updateEconomic();
 	  const freeEvent = pricing.value === 'ZERO';
 	  const confirmationText = form.querySelector('[name="confirmation_email_text"]');
@@ -1092,6 +1105,13 @@ form.addEventListener('submit', (event) => {
 	});
 	updatePricing();
     updateDateLimits();
+    initialEconomicSnapshot = economicSnapshot();
+    restoreWizardState();
+    if (wizardRestoreRequested) {
+      questions.forEach(row => row.querySelector('select').dispatchEvent(new Event('change', {bubbles:true})));
+      updatePricing();
+      updateDateLimits();
+    }
     show();
     const url = new URL(window.location.href);
     const fieldName = url.searchParams.get('mi_wizard_field');

@@ -193,10 +193,7 @@
 		const ordineValido = !campoScadenzaSaldo.value || !campoScadenzaCaparra?.value || campoScadenzaSaldo.value > campoScadenzaCaparra.value;
 		campoScadenzaSaldo.setCustomValidity(ordineValido ? '' : 'La scadenza del saldo deve essere successiva a quella della caparra.');
 	  }
-	  const hasPricedOptions = Array.from(document.querySelectorAll('#mi-options input[name="mi_option_price[]"]')).some((input) => Number(input.value) > 0);
-	  const ticketPricesAreZero = Array.from(document.querySelectorAll('#mi-ticket-types input[name="mi_ticket_price[]"]')).every((input) => Number(input.value) === 0);
-	  const servicePricing = hasPricedOptions && (modalitaPrezzo.value === 'NONE' || (modalitaPrezzo.value === 'CALCULATED' && ticketPricesAreZero));
-	  const showReopenedHours = incassa && servicePricing;
+	  const showReopenedHours = incassa;
 	  if (impostazioneOreRettifica) impostazioneOreRettifica.hidden = !showReopenedHours;
 	  if (inputOreRettifica) inputOreRettifica.disabled = !showReopenedHours;
 	  const prezzoCoerente = modalita === 'REGISTRATION_ONLY' ? ['NONE', 'ZERO'].includes(modalitaPrezzo.value) : ['FIXED', 'CALCULATED'].includes(modalitaPrezzo.value);
@@ -266,6 +263,16 @@
   });
 
 	const customFieldTable = document.querySelector('#mi-custom-fields tbody');
+	const validateQuestionCodes = () => {
+	  const seen = new Set();
+	  customFieldTable?.querySelectorAll('input[name^="mi_custom_field_key["]').forEach(field => {
+	    const key = field.value.replace(/^custom_/, '');
+	    field.setCustomValidity(key && seen.has(key) ? 'Codice già usato. Scegline un altro o lascia il campo vuoto.' : '');
+	    if (key) seen.add(key);
+	  });
+	};
+	customFieldTable?.addEventListener('input', validateQuestionCodes);
+	validateQuestionCodes();
 	document.getElementById('mi-add-custom-field')?.addEventListener('click', () => {
 	  const index = `new_${Date.now()}_${customFieldTable?.rows.length || 0}`;
 	  const row = document.createElement('tr');
@@ -275,6 +282,7 @@
 	});
 	customFieldTable?.addEventListener('click', (event) => {
 	  if (event.target.closest('.mi-remove-custom-field')) event.target.closest('tr')?.remove();
+	  validateQuestionCodes();
 	});
 
   table.addEventListener('click', (event) => {

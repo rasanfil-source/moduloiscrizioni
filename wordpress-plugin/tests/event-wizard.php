@@ -35,6 +35,7 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-portal.php';
 $GLOBALS['meta']=[42=>['_mi_reopened_payment_hours'=>72,'_mi_waitlist_offer_hours'=>2,'_mi_capacity'=>77,'_mi_ticket_types'=>[['max_per_order'=>8,'price_cents'=>4200]],'_mi_custom_participant_fields'=>[['key'=>'custom_allergie','label'=>'Allergie','type'=>'text']], '_mi_pricing_mode'=>'CALCULATED','_mi_registration_opens_at'=>'2026-12-01T12:00','_mi_registration_closes_at'=>'2027-01-01T12:00','_mi_event_starts_at'=>'2027-01-02T12:00','_mi_event_ends_at'=>'2027-01-02T18:00','_mi_full_payment_deadline_at'=>'2026-12-15T12:00','_mi_deposit_deadline_at'=>'2026-12-15T12:00','_mi_balance_deadline_at'=>'2026-12-20T12:00','_mi_participant_extra_scope'=>'ALL','_mi_accommodation_management'=>'PREBOOKED']];
 $GLOBALS['meta'][12]['_mi_group_links']=['incontri'=>['label'=>'Incontri','enabled'=>true],'gite'=>['label'=>'Gite','enabled'=>true]];
 $GLOBALS['meta'][13]['_mi_group_links']=['unico'=>['label'=>'Unica categoria','enabled'=>true]];
+if (in_array('--standard-ticket',$argv,true)) $GLOBALS['meta'][42]['_mi_ticket_types'][0]['code']='standard';
 if (in_array('--transport-model',$argv,true)) {
  $GLOBALS['meta'][42]['_mi_activity_id']=12;
  $GLOBALS['meta'][42]['_mi_group_link']='gite';

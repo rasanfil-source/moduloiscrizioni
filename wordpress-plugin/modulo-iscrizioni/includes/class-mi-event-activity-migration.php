@@ -132,8 +132,17 @@ final class MI_Event_Activity_Migration {
 		if ( MI_Event_Post_Type::ACTIVITY_TYPE !== get_post_type( $activity_id ) || ! in_array( get_post_status( $activity_id ), array( 'publish', 'draft', 'private' ), true ) ) {
 			return new WP_Error( 'mi_migration_activity_invalid', 'Gruppo di destinazione non valido. Nessuna modifica eseguita.' );
 		}
-		$lease = MI_Event_Deletion::enter( $event_id );
-		if ( is_wp_error( $lease ) ) return $lease;
+		$owns_event_lease = ! MI_Event_Deletion::has_lease( $event_id );
+		try {
+			$lease = MI_Event_Deletion::enter( $event_id );
+			if ( is_wp_error( $lease ) ) return $lease;
+			return self::migrate_locked( $event_id, $activity_id );
+		} finally {
+			if ( $owns_event_lease ) MI_Event_Deletion::release( $event_id );
+		}
+	}
+
+	private static function migrate_locked( $event_id, $activity_id ) {
 
 		$current_activity_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
 		if ( $current_activity_id === $activity_id ) {

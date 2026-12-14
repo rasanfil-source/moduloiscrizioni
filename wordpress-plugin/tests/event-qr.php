@@ -48,4 +48,8 @@ $logo_id=0; expect_qr(request_qr()->status===200,'default parish logo'); $logo_i
 $response=['code'=>200,'body'=>'<svg></svg>']; expect_qr(request_qr()->status===422,'reject SVG');
 $response=['code'=>200,'body'=>str_repeat('x',2097153)]; expect_qr(request_qr()->status===422,'oversize');
 $response=['code'=>404,'body'=>'']; expect_qr(request_qr()->status===422,'failed logo');
+function get_attached_file($id){return $GLOBALS['local_logo'] ?? false;}
+$local_logo=__DIR__.'/../modulo-iscrizioni/assets/portal-icon-192.png';
+$logo_id=7;
+expect_qr(str_starts_with(MI_Event_QR::logo(42),'data:image/png;base64,'),'Logo locale senza HTTP');
 echo "Event QR: access, nonce, opt-in, publication, current URL, logo validation passed.\n";

@@ -218,13 +218,24 @@ final class MI_Field_Schema {
 	public static function sanitize_custom_fields( $raw_fields ) {
 		$result = array();
 		$seen = array();
-		foreach ( array_slice( (array) $raw_fields, 0, 20 ) as $index => $raw ) {
+		$fields = array_slice( (array) $raw_fields, 0, 20 );
+		$reserved = array();
+		foreach ( $fields as $raw ) {
+			$key = sanitize_key( $raw['key'] ?? '' );
+			if ( $key ) $reserved[ 'custom_' . preg_replace( '/^custom_/', '', $key ) ] = true;
+		}
+		foreach ( $fields as $index => $raw ) {
 			if ( ! is_array( $raw ) ) continue;
 			$label = mb_substr( sanitize_text_field( $raw['label'] ?? '' ), 0, 120 );
 			$key = sanitize_key( $raw['key'] ?? '' );
+			$automatic = ! $key;
 			$key = $key ? 'custom_' . preg_replace( '/^custom_/', '', $key ) : 'custom_domanda_' . ( $index + 1 );
 			$type = in_array( $raw['type'] ?? '', array( 'text', 'textarea', 'date', 'select', 'yesno', 'email', 'tel' ), true ) ? $raw['type'] : 'text';
-			if ( ! $label || isset( $seen[ $key ] ) ) continue;
+			if ( '' === $label ) continue;
+			if ( isset( $seen[ $key ] ) || ( $automatic && isset( $reserved[ $key ] ) ) ) {
+				$number = 1;
+				do { $key = 'custom_domanda_' . $number++; } while ( isset( $reserved[ $key ] ) || isset( $seen[ $key ] ) );
+			}
 			$seen[ $key ] = true;
 			$retention = 'SHEETS_ONLY' === strtoupper( sanitize_key( $raw['retention'] ?? '' ) ) ? 'SHEETS_ONLY' : 'STANDARD';
 			$field = array( 'key' => $key, 'label' => $label, 'type' => $type, 'required' => ! empty( $raw['required'] ), 'max_length' => 'textarea' === $type ? 1000 : ( 'email' === $type ? 254 : 180 ), 'help' => '', 'retention' => $retention );

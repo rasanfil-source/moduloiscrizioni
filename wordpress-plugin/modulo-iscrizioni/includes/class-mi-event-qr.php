@@ -53,19 +53,36 @@ final class MI_Event_QR {
 		$url = $id ? wp_get_attachment_image_url( $id, 'medium' ) : get_post_meta( $group_id, '_mi_group_logo_url', true );
 		if ( ! $url && function_exists( 'get_theme_mod' ) ) {
 			$parish_logo = absint( get_theme_mod( 'custom_logo' ) );
-			if ( $parish_logo ) $url = wp_get_attachment_image_url( $parish_logo, 'medium' );
+			if ( $parish_logo ) { $id = $parish_logo; $url = wp_get_attachment_image_url( $parish_logo, 'medium' ); }
 		}
 		if ( ! $url ) {
 			$bytes = file_get_contents( __DIR__ . '/../assets/portal-icon-192.png' );
 			return 'data:image/png;base64,' . base64_encode( $bytes );
 		}
-		// La richiesta HTTP validata controlla destinazioni e reindirizzamenti; incorpora i byte per evitare errori CORS nel canvas.
+		if ( ! $id && function_exists( 'attachment_url_to_postid' ) ) $id = attachment_url_to_postid( $url );
+		if ( $id && function_exists( 'get_attached_file' ) ) {
+			$file = get_attached_file( $id );
+			$medium = function_exists( 'image_get_intermediate_size' ) ? image_get_intermediate_size( $id, 'medium' ) : false;
+			if ( $file && ! empty( $medium['file'] ) ) {
+				$variant = dirname( $file ) . '/' . basename( $medium['file'] );
+				if ( is_file( $variant ) ) $file = $variant;
+			}
+			if ( $file && is_file( $file ) ) {
+				$local = self::logo_data( @file_get_contents( $file, false, null, 0, 2097153 ) );
+				if ( $local ) return $local;
+			}
+		}
 		$response = wp_safe_remote_get( $url, array( 'timeout' => 10, 'redirection' => 3, 'limit_response_size' => 2097153 ) );
 		if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) return new WP_Error( 'mi_qr_logo_load', 'Il logo del gruppo non è raggiungibile. Controlla il logo e riprova.' );
 		$bytes = wp_remote_retrieve_body( $response );
+		return self::logo_data( $bytes ) ?: $missing;
+	}
+
+	private static function logo_data( $bytes ) {
+		if ( ! $bytes ) return false;
 		$size = strlen( $bytes );
 		$info = $size && $size <= 2097152 ? @getimagesizefromstring( $bytes ) : false;
-		if ( ! $info || ! in_array( $info['mime'], array( 'image/png', 'image/jpeg', 'image/webp' ), true ) || $info[0] * $info[1] > 16000000 ) return $missing;
+		if ( ! $info || ! in_array( $info['mime'], array( 'image/png', 'image/jpeg', 'image/webp' ), true ) || $info[0] * $info[1] > 16000000 ) return false;
 		return 'data:' . $info['mime'] . ';base64,' . base64_encode( $bytes );
 	}
 }

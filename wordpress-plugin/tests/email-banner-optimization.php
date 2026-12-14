@@ -1,6 +1,14 @@
 <?php
 require __DIR__.'/php-behavior.php';
 define('WEEK_IN_SECONDS',604800);
+class MI_Event_Post_Type { const EVENT_TYPE='mi_event',ACTIVITY_TYPE='mi_activity'; }
+function get_post_type($id){return 'mi_event';}
+function wp_get_attachment_image_url($id,$size){return 'https://example.invalid/original.jpg';}
+function wp_next_scheduled($hook,$args){return $GLOBALS['jobs'][$hook][$args[0]]??false;}
+function wp_schedule_single_event($time,$hook,$args){$GLOBALS['jobs'][$hook][$args[0]]=$time;}
+MI_Modello_Email::banner_changed(1,42,'_thumbnail_id',1);
+expect(!empty($GLOBALS['jobs']['mi_prepare_email_banner']['https://example.invalid/original.jpg']),'Copertina non pianificata');
+
 $fixture=dirname(__DIR__,2).'/.tmp/banner-email-'.bin2hex(random_bytes(5));mkdir($fixture,0777,true);
 function wp_upload_dir(){return ['basedir'=>$GLOBALS['fixture'],'baseurl'=>'https://example.invalid/uploads','error'=>false];}
 function attachment_url_to_postid($url){return $url==='https://example.invalid/original.jpg'?1:0;}
@@ -36,7 +44,7 @@ expect(is_file($file)&&$size[0]===1200&&$size[1]===675,'image not reduced');
 expect(filesize($file)<filesize($fixture.'/original.jpg'),'image not compressed');
 expect(hash_file('sha256',$fixture.'/original.jpg')===$before,'original image modified');
 $remote_calls=0;
-MI_Modello_Email::optimized_banner_url('https://remote.example.invalid/banner.jpg',true);
+expect(MI_Modello_Email::optimized_banner_url('https://remote.example.invalid/banner.jpg',true)==='https://remote.example.invalid/banner.jpg','Copertina originale persa a cache fredda');
 expect($remote_calls===0,'download durante la registrazione');
 $remote=MI_Modello_Email::optimized_banner_url('https://remote.example.invalid/banner.jpg');
 expect(str_contains($remote,'/mi-email-banners/'),'external banner not optimized');

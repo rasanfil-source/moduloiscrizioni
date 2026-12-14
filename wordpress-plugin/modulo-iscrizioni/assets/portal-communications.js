@@ -79,6 +79,7 @@
       const selectedGroup = invite && audience.value === 'group';
       audience.value = drivers ? '0' : (invite ? (selectedGroup ? 'group' : '1') : optionalAudience);
       audience.disabled = drivers;
+      audience.options[0].disabled = invite;
       if (groupAudience) {
         groupAudience.hidden = !invite;
         groupAudience.disabled = !invite;
@@ -144,7 +145,7 @@
     const target = !showingPast;
     if (cache.has(target)) { showingPast = target; renderEvents(cache.get(target)); status.textContent = ''; return; }
     events.disabled = true;
-    status.textContent = 'Caricamento degli eventi passati…';
+    status.textContent = target ? 'Caricamento degli eventi passati…' : 'Caricamento degli eventi attivi…';
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     const data = new FormData();

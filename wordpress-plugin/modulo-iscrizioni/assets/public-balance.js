@@ -572,7 +572,7 @@ function applyResult(card, person, data, nomeRaw, cognomeRaw) {
   }
   card.querySelector('.transfer-heading').hidden=!d.services.length;grid.hidden=!d.services.length;
   card.querySelector('.loaded-data-section').style.display='block';
-  emailInput.value=d.email_masked||'';emailInput.dataset.registeredMask=d.email_masked||'';emailInput.readOnly=false;emailInput.type='text';emailInput.placeholder='Inserisci l’email completa';
+  syncRegisteredEmail();emailInput.readOnly=false;emailInput.type='text';emailInput.placeholder='Inserisci l’email completa';
   setCardStatus(card,'ok','Prenotazione caricata ✓');updateCardTitles();resetCalcState();
   if(data.partner?.persona && !persone.some(p=>p.loaded&&p.row===data.partner.row)) person.partnerIndex=loadPartnerCard(data.partner,false);
   setTimeout(()=>{if(!person.loaded)return;const first=grid.querySelector('input');if(first){grid.scrollIntoView({behavior:'smooth',block:'center'});first.focus({preventScroll:true});first.classList.add('tr-rf-focus-hint');setTimeout(()=>first.classList.remove('tr-rf-focus-hint'),1600);}},350);
@@ -697,6 +697,12 @@ function addPersonCard() {
   return persone[persone.length - 1];
 }
 
+function syncRegisteredEmail() {
+  const mask = persone.filter(person => person.loaded).at(-1)?.model?.email_masked || '';
+  if (!emailInput.value.trim() || emailInput.value.trim() === emailInput.dataset.registeredMask) emailInput.value = mask;
+  emailInput.dataset.registeredMask = mask;
+}
+
 function removeCard(index) {
   const i = persone.findIndex(p => p.index === index);
   if (i === -1) return;
@@ -712,6 +718,7 @@ function removeCard(index) {
   }
 
   persone.forEach(p => { if (p.partnerIndex === index) p.partnerIndex = null; });
+  syncRegisteredEmail();
 
   updateCardTitles();
   resetCalcState();
@@ -722,6 +729,7 @@ function unlockCard(card,index) {
   const p=persone.find(p=>p.index===index);if(!p)return;
   cancelLookup(index);if(p.partnerIndex!=null){removeCard(p.partnerIndex);p.partnerIndex=null;}
   Object.assign(p,{loaded:false,model:null,row:null,nome:'',cognome:'',candidate:null});
+  syncRegisteredEmail();
   card.querySelectorAll('.person-cognome,.person-nome').forEach(el=>{el.readOnly=false;el.value='';el.classList.remove('has-error');});
   card.querySelector('.loaded-data-section').style.display='none';card.classList.remove('locked');
   card.querySelector('.person-cognome').parentElement.querySelector('.field-hint').style.visibility='visible';
@@ -731,6 +739,7 @@ function unlockCard(card,index) {
 function resetCard(card,index) {
   const p=persone.find(p=>p.index===index);if(!p)return;
   cancelLookup(index);Object.assign(p,{loaded:false,model:null,row:null,candidate:null});
+  syncRegisteredEmail();
   card.querySelector('.loaded-data-section').style.display='none';card.classList.remove('locked');
   setCardStatus(card,'','');updateCardTitles();resetCalcState();
 }

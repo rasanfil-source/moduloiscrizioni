@@ -110,7 +110,9 @@
     return;
   }
 
-  if (Notification.permission === 'granted') {
+  let syncing = Notification.permission === 'granted';
+  if (syncing) {
+    if (button) button.disabled = true;
     getRegistration().then(async (registration) => {
       const current = await registration.pushManager.getSubscription();
       return current || (wasEnabled() ? registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(root.dataset.publicKey || '') }) : null);
@@ -122,10 +124,14 @@
     }).catch(() => {
       setActive(false);
       showStatus('Ricarica il portale per verificare le notifiche.');
+    }).finally(() => {
+      syncing = false;
+      if (button) button.disabled = Notification.permission === 'denied';
     });
   }
 
   button?.addEventListener('click', async () => {
+    if (syncing) return;
     const disabling = button.getAttribute('aria-pressed') === 'true';
     let permissionRequest = null;
     if (!disabling && Notification.permission !== 'granted') {

@@ -241,8 +241,8 @@
       tile.classList.add('mi-drag-source');
     };
     let touch=null,marked=null;
-    let contextMenu=null;
-    function closeMenu(){contextMenu?.remove();contextMenu=null;}
+    let contextMenu=null,menuListeners,menuObserver;
+    function closeMenu(){menuListeners?.abort();menuObserver?.disconnect();contextMenu?.remove();contextMenu=null;}
     async function openMenu(tile,x,y){
       if(!tile||!act||pending)return;
       if(draft.size||seatIncreases.size){status.textContent='Conferma o annulla prima le modifiche agli equipaggi.';return;}
@@ -264,7 +264,14 @@
           finally{pending=false;}
         };menu.append(option);
       }
-      document.body.append(menu);menu.style.left=Math.min(x,innerWidth-menu.offsetWidth-8)+'px';menu.style.top=Math.min(y,innerHeight-menu.offsetHeight-8)+'px';contextMenu=menu;menu.querySelector('button').focus();
+      document.body.append(menu);menu.style.left=Math.min(x,innerWidth-menu.offsetWidth-8)+'px';menu.style.top=Math.min(y,innerHeight-menu.offsetHeight-8)+'px';contextMenu=menu;
+      menuListeners=new AbortController();
+      const options={signal:menuListeners.signal};
+      document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))closeMenu();},options);
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();holdTile?.focus();}},options);
+      menuObserver=new MutationObserver(()=>{if(!panel.isConnected||!isCurrent())closeMenu();});
+      menuObserver.observe(document.body,{childList:true,subtree:true});
+      menu.querySelector('button').focus();
     }
     results.addEventListener('contextmenu',e=>{const tile=e.target.closest('[data-person]');if(!tile)return;e.preventDefault();openMenu(tile,e.clientX,e.clientY);});
     let holdTimer,holdTile,holdX=0,holdY=0,touchCandidate=null;
@@ -272,8 +279,7 @@
     results.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&holdTimer&&Math.hypot(e.clientX-holdX,e.clientY-holdY)>8){clearTimeout(holdTimer);holdTimer=null;}});
     for(const eventName of ['pointerup','pointercancel'])results.addEventListener(eventName,e=>{clearTimeout(holdTimer);holdTimer=null;if(touchCandidate?.id===e.pointerId)touchCandidate=null;});
     results.addEventListener('keydown',e=>{if((e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))&&e.target.closest('[data-person]')){e.preventDefault();const r=e.target.getBoundingClientRect();openMenu(e.target.closest('[data-person]'),r.left,r.bottom);}});
-    document.addEventListener('pointerdown',e=>{if(contextMenu&&!contextMenu.contains(e.target))closeMenu();});
-    document.addEventListener('keydown',e=>{if(contextMenu&&e.key==='Escape'){closeMenu();holdTile?.focus();}});
+
     function clearMark(){if(marked)marked.classList.remove('mi-drop','mi-drop-invalid');marked=null;}
     let edgeScrollFrame=0,edgeScrollY=null;
     function scrollAtEdge(y){edgeScrollY=y;if(!edgeScrollFrame)edgeScrollFrame=requestAnimationFrame(edgeScrollTick);}

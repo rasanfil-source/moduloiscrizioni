@@ -34,7 +34,12 @@ function get_current_user_id() { return 11; }
 function current_time( $type, $gmt = false ) { return '2026-08-26 20:00:00'; }
 function is_wp_error( $value ) { return $value instanceof WP_Error; }
 
-class MI_Event_Deletion {static function enter($id){return true;}}
+class MI_Event_Deletion {
+ static $held=false;
+ static function has_lease($id){return self::$held;}
+ static function enter($id){self::$held=true;return true;}
+ static function release($id){self::$held=false;}
+}
 final class MI_Event_Post_Type {
 	const EVENT_TYPE = 'mi_event';
 	const ACTIVITY_TYPE = 'mi_activity';
@@ -82,4 +87,8 @@ $wpdb->registration_count = 0;
 $not_required = MI_Event_Activity_Migration::migrate( 7342, 7428, 'MIGRA 7342 A 7428' );
 expect( is_wp_error( $not_required ) && 'mi_migration_not_required' === $not_required->code, 'migrazione speciale consentita senza iscrizioni' );
 
+expect(!MI_Event_Deletion::$held, 'Lock non rilasciato sul ritorno anticipato');
+MI_Event_Deletion::$held = true;
+MI_Event_Activity_Migration::migrate(7342,7428,'MIGRA 7342 A 7428');
+expect(MI_Event_Deletion::$held, 'Lock del chiamante rilasciato');
 fwrite( STDOUT, "Event activity migration tests: OK\n" );
