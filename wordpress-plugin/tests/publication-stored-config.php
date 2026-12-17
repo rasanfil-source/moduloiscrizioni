@@ -2,6 +2,7 @@
 define('ABSPATH',__DIR__);define('MINUTE_IN_SECONDS',60);
 define('ARRAY_A','ARRAY_A');
 function sanitize_key($value){return strtolower($value);}
+function sanitize_title($value){return strtolower(trim($value));}
 $wpdb=new class {
 	public $prefix='wp_', $last_error='', $confirmed=0, $waiting=0;
 	function prepare($sql,...$args){return $sql;}
@@ -29,6 +30,18 @@ $wpdb->waiting=1;expect_publication('draft');
 $config['waitlist_enabled']=true;expect_publication('publish');
 $wpdb->waiting=0;
 $config['options']=[['code'=>'room','price_cents'=>1],['code'=>'room','price_cents'=>1]];expect_publication('draft');
+// Stessa decisione per editor, wizard e configurazione salvata.
+$wpdb->confirmed=8;
+foreach ([7=>false,8=>true] as $capacity=>$accepted) {
+	$posted=MI_Event_Limits::editor_error(42,['mi_capacity'=>$capacity,'mi_waitlist_enabled'=>1]);
+	$wizard=MI_Event_Limits::validate_capacity_change(42,$capacity,true,9);
+	$config=$valid;
+	$config['capacity']=$capacity;
+	$config['waitlist_enabled']=true;
+	if ((!is_wp_error($posted))!==$accepted || (!is_wp_error($wizard))!==$accepted) throw new RuntimeException('Controlli capienza divergenti');
+	expect_publication($accepted?'publish':'draft');
+}
+$wpdb->confirmed=0;
 $config=new WP_Error();expect_publication('draft');
 $config=$valid;$config['dates_valid']=false;expect_publication('draft');
 $config=$valid;$config['privacy_url']='';expect_publication('draft');
