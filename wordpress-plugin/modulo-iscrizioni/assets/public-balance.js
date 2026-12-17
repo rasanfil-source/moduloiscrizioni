@@ -148,7 +148,6 @@ let persone        = [];
 let personCounter  = 0;
 let lastCalcResult = null;
 let recalcNeeded   = false;
-let _lastSavedHash = null;
 let _calcInProgress= false;
 let _calcButtonsHideTimer = null;
 let _livePreviewTimer = null;
@@ -192,28 +191,6 @@ function applyConfirmedModels(loaded,result) {
 const lookupTimers      = {};
 const lookupControllers = {};
 const latestLookupToken = {};
-const lookupCache       = new Map();
-const CACHE_TTL_MS      = 300000; // 5 minuti
-
-function getFromCache(key) {
-  const entry = lookupCache.get(key);
-  if (!entry) return null;
-  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
-    lookupCache.delete(key);
-    return null;
-  }
-  return entry.data;
-}
-
-function setInCache(key, data) {
-  lookupCache.set(key, { data, timestamp: Date.now() });
-}
-
-function makeCacheKey(nome, cognome) {
-  return `${normClient(nome)}|${normClient(cognome)}`;
-}
-
-
 // ─── DOM REFS ────────────────────────────────────────────────────────────────
 const container         = document.getElementById('personsContainer');
 const tmpl              = document.getElementById('personCardTemplate');
@@ -370,7 +347,6 @@ function showRecalcBanner() {
   setCalcButtons({ display: 'block', text: LABELS.recalc, disabled: false });
   btnPay.disabled  = true;
   totalBox.classList.add('stale');
-  _lastSavedHash = null;
   updateStepper();
 }
 

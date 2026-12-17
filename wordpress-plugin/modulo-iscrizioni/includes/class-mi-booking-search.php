@@ -51,7 +51,15 @@ final class MI_Booking_Search {
 			$digits = self::phone_term( $word );
 			$phone_match = '';
 			if ( null !== $digits ) $phone_match = $wpdb->prepare( " OR {$buyer_phone} LIKE %s OR EXISTS (SELECT 1 FROM {$wpdb->prefix}mi_participants person WHERE person.registration_id=r.id AND {$person_phones} LIKE %s)", '%' . $digits . '%', '%' . $digits . '%' );
-			$clauses[] = $wpdb->prepare( "(CONCAT_WS(' ',r.order_code,r.buyer_first_name,r.buyer_last_name,r.buyer_email,r.buyer_phone) LIKE %s OR EXISTS (SELECT 1 FROM {$wpdb->prefix}mi_participants person WHERE person.registration_id=r.id AND CONCAT_WS(' ',person.first_name,person.last_name,IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.email')),''),IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.participant_email')),''),IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.phone')),''),IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.participant_phone')),''),IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.mobile')),'')) LIKE %s)", $like, $like ) . $phone_match . ')';
+			$clauses[] = $wpdb->prepare( "(CONCAT_WS(' ',r.order_code,r.buyer_first_name,r.buyer_last_name,r.buyer_email,r.buyer_phone) LIKE %s
+                OR EXISTS (SELECT 1 FROM {$wpdb->prefix}mi_participants person
+                    WHERE person.registration_id=r.id AND (CONCAT_WS(' ',person.first_name,person.last_name) LIKE %s
+                        OR IF(JSON_VALID(person.extra_json),CONCAT_WS(
+                            ' ',JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.email')),
+                            JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.participant_email')),
+                            JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.phone')),
+                            JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.participant_phone')),
+                            JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.mobile'))),'') LIKE %s))", $like, $like, $like ) . $phone_match . ')';
 		}
 		return $clauses ? '(' . implode( ' AND ', $clauses ) . ')' : '1=1';
 	}

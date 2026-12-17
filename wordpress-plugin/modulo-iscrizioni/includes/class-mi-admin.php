@@ -1,6 +1,7 @@
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-iban.php';
 require_once __DIR__ . '/class-mi-booking-search.php';
 require_once __DIR__ . '/class-mi-amount.php';
@@ -78,7 +79,8 @@ final class MI_Admin {
 		<?php if ( $error ) : ?><div class="notice notice-error"><p><?php echo esc_html( $error ); ?></p></div><?php endif; ?>
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="mi_save_payment_settings"><?php wp_nonce_field( 'mi_save_payment_settings' ); ?>
 		<table class="form-table" role="presentation"><tr><th><label for="mi_payment_holder">Intestatario del conto</label></th><td><input class="regular-text" id="mi_payment_holder" name="holder" maxlength="160" value="<?php echo esc_attr( $config['holder'] ); ?>" required></td></tr>
-		<tr><th><label for="mi_payment_iban">IBAN</label></th><td><input class="regular-text code" id="mi_payment_iban" name="iban" maxlength="34" value="<?php echo esc_attr( $config['iban'] ); ?>" autocomplete="off" required><p class="description">L’IBAN italiano viene salvato senza spazi e in lettere maiuscole.</p></td></tr>
+		<tr><th><label for="mi_org_cash_place">Luogo predefinito per i contanti</label></th><td><input class="regular-text" id="mi_org_cash_place" name="organization_cash_place" maxlength="180" value="<?php echo esc_attr( MI_Organization::cash_place() ); ?>"><p class="description">Usato quando evento e gruppo non indicano un luogo.</p></td></tr>
+        <tr><th><label for="mi_payment_iban">IBAN</label></th><td><input class="regular-text code" id="mi_payment_iban" name="iban" maxlength="34" value="<?php echo esc_attr( $config['iban'] ); ?>" autocomplete="off" required><p class="description">L’IBAN italiano viene salvato senza spazi e in lettere maiuscole.</p></td></tr>
 		<tr><th><label for="mi_payment_card_url">Pagina per il pagamento con carta</label></th><td><input class="large-text" type="url" id="mi_payment_card_url" name="card_url" value="<?php echo esc_attr( $config['cardUrl'] ); ?>" placeholder="https://…" required><p class="description">Deve essere un indirizzo HTTPS della pagina esterna ufficiale. Il modulo non acquisisce i dati della carta.</p></td></tr></table>
 		<?php submit_button( 'Salva impostazioni' ); ?></form></div><?php
 	}
@@ -103,6 +105,7 @@ final class MI_Admin {
 		$url = admin_url( 'edit.php?post_type=' . MI_Event_Post_Type::EVENT_TYPE . '&page=mi-payment-settings' );
 		if ( $error ) wp_safe_redirect( add_query_arg( 'mi_payment_settings_error', $error, $url ) );
 		else {
+			if ( isset( $_POST['organization_cash_place'] ) && is_string( $_POST['organization_cash_place'] ) ) update_option( 'mi_organization_cash_place', sanitize_text_field( wp_unslash( $_POST['organization_cash_place'] ) ), false );
 			update_option( 'mi_public_balance_payment', array( 'holder' => $holder, 'iban' => $iban, 'cardUrl' => $card_url ), false );
 			wp_safe_redirect( add_query_arg( 'mi_payment_settings_saved', '1', $url ) );
 		}
@@ -1075,7 +1078,7 @@ final class MI_Admin {
 
 	private static function valid_deposit_configuration( $economic, $mode, $fixed, $percentage, $pricing, $price ) {
 		if ( 'DEPOSIT_BALANCE' !== $economic ) return true;
-		if ( 'FIXED' === $mode ) return $fixed > 0 && ( 'FIXED' !== $pricing || $fixed < $price );
+		if ( 'FIXED' === $mode ) return 'FIXED' === $pricing ? MI_Event_Limits::valid_fixed_deposit( $fixed, $price ) : $fixed > 0;
 		return 'PERCENTAGE' === $mode && $percentage > 0 && $percentage < 100;
 	}
 	public static function guard_publication( $data, $postarr ) {
@@ -1099,7 +1102,7 @@ final class MI_Admin {
 				$free = 'REGISTRATION_ONLY' === $economic && in_array( $pricing, array( 'NONE', 'ZERO' ), true ) && $max_price <= 0;
 				$priced = in_array( $economic, array( 'PRICE_ONLY', 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && ( ( 'FIXED' === $pricing && ( $config['fixed_price_cents'] ?? 0 ) > 0 ) || ( 'CALCULATED' === $pricing && $max_price > 0 ) );
 				if ( ! $free && ! $priced ) $valid = false;
-				if ( 'DEPOSIT_BALANCE' === $economic && 'FIXED' === ( $config['deposit_mode'] ?? '' ) && 'CALCULATED' === $pricing && (int) $config['deposit_fixed_cents'] >= MI_Event_Limits::maximum_price( $config['ticket_types'], $config['options'] ?? array() ) ) $valid = false;
+				if ( 'DEPOSIT_BALANCE' === $economic && 'FIXED' === ( $config['deposit_mode'] ?? '' ) && 'CALCULATED' === $pricing && ! MI_Event_Limits::valid_fixed_deposit( $config['deposit_fixed_cents'] ?? 0, MI_Event_Limits::maximum_price( $config['ticket_types'], $config['options'] ?? array() ) ) ) $valid = false;
 				if ( ! self::valid_deposit_configuration( $economic, $config['deposit_mode'] ?? 'PERCENTAGE', $config['deposit_fixed_cents'] ?? 0, $config['deposit_percentage'] ?? 0, $pricing, $config['fixed_price_cents'] ?? 0 ) ) $valid = false;
 			}
 			if ( ! $valid ) {

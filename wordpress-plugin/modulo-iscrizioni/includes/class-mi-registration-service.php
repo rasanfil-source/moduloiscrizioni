@@ -1,6 +1,7 @@
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-payment-history.php';
 require_once __DIR__ . '/class-mi-payment-deadline.php';
 require_once __DIR__ . '/class-mi-rate-window.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
@@ -55,7 +56,7 @@ final class MI_Registration_Service {
 
 	private static function payment_coverage( array $registration ) {
 		global $wpdb;
-		$payments = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d ORDER BY id", $registration['id'] ), ARRAY_A );
+		$payments = MI_Payment_History::for_registration( $registration['id'] );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Movimenti non disponibili.' );
 		$paid = 0; foreach ( $payments as $payment ) $paid += ( 'REFUND' === $payment['transaction_kind'] ? -1 : 1 ) * (int) $payment['amount_cents'];
 		$position = MI_Payment_People::read( $registration, $payments );
@@ -367,7 +368,7 @@ final class MI_Registration_Service {
 	}
 
 	/** Verifica che le scadenze comuni di un evento a pagamento siano valide e non superino l'inizio dell'evento. */
-	public static function validate_payment_deadlines( $event, $require_all = true ) {
+	public static function validate_payment_deadlines( $event, $require_all = true, $previous_dates = null ) {
 		$mode = strtoupper( (string) ( $event['economic_mode'] ?? '' ) );
 		if ( ! in_array( $mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) return true;
 		$starts = self::local_datetime( $event['event_starts_at'] ?? '' );
@@ -381,20 +382,31 @@ final class MI_Registration_Service {
 		if ( 'FULL_PAYMENT' === $mode ) {
 			if ( ! $require_all && '' === $full_input ) return true;
 			$full = self::local_datetime( $full_input );
-			if ( ! $full ) return new WP_Error( 'mi_payment_deadline_full', 'Indica una scadenza valida per il pagamento dell’intera quota.' );
+			if ( ! $full ) return new WP_Error( 'mi_payment_deadline_full', 'Indica una scadenza valida per il pagamento dell’intera quota.', 'full_payment_deadline_at' );
 			$deadlines['intera quota'] = $full;
 		} else {
 			if ( ! $require_all && ( '' === $deposit_input || '' === $balance_input ) ) return true;
 			$deposit = self::local_datetime( $deposit_input );
 			$balance = self::local_datetime( $balance_input );
-			if ( ! $deposit || ! $balance ) return new WP_Error( 'mi_payment_deadline_split', 'Indica una scadenza valida per la caparra e una per il saldo.' );
-			if ( $balance <= $deposit ) return new WP_Error( 'mi_payment_deadline_order', 'La scadenza del saldo deve essere successiva a quella della caparra.' );
+			if ( ! $deposit || ! $balance ) return new WP_Error( 'mi_payment_deadline_split', 'Indica una scadenza valida per la caparra e una per il saldo.', ! $deposit ? 'deposit_payment_deadline_at' : 'balance_payment_deadline_at' );
+			if ( $balance <= $deposit ) return new WP_Error( 'mi_payment_deadline_order', 'La scadenza del saldo deve essere successiva a quella della caparra.', 'balance_payment_deadline_at' );
 			$deadlines['caparra'] = $deposit;
 			$deadlines['saldo'] = $balance;
 		}
+		// La pubblicazione da configurazione salvata verifica la finestra, anche per date storiche.
+		// In modifica, solo una data già accettata per questo evento può precedere il minuto corrente.
+		$keys = array( 'intera quota' => 'full', 'caparra' => 'deposit', 'saldo' => 'balance' );
+		$now = null !== $previous_dates ? current_time( 'Y-m-d\TH:i' ) : null;
 		foreach ( $deadlines as $label => $deadline ) {
-			if ( $deadline > $starts ) return new WP_Error( 'mi_payment_deadline_after_event', 'La scadenza per il pagamento della ' . $label . ' deve essere uguale o precedente all’inizio dell’evento.' );
-			if ( $opens && $deadline <= $opens ) return new WP_Error( 'mi_payment_deadline_before_opening', 'La scadenza di pagamento deve essere successiva all’apertura delle iscrizioni.' );
+			$key = $keys[ $label ];
+			$field = $key . '_payment_deadline_at';
+			$value = $deadline->format( 'Y-m-d\TH:i' );
+			if ( null !== $now && $value < $now && $value !== $previous_dates[ $key ] ) {
+				$messages = array( 'full' => 'La scadenza del pagamento deve essere futura.', 'deposit' => 'La scadenza della caparra deve essere futura.', 'balance' => 'La scadenza del saldo deve essere futura.' );
+				return new WP_Error( 'mi_editor_deadline', $messages[ $key ], $field );
+			}
+			if ( $deadline > $starts ) return new WP_Error( 'mi_payment_deadline_after_event', 'La scadenza per il pagamento della ' . $label . ' deve essere uguale o precedente all’inizio dell’evento.', $field );
+			if ( $opens && $deadline <= $opens ) return new WP_Error( 'mi_payment_deadline_before_opening', 'La scadenza di pagamento deve essere successiva all’apertura delle iscrizioni.', $field );
 		}
 		return true;
 	}

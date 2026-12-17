@@ -4,6 +4,8 @@ seed_auto_rooms(90,['singola']);
 $change=['order_code'=>'AUTO90','number'=>1,'key'=>'first_name','before'=>'Auto','after'=>' Ada  Maria '];
 $change['accepted']='Client cannot choose the server receipt';
 $request='wp_7_12345678-1234-4234-8234-123456789090';
+$ledger_before=$wpdb->get_results('SELECT * FROM wp_mi_payments ORDER BY id', ARRAY_A);
+check(is_array($ledger_before)&&!$wpdb->last_error,'Cannot read payment ledger before synchronization');
 $saved=MI_Management_Service::save_sheet(42,[$change],$request);
 check(!empty($saved['saved']),'Sheet change not saved');
 check(($saved['confirmations'][0]['accepted']??null)==='Ada Maria','Receipt missing canonical accepted value');
@@ -12,6 +14,15 @@ $replay=MI_Management_Service::save_sheet(42,[$change],$request);
 check(!empty($replay['replayed'])&&$replay['confirmations']===$saved['confirmations'],'Lost receipt not recoverable on retry');
 $retry=MI_Management_Service::save_sheet(42,[$change],'wp_7_12345678-1234-4234-8234-123456789091');
 check(!empty($retry['saved'])&&count($retry['confirmations'])===1,'Existing normalized value cannot recover a previously stuck edit');
+$portal=MI_Management_Service::summary(42,[90],[]);
+check(strpos($portal['people'][0]['name']??'', 'Ada Maria')!==false,'Portal summary did not reflect the normalized sheet edit');
+foreach(['total','paid','paid_cash','paid_transfer','paid_card','balance'] as $index=>$key){
+ $money=['order_code'=>'AUTO90','number'=>1,'key'=>$key,'before'=>'0','after'=>'100'];
+ $denied=MI_Management_Service::save_sheet(42,[$money],sprintf('wp_7_12345678-1234-4234-8234-%012d',600+$index));
+ check($denied instanceof WP_Error || !empty($denied['rejected']),'Accepted monetary sheet column '.$key);
+}
+$ledger_after=$wpdb->get_results('SELECT * FROM wp_mi_payments ORDER BY id', ARRAY_A);
+check(!$wpdb->last_error && $ledger_after===$ledger_before,'Sheet synchronization altered payments or refunds');
 $wpdb->query("UPDATE wp_mi_participants SET first_name='Nome successivo' WHERE registration_id=90");
 $replay=MI_Management_Service::save_sheet(42,[$change],$request);
 check($replay['confirmations']===[],'Old receipt overwrites a later database change');

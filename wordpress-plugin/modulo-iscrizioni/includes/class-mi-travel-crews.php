@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-payment-history.php';
 
 /** Salvataggio esplicito dell'assetto finale: nessuna scrittura durante il trascinamento. */
 final class MI_Travel_Crews extends MI_Travel {
@@ -228,7 +229,7 @@ final class MI_Travel_Crews extends MI_Travel {
 					$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $row['registration_id'] ), ARRAY_A );
 					self::check();
 					if ( $registration && 'TRAVEL_PENDING' === $registration['status'] && (int) $registration['total_cents'] > 0 ) {
-						$payments = self::check( $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d ORDER BY id", $row['registration_id'] ), ARRAY_A ) );
+						$payments = self::check( MI_Payment_History::for_registration( $row['registration_id'] ) );
 						$position = MI_Payment_People::read( $registration, $payments );
 						$active = array_filter( $position['people'], static function ( $person ) { return $person['active']; } );
 						if ( $position['payments_known'] && $position['quotes_known'] && array_sum( array_column( $active, 'balance' ) ) > 0 ) $message .= ' Il pagamento della prenotazione è sospeso.';

@@ -8,6 +8,22 @@ permissions:
   contents: read
 
 jobs:
+  compatibilita-php74:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - name: Verifica sintassi distribuita, eventi salvati e fogli evento
+        run: |
+          find wordpress-plugin/modulo-iscrizioni -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+          php wordpress-plugin/tests/publication-stored-config.php
+          php wordpress-plugin/tests/event-payment-schedule.php
+          php wordpress-plugin/tests/organization-defaults.php
+          php wordpress-plugin/tests/sheet-organization.php
+
   tests:
     runs-on: ubuntu-latest
     steps:
@@ -91,6 +107,10 @@ jobs:
           php wordpress-plugin/tests/audit-regressions.php
           php wordpress-plugin/tests/audit-dates-access-cache.php
           php wordpress-plugin/tests/event-wizard.php
+          php wordpress-plugin/tests/event-payment-schedule.php
+          php wordpress-plugin/tests/organization-defaults.php
+          php wordpress-plugin/tests/fixed-deposit-limit.php
+          php wordpress-plugin/tests/publication-stored-config.php
           php wordpress-plugin/tests/place-links.php
           php wordpress-plugin/tests/event-transport-save.php
           php wordpress-plugin/tests/management-list.php
@@ -138,6 +158,9 @@ jobs:
           coverage: none
       - name: Verify economic logic with MariaDB
         run: |
+          php wordpress-plugin/tests/payment-ledger-innodb.php
+          php wordpress-plugin/tests/booking-search-innodb.php
+          php wordpress-plugin/tests/economic-attribution-innodb.php
           php wordpress-plugin/tests/payment-people-innodb.php
           php wordpress-plugin/tests/payment-list-innodb.php
           php wordpress-plugin/tests/individual-management-innodb.php

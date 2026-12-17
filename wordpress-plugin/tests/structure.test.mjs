@@ -824,8 +824,10 @@ test('l’identità email valida reply-to e destinatari senza spedire', async ()
 	assert.match(model, /In modalità Anteprima nessuna email viene inviata/);
   assert.match(model, /count\(\s*\$recipients\s*\) > 10/);
 	assert.match(model, /identita_email/);
-	assert.match(model, /info@parrocchiasanteugenio\.it/);
-	assert.match(model, /Segreteria parrocchiale S\. Eugenio/);
+	const organization = await read('includes/class-mi-organization.php');
+	assert.match(organization, /info@parrocchiasanteugenio\.it/);
+	assert.match(organization, /Segreteria parrocchiale S\. Eugenio/);
+	assert.match(model, /const EMAIL_SEGRETERIA = MI_Organization::EMAIL/);
 	assert.match(sender, /INVIA_EMAIL_CONFERMA/);
 	assert.match(sender, /\$phpmailer->Sender/);
 	assert.doesNotMatch(model, /wp_mail\s*\(/);
@@ -1301,10 +1303,11 @@ test('la caparra può essere percentuale o di importo fisso', async () => {
   const rest = await read('includes/class-mi-rest-controller.php');
   assert.match(portal, /_mi_deposit_mode/);
   assert.match(portal, /_mi_deposit_fixed_cents/);
-  assert.match(portal, /data-mi-deposit-mode/);
-  assert.match(portalScript, /Percentuale \(%\)/);
-  assert.match(portalScript, /Importo fisso \(€\)/);
-  assert.match(portalScript, /name="deposit_fixed"/);
+  const depositTemplate = await read('templates/wizard-deposit.php');
+  assert.match(depositTemplate, /data-mi-deposit-mode/);
+  assert.match(depositTemplate, /Percentuale \(%\)/);
+  assert.match(depositTemplate, /Importo fisso \(€\)/);
+  assert.match(depositTemplate, /name="deposit_fixed"/);
   assert.match(service, /'FIXED'.*deposit_mode/);
   assert.match(service, /\$participant_totals/);
   assert.match(eventType, /name="mi_deposit_mode"/);

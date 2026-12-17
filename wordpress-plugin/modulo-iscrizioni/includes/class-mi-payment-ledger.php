@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-payment-history.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
 require_once __DIR__ . '/class-mi-amount.php';
 
@@ -189,7 +190,7 @@ final class MI_Payment_Ledger {
 				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'message' => 'Operazione già registrata.', 'payment_id' => (int) $old['id'] );
 			}
 			$paid = self::net_paid( $id ); $amount = $payment['amount_cents']; $incoming = 'PAYMENT' === $payment['transaction_kind'];
-			$history = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d ORDER BY id", $id ), ARRAY_A );
+			$history = MI_Payment_History::for_registration( $id );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Storico non disponibile.' );
 			$individual = MI_Payment_People::read( $r, $history );
 			if ( $incoming ) {

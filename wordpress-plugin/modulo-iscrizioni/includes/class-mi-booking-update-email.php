@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-payment-history.php';
 
 /** Coda transazionale delle notifiche per le modifiche della segreteria; non registra pagamenti. */
 final class MI_Booking_Update_Email {
@@ -8,7 +9,7 @@ final class MI_Booking_Update_Email {
 		$r = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $id ), ARRAY_A );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Prenotazione non disponibile per la comunicazione.' );
 		if ( ! $r || ! in_array( $r['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) || ! is_email( $r['buyer_email'] ) ) return null;
-		$payments = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d ORDER BY id", $id ), ARRAY_A );
+		$payments = MI_Payment_History::for_registration( $id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Pagamenti non disponibili per la comunicazione.' );
 		$position = null;
 		try {

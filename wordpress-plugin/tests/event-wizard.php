@@ -1,4 +1,5 @@
 <?php
+function get_option($key,$default=false){return $default;}
 function admin_url($path=''){return '/wp-admin/'.$path;}
 define('ABSPATH',__DIR__);
 function absint($v){return abs((int)$v);}function sanitize_key($v){return preg_replace('/[^a-z0-9_-]/','',strtolower($v));}

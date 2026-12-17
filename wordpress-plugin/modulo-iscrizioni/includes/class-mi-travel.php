@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-payment-history.php';
 require_once __DIR__ . '/class-mi-email-date.php';
 
 
@@ -1135,7 +1136,7 @@ class MI_Travel {
 		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $id ), ARRAY_A );
 		self::check();
 		if ( ! $registration || 'PENDING_PAYMENT' !== $registration['status'] ) return;
-		$payments = self::check( $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d ORDER BY id", $id ), ARRAY_A ) );
+		$payments = self::check( MI_Payment_History::for_registration( $id ) );
 		$position = MI_Payment_People::read( $registration, $payments );
 		$note = 'Il pagamento della prenotazione è aperto.';
 		if ( ! empty( $position['ready'] ) ) {
@@ -1468,7 +1469,7 @@ class MI_Travel {
 		} elseif ( ! $pending && 'TRAVEL_PENDING' === $row['status'] ) {
 			$snapshot = json_decode( $row['snapshot_json'], true ); $event = (array) ( $snapshot['event'] ?? array() );
 			$event['economic_mode'] = $row['economic_mode'];
-			$payments = self::check( $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d ORDER BY id", $id ), ARRAY_A ) );
+			$payments = self::check( MI_Payment_History::for_registration( $id ) );
 			$position = MI_Payment_People::read( $row, $payments );
 			if ( empty( $position['quotes_known'] ) || empty( $position['payments_known'] ) ) throw new RuntimeException( 'Quote del partecipante non disponibili.' );
 			$active_people = array_values( array_filter( $position['people'], static function ( $person ) { return ! empty( $person['active'] ); } ) );

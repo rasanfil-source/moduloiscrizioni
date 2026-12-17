@@ -1,0 +1,189 @@
+{
+  "tests": [
+    "operational-position",
+    "management-one-scope",
+    "public-balance-one-scope",
+    "booking-search-innodb",
+    "payment-list-innodb",
+    "payment-people-innodb",
+    "payment-ledger",
+    "payment-people",
+    "payment-settings-audit",
+    "management-deposit-totals",
+    "payment-counts",
+    "audit-publication-regressions",
+    "publication-stored-config",
+    "event-wizard",
+    "public-balance",
+    "public-balance-model",
+    "public-balance-audit-regressions",
+    "public-balance-deposit-consistency",
+    "public-balance-late-bus",
+    "percentage-deposit-unit",
+    "deposit-consistency",
+    "audit-275-editor",
+    "management-list",
+    "payment-date-filter",
+    "waitlist-fast",
+    "management-page-sql",
+    "public-balance-card-deposit",
+    "audit-dates-access-cache"
+  ],
+  "rows": [
+    {
+      "file": "class-mi-access.php",
+      "hit": 42,
+      "executable": 164
+    },
+    {
+      "file": "class-mi-admin.php",
+      "hit": 127,
+      "executable": 806
+    },
+    {
+      "file": "class-mi-amount.php",
+      "hit": 14,
+      "executable": 14
+    },
+    {
+      "file": "class-mi-attendance-report.php",
+      "hit": 7,
+      "executable": 62
+    },
+    {
+      "file": "class-mi-booking-search.php",
+      "hit": 28,
+      "executable": 32
+    },
+    {
+      "file": "class-mi-code-image.php",
+      "hit": 0,
+      "executable": 85
+    },
+    {
+      "file": "class-mi-database-requirements.php",
+      "hit": 6,
+      "executable": 7
+    },
+    {
+      "file": "class-mi-email-copy.php",
+      "hit": 0,
+      "executable": 8
+    },
+    {
+      "file": "class-mi-email-date.php",
+      "hit": 6,
+      "executable": 8
+    },
+    {
+      "file": "class-mi-event-limits.php",
+      "hit": 13,
+      "executable": 45
+    },
+    {
+      "file": "class-mi-event-post-type.php",
+      "hit": 217,
+      "executable": 431
+    },
+    {
+      "file": "class-mi-extra-services.php",
+      "hit": 21,
+      "executable": 29
+    },
+    {
+      "file": "class-mi-field-schema.php",
+      "hit": 41,
+      "executable": 151
+    },
+    {
+      "file": "class-mi-group-links.php",
+      "hit": 3,
+      "executable": 125
+    },
+    {
+      "file": "class-mi-iban.php",
+      "hit": 13,
+      "executable": 13
+    },
+    {
+      "file": "class-mi-management-list.php",
+      "hit": 81,
+      "executable": 100
+    },
+    {
+      "file": "class-mi-management-service.php",
+      "hit": 228,
+      "executable": 907
+    },
+    {
+      "file": "class-mi-modello-email.php",
+      "hit": 12,
+      "executable": 1446
+    },
+    {
+      "file": "class-mi-option-rules.php",
+      "hit": 4,
+      "executable": 4
+    },
+    {
+      "file": "class-mi-payment-deadline.php",
+      "hit": 20,
+      "executable": 22
+    },
+    {
+      "file": "class-mi-payment-ledger.php",
+      "hit": 187,
+      "executable": 192
+    },
+    {
+      "file": "class-mi-payment-people.php",
+      "hit": 163,
+      "executable": 169
+    },
+    {
+      "file": "class-mi-payment-reference.php",
+      "hit": 10,
+      "executable": 15
+    },
+    {
+      "file": "class-mi-place-links.php",
+      "hit": 46,
+      "executable": 159
+    },
+    {
+      "file": "class-mi-portal-payments.php",
+      "hit": 159,
+      "executable": 213
+    },
+    {
+      "file": "class-mi-portal.php",
+      "hit": 163,
+      "executable": 2267
+    },
+    {
+      "file": "class-mi-public-balance.php",
+      "hit": 323,
+      "executable": 383
+    },
+    {
+      "file": "class-mi-rate-window.php",
+      "hit": 0,
+      "executable": 1
+    },
+    {
+      "file": "class-mi-registration-service.php",
+      "hit": 195,
+      "executable": 1897
+    },
+    {
+      "file": "class-mi-registration-timestamps.php",
+      "hit": 1,
+      "executable": 11
+    },
+    {
+      "file": "class-mi-travel.php",
+      "hit": 6,
+      "executable": 1845
+    }
+  ]
+}

@@ -1,8 +1,10 @@
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-amount.php';
 require_once __DIR__ . '/class-mi-event-limits.php';
+require_once __DIR__ . '/class-mi-event-payment-schedule.php';
 
 final class MI_Event_Post_Type {
 	private static $rejected_saves = array();
@@ -280,7 +282,7 @@ final class MI_Event_Post_Type {
 		$primary_color = sanitize_hex_color( get_post_meta( $post->ID, '_mi_primary_color', true ) ) ?: ( sanitize_hex_color( get_post_meta( $post->ID, '_mi_accent_color', true ) ) ?: '#151b38' );
 		$secondary_color = sanitize_hex_color( get_post_meta( $post->ID, '_mi_secondary_color', true ) ) ?: '#337ab7';
 		$cover_id = absint( get_post_meta( $post->ID, '_mi_group_cover_image_id', true ) );
-		$cash_payment_place = (string) get_post_meta( $post->ID, '_mi_cash_payment_place', true ) ?: 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)';
+		$cash_payment_place = (string) get_post_meta( $post->ID, '_mi_cash_payment_place', true ) ?: MI_Organization::cash_place();
 		echo '<p>Usa l’immagine in evidenza come logo del gruppo. Logo, immagine e colori vengono ereditati dagli eventi, salvo sostituzione nel singolo evento.</p>';
 		echo '<input type="hidden" id="mi_group_cover_image_id" name="mi_group_cover_image_id" value="' . esc_attr( $cover_id ) . '">';
 		echo '<p><button type="button" class="button" data-mi-group-cover>Scegli immagine del gruppo</button> <button type="button" class="button-link-delete" data-mi-group-cover-remove>Rimuovi</button></p>';
@@ -302,7 +304,7 @@ final class MI_Event_Post_Type {
 		update_post_meta( $post_id, '_mi_annual_attendance_report', isset( $_POST['mi_annual_attendance_report'] ) && '1' === $_POST['mi_annual_attendance_report'] ? '1' : '0' );
 		$cash_payment_place = mb_substr( sanitize_text_field( wp_unslash( $_POST['mi_group_cash_payment_place'] ?? '' ) ), 0, 180 );
 		if ( isset( $_POST['mi_group_cash_payment_hours'] ) ) update_post_meta( $post_id, '_mi_cash_payment_hours', mb_substr( sanitize_text_field( wp_unslash( $_POST['mi_group_cash_payment_hours'] ) ), 0, 180 ) );
-		update_post_meta( $post_id, '_mi_cash_payment_place', $cash_payment_place ?: 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)' );
+		update_post_meta( $post_id, '_mi_cash_payment_place', $cash_payment_place ?: MI_Organization::cash_place() );
 		$primary_color = isset( $_POST['mi_primary_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['mi_primary_color'] ) ) : '';
 		$secondary_color = isset( $_POST['mi_secondary_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['mi_secondary_color'] ) ) : '';
 		$cover_id = isset( $_POST['mi_group_cover_image_id'] ) ? absint( $_POST['mi_group_cover_image_id'] ) : 0;
@@ -337,40 +339,18 @@ final class MI_Event_Post_Type {
 		$submitted_pricing_mode = is_scalar( $submitted_pricing_mode_raw ) ? strtoupper( sanitize_key( wp_unslash( $submitted_pricing_mode_raw ) ) ) : '';
 		$collects_payment = in_array( $submitted_economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && in_array( $submitted_pricing_mode, array( 'FIXED', 'CALCULATED' ), true );
 		if ( ! $collects_payment ) return true;
-		$current_deadline_time = current_time( 'Y-m-d\\TH:i' );
 		$read_deadline = static function ( $key ) {
 			$value = $_POST[ $key ] ?? '';
 			return is_scalar( $value ) ? sanitize_text_field( wp_unslash( $value ) ) : '';
 		};
-		$valid_deadline = static function ( $value ) {
-			$date = DateTimeImmutable::createFromFormat( '!Y-m-d\\TH:i', (string) $value, wp_timezone() );
-			return $date instanceof DateTimeImmutable && $date->format( 'Y-m-d\\TH:i' ) === (string) $value;
-		};
-		$deadline_error = '';
-		if ( $collects_payment && 'FULL_PAYMENT' === $submitted_economic_mode ) {
-			$full_deadline = $read_deadline( 'mi_full_payment_deadline_at' );
-			$previous_deadline = (string) ( get_post_meta( $post_id, '_mi_full_payment_deadline_at', true ) ?: get_post_meta( $post_id, '_mi_payment_deadline_at', true ) );
-			if ( ! $full_deadline || ! $valid_deadline( $full_deadline ) ) $deadline_error = 'Indica una scadenza valida per il pagamento dell’intera quota.';
-			elseif ( $full_deadline < $current_deadline_time && $full_deadline !== $previous_deadline ) $deadline_error = 'La scadenza del pagamento deve essere futura.';
-		} elseif ( $collects_payment && 'DEPOSIT_BALANCE' === $submitted_economic_mode ) {
-			$deposit_deadline = $read_deadline( 'mi_deposit_payment_deadline_at' );
-			$balance_deadline = $read_deadline( 'mi_balance_payment_deadline_at' );
-			$previous_deposit_deadline = (string) ( get_post_meta( $post_id, '_mi_deposit_deadline_at', true ) ?: get_post_meta( $post_id, '_mi_payment_deadline_at', true ) );
-			$previous_balance_deadline = (string) get_post_meta( $post_id, '_mi_balance_deadline_at', true );
-			if ( ! $deposit_deadline || ! $balance_deadline || ! $valid_deadline( $deposit_deadline ) || ! $valid_deadline( $balance_deadline ) ) $deadline_error = 'Indica una scadenza valida per la caparra e una per il saldo.';
-			elseif ( $balance_deadline <= $deposit_deadline ) $deadline_error = 'La scadenza del saldo deve essere successiva a quella della caparra.';
-			elseif ( $deposit_deadline < $current_deadline_time && $deposit_deadline !== $previous_deposit_deadline ) $deadline_error = 'La scadenza della caparra deve essere futura.';
-			elseif ( $balance_deadline < $current_deadline_time && $balance_deadline !== $previous_balance_deadline ) $deadline_error = 'La scadenza del saldo deve essere futura.';
-		}
-		if ( $deadline_error ) return new WP_Error( 'mi_editor_deadline', $deadline_error );
 		return MI_Registration_Service::validate_payment_deadlines( array(
 			'economic_mode' => $submitted_economic_mode,
 			'event_starts_at' => $read_deadline( 'mi_event_starts_at' ),
 			'opens_at' => $read_deadline( 'mi_registration_opens_at' ),
-			'payment_deadline_full_at' => $full_deadline ?? '',
-			'payment_deadline_deposit_at' => $deposit_deadline ?? '',
-			'payment_deadline_balance_at' => $balance_deadline ?? '',
-		) );
+			'payment_deadline_full_at' => $read_deadline( 'mi_full_payment_deadline_at' ),
+			'payment_deadline_deposit_at' => $read_deadline( 'mi_deposit_payment_deadline_at' ),
+			'payment_deadline_balance_at' => $read_deadline( 'mi_balance_payment_deadline_at' ),
+		), true, MI_Event_Payment_Schedule::stored( $post_id, $submitted_economic_mode ) );
 	}
 
 	public static function validate_editor_schedule( $post_id ) {

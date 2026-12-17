@@ -1,0 +1,8 @@
+{"term":"Assente","scope":"evento","variant":"base","p95":21.415,"rows":1000,"peak":592488}
+{"term":"Assente","scope":"evento","variant":"integrata","p95":19.703,"rows":1000,"peak":592488}
+{"term":"Assente","scope":"archivio","variant":"base","p95":75.278,"rows":20000,"peak":606024}
+{"term":"Assente","scope":"archivio","variant":"integrata","p95":80.615,"rows":20000,"peak":606024}
+{"term":"Persona","scope":"evento","variant":"base","p95":13.919,"rows":1000,"peak":660424}
+{"term":"Persona","scope":"evento","variant":"integrata","p95":8.835,"rows":1000,"peak":660424}
+{"term":"Persona","scope":"archivio","variant":"base","p95":72.484,"rows":20000,"peak":662472}
+{"term":"Persona","scope":"archivio","variant":"integrata","p95":31.333,"rows":20000,"peak":662472}

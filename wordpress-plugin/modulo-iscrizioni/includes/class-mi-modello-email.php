@@ -2,6 +2,7 @@
 require_once __DIR__ . '/class-mi-email-copy.php';
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-organization.php';
 
 require_once __DIR__ . '/class-mi-payment-reference.php';
 
@@ -11,15 +12,15 @@ final class MI_Modello_Email {
 	private const ANTEPRIMA_QUOTA = 'La sua iscrizione è stata registrata. Qui trova quota, scadenze e modalità di pagamento.';
 	private const AVVISO_POSTO_DA_CONFERMARE = 'Il posto sarà confermato quando la segreteria avrà registrato il versamento richiesto.';
 	const OPZIONE_STILE_DEFAULT = 'mi_email_stile_default';
-	const EMAIL_SEGRETERIA = 'info@parrocchiasanteugenio.it';
-	const NOME_SEGRETERIA = 'Segreteria parrocchiale S. Eugenio';
-	private const FIRMA_PAGINA_EVENTO = 'Segreteria parrocchiale Sant’Eugenio';
+	const EMAIL_SEGRETERIA = MI_Organization::EMAIL;
+	const NOME_SEGRETERIA = MI_Organization::SECRETARIAT;
+	private const FIRMA_PAGINA_EVENTO = MI_Organization::EVENT_SIGNATURE;
 
 	/** Token sempre disponibili: le configurazioni di gruppo ed evento contengono solo override. */
 	public static function stile_default() {
 		$defaults = array(
-			'identity_name'   => get_bloginfo( 'name' ) ?: 'Parrocchia Sant’Eugenio',
-			'identity_detail' => 'Viale delle Belle Arti 10, Roma',
+			'identity_name'   => get_bloginfo( 'name' ) ?: MI_Organization::NAME,
+			'identity_detail' => MI_Organization::ADDRESS,
 			'contact_email'   => self::EMAIL_SEGRETERIA,
 			'sender_email'    => self::EMAIL_SEGRETERIA,
 			'logo_url'        => '',
@@ -1373,7 +1374,7 @@ final class MI_Modello_Email {
 		$method_codes = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), (array) ( $economic_summary['payment_methods'] ?? array() ) ) );
 		$method_labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contanti' );
 		$payment_config = class_exists( 'MI_Public_Balance' ) ? MI_Public_Balance::payment_config( absint( $event['id'] ?? 0 ) ) : array();
-		$default_cash_place = class_exists( 'MI_Public_Balance' ) ? MI_Public_Balance::DEFAULT_CASH_PAYMENT_PLACE : 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)';
+		$default_cash_place = MI_Organization::cash_place();
 		$iban = strtoupper( preg_replace( '/\\s+/', '', sanitize_text_field( (string) ( $payment_config['iban'] ?? '' ) ) ) );
 		$holder = sanitize_text_field( (string) ( $payment_config['holder'] ?? '' ) );
 		$card_url = esc_url_raw( (string) ( $payment_config['cardUrl'] ?? '' ), array( 'https' ) );
@@ -1690,7 +1691,7 @@ final class MI_Modello_Email {
 			. '<h1 style="font-family:Georgia,serif;font-size:24px;font-weight:400;margin:7px 0 0;">' . esc_html( $title ) . '</h1>';
 		$closing = '<div style="border-top:1px solid #dbe1e7;margin-top:22px;padding-top:16px;font-size:14px;color:#46556a;">'
 			. ( ! empty( $snapshot['footer'] ) ? '<p>' . esc_html( $snapshot['footer'] ) . '</p>' : '' )
-			. 'Parrocchia Sant’Eugenio · Viale delle Belle Arti 10, Roma</div>';
+			. esc_html( MI_Organization::NAME . ' · ' . MI_Organization::ADDRESS ) . '</div>';
 		return self::email_document( $title, $snapshot['preheader'] ?? '', $header, $body, $actions, $closing, '', '#e5e7eb', '#111827' );
 	}
 

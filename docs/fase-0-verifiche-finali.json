@@ -1,0 +1,492 @@
+{
+  "tests": [
+    "public-balance-one-scope",
+    "sheet-open-render",
+    "payment-ledger",
+    "payment-people",
+    "payment-settings-audit",
+    "publication-stored-config",
+    "public-balance-model",
+    "public-balance-audit-regressions",
+    "public-balance-deposit-consistency",
+    "public-balance-late-bus",
+    "deposit-consistency",
+    "management-list",
+    "payment-date-filter",
+    "public-balance-card-deposit"
+  ],
+  "branches": {
+    "class-mi-rate-window.php": [
+      0,
+      1
+    ],
+    "class-mi-email-copy.php": [
+      0,
+      1
+    ],
+    "class-mi-iban.php": [
+      26,
+      33
+    ],
+    "class-mi-public-balance.php": [
+      560,
+      890
+    ],
+    "class-mi-option-rules.php": [
+      20,
+      21
+    ],
+    "class-mi-payment-people.php": [
+      237,
+      364
+    ],
+    "class-mi-email-date.php": [
+      7,
+      19
+    ],
+    "branch.php": [
+      0,
+      21
+    ],
+    "class-mi-payment-reference.php": [
+      19,
+      34
+    ],
+    "class-mi-payment-deadline.php": [
+      29,
+      49
+    ],
+    "class-mi-sheet-open.php": [
+      8,
+      246
+    ],
+    "class-mi-payment-ledger.php": [
+      233,
+      461
+    ],
+    "class-mi-amount.php": [
+      19,
+      52
+    ],
+    "class-mi-database-requirements.php": [
+      8,
+      18
+    ],
+    "class-mi-event-limits.php": [
+      0,
+      119
+    ],
+    "class-mi-booking-search.php": [
+      26,
+      60
+    ],
+    "class-mi-admin.php": [
+      94,
+      2874
+    ],
+    "class-mi-management-list.php": [
+      170,
+      331
+    ]
+  },
+  "totals": [
+    1456,
+    5594
+  ],
+  "perf": {
+    "events": {
+      "median": 34.96,
+      "min": 21.04,
+      "max": 63.75,
+      "queries": 11,
+      "samples": 7
+    },
+    "create": {
+      "median": 42.76,
+      "min": 30.78,
+      "max": 65.72,
+      "queries": 14,
+      "samples": 7
+    },
+    "management": {
+      "median": 21.16,
+      "min": 13.08,
+      "max": 25.14,
+      "queries": 8,
+      "samples": 7
+    },
+    "payments": {
+      "median": 42.12,
+      "min": 32.6,
+      "max": 66.75,
+      "queries": 8,
+      "samples": 7
+    },
+    "login": {
+      "median": 9.73,
+      "min": 6.65,
+      "max": 10.23,
+      "queries": 2,
+      "samples": 7
+    },
+    "balance": {
+      "median": 14,
+      "min": 8.28,
+      "max": 19.99,
+      "queries": 6,
+      "samples": 7
+    },
+    "signup": {
+      "median": 26.58,
+      "min": 25.02,
+      "max": 58.34,
+      "queries": 10,
+      "samples": 7
+    }
+  },
+  "samples": [
+    [
+      "events",
+      31.72,
+      11,
+      48234496,
+      32144
+    ],
+    [
+      "create",
+      42.76,
+      14,
+      48234496,
+      77405
+    ],
+    [
+      "management",
+      13.08,
+      8,
+      48234496,
+      7337
+    ],
+    [
+      "payments",
+      42.12,
+      8,
+      48234496,
+      9806
+    ],
+    [
+      "login",
+      9.73,
+      2,
+      48234496,
+      2640
+    ],
+    [
+      "balance",
+      15.91,
+      6,
+      48234496,
+      14995
+    ],
+    [
+      "signup",
+      35.97,
+      10,
+      48234496,
+      13004
+    ],
+    [
+      "events",
+      40.06,
+      11,
+      48234496,
+      32144
+    ],
+    [
+      "create",
+      60.35,
+      14,
+      48234496,
+      77405
+    ],
+    [
+      "management",
+      22.82,
+      8,
+      48234496,
+      7337
+    ],
+    [
+      "payments",
+      38.83,
+      8,
+      48234496,
+      9806
+    ],
+    [
+      "login",
+      6.65,
+      2,
+      48234496,
+      2640
+    ],
+    [
+      "balance",
+      8.28,
+      6,
+      48234496,
+      14995
+    ],
+    [
+      "signup",
+      25.83,
+      10,
+      48234496,
+      13004
+    ],
+    [
+      "events",
+      21.04,
+      11,
+      48234496,
+      32144
+    ],
+    [
+      "create",
+      30.78,
+      14,
+      48234496,
+      77405
+    ],
+    [
+      "management",
+      17.21,
+      8,
+      48234496,
+      7337
+    ],
+    [
+      "payments",
+      32.6,
+      8,
+      48234496,
+      9806
+    ],
+    [
+      "login",
+      9.97,
+      2,
+      48234496,
+      2640
+    ],
+    [
+      "balance",
+      11.14,
+      6,
+      48234496,
+      14995
+    ],
+    [
+      "signup",
+      25.98,
+      10,
+      48234496,
+      13004
+    ],
+    [
+      "events",
+      34.96,
+      11,
+      48234496,
+      32144
+    ],
+    [
+      "create",
+      38.34,
+      14,
+      48234496,
+      77405
+    ],
+    [
+      "management",
+      21.16,
+      8,
+      48234496,
+      7337
+    ],
+    [
+      "payments",
+      45.38,
+      8,
+      48234496,
+      9806
+    ],
+    [
+      "login",
+      10.2,
+      2,
+      48234496,
+      2640
+    ],
+    [
+      "balance",
+      15.96,
+      6,
+      48234496,
+      14995
+    ],
+    [
+      "signup",
+      28.11,
+      10,
+      48234496,
+      13004
+    ],
+    [
+      "events",
+      23.79,
+      11,
+      48234496,
+      32144
+    ],
+    [
+      "create",
+      32.47,
+      14,
+      48234496,
+      77405
+    ],
+    [
+      "management",
+      25.14,
+      8,
+      48234496,
+      7337
+    ],
+    [
+      "payments",
+      44.69,
+      8,
+      48234496,
+      9806
+    ],
+    [
+      "login",
+      8.93,
+      2,
+      48234496,
+      2640
+    ],
+    [
+      "balance",
+      14,
+      6,
+      48234496,
+      14995
+    ],
+    [
+      "signup",
+      58.34,
+      10,
+      48234496,
+      13004
+    ],
+    [
+      "events",
+      63.75,
+      11,
+      48234496,
+      32144
+    ],
+    [
+      "create",
+      65.72,
+      14,
+      48234496,
+      77405
+    ],
+    [
+      "management",
+      21.97,
+      8,
+      48234496,
+      7337
+    ],
+    [
+      "payments",
+      66.75,
+      8,
+      48234496,
+      9806
+    ],
+    [
+      "login",
+      8.45,
+      2,
+      48234496,
+      2640
+    ],
+    [
+      "balance",
+      19.99,
+      6,
+      48234496,
+      14995
+    ],
+    [
+      "signup",
+      25.02,
+      10,
+      48234496,
+      13004
+    ],
+    [
+      "events",
+      36.89,
+      11,
+      48234496,
+      32144
+    ],
+    [
+      "create",
+      49.52,
+      14,
+      48234496,
+      77405
+    ],
+    [
+      "management",
+      20.26,
+      8,
+      48234496,
+      7337
+    ],
+    [
+      "payments",
+      41.36,
+      8,
+      48234496,
+      9806
+    ],
+    [
+      "login",
+      10.23,
+      2,
+      48234496,
+      2640
+    ],
+    [
+      "balance",
+      13.37,
+      6,
+      48234496,
+      14995
+    ],
+    [
+      "signup",
+      26.58,
+      10,
+      48234496,
+      13004
+    ]
+  ]
+}

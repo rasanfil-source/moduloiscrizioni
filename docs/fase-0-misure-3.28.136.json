@@ -1,0 +1,257 @@
+{
+  "commit": "49a4c05",
+  "http_ms": {
+    "ttfb": [
+      1572.687,
+      1488.222,
+      1845.268,
+      1532.913,
+      1436.269,
+      1540.343,
+      1679.022,
+      1898.439,
+      1545.37,
+      1821.617
+    ],
+    "total": [
+      1602.32,
+      1527.679,
+      1889.233,
+      1560.634,
+      1467.384,
+      1569.141,
+      1703.54,
+      1927.342,
+      1568.853,
+      1848.016
+    ]
+  },
+  "wordpress_cli": [
+    {
+      "ms": 1788.17,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 1822.11,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 1736.5,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 2199.24,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 2127.17,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 2973.04,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 2229.7,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 2081.15,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 1562.13,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 1268.83,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    },
+    {
+      "ms": 1035.38,
+      "queries": 9,
+      "peak": 48234496,
+      "bytes": 1086,
+      "login": true,
+      "v": "3.28.136"
+    }
+  ],
+  "sql": [
+    {
+      "term": "Assente",
+      "scope": "evento",
+      "median": 30.6465,
+      "p95": 41.022,
+      "ms": [
+        25.025,
+        25.094,
+        28.238,
+        28.562,
+        29.048,
+        29.564,
+        30.32,
+        30.4,
+        30.484,
+        30.583,
+        30.71,
+        30.835,
+        31.367,
+        32.505,
+        32.599,
+        32.902,
+        35.557,
+        39.209,
+        41.022,
+        41.996
+      ]
+    },
+    {
+      "term": "Assente",
+      "scope": "archivio",
+      "median": 123.4875,
+      "p95": 137.687,
+      "ms": [
+        72.732,
+        99.12,
+        105.417,
+        115.969,
+        116.082,
+        116.545,
+        121.335,
+        122.117,
+        123.021,
+        123.24,
+        123.735,
+        124.924,
+        125.949,
+        126.04,
+        129.227,
+        131.719,
+        133.011,
+        133.437,
+        137.687,
+        143.65
+      ]
+    },
+    {
+      "term": "Persona",
+      "scope": "evento",
+      "median": 34.900999999999996,
+      "p95": 56.174,
+      "ms": [
+        27.284,
+        28.374,
+        28.853,
+        29.363,
+        31.193,
+        31.686,
+        32.924,
+        34.005,
+        34.429,
+        34.607,
+        35.195,
+        35.79,
+        36.968,
+        38.764,
+        39.527,
+        40.104,
+        41.005,
+        43.106,
+        56.174,
+        76.422
+      ]
+    },
+    {
+      "term": "Persona",
+      "scope": "archivio",
+      "median": 154.4325,
+      "p95": 171.273,
+      "ms": [
+        141.254,
+        144.975,
+        146.777,
+        147.12,
+        147.678,
+        147.754,
+        149.235,
+        149.282,
+        150.79,
+        153.734,
+        155.131,
+        159.666,
+        160.619,
+        162.265,
+        163.154,
+        163.414,
+        164.738,
+        165.357,
+        171.273,
+        178.202
+      ]
+    }
+  ],
+  "gestione": [
+    "500 righe: selettore completo 12.04 ms; scansione avanzata 1.01 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 387.85 ms; scansione avanzata 152.21 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 13.29 ms; scansione avanzata 0.52 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 495.41 ms; scansione avanzata 218.18 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 14.66 ms; scansione avanzata 2.51 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 513.35 ms; scansione avanzata 169.77 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 25.15 ms; scansione avanzata 0.62 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 419.23 ms; scansione avanzata 183.81 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 13.45 ms; scansione avanzata 0.59 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 267.09 ms; scansione avanzata 52.18 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 12.79 ms; scansione avanzata 0.61 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 436.21 ms; scansione avanzata 141.94 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 12.98 ms; scansione avanzata 0.53 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 435.90 ms; scansione avanzata 145.30 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 13.93 ms; scansione avanzata 1.02 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 495.80 ms; scansione avanzata 254.34 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 13.99 ms; scansione avanzata 0.94 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 524.74 ms; scansione avanzata 225.67 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 15.19 ms; scansione avanzata 0.82 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 451.65 ms; scansione avanzata 151.18 ms; trattenute 330; corrispondenze 909; pagina 30.",
+    "500 righe: selettore completo 14.19 ms; scansione avanzata 0.61 ms; trattenute 45; corrispondenze 45; pagina 30.",
+    "10000 righe: selettore completo 366.78 ms; scansione avanzata 156.51 ms; trattenute 330; corrispondenze 909; pagina 30."
+  ]
+}

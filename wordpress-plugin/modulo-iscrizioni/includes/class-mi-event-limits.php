@@ -4,6 +4,11 @@ require_once __DIR__ . '/class-mi-amount.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
 
 final class MI_Event_Limits {
+	/** Both amounts are expressed in cents. */
+	public static function valid_fixed_deposit( $deposit, $maximum ) {
+		return is_numeric( $deposit ) && $deposit > 0 && $deposit < $maximum;
+	}
+
 	public static function validate_capacity_change( $event_id, $capacity, $waitlist_enabled = null, $previous_capacity = null ) {
 		$event_id = absint( $event_id );
 		if ( ! $event_id ) return true;
@@ -58,7 +63,7 @@ final class MI_Event_Limits {
 			$maximum = self::maximum_price( $tickets, $options );
 		} else return null;
 		$deposit = MI_Amount::cents( $input['mi_deposit_fixed'] ?? '' );
-		if ( ! $deposit || $deposit >= $maximum ) return new WP_Error( 'mi_deposit_limit', 'La caparra fissa deve essere positiva e inferiore alla quota massima selezionabile.' );
+		if ( ! self::valid_fixed_deposit( $deposit, $maximum ) ) return new WP_Error( 'mi_deposit_limit', 'La caparra fissa deve essere positiva e inferiore alla quota massima selezionabile.' );
 		return null;
 	}
 }

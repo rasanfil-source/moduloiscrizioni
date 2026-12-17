@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/class-mi-email-copy.php';
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-email-date.php';
 require_once __DIR__ . '/class-mi-payment-reference.php';
 require_once __DIR__ . '/class-mi-payment-deadline.php';
@@ -11,7 +12,7 @@ require_once __DIR__ . '/class-mi-iban.php';
 
 /** Flusso pubblico per consultare e aggiornare le scelte dei partecipanti. */
 final class MI_Public_Balance {
-	const DEFAULT_CASH_PAYMENT_PLACE = 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)';
+	const DEFAULT_CASH_PAYMENT_PLACE = MI_Organization::CASH_PLACE;
 	private static function normalize_card_url( $url ) {
 		$url = esc_url_raw( (string) $url, array( 'https' ) );
 		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
@@ -70,7 +71,7 @@ final class MI_Public_Balance {
 		$group_id = $event ? absint( get_post_meta( $event, '_mi_activity_id', true ) ) : 0;
 		$event_cash_place = $event ? trim( sanitize_text_field( (string) get_post_meta( $event, '_mi_cash_payment_place', true ) ) ) : '';
 		$group_cash_place = $group_id ? trim( sanitize_text_field( (string) get_post_meta( $group_id, '_mi_cash_payment_place', true ) ) ) : '';
-		$place = $event_cash_place ?: ( $group_cash_place ?: self::DEFAULT_CASH_PAYMENT_PLACE );
+		$place = $event_cash_place ?: ( $group_cash_place ?: MI_Organization::cash_place() );
 		$hours = $event ? trim( sanitize_text_field( get_post_meta( $event, '_mi_cash_payment_hours', true ) ) ) : '';
 		if ( ! $hours && ! $event_cash_place && $group_id ) $hours = trim( sanitize_text_field( get_post_meta( $group_id, '_mi_cash_payment_hours', true ) ) );
 		if ( ! $hours && self::DEFAULT_CASH_PAYMENT_PLACE === $place && ! $event_cash_place ) $hours = 'ogni giorno feriale dalle 9 alle 12';
@@ -96,10 +97,7 @@ final class MI_Public_Balance {
 			$data = json_decode( $raw, true );
 			if ( ! is_array( $data ) || ! wp_verify_nonce( $data['nonce'] ?? '', 'mi_public_balance_' . $event ) ) throw new InvalidArgumentException( 'La pagina è scaduta. Ricaricala e riprova.' );
 			$key = 'mi_balance_rate_' . hash_hmac( 'sha256', MI_Registration_Service::client_ip(), wp_salt( 'nonce' ) );
-			$key = MI_Rate_Window::key( $key, 5 * MINUTE_IN_SECONDS );
-			$count = (int) get_transient( $key );
-			if ( $count >= 120 ) throw new InvalidArgumentException( 'Troppe richieste ravvicinate. Attendi qualche minuto.' );
-			set_transient( $key, $count + 1, 5 * MINUTE_IN_SECONDS );
+			if ( ! MI_Rate_Window::consume( $key, 5 * MINUTE_IN_SECONDS, 120 ) ) throw new InvalidArgumentException( 'Troppe richieste ravvicinate. Attendi qualche minuto.' );
 			$action = $data['action'] ?? '';
 			if ( '__ping__' === $action ) $result = array( 'success' => true );
 			elseif ( in_array( $action, array( 'lookupByCognome', 'lookupPersona', 'verifyPhone' ), true ) ) $result = self::lookup( $event, $data );

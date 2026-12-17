@@ -803,7 +803,6 @@ form.addEventListener('submit', (event) => {
 	const fullPaymentDeadline = form.querySelector('[data-mi-full-payment-deadline]');
 	const depositPaymentDeadline = form.querySelector('[data-mi-deposit-payment-deadline]');
 	const balancePaymentDeadline = form.querySelector('[data-mi-balance-payment-deadline]');
-	const initialPaymentDeadlines = new Map([fullPaymentDeadline, depositPaymentDeadline, balancePaymentDeadline].filter(Boolean).map((label) => [label.querySelector('[data-mi-date-picker]'), label.querySelector('[data-mi-date-picker]')?.value || '']));
 	const syncDeadlineField = (label, visible) => {
 	  if (!label) return;
 	  const field = label.querySelector('[data-mi-payment-deadline-display]');
@@ -823,7 +822,6 @@ form.addEventListener('submit', (event) => {
 	  const balanceDisplay = balancePaymentDeadline?.querySelector('[data-mi-payment-deadline-display]');
 	  const startsAt = form.querySelector('[name="starts_at"]')?.value || '';
 	  const opensAt = form.querySelector('[name="opens_at"]')?.value || '';
-	  const now = Date.now();
 	  [[fullPaymentDeadline, mode === 'FULL_PAYMENT'], [depositPaymentDeadline, mode === 'DEPOSIT_BALANCE'], [balancePaymentDeadline, mode === 'DEPOSIT_BALANCE']].forEach(([label, visible]) => {
 		const field = label?.querySelector('[data-mi-payment-deadline-display]');
 		const picker = label?.querySelector('[data-mi-date-picker]');
@@ -834,7 +832,6 @@ form.addEventListener('submit', (event) => {
 			if (!Number.isFinite(parsed)) message = 'Inserisci una scadenza valida.';
 			else if (startsAt && picker.value > startsAt) message = 'La scadenza deve essere uguale o precedente all’inizio dell’evento.';
 			else if (opensAt && picker.value <= opensAt) message = 'La scadenza deve essere successiva all’apertura delle iscrizioni.';
-			else if (picker.value !== initialPaymentDeadlines.get(picker) && parsed <= now) message = 'La nuova scadenza deve essere futura.';
 		}
 		field.setCustomValidity(message);
 	  });
@@ -851,24 +848,7 @@ form.addEventListener('submit', (event) => {
 	const balancePhoneCheck = form.querySelector('[name="balance_phone_check"]');
 	const reopenedPaymentSetting = form.querySelector('[data-mi-reopened-payment-setting]');
 	const reopenedPaymentHours = form.querySelector('[name="reopened_payment_hours"]');
-	let deposit = form.querySelector('[data-mi-deposit]');
-	if (deposit && deposit.tagName === 'LABEL') {
-	  deposit.firstChild.textContent = 'Percentuale caparra (%)';
-	  deposit.hidden = false;
-	  const container = document.createElement('div');
-	  container.dataset.miDeposit = '';
-	  const modeLabel = document.createElement('label');
-	  modeLabel.innerHTML = '<span>Come calcolare la caparra</span><select name="deposit_mode" data-mi-deposit-mode><option value="PERCENTAGE">Percentuale (%)</option><option value="FIXED">Importo fisso (€)</option></select>';
-	  const fixedLabel = document.createElement('label');
-	  fixedLabel.dataset.miDepositFixed = '';
-	  fixedLabel.innerHTML = '<span>Importo fisso della caparra (€)</span><input name="deposit_fixed" inputmode="decimal" placeholder="Es. 150,00">';
-	  deposit.dataset.miDepositPercentage = '';
-	  deposit.parentNode.insertBefore(container, deposit);
-	  container.append(modeLabel, deposit, fixedLabel);
-	  modeLabel.querySelector('select').value = form.dataset.miDepositMode === 'PERCENTAGE' ? 'PERCENTAGE' : 'FIXED';
-	  fixedLabel.querySelector('input').value = form.dataset.miDepositFixed || '';
-	  deposit = container;
-	}
+	const deposit = form.querySelector('[data-mi-deposit]');
 	const depositMode = form.querySelector('select[name="deposit_mode"]');
 	const depositPercentage = form.querySelector('[data-mi-deposit-percentage]');
 	const depositFixed = form.querySelector('[data-mi-deposit-fixed]');
