@@ -1,0 +1,137 @@
+{
+  "admin.css": {
+    "file": "min/admin.css",
+    "source": "7dc9208cef514cd3734ecdb1d2a6ab46337488025506d5a46e72d8835eaa1dde",
+    "hash": "4513a441eaac2953540ad2d4ca97d3e30d80b16fefcc7a940a4df20d399d40f8"
+  },
+  "admin.js": {
+    "file": "min/admin.js",
+    "source": "12095f55aab346c64a4293bd93558763788539d6881f2b400cb01451f0400e7f",
+    "hash": "27d4f147ac13fa10833fea018e0faf07603de4ecd34ea987eb3142a9813586bc"
+  },
+  "balance-phone.css": {
+    "file": "min/balance-phone.css",
+    "source": "05a7b974c3c4f2204be7a2b785c6ca58fdd3d980468f7dc702994a517b08090d",
+    "hash": "7e695af94ad5a70bb5f8abe95cd1cf5ac50388347cf4779fc622d2c6bfc8bb07"
+  },
+  "balance-phone.js": {
+    "file": "min/balance-phone.js",
+    "source": "67f0dc5ebaa71ee1d46a0e62f4d97695b2c705020b5443af9c4a65a9bea83b57",
+    "hash": "655fd503a64ba3c147cfecc1abcf1a396f7510a7f662ba9886f0fc1ea7242a30"
+  },
+  "core.js": {
+    "file": "min/core.js",
+    "source": "dbb9300bfad3c2a1a93567a35f14ab3cca8fefca6385896fc421df71fb4670bf",
+    "hash": "5ab0b43c11094836177e13c0568e960b6eb332396f07cdb25414ef4f3cefb815"
+  },
+  "crew-board.css": {
+    "file": "min/crew-board.css",
+    "source": "714714cee7585300c2c8d243d5fa82e52a55398fa43c71c1c5bb6d303a527a61",
+    "hash": "4e1ff013bde6ff0506bf746b2417f0276028a4487986227473295098451a1a69"
+  },
+  "crew-board.js": {
+    "file": "min/crew-board.js",
+    "source": "3e7a738c96d0491b68d4778231b3ca9e06730cd2651f27434132d16b41fed327",
+    "hash": "f018f3406e146515f885ea83b72868878d80ccfb66a484df04265addf3d8eac2"
+  },
+  "event-qr.js": {
+    "file": "min/event-qr.js",
+    "source": "d4728436a03c365b5c568001c61485945535736b8c33609eeed93684f654669f",
+    "hash": "db836880f5026fe242dcae0bfb75c672cae73b84801d66d599992837ade59ee9"
+  },
+  "form-submit.js": {
+    "file": "min/form-submit.js",
+    "source": "1ed9815a5ee6431c23b6ebb441ca31b3d91ed184f9b80d737e82c27432d1d155",
+    "hash": "6d4679c4a716806aca4c60841808034307d917beb77006cfd8ca8a12c2030201"
+  },
+  "portal-communications.js": {
+    "file": "min/portal-communications.js",
+    "source": "864639fb0698071945981692cff20d1ec55d2730ed0c64194558011cc2f9a599",
+    "hash": "ff25c1baa2a022fa60e6751cc65727179f1b245411b45d5f2f192b9bdd906289"
+  },
+  "portal-management.css": {
+    "file": "min/portal-management.css",
+    "source": "c950784de315a78cbb5202adfdcbee33ac3e658cddbfbe97c0a31f3db6c03c8e",
+    "hash": "bfacf762c8ee9874e6bafd5b706fb54d17f67dfb03330cb3b98165c1429c9511"
+  },
+  "portal-management.js": {
+    "file": "min/portal-management.js",
+    "source": "2bb75b3c7dd394b3d6a21d07491ef2c8adb3f43b95c48be6a6a2fb792e5dfaa4",
+    "hash": "fd1bd1f70d31ca9d21937d745f2c1698d7850e029c38e5d8e10087f147111106"
+  },
+  "portal-payments.css": {
+    "file": "min/portal-payments.css",
+    "source": "c93a9d7935d27d774b0d42c033151b7958551daab38fafa258b30a5ea91b4c05",
+    "hash": "a7b379cc78d8a553621e34e33f06e0175522345e74808a555da8eaa65dffd6fd"
+  },
+  "portal-payments.js": {
+    "file": "min/portal-payments.js",
+    "source": "9b54ee597a46425227ba2b1b38f5103408fc1b3d180716bf309af5a4ba4a049b",
+    "hash": "e9025a608eaa932e94b7578c8fd0dbccb4c79f18f4fc580e8d6bdef0d99612fa"
+  },
+  "portal-push-sw.js": {
+    "file": "min/portal-push-sw.js",
+    "source": "8a77ff2eac52ff3fe2a8d36e9d22fb3a70d0cd6d7f5218bc4fbabd5cfb6e8d31",
+    "hash": "da182257768a871591d90ddd2f3e0dc6a1e1280bb7fa583408f538993217d0cc"
+  },
+  "portal-push.js": {
+    "file": "min/portal-push.js",
+    "source": "0527579b273334472a69ee3392b9aef9accd66e697f92cc78df6e3894148b705",
+    "hash": "0bc892d51aa27901db81611656a9cbfb3216e8fa6795a9574e4d4d9c37c6d2fc"
+  },
+  "portal-pwa.js": {
+    "file": "min/portal-pwa.js",
+    "source": "c24fb8f651f8739560ebbff1473c8e7c4cd5da29fb4d08399a0e4125fabdfbda",
+    "hash": "ef0693b8e394a1343d29f3f17d6bd05a631b4907b0c0bafa84b954fe2e05b53c"
+  },
+  "portal.css": {
+    "file": "min/portal.css",
+    "source": "9f6fe97c7e9d465d6d0427bb41d4fe9c036e4b59b6f9c3299de563d32facf7a7",
+    "hash": "f2a31a669c57e7513898a64578a8f6b4e2e8dccd61dead281d7bc9a49c99cae6"
+  },
+  "portal.js": {
+    "file": "min/portal.js",
+    "source": "76303ceed26f034c9ace0bec42df8c4a7002b380b1a66cebf6c2fc8e4208a1ed",
+    "hash": "04ab78e54940a3a3f504a263201e84260bdd3d4c806ef5099bba453b15e3166e"
+  },
+  "public-balance.css": {
+    "file": "min/public-balance.css",
+    "source": "945390cc7fc3c36116afbce03c8690600cd39812b141c3032f277e36b0192dd1",
+    "hash": "d16cd838e180e93d74601480c54c8f9b35feca0843424abbdfd79d5d77711731"
+  },
+  "public-balance.js": {
+    "file": "min/public-balance.js",
+    "source": "07526a12b77ea173b1339bfd0cdb3bb0f767336cbc4603a200f9c62560c9f85a",
+    "hash": "3a4af69925a59de943a6c06976255515f7e8fb2a2d3556ce59ef8a99513bdcc5"
+  },
+  "public.css": {
+    "file": "min/public.css",
+    "source": "28c0f9b043145b40188ae4376f121ef4c2e94fead4ff39a6ee563856bb6efc94",
+    "hash": "30262c8ae5c8ec0f6c607c67bd08985b71c296a27d91d6110d4a2c2309aa9095"
+  },
+  "public.js": {
+    "file": "min/public.js",
+    "source": "7c11ae3388390df1964fd6a31d041212e8ee4e7cba72464207bb91000a3dc8a1",
+    "hash": "48ea34b91d41183c645ad2fe967e4d9ef002f96c567d622db81a8579f55e5b97"
+  },
+  "qrcode-generator-2.0.4.js": {
+    "file": "min/qrcode-generator-2.0.4.js",
+    "source": "d7b28c149212ffed35751e69f672a1d1718d0e6b22e492b5ac801942ed75535a",
+    "hash": "aa16820550b1b326bbc221383bf89de4eef7d5688874cf34fb9769c3fb0eab3f"
+  },
+  "travel-page.css": {
+    "file": "min/travel-page.css",
+    "source": "9cce9c045028f794e960585d2462dd6512512dda7287224a94f0c3d31fa229ec",
+    "hash": "67282aad49a5a911622d7cca29a2b6be3230f6ff5907acf695e9c21ac22eaaa9"
+  },
+  "travel.js": {
+    "file": "min/travel.js",
+    "source": "e0a05ed4631c5869fe53abb7429a4ca646cf2354e956a2997e4295d579a05260",
+    "hash": "408e2a5d613cfc6a1bc44b4fb7c7de2a2d1a46d029bd5bb24186a8aeaa79edb3"
+  },
+  "ui-tokens.css": {
+    "file": "min/ui-tokens.css",
+    "source": "4426cbfa5d7ef1015af0f14aa215dd2108d0b20a71368fed7551b65683b388c3",
+    "hash": "1e2a896c5a6f8ee08ab996d5e2c9cfb4d5e6260cd81379b2411e65173fa33fb0"
+  }
+}
