@@ -56,8 +56,8 @@
   },
   "portal-management.js": {
     "file": "min/portal-management.js",
-    "source": "4fc5673dbf60cb09bd0806e0d88b43e42dca258b5c98dae7a72b260c41c419cd",
-    "hash": "04f11c9eff8d537fa8610b397aadc5d8514b272f2b530c2cc8f33bfee5c7d764"
+    "source": "bcf0334aaefe9aa367c9bb1988d3db49ab199d3138eea9aa3c3945c315982225",
+    "hash": "a07590e11bbc8d36222eda8da2e23c298285199f914309eb7658544f19786d93"
   },
   "portal-payments.css": {
     "file": "min/portal-payments.css",
@@ -126,8 +126,8 @@
   },
   "travel.js": {
     "file": "min/travel.js",
-    "source": "e0a05ed4631c5869fe53abb7429a4ca646cf2354e956a2997e4295d579a05260",
-    "hash": "408e2a5d613cfc6a1bc44b4fb7c7de2a2d1a46d029bd5bb24186a8aeaa79edb3"
+    "source": "6f9e8ef8a15696dbe21f2590779ef872bd537c223ba0304bf3b95538ed907022",
+    "hash": "d2402a1ee5cc9cf22925620cb5831036d29e9d454618a6eb485a0d99830e0536"
   },
   "ui-tokens.css": {
     "file": "min/ui-tokens.css",

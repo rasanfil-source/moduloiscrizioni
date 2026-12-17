@@ -88,9 +88,11 @@
       const selected = new Set(Array.from(rides.querySelectorAll('[data-travel="ride_offer"]:checked')).map(input => input.dataset.driverId + ':' + input.dataset.routeKey));
       if (!loadedOnce) for (const item of previous.assignments || []) selected.add(String(item.driver_id) + ':' + (item.route_key || ''));
       status.textContent = 'Caricamento dei passaggi…';
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
       try {
         const endpoint = config.endpoint.replace(/\/registrations\/?$/, '/travel');
-        const response = await fetch(endpoint, { cache: 'no-store', credentials: 'same-origin' });
+        const response = await fetch(endpoint, { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
         const data = await response.json();
         if (!response.ok) throw new Error(data.message || 'Disponibilità non disponibile.');
         if (!Array.isArray(data.rides)) throw new Error('Risposta passaggi incompleta.');
@@ -134,7 +136,7 @@
         availabilityError='Non è stato possibile verificare i passaggi disponibili. È possibile riprovare.';
         status.textContent = availabilityError;
         reload.hidden = false;
-      } finally { loading = false; reload.disabled = false; update(); host.dispatchEvent(new Event('change', {bubbles:true})); }
+      } finally { clearTimeout(timeout); loading = false; reload.disabled = false; update(); host.dispatchEvent(new Event('change', {bubbles:true})); }
     }
     function toggle(parent, visible) {
       parent.hidden = !visible;

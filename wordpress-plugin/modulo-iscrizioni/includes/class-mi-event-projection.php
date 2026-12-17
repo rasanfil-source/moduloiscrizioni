@@ -118,7 +118,7 @@ final class MI_Event_Projection {
 				$fields = self::decode_list( $person['extra_json'] ?? '' );
 				if ( ! empty( $person['room_code'] ) ) $fields['room'] = (string) $person['room_code'];
 				if ( isset( $attendance[(int) $person['id']] ) ) $fields['attendance'] = strtoupper( $attendance[(int) $person['id']] );
-				if ( class_exists( 'MI_Travel' ) ) $fields = array_merge( $fields, MI_Travel::projection_fields( $person['id'], $event_id ) );
+				if ( class_exists( 'MI_Travel' ) ) $fields = array_merge( $fields, MI_Travel::projection_fields( $person['id'], $event_id, $travel_rows ) );
 				$economic = $individual_by_id[(int) $person['id']] ?? array();
 				if ( $show_timestamps ) $fields = array_merge( $fields, MI_Registration_Timestamps::values( $registration, $person ) );
 				$participant_rows[] = array(

@@ -43,7 +43,7 @@ class MI_Event_Projection {
 	}
 	public static function request_payload( $event_id, $background = false, $snapshot = null ) {
 		$snapshot = $snapshot ?: self::snapshot( $event_id );
-		return array( 'snapshot' => $snapshot, 'payload' => array( 'projection_hash' => $snapshot['fingerprint'] ) );
+		return array( 'snapshot' => $snapshot, 'payload' => array( 'projection_hash' => $snapshot['fingerprint'], 'sheet_id' => get_post_meta( $event_id, '_mi_operational_sheet_id', true ) ) );
 	}
 }
 class MI_Workspace_Client {
@@ -66,6 +66,7 @@ class SheetDatabase {
 	public $last_error = '';
 	public $rows = array();
 	public $queries = array();
+	public function get_var( $sql ) { return $GLOBALS['sheet_session']->query( $sql )->fetch_row()[0]; }
 	public function prepare( $sql, ...$args ) {
 		foreach ( $args as $arg ) $sql = preg_replace( '/%[ds]/', is_int( $arg ) ? (string) $arg : "'" . str_replace( "'", "''", $arg ) . "'", $sql, 1 );
 		return $sql;
@@ -81,6 +82,23 @@ class SheetDatabase {
 }
 
 require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-sheet-open.php';
+if ( getenv( 'MI_SHEET_LOCK_PROBE' ) ) {
+	require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-event-deletion.php';
+	class MI_Event_Post_Type { const EVENT_TYPE = 'mi_event'; }
+	function get_post_type( $id ) { return 'mi_event'; }
+	function get_option( $key, $default = false ) { return $default; }
+	$connect = static function () {
+		return new mysqli( '127.0.0.1', 'root', 'local-ledger-test-only', '', (int) ( getenv( 'MI_TEST_DB_PORT' ) ?: 33317 ) );
+	};
+	$GLOBALS['sheet_session'] = $connect();
+	$other = $connect();
+	$GLOBALS['on_remote'] = static function () use ( $other ) {
+		// Un'altra richiesta entra nello stesso evento mentre il trasporto attende.
+		$key = 'mi_event_' . md5( 'wp_:42' );
+		check( 1 === (int) $other->query( "SELECT GET_LOCK('$key',0)" )->fetch_row()[0], 'Evento bloccato durante Workspace' );
+		$other->query( "SELECT RELEASE_LOCK('$key')" );
+	};
+}
 $GLOBALS['wpdb'] = new SheetDatabase();
 $GLOBALS['sheet_id'] = str_repeat( 's', 32 );
 $GLOBALS['sheet_url'] = 'https://docs.google.com/spreadsheets/d/' . $GLOBALS['sheet_id'] . '/edit';
@@ -89,6 +107,7 @@ $GLOBALS['meta'][42]['_mi_operational_sheet_url'] = $GLOBALS['sheet_url'];
 $GLOBALS['wpdb']->rows = array( array( 'id' => 1, 'order_code' => 'DEMO', 'workspace_revision' => '1', 'workspace_status' => 'PENDING' ) );
 
 $opened = MI_Sheet_Open::step( 42 );
+unset( $GLOBALS['on_remote'] );
 check( ! is_wp_error( $opened ) && $opened['ready'], 'Direct projection was not opened.' );
 check( 'SYNCED' === $GLOBALS['wpdb']->rows[0]['workspace_status'], 'Projection receipt was not recorded.' );
 check( 1 === count( $GLOBALS['wpdb']->queries ), 'Projection receipt was not batched.' );
@@ -112,6 +131,20 @@ $GLOBALS['on_remote'] = static function () { $GLOBALS['wpdb']->rows[0]['workspac
 check( is_wp_error( MI_Sheet_Open::step( 42 ) ), 'Concurrent edit accepted.' );
 unset( $GLOBALS['on_remote'] );
 
+$GLOBALS['on_remote'] = static function () {
+	$GLOBALS['manual_cell'] = 'Rettifica manuale';
+	$GLOBALS['remote'] = array(
+		'pending_changes' => true, 'esito' => array( 'manuali' => 1 ),
+		'id_foglio' => $GLOBALS['sheet_id'], 'url_foglio' => $GLOBALS['sheet_url'],
+		'event_schema' => array( 'fields' => array(), 'options' => array(), 'pricing' => 'ZERO' ),
+		'operational_profile' => 'MINIMO', 'projection_hash' => MI_Event_Projection::snapshot(42)['fingerprint'],
+	);
+};
+$receipt_before = get_post_meta( 42, '_mi_sheet_ready' );
+$pending = MI_Sheet_Open::step( 42 );
+check( ! is_wp_error( $pending ) && ! empty( $pending['pending_changes'] ) && 'PENDING' === $GLOBALS['wpdb']->rows[0]['workspace_status'], 'Modifica manuale confermata come sincronizzata' );
+check( get_post_meta( 42, '_mi_sheet_ready' ) === $receipt_before, 'Ricevuta modificata con celle pendenti' );
+unset( $GLOBALS['remote'], $GLOBALS['on_remote'] );
 $GLOBALS['wpdb']->rows = array();
 for ( $i = 1; $i <= 150; $i++ ) $GLOBALS['wpdb']->rows[] = array( 'id' => $i, 'order_code' => 'ORDER_' . $i, 'workspace_revision' => '1', 'workspace_status' => 'PENDING' );
 $GLOBALS['wpdb']->queries = array();

@@ -1949,6 +1949,7 @@ final class MI_Modello_Email {
 			return;
 		}
 		$input = wp_unslash( $_POST );
+		$previous_identity = (array) get_post_meta( $post_id, '_mi_email_template', true );
 		$raw_reply_to = sanitize_text_field( $input['mi_email_reply_to'] ?? '' );
 		$raw_recipients = sanitize_textarea_field( $input['mi_email_internal_recipients'] ?? '' );
 		$recipient_candidates = array_values( array_filter( array_map( 'trim', preg_split( '/[\r\n,;]+/', $raw_recipients ) ) ) );
@@ -1959,8 +1960,8 @@ final class MI_Modello_Email {
 		}
 		$settings = array(
 			'enabled'   => isset( $input['mi_email_enabled'] ) ? '1' : '0',
-			'sender_name' => self::pulisci_riga( $input['mi_email_sender_name'] ?? '', 120 ),
-			'reply_to'    => $raw_reply_to ? sanitize_email( $raw_reply_to ) : '',
+			'sender_name' => isset( $input['mi_email_sender_name'] ) ? self::pulisci_riga( $input['mi_email_sender_name'], 120 ) : ( $previous_identity['sender_name'] ?? '' ),
+			'reply_to'    => isset( $input['mi_email_reply_to'] ) ? sanitize_email( $raw_reply_to ) : ( $previous_identity['reply_to'] ?? '' ),
 			'internal_recipients' => $recipients,
 			'subject'   => self::pulisci_riga( $input['mi_email_subject'] ?? '', 180 ),
 			'preheader' => self::pulisci_riga( $input['mi_email_preheader'] ?? '', 240 ),

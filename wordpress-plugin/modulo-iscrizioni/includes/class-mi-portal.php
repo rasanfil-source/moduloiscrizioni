@@ -449,9 +449,10 @@ final class MI_Portal {
 		if ( is_wp_error( $capacity_validation ) ) return self::wizard_field_error( 'mi_waitlist_has_entries' === $capacity_validation->get_error_code() ? 'waitlist_enabled' : 'capacity', $capacity_validation->get_error_message() );
 		$overnight = ! empty( $_POST['overnight'] ) ? '1' : '0';
 		$accommodations = '1' === $overnight ? array_values( array_intersect( array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $_POST['accommodations'] ?? array() ) ) ) ) ) : array();
-		$candidate_options = array();
+		$candidate_options = self::wizard_priced_options( $existing_event_id ?: $copy_id, $portal_pricing_mode, $accommodations, $extra_services, $transport_settings_present, $bus_requested );
+		$options_valid = MI_Event_Limits::validate_options( $candidate_options );
+		if ( is_wp_error( $options_valid ) ) return self::wizard_field_error( 'pricing_mode', $options_valid->get_error_message() );
 		if ( $existing_event ) {
-			$candidate_options = self::wizard_priced_options( $existing_event_id, $portal_pricing_mode, $accommodations, $extra_services, $transport_settings_present, $bus_requested );
 			$meta = static function ( $key ) use ( $existing_event_id ) { return get_post_meta( $existing_event_id, $key, true ); };
 			$effective_mode = ! $has_positive_amount ? 'REGISTRATION_ONLY' : ( 'REGISTRATION_ONLY' === $portal_economic_mode ? 'FULL_PAYMENT' : $portal_economic_mode );
 			$old_mode = $economic_mode_default;
@@ -585,8 +586,7 @@ final class MI_Portal {
 		if ( isset( $_POST['completion_url'] ) ) update_post_meta( $event_id, '_mi_completion_url', esc_url_raw( wp_unslash( $_POST['completion_url'] ), array( 'http', 'https' ) ) );
 		update_post_meta( $event_id, '_mi_marketing_enabled', ! empty( $_POST['marketing_enabled'] ) ? '1' : '0' );
 		$pricing_mode = $portal_pricing_mode;
-		if ( $existing_event ) $priced_options = $candidate_options;
-		else $priced_options = self::wizard_priced_options( $event_id, $pricing_mode, $accommodations, $extra_services, $transport_settings_present, $bus_requested );
+		$priced_options = $candidate_options;
 		if ( 'CALCULATED' !== $pricing_mode ) {
 			$accommodations = array();
 			update_post_meta( $event_id, '_mi_overnight_enabled', '0' );
@@ -935,15 +935,19 @@ final class MI_Portal {
 		$url_saldo = $ha_saldo ? add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) : '';
 		// Google serializza la preparazione con la cancellazione tramite tombstone.
 		// Non bloccare le iscrizioni mentre aspettiamo la risposta remota.
-		if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
 		try { $request = MI_Event_Projection::request_payload( $event_id ); }
 		catch ( Throwable $error ) { return new WP_Error( 'mi_proiezione_evento', $error->getMessage() ); }
+		finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id ); }
 		$result = MI_Workspace_Client::request( 'PROIETTA_EVENTO', $request['payload'] );
 		if ( is_wp_error( $result ) ) return $result;
 		$sheet_id = sanitize_text_field( (string) ( $result['id_foglio'] ?? '' ) );
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id ); if ( is_wp_error( $lease ) ) return $lease; }
+		try { $after = MI_Event_Projection::snapshot( $event_id ); }
+		catch ( Throwable $error ) { return new WP_Error( 'mi_proiezione_evento', $error->getMessage() ); }
+		if ( $after['generation'] !== $request['snapshot']['generation'] || $after['fingerprint'] !== $request['snapshot']['fingerprint'] || (string) get_post_meta( $event_id, '_mi_operational_sheet_id', true ) !== $request['payload']['sheet_id'] ) return new WP_Error( 'mi_projection_changed', 'Evento o foglio modificato durante la preparazione. Riprova.' );
 		$sheet_url = esc_url_raw( (string) ( $result['url_foglio'] ?? '' ) );
 		if ( ! preg_match( '~^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/|$)~D', $sheet_url, $sheet_match ) || ! hash_equals( $sheet_id, $sheet_match[1] ) ) return new WP_Error( 'mi_foglio_non_valido', 'Workspace non ha restituito un collegamento al foglio valido.' );
+		if ( '' !== $request['payload']['sheet_id'] && $request['payload']['sheet_id'] !== $sheet_id ) return new WP_Error( 'mi_foglio_non_valido', 'Workspace ha risposto per un altro foglio.' );
 		update_post_meta( $event_id, '_mi_operational_sheet_id', $sheet_id );
 		update_post_meta( $event_id, '_mi_operational_sheet_url', $sheet_url );
 		update_post_meta( $event_id, '_mi_registration_url', esc_url_raw( $url_iscrizione ) );
@@ -1016,6 +1020,8 @@ final class MI_Portal {
 		}
 		$dates = MI_Registration_Service::validate_event_dates( $configuration );
 		if ( is_wp_error( $dates ) ) return self::redirect_result( $dates->get_error_message(), true, $event_id, true );
+		$limits = MI_Event_Limits::validate_publication( $event_id, $configuration );
+		if ( is_wp_error( $limits ) ) return self::redirect_result( $limits->get_error_message(), true, $event_id, true );
 		if ( $payment_mode_normalized ) {
 			update_post_meta( $event_id, '_mi_economic_mode', 'REGISTRATION_ONLY' );
 			update_post_meta( $event_id, '_mi_payment_methods', array() );

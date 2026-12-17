@@ -158,6 +158,9 @@ expect( false !== strpos( $qr_svg, '<svg' ) && false !== strpos( $qr_svg, 'viewB
 $barcode_svg = MI_Code_Image::svg( 'BARCODE', 'MI-260826-DEMO1234' );
 expect( false !== strpos( $barcode_svg, '<svg' ) && false !== strpos( $barcode_svg, 'MI-260826-DEMO1234' ), 'barcode locale non generato' );
 
+if ( ! function_exists( 'get_option' ) ) {
+	function get_option( $name, $default = false ) { return $default; }
+}
 $email_event = array(
 	'title' => 'Evento Demo',
 	'activity' => 'Attività Demo',

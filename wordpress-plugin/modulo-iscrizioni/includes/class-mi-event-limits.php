@@ -13,7 +13,7 @@ final class MI_Event_Limits {
 		$event_id = absint( $event_id );
 		if ( ! $event_id ) return true;
 		$was_waitlist_enabled = '1' === (string) get_post_meta( $event_id, '_mi_waitlist_enabled', true );
-		$will_disable_waitlist = false === $waitlist_enabled && $was_waitlist_enabled;
+		$will_disable_waitlist = false === $waitlist_enabled && ( $was_waitlist_enabled || null === $previous_capacity );
 		$will_reduce_capacity = null === $previous_capacity || $capacity < (int) $previous_capacity;
 		if ( ! $will_reduce_capacity && ! $will_disable_waitlist ) return true;
 		global $wpdb;
@@ -43,6 +43,13 @@ final class MI_Event_Limits {
 	}
 
 	public static function editor_error( $id, array $input ) {
+		$codes = array();
+		foreach ( (array) ( $input['mi_option_code'] ?? array() ) as $index => $code ) {
+			if ( '' === trim( (string) $code ) && empty( $input['mi_option_name'][$index] ) ) continue;
+			$codes[] = array( 'code' => sanitize_title( $code ) );
+		}
+		$options = self::validate_options( $codes );
+		if ( is_wp_error( $options ) ) return $options;
 		if ( isset( $input['mi_capacity'] ) ) {
 			$capacity = min( 10000, max( 1, absint( $input['mi_capacity'] ) ) );
 			$result = self::validate_capacity_change( $id, $capacity, isset( $input['mi_waitlist_enabled'] ), (int) get_post_meta( $id, '_mi_capacity', true ) );
@@ -65,5 +72,21 @@ final class MI_Event_Limits {
 		$deposit = MI_Amount::cents( $input['mi_deposit_fixed'] ?? '' );
 		if ( ! self::valid_fixed_deposit( $deposit, $maximum ) ) return new WP_Error( 'mi_deposit_limit', 'La caparra fissa deve essere positiva e inferiore alla quota massima selezionabile.' );
 		return null;
+	}
+
+	public static function validate_options( array $options ) {
+		$seen = array();
+		foreach ( $options as $option ) {
+			$code = sanitize_key( $option['code'] ?? '' );
+			if ( '' === $code || isset( $seen[$code] ) ) return new WP_Error( 'mi_option_code', 'Ogni opzione deve avere un codice distinto e non vuoto.' );
+			$seen[$code] = true;
+		}
+		return true;
+	}
+
+	public static function validate_publication( $id, array $config ) {
+		$options = self::validate_options( $config['options'] ?? array() );
+		if ( is_wp_error( $options ) ) return $options;
+		return self::validate_capacity_change( $id, $config['capacity'], ! empty( $config['waitlist_enabled'] ) );
 	}
 }

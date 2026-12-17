@@ -997,7 +997,7 @@ final class MI_Registration_Service {
 		$current_event_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $registration['event_id'] ) );
 		if ( $wpdb->last_error || (string) $current_event_revision !== (string) $event_revision ) return 'PENDING';
 		$participants = array_map(
-			static function ( $row ) use ( $individual_by_id, $individual_summary, $attendance, $registration ) {
+			static function ( $row ) use ( $individual_by_id, $individual_summary, $attendance, $registration, &$travel_rows ) {
 				$fields = json_decode( (string) $row['extra_json'], true );
 				$options = json_decode( (string) $row['options_json'], true );
 				$economic = $individual_by_id[(int) $row['id']] ?? array();
@@ -1006,7 +1006,7 @@ final class MI_Registration_Service {
 					'ticket_index' => (int) $row['ticket_index'],
 					'first_name' => $row['first_name'],
 					'last_name'  => $row['last_name'],
-					'fields'     => array_merge( is_array( $fields ) ? $fields : array(), array_merge( array( 'room' => (string) $row['room_code'] ), class_exists( 'MI_Travel' ) ? MI_Travel::projection_fields( $row['id'], $registration['event_id'] ) : array() ), isset( $attendance[(int) $row['id']] ) ? array( 'attendance' => $attendance[(int) $row['id']] ) : array() ),
+					'fields'     => array_merge( is_array( $fields ) ? $fields : array(), array_merge( array( 'room' => (string) $row['room_code'] ), class_exists( 'MI_Travel' ) ? MI_Travel::projection_fields( $row['id'], $registration['event_id'], $travel_rows ) : array() ), isset( $attendance[(int) $row['id']] ) ? array( 'attendance' => $attendance[(int) $row['id']] ) : array() ),
 					'options'    => is_array( $options ) ? $options : array(),
 					'status'     => $row['status'] ?: 'ACTIVE',
 					'cancelled_at' => $row['cancelled_at'],

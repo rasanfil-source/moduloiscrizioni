@@ -169,6 +169,7 @@ jobs:
           php wordpress-plugin/tests/accommodation-change-innodb.php
           php wordpress-plugin/tests/percentage-deposit-unit.php
           php wordpress-plugin/tests/sheet-receipts-innodb.php
+          MI_SHEET_LOCK_PROBE=1 php wordpress-plugin/tests/sheet-open.php
           php wordpress-plugin/tests/room-postcommit-innodb.php
           php wordpress-plugin/tests/audit-275-innodb.php
           php wordpress-plugin/tests/audit-schema-index-innodb.php

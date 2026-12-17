@@ -1092,7 +1092,7 @@ final class MI_Admin {
 			$group = $id ? absint( get_post_meta( $id, '_mi_activity_id', true ) ) : 0;
 			$valid = ! is_wp_error( $config ) && $group && MI_Event_Post_Type::ACTIVITY_TYPE === get_post_type( $group );
 			if ( $valid ) {
-				$valid = ! is_wp_error( MI_Registration_Service::validate_event_dates( $config ) ) && ! empty( $config['privacy_url'] ) && ! empty( $config['ticket_types'] );
+				$valid = ! is_wp_error( MI_Registration_Service::validate_event_dates( $config ) ) && ! is_wp_error( MI_Event_Limits::validate_publication( $id, $config ) ) && ! empty( $config['privacy_url'] ) && ! empty( $config['ticket_types'] );
 				$managed = in_array( $config['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
 				if ( $managed && empty( $config['payment_methods'] ) ) $valid = false;
 				if ( 'FIXED' === ( $config['pricing_mode'] ?? '' ) && empty( $config['fixed_price_cents'] ) ) $valid = false;

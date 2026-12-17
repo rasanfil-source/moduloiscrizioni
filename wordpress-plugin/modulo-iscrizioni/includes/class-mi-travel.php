@@ -16,7 +16,6 @@ class MI_Travel {
 	protected static function event_offer_seconds( $event_id ) {
 		return self::offer_seconds( get_post_meta( $event_id, '_mi_event_starts_at', true ) );
 	}
-	private static $projection = array();
 	private static $batched_notices = null;
 	public static function boot() {
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
@@ -114,15 +113,15 @@ class MI_Travel {
 		$result = $wpdb->get_var( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE event_id=%d LIMIT 1", $event_id ) ); self::check();
 		return (bool) $result;
 	}
-	public static function projection_fields( $participant_id, $event_id ) {
+	public static function projection_fields( $participant_id, $event_id, &$projection = null ) {
 		global $wpdb;
 		if ( ! self::config( $event_id )['enabled'] ) return array();
-		if ( ! isset( self::$projection[$event_id] ) ) {
-			self::$projection[$event_id] = array_column( self::rows( $event_id ), null, 'participant_id' );
+		if ( ! isset( $projection[$event_id] ) ) {
+			$projection[$event_id] = array_column( self::rows( $event_id ), null, 'participant_id' );
 		}
-		$row = self::$projection[$event_id][$participant_id] ?? null;
+		$row = $projection[$event_id][$participant_id] ?? null;
 		if ( ! $row || ! self::admitted( $row ) ) return array();
-		$driver = self::$projection[$event_id][$row['driver_id'] ?: ( $row['companion_of'] ?? 0 )] ?? array();
+		$driver = $projection[$event_id][$row['driver_id'] ?: ( $row['companion_of'] ?? 0 )] ?? array();
 		if ( $driver && ! self::crew_driver( $driver ) ) $driver = array();
 		if ( ! empty( $row['companion_of'] ) && $driver ) { $row['origin'] = $driver['origin']; $row['departure_at'] = $driver['departure_at']; }
 		if ( 'OWN' === $row['mode'] && ! $driver ) {
@@ -157,7 +156,6 @@ class MI_Travel {
 	}
 	protected static function write( $id, array $data ) {
 		global $wpdb;
-		self::$projection = array();
 		self::check( $wpdb->update( $wpdb->prefix . 'mi_travel', $data, array( 'participant_id' => $id ) ) );
 	}
 	public static function validate_people( array $event, array $people, $raw, $email, $booking_choice = null ) {
@@ -376,7 +374,6 @@ class MI_Travel {
 	}
 	public static function save_locked( $event, $registration_id, array $people ) {
 		if ( empty( $event['travel']['enabled'] ) ) return;
-		self::$projection = array();
 		global $wpdb;
 		$stored = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code,ticket_index FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d", $registration_id ), ARRAY_A ); self::check();
 		$ids = array(); foreach ( $stored as $row ) $ids[$row['ticket_type_code'] . ':' . $row['ticket_index']] = $row['id'];
@@ -1570,7 +1567,7 @@ class MI_Travel {
 		global $wpdb;
 		$key = 'mi_travel_rate_' . hash_hmac( 'sha256', MI_Registration_Service::client_ip(), wp_salt( 'nonce' ) );
 		$lock = substr( $key, 0, 64 );
-		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) return new WP_Error( 'mi_travel_busy', 'Disponibilità momentaneamente occupata. Riprovi.', array( 'status' => 503 ) );
+		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) ) return new WP_Error( 'mi_travel_busy', 'Disponibilità momentaneamente occupata. Riprovi.', array( 'status' => 503 ) );
 		try {
 			$now = time(); $window = get_transient( $key );
 			if ( ! is_array( $window ) || (int) ( $window['until'] ?? 0 ) <= $now ) $window = array( 'until' => $now + 60, 'count' => 0 );

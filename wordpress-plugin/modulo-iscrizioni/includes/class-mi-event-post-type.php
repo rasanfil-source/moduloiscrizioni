@@ -257,6 +257,7 @@ final class MI_Event_Post_Type {
 		</tbody></table></div>
 		<p><button type="button" class="button" id="mi-add-ticket">Aggiungi tipologia</button></p>
 		<h3>Opzioni</h3>
+		<input type="hidden" name="mi_options_present" value="1">
 		<div class="mi-responsive-table mi-config-table" tabindex="0" role="region" aria-label="Opzioni"><table class="widefat striped" id="mi-options"><thead><tr><th scope="col">Codice</th><th scope="col">Etichetta</th><th scope="col">Ambito</th><th scope="col">Prezzo €</th><th scope="col">Massimo</th><th scope="col"></th></tr></thead><tbody>
 		<?php foreach ( $options as $option ) : ?>
 		<tr><td><input name="mi_option_code[]" value="<?php echo esc_attr( $option['code'] ); ?>" pattern="[a-z0-9\-]+" required></td><td><input name="mi_option_name[]" value="<?php echo esc_attr( $option['name'] ); ?>" required></td><td><select name="mi_option_scope[]"><option value="ORDER" <?php selected( $option['scope'], 'ORDER' ); ?>>Ordine</option><option value="TICKET" <?php selected( $option['scope'], 'TICKET' ); ?>>Partecipante</option></select></td><td><input name="mi_option_price[]" type="number" min="0" step="0.01" required value="<?php echo esc_attr( number_format( (int) $option['price_cents'] / 100, 2, '.', '' ) ); ?>"></td><td><input name="mi_option_max[]" type="number" min="1" max="20" value="<?php echo esc_attr( absint( $option['max_quantity'] ?? 1 ) ); ?>"></td><td><button type="button" class="button mi-remove-option">Rimuovi</button></td></tr>
@@ -411,9 +412,11 @@ final class MI_Event_Post_Type {
 			if ( $activity_id ) update_post_meta( $post_id, '_mi_activity_id', $activity_id );
 		}
 
-		$capacity = isset( $_POST['mi_capacity'] ) ? min( 10000, max( 1, absint( $_POST['mi_capacity'] ) ) ) : 30;
-		update_post_meta( $post_id, '_mi_capacity', $capacity );
-		update_post_meta( $post_id, '_mi_waitlist_enabled', isset( $_POST['mi_waitlist_enabled'] ) ? '1' : '0' );
+		if ( isset( $_POST['mi_capacity'] ) || '' === get_post_meta( $post_id, '_mi_capacity', true ) ) {
+			$capacity = min( 10000, max( 1, absint( $_POST['mi_capacity'] ?? 30 ) ) );
+			update_post_meta( $post_id, '_mi_capacity', $capacity );
+			update_post_meta( $post_id, '_mi_waitlist_enabled', isset( $_POST['mi_waitlist_enabled'] ) ? '1' : '0' );
+		}
 		update_post_meta( $post_id, '_mi_waitlist_capacity', min( 10000, max( 1, absint( $_POST['mi_waitlist_capacity'] ?? 20 ) ) ) );
 		update_post_meta( $post_id, '_mi_waitlist_fast', empty( $_POST['mi_waitlist_fast'] ) ? '0' : '1' );
 		update_post_meta( $post_id, '_mi_waitlist_offer_hours', min( 168, max( 1, absint( $_POST['mi_waitlist_offer_hours'] ?? 48 ) ) ) );
@@ -547,6 +550,7 @@ final class MI_Event_Post_Type {
 		}
 		update_post_meta( $post_id, '_mi_ticket_types', $tickets );
 
+		if ( ! isset( $_POST['mi_option_code'] ) && ! isset( $_POST['mi_options_present'] ) ) return;
 		$option_codes = isset( $_POST['mi_option_code'] ) ? (array) wp_unslash( $_POST['mi_option_code'] ) : array();
 		$option_names = isset( $_POST['mi_option_name'] ) ? (array) wp_unslash( $_POST['mi_option_name'] ) : array();
 		$option_scopes = isset( $_POST['mi_option_scope'] ) ? (array) wp_unslash( $_POST['mi_option_scope'] ) : array();

@@ -624,7 +624,7 @@
             const a=occupants.find(p=>String(p.id)===content.querySelector('[data-swap-first]').value),b=occupants.find(p=>String(p.id)===content.querySelector('[data-swap-second]').value);
             if(!pending){if(!a||!b||a.id===b.id||a.room===b.room){say('Scegli due persone diverse con assegnazioni diverse.', 'error');return;}if(!await ask('Scambiare le camere di '+a.name+' e '+b.name+'?','Scambia camere'))return;pending={operation:"room_swap",data:JSON.stringify([{order_code:a.code,number:a.number,key:'room',before:a.room,after:b.room},{order_code:b.code,number:b.number,key:'room',before:b.room,after:a.room}]),request_id:requestId()};}
             busy=true;swap.disabled=true;
-            try{const result=await request('room_swap',pending);if(result.saved===false){if(result.rejected){pending=null;say(result.message, 'error');return;}throw new Error(result.message);}pending=null;busy=false;await summary();say('Camere scambiate. Aggiornamento del foglio accodato.', 'success');}catch(error){say('Scambio non confermato. '+error.message, 'error');swap.textContent='Riprova lo stesso scambio';}finally{busy=false;swap.disabled=false;}
+            try{const result=await request('room_swap',pending);if(result.saved===false){if(result.rejected){pending=null;say(result.message, 'error');return;}throw new Error(result.message);}pending=null;busy=false;await summary();say('Camere scambiate. Aggiornamento del foglio accodato.', 'success');}catch(error){say('Scambio non confermato. '+error.message, 'error');swap.textContent='Riprova lo stesso scambio';offerSummaryReload();}finally{busy=false;swap.disabled=false;}
           };
         }
         };
@@ -872,6 +872,17 @@
         }catch(error){cleanup();say('Stampa non completata. '+error.message, 'error');}};say('Aggiornato: '+new Date(data.updated_at).toLocaleString('it-IT'), 'updated');updateSheetSyncVisibility(ticket,event);
       }catch(e){if(ticket===generation)say('Riepilogo non disponibile. '+e.message, 'error');}
     }
+    function offerSummaryReload(){
+      const reload=document.createElement('button');
+      reload.type='button';
+      reload.textContent='Verifica il riepilogo aggiornato';
+      reload.onclick=async()=>{
+        if(busy||!await ask('Rileggere i dati registrati? Un salvataggio già ricevuto dal server resta valido.','Verifica riepilogo'))return;
+        pending=null;
+        await summary();
+      };
+      status.append(' ',reload);
+    }
     async function syncSheet(){
       if(!await canLeave())return;if(!event){await allPeople();return;}
       const ticket=++generation;busy=true;select.disabled=true;parkPanels();content.replaceChildren();say('Lettura delle modifiche nel foglio Google…', 'busy');
@@ -890,7 +901,7 @@
             if(saved.ack_pending)throw new Error(saved.message);
             if(saved.saved===false){if(saved.rejected){pending=null;say(saved.message, 'error');button.textContent='Rileggi le modifiche';button.onclick=syncSheet;return;}throw new Error(saved.message);}
             pending=null;busy=false;await summary();say(saved.message+' Il foglio si aggiornerà dopo la replica.', 'success');
-          }catch(error){say(error.message, 'error');button.textContent='Riprova la stessa sincronizzazione';}
+          }catch(error){say(error.message, 'error');button.textContent='Riprova la stessa sincronizzazione';offerSummaryReload();}
           finally{busy=false;button.disabled=false;select.disabled=false;}
         };
         say('Controlla le modifiche e premi Sincronizza.');
