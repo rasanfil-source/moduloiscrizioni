@@ -389,7 +389,11 @@ final class MI_Portal {
 				'payment_deadline_deposit_at' => $deposit_payment_deadline,
 				'payment_deadline_balance_at' => $balance_payment_deadline,
 			), true, $previous_dates );
-			if ( is_wp_error( $payment_deadline_validation ) ) return self::wizard_field_error( $payment_deadline_validation->get_error_data() ?: 'event_starts_at', $payment_deadline_validation->get_error_message() );
+			if ( is_wp_error( $payment_deadline_validation ) ) {
+				$field = $payment_deadline_validation->get_error_data();
+				if ( is_array( $field ) ) $field = $field['field'] ?? '';
+				return self::wizard_field_error( is_string( $field ) && $field && 'event_starts_at' !== $field ? $field : 'starts_at', $payment_deadline_validation->get_error_message() );
+			}
 		}
 		$saved_closing = $existing_event ? (string) get_post_meta( $existing_event_id, '_mi_registration_closes_at', true ) : '';
 		$first_deadline = $collects_payment ? ( 'DEPOSIT_BALANCE' === $portal_economic_mode ? $deposit_payment_deadline : $full_payment_deadline ) : '';

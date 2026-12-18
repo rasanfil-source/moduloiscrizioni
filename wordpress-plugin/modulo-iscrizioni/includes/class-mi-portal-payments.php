@@ -151,7 +151,7 @@ final class MI_Portal_Payments {
 				$row['pending_amount_unverified'] = (bool) array_filter( $due_actions, static function ( $action ) { return 'importo-verifica' === ( $action['codice'] ?? '' ); } );
 				$position = $positions[(int) $row['id']];
 				if ( ! $row['payment_deadline_at'] ) $row['payment_deadline_at'] = $row['expires_at'];
-				$deadline = MI_Payment_Deadline::next_utc( $row, $row['pending_amount_cents'], $position['individual_deposit_missing'] ?? null );
+				$deadline = $row['pending_amount_unverified'] ? $row['payment_deadline_at'] : MI_Payment_Deadline::next_utc( $row, $row['pending_amount_cents'], $position['individual_deposit_missing'] ?? null );
 				if ( $row['pending_amount_unverified'] ) unset( $row['pending_amount_cents'] );
 				$row['deadline_label'] = $deadline ? get_date_from_gmt( $deadline, 'd/m/Y H:i' ) : 'Scadenza non indicata';
 				$row['created_label'] = $row['created_at'] ? get_date_from_gmt( (string) $row['created_at'], 'd/m/Y' ) : '';

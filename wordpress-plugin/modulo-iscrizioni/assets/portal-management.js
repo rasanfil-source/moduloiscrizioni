@@ -339,10 +339,20 @@
     const resolveDraft=()=>new Promise(resolve=>{const dialog=document.createElement('dialog'),previous=document.activeElement;dialog.className='mi-management-confirm';dialog.dataset.miPortalScope='reserved';dialog.innerHTML='<form method="dialog" novalidate><h2>Modifiche non salvate</h2><p>Vuoi salvare le modifiche prima di proseguire?</p><button value="stay" autofocus>Continua a modificare</button> <button value="discard">Annulla modifiche</button> <button value="save">Salva</button></form>';const title='mi-draft-'+requestId();dialog.querySelector('h2').id=title;dialog.setAttribute('aria-labelledby',title);presentDialog(dialog,previous,value=>resolve(['stay','discard','save'].includes(value)?value:'stay'));});
     const personalBaselines=new WeakMap();
     const personalValues=form=>JSON.stringify([...new FormData(form).entries()]);
+    const panelBaselines=new WeakMap();
+    const panelValues=form=>JSON.stringify([...form.querySelectorAll('input:not([type="search"]),select,textarea')].map(control=>
+      control.type==='checkbox'||control.type==='radio'?control.checked:control.value));
+    const rememberPanel=event=>{
+      const form=event.target.closest('form[data-attendance-bulk],form[data-room-assign-form],form[data-accommodation-form]');
+      if(form&&!panelBaselines.has(form))panelBaselines.set(form,panelValues(form));
+    };
+    content.addEventListener('focusin',rememberPanel,true);
+    content.addEventListener('pointerdown',rememberPanel,true);
     const trackEdit=e=>{
+      if(e.target.matches('[data-accommodation-search]'))return;
       if(e.target.closest('[data-mi-payments]'))return;
       e.target.removeAttribute('aria-invalid');const edited=e.target.closest('form');if(!edited)return;
-      const changed=!personalBaselines.has(edited)||personalValues(edited)!==personalBaselines.get(edited);
+      const changed=panelBaselines.has(edited)?panelValues(edited)!==panelBaselines.get(edited):!personalBaselines.has(edited)||personalValues(edited)!==personalBaselines.get(edited);
       edited.toggleAttribute('data-unsaved-edit',changed);
       if(personalBaselines.has(edited))edited.querySelector('button[type="submit"]').hidden=!changed;
       dirtyForm=changed?edited:content.querySelector('form[data-unsaved-edit]');dirty=!!dirtyForm;

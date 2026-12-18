@@ -356,7 +356,9 @@ final class MI_Public_Balance {
 				}
 				if ( $changed_selection ) {
 					$end = get_post_meta( $event, '_mi_event_ends_at', true ) ?: get_post_meta( $event, '_mi_event_starts_at', true );
-					if ( $end && MI_Travel::local_timestamp( $end ) <= time() ) throw new InvalidArgumentException( 'Il termine per modificare i trasferimenti è trascorso.' );
+					$end_timestamp = $end ? MI_Travel::local_timestamp( $end ) : false;
+					if ( $end && false === $end_timestamp ) throw new InvalidArgumentException( 'La data dell’evento non è valida. Contatta la segreteria.' );
+					if ( false !== $end_timestamp && $end_timestamp <= time() ) throw new InvalidArgumentException( 'Il termine per modificare i trasferimenti è trascorso.' );
 				}
 				if ( $changed_selection && ! self::can_edit_transfer( $event, $id, $person['editGrant'] ?? '' ) ) throw new InvalidArgumentException( 'Apri il collegamento personale della prenotazione per modificare i trasferimenti.' );
 				$original = self::decode( array_column( $b['people'], null, 'id' )[$id]['options_json'] );

@@ -20,7 +20,7 @@ final class MI_Portal_PWA {
 
 	public static function is_portal() {
 		if ( is_admin() || wp_doing_ajax() ) return false;
-		foreach ( array( 'mi_status', 'mi_waitlist_offer', 'mi_cancel_participant', 'mi_cancel_token' ) as $public_flag ) {
+		foreach ( array( 'mi_status', 'mi_waitlist_offer', 'mi_cancel_participant', 'mi_cancel_token', 'mi_cancel_result', 'mi_cancel_demo', 'mi_group_unsubscribe', 'mi_group_unsubscribe_result' ) as $public_flag ) {
 			if ( ! empty( $_GET[ $public_flag ] ) ) return false;
 		}
 		if ( ! empty( $_GET['mi_portal'] ) ) return true;
