@@ -238,7 +238,7 @@ final class MI_Spedizione_Email {
 		return "(COALESCE(marketing_consent_id, '') <> '' OR JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(snapshot_json), snapshot_json, '{}'), '$.consents.marketing.accepted')) IN ('true','1'))";
 	}
 
-	public static function accoda_comunicazione_operativa( array $payload ) {
+	public static function accoda_comunicazione_operativa( array $payload, $invite_job_id = '' ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( absint( $payload['event_id'] ?? 0 ) ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		$communication_id = sanitize_key( (string) ( $payload['communication_id'] ?? '' ) );
@@ -292,7 +292,7 @@ final class MI_Spedizione_Email {
 			}
 			$registrations_table = $wpdb->prefix . 'mi_registrations';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
-			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table );
+			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table, $invite_job_id );
 			$order_codes = array_keys( $recipient_state );
 			$placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
 			$query_args = array_merge( array( $event_id ), $order_codes );
@@ -389,7 +389,7 @@ final class MI_Spedizione_Email {
 		}
 	}
 
-	private static function enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table ) {
+	private static function enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table, $invite_job_id = '' ) {
 		global $wpdb;
 		$group_id = absint( $payload['group_id'] ?? 0 );
 		$event_group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
@@ -444,7 +444,7 @@ final class MI_Spedizione_Email {
 				}
 				$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, 'SIMILAR_EVENTS_INVITE', $message, '', array(), false, false, $revocation_url );
 				if ( '' !== $subject ) $snapshot['oggetto'] = $subject;
-				$origin_key = hash( 'sha256', $communication_id . '|group-contact|' . (int) $contact['id'] );
+				$origin_key = hash( 'sha256', ( $invite_job_id ?: $communication_id ) . '|group-contact|' . (int) $contact['id'] );
 				$origin_keys[] = $origin_key;
 				$payload_data = array(
 					'communication_id' => $communication_id,

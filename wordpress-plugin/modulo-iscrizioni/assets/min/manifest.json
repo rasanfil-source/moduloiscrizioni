@@ -41,8 +41,8 @@
   },
   "form-submit.js": {
     "file": "min/form-submit.js",
-    "source": "1ed9815a5ee6431c23b6ebb441ca31b3d91ed184f9b80d737e82c27432d1d155",
-    "hash": "6d4679c4a716806aca4c60841808034307d917beb77006cfd8ca8a12c2030201"
+    "source": "0ea56c95a7976ffbfe09359b9ca67fe312355ce94915567a3e330b453232e6a0",
+    "hash": "0fbaf8f84b259a8f8c5a7e0a0ecca86af9d81a9d7616b467107608be48d9a603"
   },
   "portal-communications.js": {
     "file": "min/portal-communications.js",
@@ -56,8 +56,8 @@
   },
   "portal-management.js": {
     "file": "min/portal-management.js",
-    "source": "bcf0334aaefe9aa367c9bb1988d3db49ab199d3138eea9aa3c3945c315982225",
-    "hash": "a07590e11bbc8d36222eda8da2e23c298285199f914309eb7658544f19786d93"
+    "source": "c09745303be327ef524596b73100dc83dee5ca132a0e3ba3c8aa71f8a7c9e719",
+    "hash": "13bc5b59d4adf9cdeac5084bf07a773a01dafbc45498a168fbdf8d329d2350f1"
   },
   "portal-payments.css": {
     "file": "min/portal-payments.css",

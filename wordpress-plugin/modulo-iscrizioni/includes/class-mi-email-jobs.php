@@ -148,7 +148,7 @@ final class MI_Email_Jobs {
 			$chunk = array_slice( $payload['recipients'], $job['offset'], 10 );
 			$payload['recipients'] = $chunk;
 			$payload['communication_id'] = 'job-' . $id . '-' . $job['offset'];
-			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload ); }
+			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload, 'job-' . $id ); }
 			catch ( Throwable $error ) { $result = new WP_Error( 'mi_email_job_failed', 'Preparazione interrotta: verifica il registro prima di ripetere la richiesta.' ); }
 			finally { MI_Event_Deletion::release( $job['event_id'] ); }
 			if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_operational_email_busy' ), true ) ) {

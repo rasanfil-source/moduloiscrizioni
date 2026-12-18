@@ -13,6 +13,9 @@ final class MI_Portal {
 	const CUSTOM_COMMUNICATION_TYPES_OPTION = 'mi_custom_communication_types';
 	private static $event_wizard_request = false;
 	private static $portal_event_save = false;
+	public static function is_saving_event() {
+		return self::$portal_event_save;
+	}
 
 	public static function boot() {
 		add_shortcode( self::SHORTCODE, array( __CLASS__, 'render' ) );
@@ -1408,13 +1411,14 @@ final class MI_Portal {
 			$event_capacity = min( 10000, max( 1, isset( $_POST['capacity'] ) ? absint( $_POST['capacity'] ) : $previous_capacity ) );
 			$capacity_validation = self::validate_capacity_change( $event_id, $event_capacity, null, $previous_capacity );
 			if ( is_wp_error( $capacity_validation ) ) return self::redirect_result( $capacity_validation->get_error_message(), true, $event_id );
-			update_post_meta( $event_id, '_mi_portal_edit_version', $current_edit_version + 1 );
 			self::$portal_event_save = true;
 			try {
-				wp_update_post( array( 'ID' => $event_id, 'post_title' => $title ) );
+				$updated = wp_update_post( array( 'ID' => $event_id, 'post_title' => $title ), true );
 			} finally {
 				self::$portal_event_save = false;
 			}
+			if ( ! $updated || is_wp_error( $updated ) ) return self::redirect_result( 'Non è stato possibile aggiornare l’evento.', true, $event_id );
+			update_post_meta( $event_id, '_mi_portal_edit_version', $current_edit_version + 1 );
 			update_post_meta( $event_id, '_mi_event_location', mb_substr( sanitize_text_field( wp_unslash( $_POST['location'] ?? '' ) ), 0, 180 ) );
 			update_post_meta( $event_id, '_mi_capacity', $event_capacity );
 			self::save_date( $event_id, '_mi_event_starts_at', $starts_at );

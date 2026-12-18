@@ -585,6 +585,7 @@ final class MI_Event_Post_Type {
 	}
 
 	public static function publish_revision( $post_id, $post ) {
+		if ( class_exists( 'MI_Portal' ) && MI_Portal::is_saving_event() ) return;
 		if ( ! empty( self::$rejected_saves[(int) $post_id] ) ) return;
 		if ( 'publish' !== $post->post_status || wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
 			return;

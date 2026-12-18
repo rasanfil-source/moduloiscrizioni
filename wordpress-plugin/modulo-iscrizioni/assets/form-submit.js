@@ -1,4 +1,13 @@
 (() => {
+  // Le viste prive del dialogo di gestione usano la conferma del browser.
+  document.addEventListener('submit', event => {
+    const form = event.target;
+    if (window.MIManagementHandlesConfirm || !form.matches('form[data-mi-confirm]')) return;
+    if (!window.confirm(form.dataset.miConfirm)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
   window.MIFormSubmit = (form, submitter) => {
     if (!form) return;
     if (typeof form.requestSubmit === 'function') {

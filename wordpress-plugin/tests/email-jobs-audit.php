@@ -20,7 +20,10 @@ class MI_Spedizione_Email {
     public static $mode = 'OPERATIVO', $ready = true;
     public static function modalita() { return self::$mode; }
     public static function stato_nuova_email( $snapshot ) { return ! self::$ready || self::$mode === 'ANTEPRIMA' ? 'PREVIEW' : ( self::$mode === 'OPERATIVO' ? 'PENDING' : 'TEST_PENDING' ); }
-    public static function accoda_comunicazione_operativa( $payload ) { return array( 'count' => count( $payload['recipients'] ), 'origin_keys' => array(), 'mode' => 'ANTEPRIMA' ); }
+    public static function accoda_comunicazione_operativa( $payload, $campaign = '' ) {
+        $GLOBALS['job_batches'][] = array($payload['communication_id'], $campaign);
+        return array( 'count' => count( $payload['recipients'] ), 'origin_keys' => array(), 'mode' => 'ANTEPRIMA' );
+    }
 }
 class MI_Event_Deletion { public static function release( $id ) {} }
 class AuditJobsDatabase {
@@ -112,3 +115,10 @@ $planned = MI_Email_Jobs::enqueue( array_replace( $payload, array( 'communicatio
 MI_Email_Jobs::prepare_next();
 if ( get_option( 'mi_email_job_' . $planned['job_id'] )['offset'] !== 10 || MI_Email_Jobs::cancel_scheduled( $planned['job_id'] ) ) throw new RuntimeException( 'Due send did not start or was cancelled after starting' );
 echo "PASS: scheduled wakeup, no early send, cancellation and due send.\n";
+reset_jobs();
+$GLOBALS['job_batches'] = array();
+$job = MI_Email_Jobs::enqueue($payload);
+MI_Email_Jobs::prepare_next();
+MI_Email_Jobs::prepare_next();
+$campaign = 'job-' . $job['job_id'];
+if ($GLOBALS['job_batches'] !== array(array($campaign.'-0', $campaign), array($campaign.'-10', $campaign))) throw new RuntimeException('Identità invito diversa tra lotti.');

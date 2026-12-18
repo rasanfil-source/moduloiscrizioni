@@ -21,6 +21,15 @@ foreach ( array( '2001-02-01T10:00', '' ) as $closing_input ) {
 		'closes_at'        => $closing_input,
 	);
 
+	$before = $GLOBALS['transport_meta'];
+	$GLOBALS['transport_update_error'] = new WP_Error('db_error', 'Test');
+	try {
+		MI_Portal::handle_actions();
+	} catch ( TransportRejected $result ) {
+		transport_check(str_contains($result->getMessage(), 'aggiornare'), 'Errore di aggiornamento ignorato.');
+	}
+	unset($GLOBALS['transport_update_error']);
+	transport_check($before === $GLOBALS['transport_meta'] && !MI_Portal::is_saving_event(), 'Errore di salvataggio ha modificato la configurazione.');
 	try {
 		MI_Portal::handle_actions();
 	} catch ( TransportRejected $result ) {

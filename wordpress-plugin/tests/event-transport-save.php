@@ -26,7 +26,7 @@ function get_post_type($id){return 'mi_activity';}
 function get_post_meta($id,$key,$single=true){return $GLOBALS['transport_meta'][$key]??'';}
 function update_post_meta($id,$key,$value){$GLOBALS['transport_meta'][$key]=$value;if($key===($GLOBALS['transport_stop_meta']??'_mi_options'))throw new TransportSaved();}
 function delete_post_meta($id,$key){unset($GLOBALS['transport_meta'][$key]);}
-function wp_update_post($data,...$args){$GLOBALS['transport_writes']++;return $data['ID'];}
+function wp_update_post($data,...$args){$GLOBALS['transport_writes']++;return $GLOBALS['transport_update_error']??$data['ID'];}
 function get_post_field(...$args){return 0;}
 function get_users(...$args){return [];}
 function wp_generate_uuid4(){static $counter=0;return sprintf('12345678-1234-4234-8234-%012d',++$counter);}
