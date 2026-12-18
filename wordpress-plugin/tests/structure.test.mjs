@@ -1951,7 +1951,7 @@ test('il wizard mostra soltanto i costi coerenti con il tipo di evento', async (
 test('la rinuncia all alloggio è una spunta esplicita separata dalle sistemazioni', async () => {
   const script = await read('assets/public.js');
   const css = await read('assets/public.css');
-  assert.match(script, /text\.textContent = 'Non desidero alloggio'/);
+  assert.match(script, /text\.textContent = 'Non mi serve alloggio'/);
   assert.match(script, /data-mi-no-accommodation/);
   assert.match(script, /if \(checkbox\.checked\) choices\.querySelectorAll\('\[data-mi-choice-group="alloggio"\]'\)/);
   assert.match(script, /if\(choiceGroup==='alloggio'&&input\.checked\)/);

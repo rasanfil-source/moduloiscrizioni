@@ -92,7 +92,7 @@ final class MI_Management_Service {
 			$row['capacity'] = (int) $row['capacity'];
 			$row['occupied'] = (int) ( $occupied[$row['code']] ?? 0 );
 			$row['available'] = max( 0, $row['capacity'] - $row['occupied'] );
-			$row['config'] = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::room_config( $event_id, $row['code'], $double_configs ) : '';
+			if ( class_exists( 'MI_Room_Availability' ) ) $row['config'] = MI_Room_Availability::room_config( $event_id, $row['code'], $double_configs );
 		}
 		return $rows;
 	}
