@@ -3,6 +3,7 @@
 require_once __DIR__ . '/class-mi-email-copy.php';
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-organization.php';
 
 require_once __DIR__ . '/class-mi-payment-reference.php';
 
@@ -12,15 +13,15 @@ final class MI_Modello_Email {
 	private const ANTEPRIMA_QUOTA = 'La sua iscrizione è stata registrata. Qui trova quota, scadenze e modalità di pagamento.';
 	private const AVVISO_POSTO_DA_CONFERMARE = 'Il posto sarà confermato quando la segreteria avrà registrato il versamento richiesto.';
 	const OPZIONE_STILE_DEFAULT = 'mi_email_stile_default';
-	const EMAIL_SEGRETERIA = 'info@parrocchiasanteugenio.it';
-	const NOME_SEGRETERIA = 'Segreteria parrocchiale S. Eugenio';
-	private const FIRMA_PAGINA_EVENTO = 'Segreteria parrocchiale Sant’Eugenio';
+	const EMAIL_SEGRETERIA = MI_Organization::EMAIL;
+	const NOME_SEGRETERIA = MI_Organization::SECRETARIAT;
+	private const FIRMA_PAGINA_EVENTO = MI_Organization::EVENT_SIGNATURE;
 
 	/** Token sempre disponibili: le configurazioni di gruppo ed evento contengono solo override. */
 	public static function stile_default() {
 		$defaults = array(
-			'identity_name'   => get_bloginfo( 'name' ) ?: 'Parrocchia Sant’Eugenio',
-			'identity_detail' => 'Viale delle Belle Arti 10, Roma',
+			'identity_name'   => get_bloginfo( 'name' ) ?: MI_Organization::NAME,
+			'identity_detail' => MI_Organization::ADDRESS,
 			'contact_email'   => self::EMAIL_SEGRETERIA,
 			'sender_email'    => self::EMAIL_SEGRETERIA,
 			'logo_url'        => '',
@@ -1374,7 +1375,7 @@ final class MI_Modello_Email {
 		$method_codes = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), (array) ( $economic_summary['payment_methods'] ?? array() ) ) );
 		$method_labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contanti' );
 		$payment_config = class_exists( 'MI_Public_Balance' ) ? MI_Public_Balance::payment_config( absint( $event['id'] ?? 0 ) ) : array();
-		$default_cash_place = class_exists( 'MI_Public_Balance' ) ? MI_Public_Balance::DEFAULT_CASH_PAYMENT_PLACE : 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)';
+		$default_cash_place = MI_Organization::cash_place();
 		$iban = strtoupper( preg_replace( '/\\s+/', '', sanitize_text_field( (string) ( $payment_config['iban'] ?? '' ) ) ) );
 		$holder = sanitize_text_field( (string) ( $payment_config['holder'] ?? '' ) );
 		$card_url = esc_url_raw( (string) ( $payment_config['cardUrl'] ?? '' ), array( 'https' ) );
@@ -1691,7 +1692,7 @@ final class MI_Modello_Email {
 			. '<h1 style="font-family:Georgia,serif;font-size:24px;font-weight:400;margin:7px 0 0;">' . esc_html( $title ) . '</h1>';
 		$closing = '<div style="border-top:1px solid #dbe1e7;margin-top:22px;padding-top:16px;font-size:14px;color:#46556a;">'
 			. ( ! empty( $snapshot['footer'] ) ? '<p>' . esc_html( $snapshot['footer'] ) . '</p>' : '' )
-			. 'Parrocchia Sant’Eugenio · Viale delle Belle Arti 10, Roma</div>';
+			. esc_html( MI_Organization::NAME . ' · ' . MI_Organization::ADDRESS ) . '</div>';
 		return self::email_document( $title, $snapshot['preheader'] ?? '', $header, $body, $actions, $closing, '', '#e5e7eb', '#111827' );
 	}
 
@@ -1949,6 +1950,7 @@ final class MI_Modello_Email {
 			return;
 		}
 		$input = wp_unslash( $_POST );
+		$previous_identity = (array) get_post_meta( $post_id, '_mi_email_template', true );
 		$raw_reply_to = sanitize_text_field( $input['mi_email_reply_to'] ?? '' );
 		$raw_recipients = sanitize_textarea_field( $input['mi_email_internal_recipients'] ?? '' );
 		$recipient_candidates = array_values( array_filter( array_map( 'trim', preg_split( '/[\r\n,;]+/', $raw_recipients ) ) ) );
@@ -1959,8 +1961,8 @@ final class MI_Modello_Email {
 		}
 		$settings = array(
 			'enabled'   => isset( $input['mi_email_enabled'] ) ? '1' : '0',
-			'sender_name' => self::pulisci_riga( $input['mi_email_sender_name'] ?? '', 120 ),
-			'reply_to'    => $raw_reply_to ? sanitize_email( $raw_reply_to ) : '',
+			'sender_name' => isset( $input['mi_email_sender_name'] ) ? self::pulisci_riga( $input['mi_email_sender_name'], 120 ) : ( $previous_identity['sender_name'] ?? '' ),
+			'reply_to'    => isset( $input['mi_email_reply_to'] ) ? sanitize_email( $raw_reply_to ) : ( $previous_identity['reply_to'] ?? '' ),
 			'internal_recipients' => $recipients,
 			'subject'   => self::pulisci_riga( $input['mi_email_subject'] ?? '', 180 ),
 			'preheader' => self::pulisci_riga( $input['mi_email_preheader'] ?? '', 240 ),
@@ -2158,6 +2160,25 @@ final class MI_Option_Rules {
 		// La categoria descrive il servizio; un gruppo definisce le opzioni alternative.
 		// I servizi aggiuntivi per l'alloggio sono cumulabili, ad esempio per notti ulteriori.
 		return '' !== $group ? $group : ( 0 === strpos( (string) ( $option['code'] ?? '' ), 'alloggio-' ) ? 'alloggio' : '' );
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-organization.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/** Installation defaults. Event, group and saved email settings take precedence. */
+final class MI_Organization {
+	const NAME = 'Parrocchia Sant’Eugenio';
+	const ADDRESS = 'Viale delle Belle Arti 10, Roma';
+	const EMAIL = 'info@parrocchiasanteugenio.it';
+	const SECRETARIAT = 'Segreteria parrocchiale S. Eugenio';
+	const EVENT_SIGNATURE = 'Segreteria parrocchiale Sant’Eugenio';
+	const CASH_PLACE = 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)';
+
+	public static function cash_place() {
+		$place = trim( (string) get_option( 'mi_organization_cash_place', '' ) );
+		return '' !== $place ? $place : self::CASH_PLACE;
 	}
 }
 
@@ -3543,7 +3564,7 @@ final class MI_Portal_Payments {
 				$row['pending_amount_unverified'] = (bool) array_filter( $due_actions, static function ( $action ) { return 'importo-verifica' === ( $action['codice'] ?? '' ); } );
 				$position = $positions[(int) $row['id']];
 				if ( ! $row['payment_deadline_at'] ) $row['payment_deadline_at'] = $row['expires_at'];
-				$deadline = MI_Payment_Deadline::next_utc( $row, $row['pending_amount_cents'], $position['individual_deposit_missing'] ?? null );
+				$deadline = $row['pending_amount_unverified'] ? $row['payment_deadline_at'] : MI_Payment_Deadline::next_utc( $row, $row['pending_amount_cents'], $position['individual_deposit_missing'] ?? null );
 				if ( $row['pending_amount_unverified'] ) unset( $row['pending_amount_cents'] );
 				$row['deadline_label'] = $deadline ? get_date_from_gmt( $deadline, 'd/m/Y H:i' ) : 'Scadenza non indicata';
 				$row['created_label'] = $row['created_at'] ? get_date_from_gmt( (string) $row['created_at'], 'd/m/Y' ) : '';
@@ -3704,7 +3725,7 @@ final class MI_Portal_PWA {
 
 	public static function is_portal() {
 		if ( is_admin() || wp_doing_ajax() ) return false;
-		foreach ( array( 'mi_status', 'mi_waitlist_offer', 'mi_cancel_participant', 'mi_cancel_token' ) as $public_flag ) {
+		foreach ( array( 'mi_status', 'mi_waitlist_offer', 'mi_cancel_participant', 'mi_cancel_token', 'mi_cancel_result', 'mi_cancel_demo', 'mi_group_unsubscribe', 'mi_group_unsubscribe_result' ) as $public_flag ) {
 			if ( ! empty( $_GET[ $public_flag ] ) ) return false;
 		}
 		if ( ! empty( $_GET['mi_portal'] ) ) return true;

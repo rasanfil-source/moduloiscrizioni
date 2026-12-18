@@ -2,6 +2,7 @@
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-iban.php';
 require_once __DIR__ . '/class-mi-booking-search.php';
 require_once __DIR__ . '/class-mi-amount.php';
@@ -79,7 +80,8 @@ final class MI_Admin {
 		<?php if ( $error ) : ?><div class="notice notice-error"><p><?php echo esc_html( $error ); ?></p></div><?php endif; ?>
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="mi_save_payment_settings"><?php wp_nonce_field( 'mi_save_payment_settings' ); ?>
 		<table class="form-table" role="presentation"><tr><th><label for="mi_payment_holder">Intestatario del conto</label></th><td><input class="regular-text" id="mi_payment_holder" name="holder" maxlength="160" value="<?php echo esc_attr( $config['holder'] ); ?>" required></td></tr>
-		<tr><th><label for="mi_payment_iban">IBAN</label></th><td><input class="regular-text code" id="mi_payment_iban" name="iban" maxlength="34" value="<?php echo esc_attr( $config['iban'] ); ?>" autocomplete="off" required><p class="description">L’IBAN italiano viene salvato senza spazi e in lettere maiuscole.</p></td></tr>
+		<tr><th><label for="mi_org_cash_place">Luogo predefinito per i contanti</label></th><td><input class="regular-text" id="mi_org_cash_place" name="organization_cash_place" maxlength="180" value="<?php echo esc_attr( MI_Organization::cash_place() ); ?>"><p class="description">Usato quando evento e gruppo non indicano un luogo.</p></td></tr>
+        <tr><th><label for="mi_payment_iban">IBAN</label></th><td><input class="regular-text code" id="mi_payment_iban" name="iban" maxlength="34" value="<?php echo esc_attr( $config['iban'] ); ?>" autocomplete="off" required><p class="description">L’IBAN italiano viene salvato senza spazi e in lettere maiuscole.</p></td></tr>
 		<tr><th><label for="mi_payment_card_url">Pagina per il pagamento con carta</label></th><td><input class="large-text" type="url" id="mi_payment_card_url" name="card_url" value="<?php echo esc_attr( $config['cardUrl'] ); ?>" placeholder="https://…" required><p class="description">Deve essere un indirizzo HTTPS della pagina esterna ufficiale. Il modulo non acquisisce i dati della carta.</p></td></tr></table>
 		<?php submit_button( 'Salva impostazioni' ); ?></form></div><?php
 	}
@@ -104,6 +106,7 @@ final class MI_Admin {
 		$url = admin_url( 'edit.php?post_type=' . MI_Event_Post_Type::EVENT_TYPE . '&page=mi-payment-settings' );
 		if ( $error ) wp_safe_redirect( add_query_arg( 'mi_payment_settings_error', $error, $url ) );
 		else {
+			if ( isset( $_POST['organization_cash_place'] ) && is_string( $_POST['organization_cash_place'] ) ) update_option( 'mi_organization_cash_place', sanitize_text_field( wp_unslash( $_POST['organization_cash_place'] ) ), false );
 			update_option( 'mi_public_balance_payment', array( 'holder' => $holder, 'iban' => $iban, 'cardUrl' => $card_url ), false );
 			wp_safe_redirect( add_query_arg( 'mi_payment_settings_saved', '1', $url ) );
 		}
@@ -280,7 +283,10 @@ final class MI_Admin {
 		$filter_transaction = strtoupper( sanitize_key( wp_unslash( $_GET['transaction_kind'] ?? '' ) ) );
 		$filter_from = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $_GET['payment_from'] ?? '' ) ) ? sanitize_text_field( wp_unslash( $_GET['payment_from'] ) ) : '';
 		$filter_to = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $_GET['payment_to'] ?? '' ) ) ? sanitize_text_field( wp_unslash( $_GET['payment_to'] ) ) : '';
-		if ( $filter_from && $filter_to && $filter_from > $filter_to ) { $filter_from = ''; $filter_to = ''; }
+		if ( $filter_from && $filter_to && $filter_from > $filter_to ) {
+			echo '<p role="alert">La data iniziale deve precedere o coincidere con quella finale.</p>';
+			return;
+		}
 		list( $payment_where, $payment_parameters ) = self::payment_where( $filter_event, $filter_source, $filter_transaction, $filter_from, $filter_to );
 		$page = max( 1, absint( $_GET['paged'] ?? 1 ) );
 		$per_page = 100;
@@ -407,7 +413,9 @@ final class MI_Admin {
 		$filter_transaction = strtoupper( sanitize_key( wp_unslash( $_GET['transaction_kind'] ?? '' ) ) );
 		$filter_from = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $_GET['payment_from'] ?? '' ) ) ? sanitize_text_field( wp_unslash( $_GET['payment_from'] ) ) : '';
 		$filter_to = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $_GET['payment_to'] ?? '' ) ) ? sanitize_text_field( wp_unslash( $_GET['payment_to'] ) ) : '';
-		if ( $filter_from && $filter_to && $filter_from > $filter_to ) { $filter_from = ''; $filter_to = ''; }
+		if ( $filter_from && $filter_to && $filter_from > $filter_to ) {
+			wp_die( 'La data iniziale deve precedere o coincidere con quella finale.', '', array( 'response' => 400 ) );
+		}
 		list( $payment_where, $payment_parameters ) = self::payment_where( $filter_event, $filter_source, $filter_transaction, $filter_from, $filter_to );
 		$labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contante' );
 		self::download_csv( 'pagamenti', static function ( $output ) use ( $payment_where, $payment_parameters, $labels ) {
@@ -1090,7 +1098,7 @@ final class MI_Admin {
 			$group = $id ? absint( get_post_meta( $id, '_mi_activity_id', true ) ) : 0;
 			$valid = ! is_wp_error( $config ) && $group && MI_Event_Post_Type::ACTIVITY_TYPE === get_post_type( $group );
 			if ( $valid ) {
-				$valid = ! is_wp_error( MI_Registration_Service::validate_event_dates( $config ) ) && ! empty( $config['privacy_url'] ) && ! empty( $config['ticket_types'] );
+				$valid = ! is_wp_error( MI_Registration_Service::validate_event_dates( $config ) ) && ! is_wp_error( MI_Event_Limits::validate_publication( $id, $config ) ) && ! empty( $config['privacy_url'] ) && ! empty( $config['ticket_types'] );
 				$managed = in_array( $config['economic_mode'] ?? '', array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
 				if ( $managed && empty( $config['payment_methods'] ) ) $valid = false;
 				if ( 'FIXED' === ( $config['pricing_mode'] ?? '' ) && empty( $config['fixed_price_cents'] ) ) $valid = false;
@@ -1557,7 +1565,15 @@ final class MI_Booking_Search {
 			$digits = self::phone_term( $word );
 			$phone_match = '';
 			if ( null !== $digits ) $phone_match = $wpdb->prepare( " OR {$buyer_phone} LIKE %s OR EXISTS (SELECT 1 FROM {$wpdb->prefix}mi_participants person WHERE person.registration_id=r.id AND {$person_phones} LIKE %s)", '%' . $digits . '%', '%' . $digits . '%' );
-			$clauses[] = $wpdb->prepare( "(CONCAT_WS(' ',r.order_code,r.buyer_first_name,r.buyer_last_name,r.buyer_email,r.buyer_phone) LIKE %s OR EXISTS (SELECT 1 FROM {$wpdb->prefix}mi_participants person WHERE person.registration_id=r.id AND CONCAT_WS(' ',person.first_name,person.last_name,IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.email')),''),IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.participant_email')),''),IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.phone')),''),IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.participant_phone')),''),IF(JSON_VALID(person.extra_json),JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.mobile')),'')) LIKE %s)", $like, $like ) . $phone_match . ')';
+			$clauses[] = $wpdb->prepare( "(CONCAT_WS(' ',r.order_code,r.buyer_first_name,r.buyer_last_name,r.buyer_email,r.buyer_phone) LIKE %s
+                OR EXISTS (SELECT 1 FROM {$wpdb->prefix}mi_participants person
+                    WHERE person.registration_id=r.id AND (CONCAT_WS(' ',person.first_name,person.last_name) LIKE %s
+                        OR IF(JSON_VALID(person.extra_json),CONCAT_WS(
+                            ' ',JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.email')),
+                            JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.participant_email')),
+                            JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.phone')),
+                            JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.participant_phone')),
+                            JSON_UNQUOTE(JSON_EXTRACT(person.extra_json,'$.mobile'))),'') LIKE %s))", $like, $like, $like ) . $phone_match . ')';
 		}
 		return $clauses ? '(' . implode( ' AND ', $clauses ) . ')' : '1=1';
 	}
@@ -2033,6 +2049,7 @@ final class MI_Email_Jobs {
 			if ( ! $recipients || count( $recipients ) > 1000 ) return new WP_Error( 'mi_email_recipients', 'Numero di destinatari non valido.' );
 			$payload['recipients'] = $recipients;
 			$job = array( 'owner' => get_current_user_id(), 'event_id' => absint( $payload['event_id'] ), 'test_only' => ! empty( $payload['test_only'] ), 'state' => 'pending', 'mode' => $mode, 'payload' => $payload, 'offset' => 0, 'total' => count( $recipients ), 'origin_keys' => array(), 'excluded' => 0, 'error' => '', 'created_at' => time() );
+			$job['legacy_invite_offset'] = -1;
 			if ( 'OPERATIVO' === $mode && ! empty( $payload['start_at'] ) ) $job['start_at'] = (int) $payload['start_at'];
 			if ( ! add_option( $key, $job, '', false ) && ! is_array( get_option( $key ) ) ) return new WP_Error( 'mi_email_storage', 'Richiesta non salvata: riprova.' );
 			$job = get_option( $key );
@@ -2144,9 +2161,11 @@ final class MI_Email_Jobs {
 				delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
 			}
 			$chunk = array_slice( $payload['recipients'], $job['offset'], 10 );
+			// Una campagna ripresa dopo l'aggiornamento può avere chiavi per lotto.
+			if ( ! isset( $job['legacy_invite_offset'] ) ) $job['legacy_invite_offset'] = $job['offset'];
 			$payload['recipients'] = $chunk;
 			$payload['communication_id'] = 'job-' . $id . '-' . $job['offset'];
-			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload ); }
+			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload, 'job-' . $id, $job['legacy_invite_offset'] ); }
 			catch ( Throwable $error ) { $result = new WP_Error( 'mi_email_job_failed', 'Preparazione interrotta: verifica il registro prima di ripetere la richiesta.' ); }
 			finally { MI_Event_Deletion::release( $job['event_id'] ); }
 			if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_operational_email_busy' ), true ) ) {
@@ -2948,7 +2967,7 @@ final class MI_Event_Limits {
 		$event_id = absint( $event_id );
 		if ( ! $event_id ) return true;
 		$was_waitlist_enabled = '1' === (string) get_post_meta( $event_id, '_mi_waitlist_enabled', true );
-		$will_disable_waitlist = false === $waitlist_enabled && $was_waitlist_enabled;
+		$will_disable_waitlist = false === $waitlist_enabled && ( $was_waitlist_enabled || null === $previous_capacity );
 		$will_reduce_capacity = null === $previous_capacity || $capacity < (int) $previous_capacity;
 		if ( ! $will_reduce_capacity && ! $will_disable_waitlist ) return true;
 		global $wpdb;
@@ -2978,6 +2997,13 @@ final class MI_Event_Limits {
 	}
 
 	public static function editor_error( $id, array $input ) {
+		$codes = array();
+		foreach ( (array) ( $input['mi_option_code'] ?? array() ) as $index => $code ) {
+			if ( '' === trim( (string) $code ) && empty( $input['mi_option_name'][$index] ) ) continue;
+			$codes[] = array( 'code' => sanitize_title( $code ) );
+		}
+		$options = self::validate_options( $codes );
+		if ( is_wp_error( $options ) ) return $options;
 		if ( isset( $input['mi_capacity'] ) ) {
 			$capacity = min( 10000, max( 1, absint( $input['mi_capacity'] ) ) );
 			$result = self::validate_capacity_change( $id, $capacity, isset( $input['mi_waitlist_enabled'] ), (int) get_post_meta( $id, '_mi_capacity', true ) );
@@ -3001,6 +3027,22 @@ final class MI_Event_Limits {
 		if ( ! self::valid_fixed_deposit( $deposit, $maximum ) ) return new WP_Error( 'mi_deposit_limit', 'La caparra fissa deve essere positiva e inferiore alla quota massima selezionabile.' );
 		return null;
 	}
+
+	public static function validate_options( array $options ) {
+		$seen = array();
+		foreach ( $options as $option ) {
+			$code = sanitize_key( $option['code'] ?? '' );
+			if ( '' === $code || isset( $seen[$code] ) ) return new WP_Error( 'mi_option_code', 'Ogni opzione deve avere un codice distinto e non vuoto.' );
+			$seen[$code] = true;
+		}
+		return true;
+	}
+
+	public static function validate_publication( $id, array $config ) {
+		$options = self::validate_options( $config['options'] ?? array() );
+		if ( is_wp_error( $options ) ) return $options;
+		return self::validate_capacity_change( $id, $config['capacity'], ! empty( $config['waitlist_enabled'] ) );
+	}
 }
 
 ===== modulo-iscrizioni/includes/class-mi-event-payment-schedule.php =====
@@ -3012,6 +3054,8 @@ final class MI_Event_Payment_Schedule {
 	public static function stored( $event_id, $mode ) {
 		$dates = array( 'full' => '', 'deposit' => '', 'balance' => '' );
 		if ( ! $event_id ) return $dates;
+		$stored_mode = (string) get_post_meta( $event_id, '_mi_economic_mode', true );
+		if ( '' !== $stored_mode && $stored_mode !== $mode ) return $dates;
 		if ( 'FULL_PAYMENT' === $mode ) {
 			$dates['full'] = (string) ( get_post_meta( $event_id, '_mi_full_payment_deadline_at', true ) ?: get_post_meta( $event_id, '_mi_payment_deadline_at', true ) );
 		} elseif ( 'DEPOSIT_BALANCE' === $mode ) {
@@ -3026,6 +3070,7 @@ final class MI_Event_Payment_Schedule {
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-amount.php';
 require_once __DIR__ . '/class-mi-event-limits.php';
 require_once __DIR__ . '/class-mi-event-payment-schedule.php';
@@ -3281,6 +3326,7 @@ final class MI_Event_Post_Type {
 		</tbody></table></div>
 		<p><button type="button" class="button" id="mi-add-ticket">Aggiungi tipologia</button></p>
 		<h3>Opzioni</h3>
+		<input type="hidden" name="mi_options_present" value="1">
 		<div class="mi-responsive-table mi-config-table" tabindex="0" role="region" aria-label="Opzioni"><table class="widefat striped" id="mi-options"><thead><tr><th scope="col">Codice</th><th scope="col">Etichetta</th><th scope="col">Ambito</th><th scope="col">Prezzo €</th><th scope="col">Massimo</th><th scope="col"></th></tr></thead><tbody>
 		<?php foreach ( $options as $option ) : ?>
 		<tr><td><input name="mi_option_code[]" value="<?php echo esc_attr( $option['code'] ); ?>" pattern="[a-z0-9\-]+" required></td><td><input name="mi_option_name[]" value="<?php echo esc_attr( $option['name'] ); ?>" required></td><td><select name="mi_option_scope[]"><option value="ORDER" <?php selected( $option['scope'], 'ORDER' ); ?>>Ordine</option><option value="TICKET" <?php selected( $option['scope'], 'TICKET' ); ?>>Partecipante</option></select></td><td><input name="mi_option_price[]" type="number" min="0" step="0.01" required value="<?php echo esc_attr( number_format( (int) $option['price_cents'] / 100, 2, '.', '' ) ); ?>"></td><td><input name="mi_option_max[]" type="number" min="1" max="20" value="<?php echo esc_attr( absint( $option['max_quantity'] ?? 1 ) ); ?>"></td><td><button type="button" class="button mi-remove-option">Rimuovi</button></td></tr>
@@ -3306,7 +3352,7 @@ final class MI_Event_Post_Type {
 		$primary_color = sanitize_hex_color( get_post_meta( $post->ID, '_mi_primary_color', true ) ) ?: ( sanitize_hex_color( get_post_meta( $post->ID, '_mi_accent_color', true ) ) ?: '#151b38' );
 		$secondary_color = sanitize_hex_color( get_post_meta( $post->ID, '_mi_secondary_color', true ) ) ?: '#337ab7';
 		$cover_id = absint( get_post_meta( $post->ID, '_mi_group_cover_image_id', true ) );
-		$cash_payment_place = (string) get_post_meta( $post->ID, '_mi_cash_payment_place', true ) ?: 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)';
+		$cash_payment_place = (string) get_post_meta( $post->ID, '_mi_cash_payment_place', true ) ?: MI_Organization::cash_place();
 		echo '<p>Usa l’immagine in evidenza come logo del gruppo. Logo, immagine e colori vengono ereditati dagli eventi, salvo sostituzione nel singolo evento.</p>';
 		echo '<input type="hidden" id="mi_group_cover_image_id" name="mi_group_cover_image_id" value="' . esc_attr( $cover_id ) . '">';
 		echo '<p><button type="button" class="button" data-mi-group-cover>Scegli immagine del gruppo</button> <button type="button" class="button-link-delete" data-mi-group-cover-remove>Rimuovi</button></p>';
@@ -3328,7 +3374,7 @@ final class MI_Event_Post_Type {
 		update_post_meta( $post_id, '_mi_annual_attendance_report', isset( $_POST['mi_annual_attendance_report'] ) && '1' === $_POST['mi_annual_attendance_report'] ? '1' : '0' );
 		$cash_payment_place = mb_substr( sanitize_text_field( wp_unslash( $_POST['mi_group_cash_payment_place'] ?? '' ) ), 0, 180 );
 		if ( isset( $_POST['mi_group_cash_payment_hours'] ) ) update_post_meta( $post_id, '_mi_cash_payment_hours', mb_substr( sanitize_text_field( wp_unslash( $_POST['mi_group_cash_payment_hours'] ) ), 0, 180 ) );
-		update_post_meta( $post_id, '_mi_cash_payment_place', $cash_payment_place ?: 'la segreteria parrocchiale (Viale delle Belle Arti, 10, Roma)' );
+		update_post_meta( $post_id, '_mi_cash_payment_place', $cash_payment_place ?: MI_Organization::cash_place() );
 		$primary_color = isset( $_POST['mi_primary_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['mi_primary_color'] ) ) : '';
 		$secondary_color = isset( $_POST['mi_secondary_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['mi_secondary_color'] ) ) : '';
 		$cover_id = isset( $_POST['mi_group_cover_image_id'] ) ? absint( $_POST['mi_group_cover_image_id'] ) : 0;
@@ -3363,38 +3409,18 @@ final class MI_Event_Post_Type {
 		$submitted_pricing_mode = is_scalar( $submitted_pricing_mode_raw ) ? strtoupper( sanitize_key( wp_unslash( $submitted_pricing_mode_raw ) ) ) : '';
 		$collects_payment = in_array( $submitted_economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && in_array( $submitted_pricing_mode, array( 'FIXED', 'CALCULATED' ), true );
 		if ( ! $collects_payment ) return true;
-		$current_deadline_time = current_time( 'Y-m-d\\TH:i' );
 		$read_deadline = static function ( $key ) {
 			$value = $_POST[ $key ] ?? '';
 			return is_scalar( $value ) ? sanitize_text_field( wp_unslash( $value ) ) : '';
 		};
-		$valid_deadline = static function ( $value ) {
-			$date = DateTimeImmutable::createFromFormat( '!Y-m-d\\TH:i', (string) $value, wp_timezone() );
-			return $date instanceof DateTimeImmutable && $date->format( 'Y-m-d\\TH:i' ) === (string) $value;
-		};
-		$previous_dates = MI_Event_Payment_Schedule::stored( $post_id, $submitted_economic_mode );
-		$deadline_error = '';
-		if ( $collects_payment && 'FULL_PAYMENT' === $submitted_economic_mode ) {
-			$full_deadline = $read_deadline( 'mi_full_payment_deadline_at' );
-			if ( ! $full_deadline || ! $valid_deadline( $full_deadline ) ) $deadline_error = 'Indica una scadenza valida per il pagamento dell’intera quota.';
-			elseif ( $full_deadline < $current_deadline_time && $full_deadline !== $previous_dates['full'] ) $deadline_error = 'La scadenza del pagamento deve essere futura.';
-		} elseif ( $collects_payment && 'DEPOSIT_BALANCE' === $submitted_economic_mode ) {
-			$deposit_deadline = $read_deadline( 'mi_deposit_payment_deadline_at' );
-			$balance_deadline = $read_deadline( 'mi_balance_payment_deadline_at' );
-			if ( ! $deposit_deadline || ! $balance_deadline || ! $valid_deadline( $deposit_deadline ) || ! $valid_deadline( $balance_deadline ) ) $deadline_error = 'Indica una scadenza valida per la caparra e una per il saldo.';
-			elseif ( $balance_deadline <= $deposit_deadline ) $deadline_error = 'La scadenza del saldo deve essere successiva a quella della caparra.';
-			elseif ( $deposit_deadline < $current_deadline_time && $deposit_deadline !== $previous_dates['deposit'] ) $deadline_error = 'La scadenza della caparra deve essere futura.';
-			elseif ( $balance_deadline < $current_deadline_time && $balance_deadline !== $previous_dates['balance'] ) $deadline_error = 'La scadenza del saldo deve essere futura.';
-		}
-		if ( $deadline_error ) return new WP_Error( 'mi_editor_deadline', $deadline_error );
 		return MI_Registration_Service::validate_payment_deadlines( array(
 			'economic_mode' => $submitted_economic_mode,
 			'event_starts_at' => $read_deadline( 'mi_event_starts_at' ),
 			'opens_at' => $read_deadline( 'mi_registration_opens_at' ),
-			'payment_deadline_full_at' => $full_deadline ?? '',
-			'payment_deadline_deposit_at' => $deposit_deadline ?? '',
-			'payment_deadline_balance_at' => $balance_deadline ?? '',
-		) );
+			'payment_deadline_full_at' => $read_deadline( 'mi_full_payment_deadline_at' ),
+			'payment_deadline_deposit_at' => $read_deadline( 'mi_deposit_payment_deadline_at' ),
+			'payment_deadline_balance_at' => $read_deadline( 'mi_balance_payment_deadline_at' ),
+		), true, MI_Event_Payment_Schedule::stored( $post_id, $submitted_economic_mode ) );
 	}
 
 	public static function validate_editor_schedule( $post_id ) {
@@ -3455,9 +3481,11 @@ final class MI_Event_Post_Type {
 			if ( $activity_id ) update_post_meta( $post_id, '_mi_activity_id', $activity_id );
 		}
 
-		$capacity = isset( $_POST['mi_capacity'] ) ? min( 10000, max( 1, absint( $_POST['mi_capacity'] ) ) ) : 30;
-		update_post_meta( $post_id, '_mi_capacity', $capacity );
-		update_post_meta( $post_id, '_mi_waitlist_enabled', isset( $_POST['mi_waitlist_enabled'] ) ? '1' : '0' );
+		if ( isset( $_POST['mi_capacity'] ) || '' === get_post_meta( $post_id, '_mi_capacity', true ) ) {
+			$capacity = min( 10000, max( 1, absint( $_POST['mi_capacity'] ?? 30 ) ) );
+			update_post_meta( $post_id, '_mi_capacity', $capacity );
+			update_post_meta( $post_id, '_mi_waitlist_enabled', isset( $_POST['mi_waitlist_enabled'] ) ? '1' : '0' );
+		}
 		update_post_meta( $post_id, '_mi_waitlist_capacity', min( 10000, max( 1, absint( $_POST['mi_waitlist_capacity'] ?? 20 ) ) ) );
 		update_post_meta( $post_id, '_mi_waitlist_fast', empty( $_POST['mi_waitlist_fast'] ) ? '0' : '1' );
 		update_post_meta( $post_id, '_mi_waitlist_offer_hours', min( 168, max( 1, absint( $_POST['mi_waitlist_offer_hours'] ?? 48 ) ) ) );
@@ -3591,6 +3619,7 @@ final class MI_Event_Post_Type {
 		}
 		update_post_meta( $post_id, '_mi_ticket_types', $tickets );
 
+		if ( ! isset( $_POST['mi_option_code'] ) && ! isset( $_POST['mi_options_present'] ) ) return;
 		$option_codes = isset( $_POST['mi_option_code'] ) ? (array) wp_unslash( $_POST['mi_option_code'] ) : array();
 		$option_names = isset( $_POST['mi_option_name'] ) ? (array) wp_unslash( $_POST['mi_option_name'] ) : array();
 		$option_scopes = isset( $_POST['mi_option_scope'] ) ? (array) wp_unslash( $_POST['mi_option_scope'] ) : array();
@@ -3625,6 +3654,7 @@ final class MI_Event_Post_Type {
 	}
 
 	public static function publish_revision( $post_id, $post ) {
+		if ( class_exists( 'MI_Portal' ) && MI_Portal::is_saving_event() ) return;
 		if ( ! empty( self::$rejected_saves[(int) $post_id] ) ) return;
 		if ( 'publish' !== $post->post_status || wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
 			return;
@@ -3803,7 +3833,7 @@ final class MI_Event_Projection {
 				$fields = self::decode_list( $person['extra_json'] ?? '' );
 				if ( ! empty( $person['room_code'] ) ) $fields['room'] = (string) $person['room_code'];
 				if ( isset( $attendance[(int) $person['id']] ) ) $fields['attendance'] = strtoupper( $attendance[(int) $person['id']] );
-				if ( class_exists( 'MI_Travel' ) ) $fields = array_merge( $fields, MI_Travel::projection_fields( $person['id'], $event_id ) );
+				if ( class_exists( 'MI_Travel' ) ) $fields = array_merge( $fields, MI_Travel::projection_fields( $person['id'], $event_id, $travel_rows ) );
 				$economic = $individual_by_id[(int) $person['id']] ?? array();
 				if ( $show_timestamps ) $fields = array_merge( $fields, MI_Registration_Timestamps::values( $registration, $person ) );
 				$participant_rows[] = array(

@@ -290,6 +290,7 @@ final class MI_Sheet_Open {
 			if ( ! hash_equals( $session['fingerprint'], $current['fingerprint'] ) ) throw new RuntimeException( 'I dati sono cambiati durante l’apertura. Riprova per leggere la situazione aggiornata.' );
 			$request = MI_Event_Projection::request_payload( $event_id, $background, $current );
 			if ( ! hash_equals( $current['fingerprint'], $request['snapshot']['fingerprint'] ) ) throw new RuntimeException( 'I dati sono cambiati durante l’apertura. Riprova.' );
+			if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id );
 			$result = MI_Workspace_Client::request( 'PROIETTA_EVENTO', $request['payload'] );
 			if ( is_wp_error( $result ) ) {
 				$error_data = $result->get_error_data();
@@ -305,12 +306,15 @@ final class MI_Sheet_Open {
 			$pending_edits = ! empty( $result['pending_changes'] ) && ( ! empty( $result['esito']['manuali'] ) || ! empty( $result['esito']['conflitti'] ) );
 			if ( ! $pending_edits && ( empty( $result['ready'] ) || empty( $result['event_sheet_complete'] ) ) ) throw new RuntimeException( 'Il foglio non è aggiornato. Conferma prima le modifiche pendenti tramite Sincronizza nel portale, poi riprova.' );
 			if ( ! preg_match( '~^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/|$)~D', (string) ( $result['url_foglio'] ?? '' ), $sheet_match ) || (string) ( $result['id_foglio'] ?? '' ) !== $sheet_match[1] ) throw new RuntimeException( 'Workspace ha restituito un’identità del foglio non coerente.' );
+			if ( class_exists( 'MI_Event_Deletion' ) && is_wp_error( MI_Event_Deletion::enter( $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile.' );
+			$after = self::snapshot( $event_id );
+			if ( $current['fingerprint'] !== $after['fingerprint'] || ( $current['generation'] ?? null ) !== ( $after['generation'] ?? null ) ) throw new RuntimeException( 'I dati sono cambiati durante l’apertura. Riprova.' );
 			$expected_sheet_id = (string) get_post_meta( $event_id, '_mi_operational_sheet_id', true );
+			if ( $expected_sheet_id !== (string) $request['payload']['sheet_id'] ) throw new RuntimeException( 'Collegamento al foglio cambiato. Riprova.' );
 			if ( $expected_sheet_id && ! hash_equals( $expected_sheet_id, $sheet_match[1] ) ) throw new RuntimeException( 'Il foglio collegato all’evento è cambiato durante l’aggiornamento. Verifica il collegamento prima di riprovare.' );
 			if ( ( $result['operational_profile'] ?? '' ) !== $current['profile'] ) throw new RuntimeException( 'La versione Workspace non conferma il profilo corrente. Aggiorna Apps Script e la distribuzione Web App, poi riprova.' );
 			if ( MI_Workspace_Client::stable_json( $result['event_schema'] ?? null ) !== MI_Workspace_Client::stable_json( $current['schema'] ) ) throw new RuntimeException( 'Workspace non conferma i campi dell’evento. Aggiorna Apps Script e la distribuzione Web App, poi riprova.' );
 			if ( ! hash_equals( (string) $request['payload']['projection_hash'], (string) ( $result['projection_hash'] ?? '' ) ) ) throw new RuntimeException( 'Workspace non conferma l’istantanea ricevuta.' );
-			if ( class_exists( 'MI_Event_Deletion' ) && is_wp_error( MI_Event_Deletion::enter( $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile.' );
 			if ( $pending_edits ) {
 				delete_transient( $key );
 				return array( 'ready' => true, 'pending_changes' => true, 'url' => $result['url_foglio'], 'message' => 'Foglio aperto con modifiche da sincronizzare.' );
@@ -318,12 +322,11 @@ final class MI_Sheet_Open {
 			self::confirm_projection( $event_id, $current['versions'] );
 			update_post_meta( $event_id, '_mi_operational_sheet_id', sanitize_text_field( (string) ( $result['id_foglio'] ?? '' ) ) );
 			update_post_meta( $event_id, '_mi_operational_sheet_url', esc_url_raw( (string) $result['url_foglio'] ) );
-			$after = self::snapshot( $event_id );
-			if ( ! hash_equals( $current['fingerprint'], $after['fingerprint'] ) ) throw new RuntimeException( 'I dati sono cambiati durante l’apertura. Riprova.' );
 			delete_transient( $key );
 			update_post_meta( $event_id, '_mi_sheet_ready', array( 'fingerprint' => $current['fingerprint'], 'url' => $result['url_foglio'], 'read_only' => ! empty( $result['read_only'] ) ) );
 			return array( 'ready' => true, 'url' => $result['url_foglio'] );
 		} catch ( Throwable $error ) { if ( isset( $key ) ) delete_transient( $key ); return new WP_Error( 'mi_sheet_open', $error->getMessage() ); }
+		finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id ); }
 	}
 	public static function ajax() {
 		nocache_headers();
@@ -927,7 +930,7 @@ final class MI_Spedizione_Email {
 		return "(COALESCE(marketing_consent_id, '') <> '' OR JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(snapshot_json), snapshot_json, '{}'), '$.consents.marketing.accepted')) IN ('true','1'))";
 	}
 
-	public static function accoda_comunicazione_operativa( array $payload ) {
+	public static function accoda_comunicazione_operativa( array $payload, $invite_job_id = '', $legacy_invite_offset = -1 ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( absint( $payload['event_id'] ?? 0 ) ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		$communication_id = sanitize_key( (string) ( $payload['communication_id'] ?? '' ) );
@@ -981,7 +984,7 @@ final class MI_Spedizione_Email {
 			}
 			$registrations_table = $wpdb->prefix . 'mi_registrations';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
-			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table );
+			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table, $invite_job_id, $legacy_invite_offset );
 			$order_codes = array_keys( $recipient_state );
 			$placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
 			$query_args = array_merge( array( $event_id ), $order_codes );
@@ -1078,7 +1081,7 @@ final class MI_Spedizione_Email {
 		}
 	}
 
-	private static function enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table ) {
+	private static function enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table, $invite_job_id = '', $legacy_invite_offset = -1 ) {
 		global $wpdb;
 		$group_id = absint( $payload['group_id'] ?? 0 );
 		$event_group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
@@ -1120,6 +1123,16 @@ final class MI_Spedizione_Email {
 			if ( $wpdb->last_error || ! is_array( $contacts ) ) throw new RuntimeException( 'Contatti del gruppo non disponibili.' );
 			$excluded += count( $contact_ids ) - count( $contacts );
 			foreach ( $contacts as $contact ) {
+				if ( $invite_job_id && $legacy_invite_offset >= 0 ) {
+					$legacy_keys = array();
+					for ( $offset = 0; $offset <= $legacy_invite_offset; $offset += 10 ) {
+						$legacy_keys[] = hash( 'sha256', $invite_job_id . '-' . $offset . '|group-contact|' . (int) $contact['id'] );
+					}
+					$marks = implode( ',', array_fill( 0, count( $legacy_keys ), '%s' ) );
+					$existing = $wpdb->get_var( $wpdb->prepare( "SELECT origin_key FROM {$outbox_table} WHERE origin_key IN ({$marks}) LIMIT 1", $legacy_keys ) );
+					if ( $wpdb->last_error ) throw new RuntimeException( 'Coda email non disponibile.' );
+					if ( $existing ) { $origin_keys[] = $existing; continue; }
+				}
 				if ( ! is_email( trim( (string) $contact['email'] ) ) ) { $excluded++; continue; }
 				$values = array(
 					'{{evento.titolo}}' => $event['title'],
@@ -1133,7 +1146,7 @@ final class MI_Spedizione_Email {
 				}
 				$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, 'SIMILAR_EVENTS_INVITE', $message, '', array(), false, false, $revocation_url );
 				if ( '' !== $subject ) $snapshot['oggetto'] = $subject;
-				$origin_key = hash( 'sha256', $communication_id . '|group-contact|' . (int) $contact['id'] );
+				$origin_key = hash( 'sha256', ( $invite_job_id ?: $communication_id ) . '|group-contact|' . (int) $contact['id'] );
 				$origin_keys[] = $origin_key;
 				$payload_data = array(
 					'communication_id' => $communication_id,
@@ -2132,7 +2145,6 @@ class MI_Travel {
 	protected static function event_offer_seconds( $event_id ) {
 		return self::offer_seconds( get_post_meta( $event_id, '_mi_event_starts_at', true ) );
 	}
-	private static $projection = array();
 	private static $batched_notices = null;
 	public static function boot() {
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
@@ -2230,15 +2242,15 @@ class MI_Travel {
 		$result = $wpdb->get_var( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE event_id=%d LIMIT 1", $event_id ) ); self::check();
 		return (bool) $result;
 	}
-	public static function projection_fields( $participant_id, $event_id ) {
+	public static function projection_fields( $participant_id, $event_id, &$projection = null ) {
 		global $wpdb;
 		if ( ! self::config( $event_id )['enabled'] ) return array();
-		if ( ! isset( self::$projection[$event_id] ) ) {
-			self::$projection[$event_id] = array_column( self::rows( $event_id ), null, 'participant_id' );
+		if ( ! isset( $projection[$event_id] ) ) {
+			$projection[$event_id] = array_column( self::rows( $event_id ), null, 'participant_id' );
 		}
-		$row = self::$projection[$event_id][$participant_id] ?? null;
+		$row = $projection[$event_id][$participant_id] ?? null;
 		if ( ! $row || ! self::admitted( $row ) ) return array();
-		$driver = self::$projection[$event_id][$row['driver_id'] ?: ( $row['companion_of'] ?? 0 )] ?? array();
+		$driver = $projection[$event_id][$row['driver_id'] ?: ( $row['companion_of'] ?? 0 )] ?? array();
 		if ( $driver && ! self::crew_driver( $driver ) ) $driver = array();
 		if ( ! empty( $row['companion_of'] ) && $driver ) { $row['origin'] = $driver['origin']; $row['departure_at'] = $driver['departure_at']; }
 		if ( 'OWN' === $row['mode'] && ! $driver ) {
@@ -2273,7 +2285,6 @@ class MI_Travel {
 	}
 	protected static function write( $id, array $data ) {
 		global $wpdb;
-		self::$projection = array();
 		self::check( $wpdb->update( $wpdb->prefix . 'mi_travel', $data, array( 'participant_id' => $id ) ) );
 	}
 	public static function validate_people( array $event, array $people, $raw, $email, $booking_choice = null ) {
@@ -2492,7 +2503,6 @@ class MI_Travel {
 	}
 	public static function save_locked( $event, $registration_id, array $people ) {
 		if ( empty( $event['travel']['enabled'] ) ) return;
-		self::$projection = array();
 		global $wpdb;
 		$stored = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code,ticket_index FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d", $registration_id ), ARRAY_A ); self::check();
 		$ids = array(); foreach ( $stored as $row ) $ids[$row['ticket_type_code'] . ':' . $row['ticket_index']] = $row['id'];
@@ -3686,7 +3696,7 @@ class MI_Travel {
 		global $wpdb;
 		$key = 'mi_travel_rate_' . hash_hmac( 'sha256', MI_Registration_Service::client_ip(), wp_salt( 'nonce' ) );
 		$lock = substr( $key, 0, 64 );
-		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) return new WP_Error( 'mi_travel_busy', 'Disponibilità momentaneamente occupata. Riprovi.', array( 'status' => 503 ) );
+		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) ) return new WP_Error( 'mi_travel_busy', 'Disponibilità momentaneamente occupata. Riprovi.', array( 'status' => 503 ) );
 		try {
 			$now = time(); $window = get_transient( $key );
 			if ( ! is_array( $window ) || (int) ( $window['until'] ?? 0 ) <= $now ) $window = array( 'until' => $now + 60, 'count' => 0 );
@@ -5251,7 +5261,7 @@ final class MI_Workspace_Settings {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.28.142
+ * Version: 3.29.1
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -5260,7 +5270,7 @@ final class MI_Workspace_Settings {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.28.142' );
+define( 'MI_VERSION', '3.29.1' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -5399,6 +5409,32 @@ Gli indirizzi salvati sono riservati e possono essere disattivati e riattivati. 
 /** Modello essenziale privo della navigazione del tema. */
 defined( 'ABSPATH' ) || exit;
 ?><!doctype html><html <?php language_attributes(); ?>><head><meta charset="<?php bloginfo( 'charset' ); ?>"><meta name="viewport" content="width=device-width, initial-scale=1"><?php wp_head(); ?></head><body <?php body_class( 'mi-focused-page' ); ?>><?php wp_body_open(); ?><main class="mi-focused-page__main" id="contenuto-principale"><?php while ( have_posts() ) : the_post(); the_content(); endwhile; ?></main><?php wp_footer(); ?></body></html>
+
+===== modulo-iscrizioni/templates/portal-operators.php =====
+<?php defined( 'ABSPATH' ) || exit; ?>
+		<section class="mi-operators"><div class="mi-operators__heading"><div><span class="mi-portal-eyebrow">Amministrazione del modulo</span><h2>Operatori</h2></div><p class="mi-portal-muted">Il Gestore iscrizioni opera su tutto il servizio. Il Gestore gruppo crea e amministra gli eventi dei gruppi assegnati. Il Gestore evento amministra soltanto gli eventi ricevuti e non può crearne.</p></div>
+		<details class="mi-operator-create"><summary>Crea un nuovo operatore</summary><form method="post" autocomplete="off" data-mi-operator-form><input type="hidden" name="mi_portal_action" value="create_operator"><?php wp_nonce_field( 'mi_portal_manage_operators', 'mi_portal_nonce' ); ?>
+		<div class="mi-operator-grid"><label>Nome visualizzato<input name="operator_name" maxlength="120" required></label><label>Nome utente per l’accesso<input name="operator_username" maxlength="60" autocomplete="off" required></label><label>Email<input type="email" name="operator_email" maxlength="100" autocomplete="off" required></label><label>Parola d’accesso iniziale<input type="password" name="operator_password" minlength="12" autocomplete="new-password" required><small>Almeno 12 caratteri. Comunicala direttamente alla persona interessata.</small></label><label>Ruolo<select name="operator_role" required><?php foreach ( $roles as $code => $label ) : ?><option value="<?php echo esc_attr( $code ); ?>"><?php echo esc_html( $label ); ?></option><?php endforeach; ?></select></label></div>
+		<?php self::operator_scope_fields( $groups, $events, $event_names, array_key_first( $roles ) ); ?>
+		<button class="mi-primary" type="submit">Crea operatore</button></form></details>
+		<div class="mi-operator-list"><?php if ( ! $operators ) : ?><p class="mi-portal-empty">Non sono ancora presenti operatori dedicati.</p><?php endif; ?><?php foreach ( $operators as $operator ) :
+			if ( ! self::editable_operator( $operator, $roles ) ) continue;
+			$role = current( array_intersect( array_keys( $roles ), (array) $operator->roles ) ) ?: 'mi_assigned_event_manager';
+			$selected_groups = 'mi_group_manager' === $role ? MI_Access::activity_ids( $operator->ID ) : array();
+			$selected_groups = is_array( $selected_groups ) ? $selected_groups : array();
+			$selected_events = 'mi_assigned_event_manager' === $role ? MI_Access::event_ids( $operator->ID ) : array();
+			$selected_events = is_array( $selected_events ) ? $selected_events : array();
+			$suspended = MI_Access::is_suspended( $operator->ID );
+			$selected_group_names = array_values( array_filter( array_map( static function ( $group_id ) use ( $group_names ) { return $group_names[ $group_id ] ?? ''; }, $selected_groups ) ) );
+			$selected_event_names = array_values( array_filter( array_map( static function ( $event_id ) use ( $event_names ) { return $event_names[ $event_id ] ?? ''; }, $selected_events ) ) );
+			$role_title = array( 'mi_registration_manager' => 'Gestore iscrizioni', 'mi_group_manager' => 'Gestore gruppo', 'mi_assigned_event_manager' => 'Gestore evento' )[ $role ] ?? $role;
+			$scope_description = 'mi_registration_manager' === $role ? 'tutto il servizio' : ( 'mi_group_manager' === $role ? ( $selected_group_names ? implode( ', ', $selected_group_names ) : 'nessun gruppo assegnato' ) : ( $selected_event_names ? implode( ', ', $selected_event_names ) : 'nessun evento assegnato' ) );
+		?>
+		<details class="mi-operator-card<?php echo $suspended ? ' is-suspended' : ''; ?>"><summary><span><strong><?php echo esc_html( $operator->display_name ?: $operator->user_login ); ?></strong><small><?php echo esc_html( $operator->user_login . ' · ' . $role_title . ' — ' . $scope_description ); ?></small></span><em><?php echo $suspended ? 'Sospeso' : 'Attivo'; ?></em></summary><form method="post" autocomplete="off" data-mi-operator-form><input type="hidden" name="mi_portal_action" value="update_operator"><input type="hidden" name="operator_id" value="<?php echo esc_attr( $operator->ID ); ?>"><?php wp_nonce_field( 'mi_portal_manage_operators', 'mi_portal_nonce' ); ?>
+		<div class="mi-operator-grid"><label>Nome visualizzato<input name="operator_name" maxlength="120" value="<?php echo esc_attr( $operator->display_name ); ?>" required></label><label>Nome utente per l’accesso<input value="<?php echo esc_attr( $operator->user_login ); ?>" disabled><small>Il nome utente non può essere modificato.</small></label><label>Email<input type="email" name="operator_email" maxlength="100" value="<?php echo esc_attr( $operator->user_email ); ?>" required></label><label><span>Nuova parola d’accesso <small class="mi-operator-optional"><span class="mi-operator-optional__full">(facoltativa)</span><span class="mi-operator-optional__short" aria-label="facoltativa">(fac.)</span></small></span><input type="password" name="operator_password" minlength="12" autocomplete="new-password" placeholder="Lascia vuoto per non cambiarla"></label><label>Ruolo<select name="operator_role" required><?php foreach ( $roles as $code => $label ) : ?><option value="<?php echo esc_attr( $code ); ?>" <?php selected( $role, $code ); ?>><?php echo esc_html( $label ); ?></option><?php endforeach; ?></select></label></div>
+		<?php self::operator_scope_fields( $groups, $events, $event_names, $role, $selected_groups, $selected_events ); ?>
+		<label class="mi-check mi-operator-suspension"><input type="checkbox" name="operator_suspended" value="1" <?php checked( $suspended ); ?>> Sospendi l’accesso alla Segreteria eventi</label><button class="mi-primary" type="submit">Salva operatore</button></form></details>
+		<?php endforeach; ?></div></section>
 
 ===== modulo-iscrizioni/templates/portal-payment-report.php =====
 <?php

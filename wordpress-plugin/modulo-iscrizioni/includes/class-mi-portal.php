@@ -1230,11 +1230,19 @@ final class MI_Portal {
 	}
 
 	private static function operator_roles() {
-		return array(
+		$roles = array(
 			'mi_registration_manager'   => 'Gestore iscrizioni — tutto il servizio',
 			'mi_group_manager'          => 'Gestore gruppo — gruppi assegnati',
 			'mi_assigned_event_manager' => 'Gestore evento — eventi assegnati',
 		);
+		if ( ! current_user_can( 'manage_options' ) ) unset( $roles['mi_registration_manager'] );
+		return $roles;
+	}
+
+	private static function editable_operator( $user, $roles ) {
+		if ( ! $user || (int) $user->ID === get_current_user_id() || user_can( $user, 'manage_options' ) ) return false;
+		if ( ! current_user_can( 'manage_options' ) && ( user_can( $user, 'mi_manage_module_users' ) || array_diff( (array) $user->roles, array_keys( $roles ) ) ) ) return false;
+		return (bool) array_intersect( array_keys( $roles ), (array) $user->roles );
 	}
 
 	private static function can_manage_module_users() {
@@ -1290,7 +1298,7 @@ final class MI_Portal {
 		}
 		$user_id = absint( $_POST['operator_id'] ?? 0 );
 		$user = get_user_by( 'id', $user_id );
-		if ( ! $user || user_can( $user, 'manage_options' ) || $user_id === get_current_user_id() || ! array_intersect( array_keys( $roles ), (array) $user->roles ) ) return self::redirect_portal_result( 'Operatore non modificabile.', true, 'operators' );
+		if ( ! self::editable_operator( $user, $roles ) ) return self::redirect_portal_result( 'Operatore non modificabile.', true, 'operators' );
 		$update = array( 'ID' => $user_id, 'role' => $role );
 		$email = sanitize_email( wp_unslash( $_POST['operator_email'] ?? '' ) );
 		$name = mb_substr( sanitize_text_field( wp_unslash( $_POST['operator_name'] ?? '' ) ), 0, 120 );
@@ -2126,13 +2134,13 @@ final class MI_Portal {
 		$ricordami = ! empty( $_POST['mi_ricordami'] );
 		$chiave_limite = self::chiave_limite_accesso( $nome_utente );
 		$limiti = array( $chiave_limite => 5 );
-		foreach ( array( 'ip|' . MI_Registration_Service::client_ip() => 60, 'utente|' . strtolower( $nome_utente ) => 20 ) as $identita => $massimo ) {
-			$base = 'mi_login_' . substr( hash_hmac( 'sha256', $identita, wp_salt( 'auth' ) ), 0, 32 );
-			$limiti[MI_Rate_Window::key( $base, 15 * MINUTE_IN_SECONDS )] = $massimo;
-		}
-		foreach ( $limiti as $chiave => $massimo ) {
-			if ( (int) get_transient( $chiave ) >= $massimo ) return self::reindirizza_errore_accesso( true );
-		}
+		$ip_key = self::login_window_key( 'ip|' . MI_Registration_Service::client_ip() );
+		$account_key = self::login_window_key( 'utente|' . strtolower( $nome_utente ) );
+		$limiti[ $ip_key ] = 60;
+		$limiti[ $account_key ] = 20;
+		// La pressione sull'account riduce i tentativi consentiti alla singola coppia.
+		$pair_limit = (int) get_transient( $account_key ) >= $limiti[ $account_key ] ? 1 : $limiti[ $chiave_limite ];
+		if ( (int) get_transient( $chiave_limite ) >= $pair_limit || (int) get_transient( $ip_key ) >= $limiti[ $ip_key ] ) return self::reindirizza_errore_accesso( true );
 		if ( ! $nome_utente || '' === $parola_accesso ) return self::registra_errore_accesso( $limiti );
 
 		$utente = wp_signon(
@@ -2158,6 +2166,11 @@ final class MI_Portal {
 		$indirizzo = MI_Registration_Service::client_ip();
 		$impronta = hash_hmac( 'sha256', strtolower( (string) $nome_utente ) . '|' . $indirizzo, wp_salt( 'auth' ) );
 		return 'mi_accesso_' . substr( $impronta, 0, 32 );
+	}
+
+	private static function login_window_key( $identity ) {
+		$base = 'mi_login_' . substr( hash_hmac( 'sha256', $identity, wp_salt( 'auth' ) ), 0, 32 );
+		return MI_Rate_Window::key( $base, 15 * MINUTE_IN_SECONDS );
 	}
 
 	private static function registra_errore_accesso( $limiti ) {
@@ -2380,30 +2393,7 @@ final class MI_Portal {
 		$group_names = wp_list_pluck( $groups, 'post_title', 'ID' );
 		$event_names = wp_list_pluck( $all_events, 'post_title', 'ID' );
 		$operators = get_users( array( 'role__in' => array_keys( $roles ), 'orderby' => 'display_name', 'order' => 'ASC' ) );
-		?>
-		<section class="mi-operators"><div class="mi-operators__heading"><div><span class="mi-portal-eyebrow">Amministrazione del modulo</span><h2>Operatori</h2></div><p class="mi-portal-muted">Il Gestore iscrizioni opera su tutto il servizio. Il Gestore gruppo crea e amministra gli eventi dei gruppi assegnati. Il Gestore evento amministra soltanto gli eventi ricevuti e non può crearne.</p></div>
-		<details class="mi-operator-create"><summary>Crea un nuovo operatore</summary><form method="post" autocomplete="off" data-mi-operator-form><input type="hidden" name="mi_portal_action" value="create_operator"><?php wp_nonce_field( 'mi_portal_manage_operators', 'mi_portal_nonce' ); ?>
-		<div class="mi-operator-grid"><label>Nome visualizzato<input name="operator_name" maxlength="120" required></label><label>Nome utente per l’accesso<input name="operator_username" maxlength="60" autocomplete="off" required></label><label>Email<input type="email" name="operator_email" maxlength="100" autocomplete="off" required></label><label>Parola d’accesso iniziale<input type="password" name="operator_password" minlength="12" autocomplete="new-password" required><small>Almeno 12 caratteri. Comunicala direttamente alla persona interessata.</small></label><label>Ruolo<select name="operator_role" required><?php foreach ( $roles as $code => $label ) : ?><option value="<?php echo esc_attr( $code ); ?>"><?php echo esc_html( $label ); ?></option><?php endforeach; ?></select></label></div>
-		<?php self::operator_scope_fields( $groups, $events, $event_names ); ?>
-		<button class="mi-primary" type="submit">Crea operatore</button></form></details>
-		<div class="mi-operator-list"><?php if ( ! $operators ) : ?><p class="mi-portal-empty">Non sono ancora presenti operatori dedicati.</p><?php endif; ?><?php foreach ( $operators as $operator ) :
-			$role = current( array_intersect( array_keys( $roles ), (array) $operator->roles ) ) ?: 'mi_assigned_event_manager';
-			$selected_groups = 'mi_group_manager' === $role ? MI_Access::activity_ids( $operator->ID ) : array();
-			$selected_groups = is_array( $selected_groups ) ? $selected_groups : array();
-			$selected_events = 'mi_assigned_event_manager' === $role ? MI_Access::event_ids( $operator->ID ) : array();
-			$selected_events = is_array( $selected_events ) ? $selected_events : array();
-			$suspended = MI_Access::is_suspended( $operator->ID );
-			$selected_group_names = array_values( array_filter( array_map( static function ( $group_id ) use ( $group_names ) { return $group_names[ $group_id ] ?? ''; }, $selected_groups ) ) );
-			$selected_event_names = array_values( array_filter( array_map( static function ( $event_id ) use ( $event_names ) { return $event_names[ $event_id ] ?? ''; }, $selected_events ) ) );
-			$role_title = array( 'mi_registration_manager' => 'Gestore iscrizioni', 'mi_group_manager' => 'Gestore gruppo', 'mi_assigned_event_manager' => 'Gestore evento' )[ $role ] ?? $role;
-			$scope_description = 'mi_registration_manager' === $role ? 'tutto il servizio' : ( 'mi_group_manager' === $role ? ( $selected_group_names ? implode( ', ', $selected_group_names ) : 'nessun gruppo assegnato' ) : ( $selected_event_names ? implode( ', ', $selected_event_names ) : 'nessun evento assegnato' ) );
-		?>
-		<details class="mi-operator-card<?php echo $suspended ? ' is-suspended' : ''; ?>"><summary><span><strong><?php echo esc_html( $operator->display_name ?: $operator->user_login ); ?></strong><small><?php echo esc_html( $operator->user_login . ' · ' . $role_title . ' — ' . $scope_description ); ?></small></span><em><?php echo $suspended ? 'Sospeso' : 'Attivo'; ?></em></summary><form method="post" autocomplete="off" data-mi-operator-form><input type="hidden" name="mi_portal_action" value="update_operator"><input type="hidden" name="operator_id" value="<?php echo esc_attr( $operator->ID ); ?>"><?php wp_nonce_field( 'mi_portal_manage_operators', 'mi_portal_nonce' ); ?>
-		<div class="mi-operator-grid"><label>Nome visualizzato<input name="operator_name" maxlength="120" value="<?php echo esc_attr( $operator->display_name ); ?>" required></label><label>Nome utente per l’accesso<input value="<?php echo esc_attr( $operator->user_login ); ?>" disabled><small>Il nome utente non può essere modificato.</small></label><label>Email<input type="email" name="operator_email" maxlength="100" value="<?php echo esc_attr( $operator->user_email ); ?>" required></label><label><span>Nuova parola d’accesso <small class="mi-operator-optional"><span class="mi-operator-optional__full">(facoltativa)</span><span class="mi-operator-optional__short" aria-label="facoltativa">(fac.)</span></small></span><input type="password" name="operator_password" minlength="12" autocomplete="new-password" placeholder="Lascia vuoto per non cambiarla"></label><label>Ruolo<select name="operator_role" required><?php foreach ( $roles as $code => $label ) : ?><option value="<?php echo esc_attr( $code ); ?>" <?php selected( $role, $code ); ?>><?php echo esc_html( $label ); ?></option><?php endforeach; ?></select></label></div>
-		<?php self::operator_scope_fields( $groups, $events, $event_names, $role, $selected_groups, $selected_events ); ?>
-		<label class="mi-check mi-operator-suspension"><input type="checkbox" name="operator_suspended" value="1" <?php checked( $suspended ); ?>> Sospendi l’accesso alla Segreteria eventi</label><button class="mi-primary" type="submit">Salva operatore</button></form></details>
-		<?php endforeach; ?></div></section>
-		<?php
+		require __DIR__ . '/../templates/portal-operators.php';
 	}
 
 	private static function operator_scope_fields( $groups, $events, $event_names, $role = 'mi_registration_manager', $selected_groups = array(), $selected_events = array() ) {

@@ -1725,7 +1725,7 @@ test('il portale gestisce i gruppi in una scheda dedicata e il wizard vi rimanda
 });
 
 test('presentazione e operatori usano testi sintetici e informazioni concrete', async () => {
-  const portal = await read('includes/class-mi-portal.php');
+  const portal = await read('includes/class-mi-portal.php') + await read('templates/portal-operators.php');
   const shortcode = await read('includes/class-mi-shortcode.php');
   const script = await read('assets/portal.js');
   assert.match(portal, /data-mi-max-lines="6"/);
@@ -2393,7 +2393,7 @@ test('la vista gruppi calcola i conteggi eventi con una sola query aggregata', a
 });
 
 test('l interfaccia degli operatori mostra soltanto l ambito pertinente al ruolo', async () => {
-  const portal = await read('includes/class-mi-portal.php');
+  const portal = await read('includes/class-mi-portal.php') + await read('templates/portal-operators.php');
   const script = await read('assets/portal.js');
   assert.match(portal, /'mi_registration_manager'\s*=>\s*'Gestore iscrizioni/);
   assert.match(portal, /'mi_group_manager'\s*=>\s*'Gestore gruppo/);
