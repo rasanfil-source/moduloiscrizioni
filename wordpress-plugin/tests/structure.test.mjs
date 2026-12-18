@@ -7,7 +7,7 @@ const read = async (path) => {
   let source = await readFile(new URL(path, root), 'utf8');
   if (path === 'includes/class-mi-portal.php') {
     // I controlli sulla struttura seguono il markup nel punto in cui viene incluso.
-    for (const view of ['portal-wizard', 'portal-groups', 'portal-login']) {
+    for (const view of ['portal-wizard', 'portal-groups', 'portal-login', 'portal-events', 'portal-event-card']) {
       const include = "require __DIR__ . '/../templates/" + view + ".php';";
       assert.ok(source.includes(include), 'Template collegato: ' + view);
       const template = await readFile(new URL('templates/' + view + '.php', root), 'utf8');
@@ -1315,7 +1315,7 @@ test('la caparra può essere percentuale o di importo fisso', async () => {
   const rest = await read('includes/class-mi-rest-controller.php');
   assert.match(portal, /_mi_deposit_mode/);
   assert.match(portal, /_mi_deposit_fixed_cents/);
-  const depositTemplate = await read('templates/wizard-deposit.php');
+  const depositTemplate = await read('templates/portal-wizard.php');
   assert.match(depositTemplate, /data-mi-deposit-mode/);
   assert.match(depositTemplate, /Percentuale \(%\)/);
   assert.match(depositTemplate, /Importo fisso \(€\)/);
