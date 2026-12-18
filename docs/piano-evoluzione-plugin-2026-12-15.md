@@ -103,6 +103,20 @@ Misurare ricerca iscrizioni, apertura elenco eventi, coda email ed eliminazioni 
 
 Provare prima filtri per evento, paginazione e lettura dei soli ID dove consentito. Controllare completezza e ordinamento dei risultati. Introdurre indici di ricerca o tabelle dedicate ai job solo in presenza di un problema misurato e di un vantaggio verificato. Per eventuali migrazioni prevedere copia a lotti, confronto dei risultati, prova di ripresa dopo interruzione e ritorno alla lettura precedente senza doppi invii.
 
+## Decisioni operative dopo la 3.29.1
+
+### A. Limiti per IP e proxy
+
+Su indicazione del responsabile del servizio, si esclude dal piano corrente l’intervento sui limiti per IP e sulla configurazione dei proxy. Le persone si iscrivono normalmente da luoghi diversi. Si mantengono le protezioni attuali. La decisione riguarda la distribuzione attesa degli accessi e lascia aperte le prove di concorrenza sulla capienza. Si può riesaminare il punto se emergono segnalazioni di blocchi collettivi.
+
+### B. Scadenze e liberazione dei posti
+
+Il volume di riferimento è di circa 300 iscrizioni al massimo per evento. È una stima operativa, distinta dalla capienza configurabile e dal numero di prenotazioni che scadono insieme. Il dimensionamento va fatto sulle righe effettivamente scadute e ancora da elaborare.
+
+Con 50 prenotazioni per esecuzione e una pianificazione ogni cinque minuti, 300 prenotazioni in scadenza simultanea richiedono sei esecuzioni. Con cron puntuale, l’ultima inizia 25 minuti dopo la prima, quindi entro circa 30 minuti dalla scadenza. La stima presuppone che tutti i lotti vadano a buon fine e che altre scadenze non occupino parte dei lotti. Il tempo effettivo comprende anche l’elaborazione e gli eventuali ritardi del cron.
+
+Priorità ridotta. Prima di introdurre un meccanismo di prosecuzione automatica, misurare su dati sintetici il tempo di rilascio dei posti e di avanzamento della lista d’attesa con 50, 150 e 300 prenotazioni scadute insieme. Verificare separatamente la regolarità del cron sull’hosting. Valutare modifiche in base ai ritardi osservati nei volumi indicati.
+
 ## Condizioni di rilascio
 
 Ogni rilascio deve superare la suite di riferimento e i nuovi casi interessati, senza differenze funzionali inspiegate. Conservare la consultazione pubblica per cognome, il recapito email scelto dal richiedente, la verifica telefonica opzionale e i link di consultazione senza login. Verificare la compatibilità con PHP 7.4 dichiarata dal plugin. Per ogni variazione distribuita usare una nuova versione e nuovi ZIP secondo le regole del progetto. Questo documento non modifica il plugin.

@@ -111,31 +111,6 @@
 .mi-registration__answers-grid textarea{min-height:60px;resize:vertical}.mi-registration__participant-service-heading{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:.45rem;margin:.75rem 0 .1rem;text-align:center;font-size:1.12rem;color:var(--mi-ink,#172334)}.mi-registration__participant-service-icon{width:1.15em;height:1.15em;flex:none}.mi-registration__pay-now-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.7rem 1.15rem;border-radius:var(--mi-ui-control,9px);background:var(--mi-primary);color:#fff!important;font-weight:800;text-decoration:none}.mi-registration__pay-now-link:hover{background:var(--mi-primary-dark)}.mi-registration__pay-now-link:focus-visible{outline:3px solid var(--mi-ink);outline-offset:3px}@media(max-width:767px){.mi-registration__completion-actions .mi-registration__finish,.mi-registration__completion-actions .mi-registration__pay-now-link{align-self:stretch;text-align:center}}.mi-registration__service-groups{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:start;gap:.85rem}.mi-registration__service-groups .mi-registration__service-group{grid-column:auto;margin:0;padding:.8rem;border:1px solid #ccd7e1;border-radius:var(--mi-ui-panel,12px)}.mi-registration__service-groups .mi-registration__service-group>legend{padding:0 .4rem}.mi-registration__service-groups .mi-registration__service-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.6rem}@media(max-width:640px){.mi-registration__service-groups{grid-template-columns:1fr}}
 .mi-registration__next,.mi-registration__submit,.mi-registration__finish,.mi-registration__payment-link,.mi-registration__pay-now-link{color:var(--mi-primary-contrast,#fff)!important}@media(max-width:640px){.mi-registration__action-bar{gap:.35rem;padding:.4rem .55rem}.mi-registration__action-bar>div:first-child{line-height:1.2}.mi-registration__action-bar small{font-size:.72rem}.mi-registration__action-bar strong{font-size:.82rem}.mi-registration__actions button{min-height:var(--mi-ui-target,44px);padding:.45rem .65rem}}
 
-.mi-registration__amount-tools {
-  display: grid;
-  grid-template-columns: max-content auto;
-  flex: none;
-  justify-content: flex-end;
-  align-items: baseline;
-  gap: .35rem .65rem;
-  text-align: end;
-}
-.mi-registration .mi-registration__amount-tools button:not([hidden]) {
-  display: grid;
-  place-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-}
-.mi-registration__copy-status {
-  grid-column: 1 / -1;
-  max-width: 11rem;
-  color: var(--mi-muted);
-  font-size: .85rem;
-}
-.mi-registration__copy-status:empty {
-  margin-top: -.35rem;
-}
 .mi-registration__action-bar:has(.mi-registration__pay-later-group:not([hidden])) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

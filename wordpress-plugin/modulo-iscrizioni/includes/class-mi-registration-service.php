@@ -700,8 +700,10 @@ final class MI_Registration_Service {
 				if ( $marketing_accepted ) MI_Group_Contacts::record( absint( $event['activity_id'] ?? get_post_meta( $event_id, '_mi_activity_id', true ) ), $buyer, $event['title'], $accepted_at );
 			}
 			$snapshot_json = wp_json_encode( $snapshot );
-			if ( false === $snapshot_json || strlen( $snapshot_json ) > 45000 ) {
-				throw new RuntimeException( 'Istantanea ordine non serializzabile.' );
+			if ( false === $snapshot_json ) throw new RuntimeException( 'Istantanea ordine non serializzabile.' );
+			if ( strlen( $snapshot_json ) > 45000 ) {
+				if ( false === $wpdb->query( 'ROLLBACK' ) ) throw new RuntimeException( 'Annullamento non riuscito.' );
+				return new WP_Error( 'mi_snapshot_too_large', 'I dati dell’iscrizione superano la dimensione consentita. Contatta la segreteria indicando il nome dell’evento.', array( 'status' => 422 ) );
 			}
 
 			$inserted = $wpdb->insert(

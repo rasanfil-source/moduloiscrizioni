@@ -24,7 +24,6 @@
 	const submissionButtons = [payLaterButton, payNowButton, submitButton].filter(Boolean);
     const activeSubmitButton = () => submissionButtons.find((button) => !button.hidden) || submitButton;
     const paymentInstructions = root.querySelector('[data-mi-payment-instructions]');
-    const copyAmountTemplate = root.querySelector('[data-mi-copy-amount-template]');
 	const buyerFirstName = form.elements.namedItem('buyerFirstName');
 	const buyerLastName = form.elements.namedItem('buyerLastName');
 	const buyerEmail = form.elements.namedItem('buyerEmail');
@@ -582,24 +581,10 @@
         }
         parent.append(section);
       };
-      const canCopyAmount = amountDue > 0 && !isWaitlistSelection() && !travelPending()
-        && ['FULL_PAYMENT', 'DEPOSIT_BALANCE'].includes(config.event.economic_mode);
-      const addCopyAmount = (row) => {
-        if (!canCopyAmount || !copyAmountTemplate) return;
-        const amount = row.lastElementChild;
-        const tools = document.createElement('span');
-        tools.className = 'mi-registration__amount-tools';
-        row.dataset.miPaymentCopyGroup = '';
-        amount.dataset.miPaymentCopyValue = '';
-        const controls = copyAmountTemplate.content.cloneNode(true);
-        controls.querySelector('[data-mi-payment-copy]').dataset.miPaymentCopy = (amountDue / 100).toFixed(2).replace('.', ',');
-        tools.append(amount, controls);
-        row.append(tools);
-      };
       const renderTotals = (parent, showOrderDetails = false, primary = false) => {
         if (showOrderDetails) selectedOrderOptions.forEach(({ option, quantity, cost }) => line(parent, `${option.name}${quantity > 1 ? ` × ${quantity}` : ''}`, formatCurrency(cost)));
         else if (selectedOrderOptions.length) line(parent, 'Voci comuni', formatCurrency(selectedOrderOptions.reduce((sum, item) => sum + item.cost, 0)));
-        const totalRow = line(parent, 'Totale iscrizione', total > 0 ? formatCurrency(total) : 'Gratuito', true);
+        line(parent, 'Totale iscrizione', total > 0 ? formatCurrency(total) : 'Gratuito', true);
         if (primary && !isWaitlistSelection() && !travelPending()) {
           const deadlines = config.event.economic_mode === 'DEPOSIT_BALANCE'
             ? [[deposit > 0, 'Scadenza caparra', config.event.payment_deadline_deposit_at], [total > deposit, 'Scadenza saldo', config.event.payment_deadline_balance_at]]
@@ -609,11 +594,8 @@
           }
         }
         if (deposit > 0) {
-          const depositRow = line(parent, 'Caparra da versare', formatCurrency(deposit), true);
+          line(parent, 'Caparra da versare', formatCurrency(deposit), true);
           line(parent, 'Saldo successivo', formatCurrency(total - deposit), true);
-          if (primary) addCopyAmount(depositRow);
-        } else if (primary && config.event.economic_mode === 'FULL_PAYMENT') {
-          addCopyAmount(totalRow);
         }
       };
       if (participantCosts.length > 1 && total > 0) {

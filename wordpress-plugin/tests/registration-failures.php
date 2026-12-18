@@ -10,7 +10,13 @@ function sanitize_text_field($v){return trim((string)$v);}
 function sanitize_textarea_field($v){return trim((string)$v);}
 function sanitize_email($v){return $v;}
 function is_email($v){return str_contains($v,'@');}
-function wp_json_encode($v){return json_encode($v);}
+function wp_json_encode($v){
+ $json=json_encode($v);
+ if(isset($GLOBALS['snapshot_bytes'],$v['request_hash'],$v['consents'])){
+  return str_pad($json,$GLOBALS['snapshot_bytes'],' ');
+ }
+ return $json;
+}
 function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function current_time(...$args){return gmdate('Y-m-d H:i:s');}
 function get_the_title($id){return 'Evento sintetico';}
@@ -152,6 +158,15 @@ foreach(['START TRANSACTION','COMMIT','ticket_lock','scheduler','none'] as $fail
  $result=MI_Registration_Service::create(42,$payload,'synthetic-request-0001',false,'TEST',true);
  $success=in_array($failure,['scheduler','none'],true);
  check_case($success?!is_wp_error($result)&&$wpdb->commits===1:is_wp_error($result)&&$wpdb->writes===0,'create '.$failure.(is_wp_error($result)?' ['.$result->code.']':''));
+}
+foreach([45000,45001] as $bytes){
+ $wpdb=new FaultDatabase();$wpdb->failure='none';
+ $GLOBALS['snapshot_bytes']=$bytes;
+ $result=MI_Registration_Service::create(42,$payload,'synthetic-request-0001',false,'TEST',true);
+ unset($GLOBALS['snapshot_bytes']);
+ check_case($bytes===45000 ? !is_wp_error($result)&&$wpdb->commits===1 :
+  is_wp_error($result)&&$result->code==='mi_snapshot_too_large'&&$result->data['status']===422&&$wpdb->writes===0&&$wpdb->commits===0,
+  'snapshot bytes '.$bytes);
 }
 $transition=new ReflectionMethod(MI_Registration_Service::class,'transition_registration_status');
 $wpdb=new FaultDatabase();$wpdb->failure='concurrent';$GLOBALS['fail_schedule']=false;

@@ -166,12 +166,27 @@ final class MI_Sheet_Open {
 		if ( ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( $event ) ) wp_die( 'Evento non accessibile.', '', array( 'response' => 403 ) );
 		// Usa solo una ricevuta esistente: la pagina di servizio gestisce le richieste remote più lente.
 		if ( self::receipt( $event ) ) {
+			$release_lease = false;
+			$redirect_url = '';
 			try {
-				if ( class_exists( 'MI_Event_Deletion' ) && is_wp_error( MI_Event_Deletion::enter( $event ) ) ) throw new RuntimeException( 'Evento occupato.' );
+				if ( class_exists( 'MI_Event_Deletion' ) ) {
+					$already_held = MI_Event_Deletion::has_lease( $event );
+					if ( is_wp_error( MI_Event_Deletion::enter( $event ) ) ) throw new RuntimeException( 'Evento occupato.' );
+					$release_lease = ! $already_held;
+				}
 				$current = self::snapshot( $event );
 				$receipt = self::receipt( $event );
-				if ( self::reusable( $event, $current, $receipt ) ) { nocache_headers(); wp_redirect( $receipt['url'] ); exit; }
-			} catch ( Throwable $error ) { /* Use the normal verified opening path. */ }
+				if ( self::reusable( $event, $current, $receipt ) ) $redirect_url = $receipt['url'];
+			} catch ( Throwable $error ) {
+				// La pagina di servizio riprova l'apertura verificata.
+			} finally {
+				if ( $release_lease ) MI_Event_Deletion::release( $event );
+			}
+			if ( $redirect_url ) {
+				nocache_headers();
+				wp_redirect( $redirect_url );
+				exit;
+			}
 		}
 		nocache_headers(); header( 'Content-Type: text/html; charset=UTF-8' );
 		?><!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Apertura del foglio</title><body><main style="max-width:42rem;margin:12vh auto;padding:1.5rem;font:1.1rem/1.6 system-ui"><h1>Apertura del foglio</h1><p id="status" role="status">Aggiornamento in corso. Attendi…</p><button id="retry" type="button" hidden>Riprova</button> <a href="<?php echo esc_url( MI_Portal_Management::url( $event ) ); ?>">Torna alla gestione</a> <a href="<?php echo esc_url( add_query_arg( 'mi_sheet_sync', '1', MI_Portal_Management::url( $event ) ) ); ?>">Controlla le modifiche del foglio</a></main><script>

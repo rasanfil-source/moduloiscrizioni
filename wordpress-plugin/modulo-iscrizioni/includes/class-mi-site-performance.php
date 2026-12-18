@@ -28,13 +28,13 @@ final class MI_Site_Performance {
 	public static function filter_unused_woocommerce_style( $html, $handle ) {
 		if ( ! in_array( $handle, self::woocommerce_style_handles(), true ) ) return $html;
 		if ( ! self::is_secretariat_portal() ) return $html;
-		return in_array( $handle, self::woocommerce_style_handles(), true ) ? '' : $html;
+		return '';
 	}
 
 	public static function filter_unused_woocommerce_script( $tag, $handle ) {
 		if ( ! in_array( $handle, self::woocommerce_script_handles(), true ) ) return $tag;
 		if ( ! self::is_secretariat_portal() ) return $tag;
-		return in_array( $handle, self::woocommerce_script_handles(), true ) ? '' : $tag;
+		return '';
 	}
 
 	private static function woocommerce_style_handles() {

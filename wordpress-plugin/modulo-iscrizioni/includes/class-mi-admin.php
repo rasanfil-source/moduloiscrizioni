@@ -13,7 +13,6 @@ final class MI_Admin {
 		add_action( 'admin_post_mi_archive_event', array( __CLASS__, 'archive_event' ) );
 		add_action( 'admin_post_mi_export_registrations', array( __CLASS__, 'export_registrations' ) );
 		add_action( 'admin_post_mi_retry_workspace', array( __CLASS__, 'riaccoda_workspace' ) );
-		add_action( 'admin_post_mi_add_payment', array( __CLASS__, 'add_payment' ) );
 		add_action( 'admin_post_mi_export_payments', array( __CLASS__, 'export_payments' ) );
 		add_action( 'admin_post_mi_cancel_registration', array( __CLASS__, 'cancel_registration' ) );
 		add_action( 'admin_post_mi_seed_demo_registrations', array( __CLASS__, 'seed_demo_registrations' ) );
@@ -249,15 +248,6 @@ final class MI_Admin {
 			if ( ! empty( $field['required'] ) || in_array( $type, array( 'email', 'tel' ), true ) ) $result[ $key ] = $value;
 		}
 		return $result;
-	}
-
-	public static function add_payment() {
-		if ( ! MI_Portal_Payments::allowed() ) wp_die( 'Accesso non consentito.' );
-		$registration_id = absint( $_POST['registration_id'] ?? 0 );
-		check_admin_referer( 'mi_add_payment_' . $registration_id );
-		$row = MI_Portal_Payments::registration( $registration_id );
-		if ( ! $row ) wp_die( 'Iscrizione non accessibile.' );
-		wp_die( 'Questo modulo è stato ritirato. Nessun movimento è stato registrato. Apri la sezione Pagamenti del portale per registrarlo.' );
 	}
 
 	public static function cancel_registration() {
