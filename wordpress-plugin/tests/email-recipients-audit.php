@@ -100,3 +100,37 @@ $method=new ReflectionMethod(MI_Spedizione_Email::class,'enqueue_group_contact_m
 $invite=$method->invoke(null,['group_id'=>7,'invite_from_event'=>true],[],['AUDIT1'=>[]],42,'SIMILAR_EVENTS_INVITE','test','Test','Prova','ANTEPRIMA',false,'','wp_mi_email_outbox');
 expect(!is_wp_error($invite) && $wpdb->log===['START TRANSACTION','lock','lock','COMMIT'],'Abbinamento contatti esterno alla transazione');
 echo "PASS verifiche dei contatti nella stessa transazione.\n";
+
+class InviteBatchDatabase extends AuditReminderDatabase {
+    public $keys = [];
+    public $pending_key;
+    public $legacy_candidates = [];
+    function get_var($sql) {
+        foreach ($this->legacy_candidates as $candidate) if (isset($this->keys[$candidate])) return $candidate;
+        return null;
+    }
+    function get_results($sql, ...$args) {
+        if (str_contains($sql, 'JOIN')) return [['id'=>1, 'order_code'=>'AUDIT1']];
+        return [['id'=>1, 'email'=>'persona@example.invalid', 'name'=>'Referente']];
+    }
+    function prepare($sql, ...$args) {
+        if (str_starts_with($sql, 'INSERT')) $this->pending_key = $args[2];
+        if (str_starts_with($sql, 'SELECT origin_key')) $this->legacy_candidates = $args[0];
+        return $sql;
+    }
+    function query($sql) {
+        if (!str_starts_with($sql, 'INSERT')) return 1;
+        if (isset($this->keys[$this->pending_key])) return 0;
+        $this->keys[$this->pending_key] = true;
+        return 1;
+    }
+}
+$wpdb = new InviteBatchDatabase();
+foreach ([['campagna',0,1], ['campagna',10,0], ['altra',0,1]] as [$campaign,$offset,$expected]) {
+    $result = $method->invoke(null,['group_id'=>7,'invite_from_event'=>true],['title'=>'Evento'],['AUDIT1'=>[]],42,'SIMILAR_EVENTS_INVITE',$campaign.'-'.$offset,'Test','Prova','ANTEPRIMA',false,'','wp_mi_email_outbox',$campaign);
+    expect(!is_wp_error($result) && $result['count']===$expected, 'Deduplicazione invito tra lotti o campagne errata.');
+}
+$legacy_key = hash('sha256','precedente-0|group-contact|1');
+$wpdb->keys[$legacy_key] = true;
+$result = $method->invoke(null,['group_id'=>7,'invite_from_event'=>true],['title'=>'Evento'],['AUDIT1'=>[]],42,'SIMILAR_EVENTS_INVITE','precedente-10','Test','Prova','ANTEPRIMA',false,'','wp_mi_email_outbox','precedente',10);
+expect($result['count']===0 && $result['origin_keys']===[$legacy_key], 'Invito già preparato prima dell’aggiornamento duplicato.');

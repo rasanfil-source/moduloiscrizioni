@@ -35,6 +35,7 @@ final class MI_Email_Jobs {
 			if ( ! $recipients || count( $recipients ) > 1000 ) return new WP_Error( 'mi_email_recipients', 'Numero di destinatari non valido.' );
 			$payload['recipients'] = $recipients;
 			$job = array( 'owner' => get_current_user_id(), 'event_id' => absint( $payload['event_id'] ), 'test_only' => ! empty( $payload['test_only'] ), 'state' => 'pending', 'mode' => $mode, 'payload' => $payload, 'offset' => 0, 'total' => count( $recipients ), 'origin_keys' => array(), 'excluded' => 0, 'error' => '', 'created_at' => time() );
+			$job['legacy_invite_offset'] = -1;
 			if ( 'OPERATIVO' === $mode && ! empty( $payload['start_at'] ) ) $job['start_at'] = (int) $payload['start_at'];
 			if ( ! add_option( $key, $job, '', false ) && ! is_array( get_option( $key ) ) ) return new WP_Error( 'mi_email_storage', 'Richiesta non salvata: riprova.' );
 			$job = get_option( $key );
@@ -146,9 +147,11 @@ final class MI_Email_Jobs {
 				delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
 			}
 			$chunk = array_slice( $payload['recipients'], $job['offset'], 10 );
+			// Una campagna ripresa dopo l'aggiornamento può avere chiavi per lotto.
+			if ( ! isset( $job['legacy_invite_offset'] ) ) $job['legacy_invite_offset'] = $job['offset'];
 			$payload['recipients'] = $chunk;
 			$payload['communication_id'] = 'job-' . $id . '-' . $job['offset'];
-			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload, 'job-' . $id ); }
+			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload, 'job-' . $id, $job['legacy_invite_offset'] ); }
 			catch ( Throwable $error ) { $result = new WP_Error( 'mi_email_job_failed', 'Preparazione interrotta: verifica il registro prima di ripetere la richiesta.' ); }
 			finally { MI_Event_Deletion::release( $job['event_id'] ); }
 			if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_operational_email_busy' ), true ) ) {

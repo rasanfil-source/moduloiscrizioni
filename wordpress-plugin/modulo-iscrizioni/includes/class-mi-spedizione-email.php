@@ -238,7 +238,7 @@ final class MI_Spedizione_Email {
 		return "(COALESCE(marketing_consent_id, '') <> '' OR JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(snapshot_json), snapshot_json, '{}'), '$.consents.marketing.accepted')) IN ('true','1'))";
 	}
 
-	public static function accoda_comunicazione_operativa( array $payload, $invite_job_id = '' ) {
+	public static function accoda_comunicazione_operativa( array $payload, $invite_job_id = '', $legacy_invite_offset = -1 ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( absint( $payload['event_id'] ?? 0 ) ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		$communication_id = sanitize_key( (string) ( $payload['communication_id'] ?? '' ) );
@@ -292,7 +292,7 @@ final class MI_Spedizione_Email {
 			}
 			$registrations_table = $wpdb->prefix . 'mi_registrations';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
-			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table, $invite_job_id );
+			if ( ! empty( $payload['group_contacts'] ) || ! empty( $payload['invite_from_event'] ) ) return self::enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table, $invite_job_id, $legacy_invite_offset );
 			$order_codes = array_keys( $recipient_state );
 			$placeholders = implode( ',', array_fill( 0, count( $order_codes ), '%s' ) );
 			$query_args = array_merge( array( $event_id ), $order_codes );
@@ -389,7 +389,7 @@ final class MI_Spedizione_Email {
 		}
 	}
 
-	private static function enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table, $invite_job_id = '' ) {
+	private static function enqueue_group_contact_message( $payload, $event, $recipient_state, $event_id, $template_type, $communication_id, $message, $subject, $effective_mode, $test_only, $test_recipient, $outbox_table, $invite_job_id = '', $legacy_invite_offset = -1 ) {
 		global $wpdb;
 		$group_id = absint( $payload['group_id'] ?? 0 );
 		$event_group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
@@ -431,6 +431,16 @@ final class MI_Spedizione_Email {
 			if ( $wpdb->last_error || ! is_array( $contacts ) ) throw new RuntimeException( 'Contatti del gruppo non disponibili.' );
 			$excluded += count( $contact_ids ) - count( $contacts );
 			foreach ( $contacts as $contact ) {
+				if ( $invite_job_id && $legacy_invite_offset >= 0 ) {
+					$legacy_keys = array();
+					for ( $offset = 0; $offset <= $legacy_invite_offset; $offset += 10 ) {
+						$legacy_keys[] = hash( 'sha256', $invite_job_id . '-' . $offset . '|group-contact|' . (int) $contact['id'] );
+					}
+					$marks = implode( ',', array_fill( 0, count( $legacy_keys ), '%s' ) );
+					$existing = $wpdb->get_var( $wpdb->prepare( "SELECT origin_key FROM {$outbox_table} WHERE origin_key IN ({$marks}) LIMIT 1", $legacy_keys ) );
+					if ( $wpdb->last_error ) throw new RuntimeException( 'Coda email non disponibile.' );
+					if ( $existing ) { $origin_keys[] = $existing; continue; }
+				}
 				if ( ! is_email( trim( (string) $contact['email'] ) ) ) { $excluded++; continue; }
 				$values = array(
 					'{{evento.titolo}}' => $event['title'],

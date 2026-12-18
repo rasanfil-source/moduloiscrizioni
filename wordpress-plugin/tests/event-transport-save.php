@@ -26,7 +26,12 @@ function get_post_type($id){return 'mi_activity';}
 function get_post_meta($id,$key,$single=true){return $GLOBALS['transport_meta'][$key]??'';}
 function update_post_meta($id,$key,$value){$GLOBALS['transport_meta'][$key]=$value;if($key===($GLOBALS['transport_stop_meta']??'_mi_options'))throw new TransportSaved();}
 function delete_post_meta($id,$key){unset($GLOBALS['transport_meta'][$key]);}
-function wp_update_post($data,...$args){$GLOBALS['transport_writes']++;return $GLOBALS['transport_update_error']??$data['ID'];}
+function wp_update_post($data,...$args){
+ $GLOBALS['transport_writes']++;
+ if(isset($GLOBALS['transport_update_error']))return $GLOBALS['transport_update_error'];
+ if(defined('MI_QUICK_UPDATE_FIXTURE')) MI_Event_Post_Type::publish_revision($data['ID'], (object)['post_status'=>'publish']);
+ return $data['ID'];
+}
 function get_post_field(...$args){return 0;}
 function get_users(...$args){return [];}
 function wp_generate_uuid4(){static $counter=0;return sprintf('12345678-1234-4234-8234-%012d',++$counter);}
@@ -34,14 +39,15 @@ function get_posts(...$args){return [];}
 function home_url($path=''){return 'https://example.invalid'.$path;}
 function add_query_arg($args,$url=null,$base=null){return is_array($args)?$url.'?'.http_build_query($args):$base.'?'.$args.'='.$url;}
 function wp_safe_redirect($url){parse_str(parse_url($url,PHP_URL_QUERY),$query);$GLOBALS['rejected_field']=$query['mi_wizard_field']??'';throw new TransportRejected($query['mi_portal_message']??$url);}
-class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';}
+if(defined('MI_QUICK_UPDATE_FIXTURE')) require __DIR__.'/../modulo-iscrizioni/includes/class-mi-event-post-type.php';
+else { class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';} }
 if (!defined('MI_QUICK_UPDATE_FIXTURE')) { class MI_Registration_Service {static function validate_event_end(...$args){return true;}static function validate_payment_deadlines(...$args){return true;}} }
 class MI_Access {static function can_access_event(...$args){return true;}static function can_access_activity(...$args){return true;}}
 class MI_Extra_Services {static function parse($raw){return [];}}
 class MI_Shortcode {static function validate_public_slug(...$args){return '';}static function save_public_slug(...$args){return true;}}
 class MI_Modello_Email {static function valida_testo_portale(...$args){return true;}static function salva_testo_portale(...$args){return true;}}
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-field-schema.php';
-require __DIR__.'/../modulo-iscrizioni/includes/class-mi-amount.php';
+require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-amount.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-portal.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-group-links.php';
 function transport_check($ok,$message){if(!$ok)throw new RuntimeException($message);}
