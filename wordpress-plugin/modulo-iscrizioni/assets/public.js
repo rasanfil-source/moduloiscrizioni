@@ -861,6 +861,7 @@
         const party = [...participantsRoot.querySelectorAll('.mi-registration__participant')].map((row,index) => ({key:row.dataset.miTicketType+':'+row.dataset.miTicketIndex,label:([row.querySelector('[data-mi-first-name]').value,row.querySelector('[data-mi-last-name]').value].filter(Boolean).join(' ') || 'Partecipante '+(index+1))}));
         participantsRoot.append(globalThis.MITravel.render({...config,travelEventWaitlist:isWaitlistSelection()}, bookingTravel, 'booking', party));
       }
+      updateAccommodationAvailabilityUI();
       prepareFieldNavigation();
       renderPaymentInstructions();
       updateStickySummary();
@@ -1014,7 +1015,6 @@
         serviceGroups.append(fieldset);
       });
       if (serviceGroups.childElementCount) grid.append(serviceGroups);
-      updateAccommodationAvailabilityUI();
     }
 
     function canFitAccommodation(extraCode, excludeRow) {

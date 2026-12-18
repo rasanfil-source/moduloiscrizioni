@@ -686,7 +686,8 @@ final class MI_Management_Service {
 		if ( ! $row || ! in_array( $row['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) ) return;
 		$event_id = (int) $row['event_id']; $booking = self::booking( $row ); $all = $booking['participants']; $rooms = self::rooms( $event_id ); $next = array(); $assignments = array();
 		$room_config = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::config( $event_id ) : array( 'enforced' => false );
-		$enforced    = ! empty( $room_config['enforced'] );
+		if ( ! empty( $room_config['deferred'] ) ) return;
+        $enforced    = ! empty( $room_config['enforced'] );
 		foreach ( self::room_types() as $code => $type ) {
 			$selected = array_values( array_filter( $all, static function ( $person ) use ( $code ) {
 				return 'ACTIVE' === $person['status'] && ! $person['room'] && array_filter( $person['options'], static function ( $option ) use ( $code ) { return ( $option['code'] ?? '' ) === $code && (int) ( $option['quantity'] ?? 0 ) > 0; } );
