@@ -28,7 +28,7 @@ $wpdb=new PreviewDriverDatabase();$wpdb->people=$people;
 $GLOBALS['driver_summary_enabled']=true;
 $GLOBALS['email_meta'][42]['_mi_travel']=['enabled'=>true];
 $draft=['event_id'=>42,'driver_orders'=>['AUDIT1'],'message'=>MI_Modello_Email::default_communication_message('TRAVEL_DRIVER_SUMMARY')];
-$preview=(new ReflectionMethod('DriverPreviewPortal','driver_summary_preview'))->invoke(null,$draft);
+$preview=implode('', (new ReflectionMethod('DriverPreviewPortal','driver_summary_preview'))->invoke(null,$draft));
 foreach(['Conducente Uno','Passeggero Assegnato','Accompagnatore Confermato','Passeggero In attesa'] as $name){
     expect(str_contains($preview,$name),'Persona assente nell’anteprima '.$name);
 }
@@ -40,6 +40,6 @@ foreach($wpdb->people as &$person)$person['order_code']='AUDIT'.$person['registr
 unset($person);
 $legacy=$draft;
 unset($legacy['driver_orders']);
-$legacyPreview=(new ReflectionMethod('DriverPreviewPortal','driver_summary_preview'))->invoke(null,$legacy);
+$legacyPreview=implode('', (new ReflectionMethod('DriverPreviewPortal','driver_summary_preview'))->invoke(null,$legacy));
 expect(str_contains($legacyPreview,'Conducente Uno')&&str_contains($legacyPreview,'Altro Conducente'),'Bozza precedente senza ordini memorizzati non visualizzabile');
 echo "PASS: anteprima con elenchi effettivi, segnaposto risolti, prenotazioni selezionate e lettura senza token.\n";

@@ -1899,17 +1899,13 @@ final class MI_Portal {
 			? 'L’annullamento della partecipazione è stato registrato.'
 			: 'Non è stato possibile annullare la partecipazione. Contatta la segreteria se hai bisogno di assistenza.';
 		$class = $success ? 'mi-portal-notice mi-portal-success' : 'mi-portal-notice mi-portal-error';
-		return '<main class="mi-portal"><section class="' . esc_attr( $class ) . '"><h1>' . esc_html( $title ) . '</h1><p>' . esc_html( $message ) . '</p></section></main>';
+		return require dirname( __DIR__ ) . '/templates/portal-cancellation-result.php';
 	}
 
 	private static function group_contact_unsubscribe_view() {
 		$token = sanitize_text_field( wp_unslash( $_GET['mi_group_unsubscribe'] ?? '' ) );
 		$contact = MI_Group_Contacts::revocation_preview( $token );
-		if ( ! $contact ) return '<main class="mi-portal"><section class="mi-portal-notice mi-portal-error"><h1>Link non valido o già utilizzato</h1><p>Il consenso potrebbe essere già stato revocato. Se continui a ricevere messaggi, contatta il gruppo.</p></section></main>';
-		$nonce_action = 'mi_group_contact_revocation_' . hash( 'sha256', $token );
-		ob_start(); ?>
-		<main class="mi-portal mi-public-status"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Preferenze di comunicazione</span><h1>Vuoi revocare il consenso?</h1><p>Confermando, non riceverai più inviti a eventi simili del gruppo <strong><?php echo esc_html( $contact['title'] ?: 'selezionato' ); ?></strong>. La revoca non annulla eventuali iscrizioni agli eventi.</p><form method="post"><input type="hidden" name="mi_portal_action" value="revoke_group_contact_consent"><input type="hidden" name="revocation_token" value="<?php echo esc_attr( $token ); ?>"><?php wp_nonce_field( $nonce_action, 'mi_portal_nonce' ); ?><button class="mi-danger" type="submit">Conferma la revoca</button></form><p class="mi-portal-muted">Se hai aperto il link per errore, puoi semplicemente chiudere questa pagina.</p></section></main>
-		<?php return ob_get_clean();
+		return require dirname( __DIR__ ) . '/templates/portal-unsubscribe.php';
 	}
 
 	private static function group_contact_unsubscribe_result_view() {
@@ -1921,7 +1917,7 @@ final class MI_Portal {
 			'error' => array( 'error', 'Richiesta non completata', 'Non è stato possibile completare la revoca. Riprova dal collegamento ricevuto o contatta il gruppo.' ),
 		);
 		$message = $messages[ $result ] ?? $messages['error'];
-		return '<main class="mi-portal"><section class="mi-portal-notice mi-portal-' . esc_attr( $message[0] ) . '"><h1>' . esc_html( $message[1] ) . '</h1><p>' . esc_html( $message[2] ) . '</p></section></main>';
+		return require dirname( __DIR__ ) . '/templates/portal-unsubscribe-result.php';
 	}
 
 	private static function public_status_view() {
@@ -1963,75 +1959,7 @@ final class MI_Portal {
 		elseif ( is_array( $result ) && ! $free_result && ! $hide_amounts && ! empty( $result['collectible'] ) ) $primary_status = 'Pagamento completato';
 		$primary_status_class = $payment_due ? 'is-warning' : ( in_array( $primary_status, array( 'Confermata', 'Pagamento completato' ), true ) ? 'is-success' : ( 'Iscrizione trovata' === $primary_status ? 'is-info' : 'is-neutral' ) );
 		$show_booking_status = $payment_due && 'Confermata' === $booking_status;
-		$render_search_form = static function () use ( $balance_view, $event_id, $free_result, $first_name, $last_name ) {
-			ob_start(); ?>
-			<form class="mi-public-status__search-form" method="post" action="<?php echo esc_url( add_query_arg( array_filter( array( 'mi_status' => $balance_view ? 'balance' : '1', 'evento' => $event_id ) ), home_url( '/' ) ) ); ?>">
-				<input type="hidden" name="mi_portal_action" value="public_status_lookup">
-				<input type="hidden" name="mi_status_nonce" value="<?php echo esc_attr( wp_create_nonce( 'mi_public_status' ) ); ?>">
-				<label>Cognome<input name="last_name" value="<?php echo esc_attr( $last_name ); ?>" maxlength="100" autocomplete="family-name" required></label>
-				<label>Nome<input name="first_name" value="<?php echo esc_attr( $first_name ); ?>" maxlength="100" autocomplete="given-name"></label>
-				<button class="mi-primary" type="submit"><?php echo $free_result ? 'Controlla iscrizione' : 'Controlla stato e saldo'; ?></button>
-			</form>
-			<?php
-			return ob_get_clean();
-		};
-		ob_start(); ?>
-		<main class="mi-portal mi-public-status">
-			<section class="mi-portal-login">
-				<?php if ( ! is_array( $result ) ) : ?><span class="mi-portal-eyebrow">Consultazione dell’iscrizione</span><?php endif; ?>
-				<h1>La tua iscrizione</h1>
-				<?php if ( ! is_array( $result ) ) : ?><p>Inserisci il cognome; se più persone hanno lo stesso cognome, indica anche il nome.</p><?php endif; ?>
-				<?php if ( is_array( $result ) ) : ?>
-					<div class="mi-status-result">
-						<header class="mi-status-result__header">
-							<div class="mi-status-result__identity">
-								<h2 class="mi-status-event"><?php echo esc_html( $result['event_title'] ); ?></h2>
-								<p class="mi-booking-detail__code"><span>Codice iscrizione</span> <code><?php echo esc_html( $result['order_code'] ); ?></code></p>
-							</div>
-							<div class="mi-status-result__states" aria-label="Stato dell’iscrizione">
-								<span class="mi-status-pill <?php echo esc_attr( $primary_status_class ); ?>"><?php echo esc_html( $primary_status ); ?></span>
-								<?php if ( $show_booking_status ) : ?><span class="mi-status-pill is-success-subtle">Iscrizione confermata</span><?php elseif ( $payment_due && ! in_array( $booking_status, array( 'Confermata', 'Da pagare' ), true ) ) : ?><span class="mi-status-pill is-info"><?php echo esc_html( 'Iscrizione: ' . $booking_status ); ?></span><?php endif; ?>
-							</div>
-						</header>
-						<?php if ( $payment_due && 'Pagamento ancora da completare' !== $result['payment_status'] ) : ?><p class="mi-status-result__detail"><?php echo esc_html( $result['payment_status'] ); ?></p><?php elseif ( ! $payment_due && ! $free_result && ! $hide_amounts && ! empty( $result['payment_status'] ) && empty( $result['collectible'] ) ) : ?><p class="mi-status-result__detail"><?php echo esc_html( $result['payment_status'] ); ?></p><?php endif; ?>
-						<?php if ( ! $free_result && ! $hide_amounts ) : ?>
-							<section class="mi-status-amounts" aria-label="Situazione dei pagamenti">
-								<?php if ( ! $pending_amount ) : ?><p><span>Totale iscrizione</span><strong><?php echo esc_html( self::format_money( $result['total_cents'] ) ); ?></strong></p><?php endif; ?>
-								<p><span>Già versato</span><strong><?php echo esc_html( self::format_money( $result['paid_cents'] ) ); ?></strong></p>
-								<?php if ( ! $pending_amount ) : ?><p class="mi-status-amounts__total"><span><?php echo ! empty( $result['collectible'] ) ? 'Importo ancora da versare' : 'Differenza contabile (non richiesta di pagamento)'; ?></span><strong><?php echo esc_html( self::format_money( $result['balance_cents'] ) ); ?></strong></p><?php endif; ?>
-							</section>
-						<?php endif; ?>
-						<?php if ( ! $hide_amounts && ! empty( $result['payment_deadline'] ) ) : ?><p class="mi-status-deadline"><span class="mi-status-deadline__icon" aria-hidden="true">◷</span><span>Pagamento entro il <strong><?php echo esc_html( self::format_utc_date_long( $result['payment_deadline'] ) ); ?></strong></span></p><?php endif; ?>
-					</div>
-					<?php if ( $hide_amounts && ! empty( $result['collectible'] ) ) : ?><p class="mi-status-phone-check"><a class="mi-primary" href="<?php echo esc_url( add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) ); ?>">Verifica il telefono per consultare il saldo</a></p><?php endif; ?>
-					<?php if ( $payment_due ) : ?>
-						<p class="mi-status-payment__notice"><span aria-hidden="true">i</span><span><strong>Hai già pagato?</strong> Non ripetere il versamento. Il saldo si aggiorna quando la segreteria registra il pagamento. Riceverai un’email di conferma.</span></p>
-						<section class="mi-status-payment" aria-labelledby="mi-status-payment-heading">
-							<h2 id="mi-status-payment-heading">Come pagare</h2>
-							<?php if ( in_array( 'BANK_TRANSFER', $payment_methods, true ) ) : ?>
-								<div class="mi-status-payment__option mi-status-payment__option--bank">
-									<h3>Bonifico bancario</h3>
-									<div class="mi-payment-data-row"><span class="mi-payment-data-row__label">Intestatario</span><strong class="mi-payment-data-row__value"><?php echo esc_html( $payment_config['holder'] ?: 'Chiedi i dati alla segreteria' ); ?></strong></div>
-									<div class="mi-payment-data-row" data-mi-payment-copy-group><span class="mi-payment-data-row__label">IBAN</span><?php if ( ! empty( $payment_config['iban'] ) ) : ?><strong class="mi-payment-data-row__value" data-mi-payment-copy-value><?php echo esc_html( $payment_config['iban'] ); ?></strong><button class="mi-secondary" type="button" data-mi-payment-copy data-mi-payment-copy-label="Copia IBAN" data-mi-payment-copy-duration="2200" data-mi-payment-copy-success="IBAN copiato.">Copia IBAN</button><span class="mi-payment-data-row__status" role="status" aria-live="polite"></span><?php else : ?><strong class="mi-payment-data-row__value">Chiedi l’IBAN alla segreteria</strong><?php endif; ?></div>
-									<div class="mi-payment-data-row" data-mi-payment-copy-group><span class="mi-payment-data-row__label">Causale</span><strong class="mi-payment-data-row__value" data-mi-payment-copy-value><?php echo esc_html( $payment_causale ); ?></strong><button class="mi-secondary" type="button" data-mi-payment-copy data-mi-payment-copy-label="Copia causale" data-mi-payment-copy-duration="2200" data-mi-payment-copy-success="Causale copiata.">Copia causale</button><span class="mi-payment-data-row__status" role="status" aria-live="polite"></span></div>
-									<p class="mi-status-payment__caption">Il codice dell’iscrizione è già incluso nella causale.</p>
-								</div>
-							<?php endif; ?>
-							<?php if ( in_array( 'CARD', $payment_methods, true ) ) : ?>
-								<div class="mi-status-payment__option mi-status-payment__option--card">
-									<h3>Pagamento con carta</h3>
-									<?php if ( ! empty( $payment_config['cardUrl'] ) ) : ?><a class="mi-status-payment__cta" href="<?php echo esc_url( $payment_config['cardUrl'] ); ?>" target="_blank" rel="noopener noreferrer">Paga online con carta <span aria-hidden="true">→</span></a><?php else : ?><p>Per ricevere il collegamento al pagamento online, contatta la segreteria.</p><?php endif; ?>
-								</div>
-							<?php endif; ?>
-							<?php if ( in_array( 'CASH', $payment_methods, true ) ) : ?><p class="mi-status-payment__cash">Contanti presso <?php echo esc_html( $payment_config['cashDetails'] ?? $payment_config['cashPlace'] ?? 'la segreteria' ); ?>.</p><?php endif; ?>
-							<?php if ( empty( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), $payment_methods ) ) ) : ?><p>Per conoscere le modalità di versamento, contatta la segreteria.</p><?php endif; ?>
-						</section>
-					<?php endif; ?>
-				<?php elseif ( is_wp_error( $result ) ) : ?><div class="mi-portal-notice mi-portal-error" role="status"><?php echo esc_html( $result->get_error_message() ); ?></div><?php endif; ?>
-				<?php if ( is_array( $result ) ) : ?><details class="mi-public-status__search-again"><summary>Cerca un’altra iscrizione</summary><?php echo $render_search_form(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- form output uses escaped dynamic values. ?></details><?php else : ?><?php echo $render_search_form(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- form output uses escaped dynamic values. ?><?php endif; ?>
-			</section>
-		</main><?php
-		return ob_get_clean();
+		return require dirname( __DIR__ ) . '/templates/portal-status.php';
 	}
 
 	private static function waitlist_offer_view() {
@@ -2046,73 +1974,28 @@ final class MI_Portal {
 				'error'    => array( 'Scelta non registrata', 'Il collegamento non è valido, è scaduto oppure è già stato utilizzato.' ),
 			);
 			$message = $messages[ $result_code ] ?? $messages['error'];
-			return '<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Lista d’attesa</span><h1>' . esc_html( $message[0] ) . '</h1><p>' . esc_html( $message[1] ) . '</p></section></main>';
+			return require dirname( __DIR__ ) . '/templates/portal-waitlist-result.php';
 		}
 		$token = sanitize_text_field( wp_unslash( $_GET['mi_waitlist_token'] ?? '' ) );
 		$offer = MI_Registration_Service::waitlist_offer_from_token( $registration_id, $token );
-		if ( ! is_wp_error( $offer ) && isset( $offer['eligible_people'] ) ) {
-			$together = 'together' === sanitize_key( wp_unslash( $_GET['mi_offer_choice'] ?? '' ) );
-			ob_start(); ?>
-			<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login">
-			<h1><?php echo $together ? 'Attendi 2 posti insieme' : 'Scegli chi partecipa'; ?></h1>
-			<p><?php echo esc_html( $offer['event_title'] . ' · Rispondi entro ' . $offer['expires_label'] ); ?></p>
-			<form method="post" data-mi-waitlist-decision>
-			<input type="hidden" name="mi_portal_action" value="waitlist_offer_decision">
-			<input type="hidden" name="registration_id" value="<?php echo esc_attr( $registration_id ); ?>">
-			<input type="hidden" name="offer_token" value="<?php echo esc_attr( $token ); ?>">
-			<?php wp_nonce_field( 'mi_waitlist_offer_' . $registration_id, 'mi_portal_nonce' ); ?>
-			<?php if ( $together ) : ?>
-			<p>Il posto disponibile passerà alla richiesta successiva. Entrambi conserverete la priorità originaria.</p>
-			<button class="mi-primary" name="decision" value="TOGETHER">Conferma l’attesa di 2 posti</button>
-			<?php else : ?>
-			<fieldset><legend>A chi assegnare il posto disponibile?</legend>
-			<?php foreach ( $offer['eligible_people'] as $person ) : ?>
-			<label><input type="radio" name="participant_id" value="<?php echo esc_attr( $person['id'] ); ?>" required> <?php echo esc_html( $person['first_name'] . ' ' . $person['last_name'] ); ?></label>
-			<?php endforeach; ?></fieldset>
-			<p>L’altra persona conserverà la priorità in lista d’attesa.</p>
-			<button class="mi-primary" name="decision" value="ACCEPT">Conferma il posto per la persona scelta</button>
-			<?php endif; ?>
-			<div role="status" data-mi-waitlist-progress></div></form></section></main>
-			<?php return ob_get_clean();
-		}
-		if ( is_wp_error( $offer ) ) return '<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Lista d’attesa</span><h1>Proposta non disponibile</h1><p>' . esc_html( $offer->get_error_message() ) . '</p></section></main>';
-		ob_start(); ?>
-		<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login"><span class="mi-portal-eyebrow">Posto disponibile</span><h1>Vuoi accettare il posto?</h1><p><strong><?php echo esc_html( $offer['buyer_first_name'] . ' ' . $offer['buyer_last_name'] ); ?></strong>, i posti richiesti per <strong><?php echo esc_html( $offer['event_title'] ); ?></strong> sono riservati fino a <strong><?php echo esc_html( $offer['expires_label'] ); ?></strong>.</p><p>Scegli ora. Se l’evento prevede un pagamento, riceverai istruzioni e scadenza soltanto dopo l’accettazione.</p><form method="post" data-mi-waitlist-decision><input type="hidden" name="mi_portal_action" value="waitlist_offer_decision"><input type="hidden" name="registration_id" value="<?php echo esc_attr( $registration_id ); ?>"><input type="hidden" name="offer_token" value="<?php echo esc_attr( $token ); ?>"><?php wp_nonce_field( 'mi_waitlist_offer_' . $registration_id, 'mi_portal_nonce' ); ?><div class="mi-booking-detail__actions"><button class="mi-primary" type="submit" name="decision" value="ACCEPT">Accetta il posto</button><button class="mi-danger" type="submit" name="decision" value="DECLINE">Rinuncia</button></div><div role="status" data-mi-waitlist-progress></div></form></section></main>
-		<?php return ob_get_clean();
+		return require dirname( __DIR__ ) . '/templates/portal-waitlist.php';
 	}
 
 	/** Percorso dimostrativo senza identificativi, token o scritture di prenotazioni. */
 	private static function cancellation_demo_view() {
 		$done = 'done' === sanitize_key( wp_unslash( $_GET['mi_cancel_demo'] ?? '' ) );
-		ob_start(); ?><section class="mi-portal mi-cancel-confirm"><span class="mi-portal-eyebrow">Prova dimostrativa</span><h1><?php echo $done ? 'Simulazione completata' : 'Annullare questa partecipazione?'; ?></h1><p><strong>Questa è una prova.</strong> Nessuna iscrizione reale verrà modificata.</p><?php if ( $done ) : ?><p>Hai completato la simulazione della cancellazione. Nell’email operativa ogni partecipante riceverà il proprio collegamento personale.</p><a href="<?php echo esc_url( MI_Modello_Email::cancellation_demo_url() ); ?>">Ripeti la prova</a><?php else : ?><p><strong>Persona di prova</strong><br>Evento dimostrativo</p><p>Nell’invio operativo la pagina chiederà di confermare l’annullamento della partecipazione selezionata.</p><form method="get" action="<?php echo esc_url( home_url( '/' ) ); ?>"><input type="hidden" name="mi_portal" value="1"><input type="hidden" name="mi_cancel_demo" value="done"><button class="mi-danger" type="submit">Simula annullamento</button></form><?php endif; ?></section><?php return ob_get_clean();
+		return require dirname( __DIR__ ) . '/templates/portal-cancellation-demo.php';
 	}
 
 	private static function cancellation_view() {
 		$participant_id = absint( $_GET['mi_cancel_participant'] ?? 0 );
 		$token = sanitize_text_field( wp_unslash( $_GET['mi_cancel_token'] ?? '' ) );
 		$participant = MI_Registration_Service::participant_from_token( $participant_id, $token );
-		if ( is_wp_error( $participant ) ) return '<section class="mi-portal mi-portal-empty"><h1>Collegamento non disponibile</h1><p>' . esc_html( $participant->get_error_message() ) . '</p></section>';
-		if ( 'CANCELLED' === $participant['status'] ) return '<section class="mi-portal mi-portal-empty"><h1>Partecipazione già annullata</h1><p>Non è necessaria alcuna altra operazione.</p></section>';
-		$is_free = self::is_free_configuration( array( 'pricing_mode' => get_post_meta( (int) $participant['event_id'], '_mi_pricing_mode', true ) ) );
-		$participant_name = trim( $participant['first_name'] . ' ' . $participant['last_name'] );
-		ob_start();
-		?>
-		<section class="mi-portal mi-cancel-confirm">
-			<span class="mi-portal-eyebrow">Conferma richiesta</span>
-			<h1>Annullare questa partecipazione?</h1>
-			<p>Buongiorno,<br>ci dispiace non possa più partecipare.</p>
-			<p><strong><?php echo esc_html( get_the_title( (int) $participant['event_id'] ) ); ?></strong><br>Partecipante: <?php echo esc_html( $participant_name ); ?></p>
-			<p>Dopo la conferma, questa partecipazione sarà annullata.<?php if ( ! $is_free ) : ?> Se hai già effettuato un pagamento, contatta la segreteria per ricevere informazioni sull’eventuale rimborso.<?php endif; ?></p>
-			<form method="post">
-				<input type="hidden" name="mi_portal_action" value="cancel_participant_public">
-				<input type="hidden" name="participant_id" value="<?php echo esc_attr( $participant_id ); ?>">
-				<input type="hidden" name="cancel_token" value="<?php echo esc_attr( $token ); ?>">
-				<?php wp_nonce_field( 'mi_cancel_participant_public_' . $participant_id, 'mi_portal_nonce' ); ?>
-				<button class="mi-danger" type="submit">Sì, annulla la partecipazione</button>
-			</form>
-		</section>
-		<?php
-		return ob_get_clean();
+		if ( ! is_wp_error( $participant ) && 'CANCELLED' !== $participant['status'] ) {
+			$is_free = self::is_free_configuration( array( 'pricing_mode' => get_post_meta( (int) $participant['event_id'], '_mi_pricing_mode', true ) ) );
+			$participant_name = trim( $participant['first_name'] . ' ' . $participant['last_name'] );
+		}
+		return require dirname( __DIR__ ) . '/templates/portal-cancellation.php';
 	}
 
 	private static function login_view() {
@@ -2238,12 +2121,12 @@ final class MI_Portal {
 		$drivers = MI_Travel::driver_registrations( $event_id );
 		// Le bozze precedenti alla memorizzazione degli ordini includevano tutti i conducenti.
 		$orders = $draft['driver_orders'] ?? array_map( static function ( $people ) { return $people[0]['order_code']; }, array_values( $drivers ) );
-		if ( ! $orders || ! $drivers ) return '<p>Nessun conducente con posti offerti corrisponde alla selezione.</p>';
+		if ( ! $orders || ! $drivers ) return array();
 		$placeholders = implode( ',', array_fill( 0, count( $orders ), '%s' ) );
 		$args = array_merge( array( $event_id ), array_values( $orders ) );
 		$registrations = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_first_name,buyer_last_name FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code IN ({$placeholders}) ORDER BY id LIMIT 1000", $args ), ARRAY_A );
 		if ( $wpdb->last_error || ! is_array( $registrations ) ) throw new RuntimeException( 'Prenotazioni non disponibili.' );
-		$html = '';
+		$cards = array();
 		foreach ( $registrations as $registration ) {
 			if ( ! isset( $drivers[(int) $registration['id']] ) ) continue;
 			$values = array(
@@ -2252,9 +2135,9 @@ final class MI_Portal {
 			);
 			$snapshot = MI_Modello_Email::crea_istantanea_operativa( $event_id, $values, 'TRAVEL_DRIVER_SUMMARY', $draft['message'], '' );
 			$snapshot = MI_Travel::booking_cards( $snapshot, array( 'id' => $event_id, 'travel' => MI_Travel::config( $event_id ) ), (int) $registration['id'], true, false, false );
-			$html .= '<article class="mi-driver-summary-preview">' . $snapshot['html'] . '</article>';
+			$cards[] = $snapshot['html'];
 		}
-		return $html ?: '<p>Nessun conducente con posti offerti corrisponde alla selezione.</p>';
+		return $cards;
 	}
 
 	private static function communications_view() {
@@ -2264,40 +2147,22 @@ final class MI_Portal {
 			if ( ! empty( $draft['test_job'] ) ) MI_Email_Jobs::render_progress( $draft['test_job'] );
 			$test_recipient = $draft['test_recipient'] ?? MI_Spedizione_Email::destinatario_evento( $draft['event_id'] );
 			$display_mode = 'publish' === get_post_status( $draft['event_id'] ) ? $draft['mode'] : 'ANTEPRIMA';
-			echo '<section><h2>Conferma comunicazione</h2><h3>' . esc_html( get_the_title( $draft['event_id'] ) ) . '</h3><p>' . esc_html( $draft['count'] ) . ( 'group' === ( $draft['recipient_source'] ?? '' ) ? ' email ai contatti del gruppo.' : ' email per le iscrizioni selezionate.' ) . '</p>';
-			echo '<p><strong>' . ( 'OPERATIVO' === $display_mode ? 'Invio ai destinatari reali' : ( 'PROVA' === $display_mode ? 'Invio esclusivamente alla casella di prova' : 'Solo preparazione, senza invio' ) ) . '</strong></p>';
-			if ( ! empty( $draft['future_only'] ) ) echo '<p>Destinatari: solo interessati a eventi futuri.</p>';
-			if ( ! empty( $draft['subject'] ) ) echo '<p>Oggetto: ' . esc_html( $draft['subject'] ) . '</p>';
-			if ( ! empty( $draft['excluded'] ) ) echo '<p>' . esc_html( $draft['excluded'] ) . ( 'group' === ( $draft['recipient_source'] ?? '' ) ? ' contatti esclusi perché privi di un indirizzo email valido.' : ' iscrizioni escluse per email non valida o contatto del gruppo assente.' ) . '</p>';
-			if ( 'publish' !== get_post_status( $draft['event_id'] ) ) echo '<p>Evento non pubblicato: verranno salvate soltanto anteprime, senza invio.</p>';
-			echo '<details><summary>' . ( 'group' === ( $draft['recipient_source'] ?? '' ) ? 'Contatti del gruppo' : 'Destinatari delle iscrizioni' ) . '</summary><p>' . esc_html( implode( ', ', $draft['emails'] ) ) . '</p></details><h3>Testo del messaggio</h3>';
+			$preview = null;
+			$driver_cards = null;
 			if ( 'TRAVEL_DRIVER_SUMMARY' === $draft['template_type'] ) {
-				try { echo self::driver_summary_preview( $draft ); }
-				catch ( Throwable $error ) { echo '<p role="alert">Il riepilogo dei passaggi non è disponibile. Aggiorna l’anteprima prima di confermare l’invio.</p>'; }
-			}
-			else {
+				try {
+					$driver_cards = self::driver_summary_preview( $draft );
+				} catch ( Throwable $error ) {
+					$driver_cards = false;
+				}
+			} else {
 				$event = MI_Registration_Service::public_event( $draft['event_id'], true );
 				if ( is_array( $event ) ) {
 					$values = MI_Modello_Email::esempio_operativo( $event, $draft['template_type'] );
 					$preview = MI_Modello_Email::corpo_operativo( array(), $draft['event_id'], $values, $draft['template_type'], $draft['message'], '', array(), false, true );
-					echo '<p>Anteprima con dati di esempio. I collegamenti personali saranno generati all’invio.</p>';
-					if ( empty( $draft['subject'] ) ) echo '<h4>' . esc_html( $preview['oggetto'] ) . '</h4>';
-					echo $preview['html'];
-				} else echo '<p role="alert">Anteprima non disponibile per questo evento.</p>';
+				}
 			}
-			echo '<form class="mi-communication-test" method="post"><input type="hidden" name="mi_portal_action" value="prepare_communication"><input type="hidden" name="communication_token" value="' . esc_attr( $token ) . '"><input type="hidden" name="communication_test" value="1"><input type="hidden" name="communication_test_request" value="' . esc_attr( bin2hex( random_bytes( 16 ) ) ) . '">';
-			wp_nonce_field( 'mi_portal_prepare_communication', 'mi_portal_nonce' );
-			echo '<label>Email a cui inviare la prova<input type="email" name="communication_test_recipient" maxlength="254" value="' . esc_attr( $test_recipient ) . '" required></label><small>Per la prova viene usato un campione anonimizzato. L’email non viene inviata agli iscritti.</small><button class="mi-secondary" type="submit">Invia email di prova</button></form>';
-			echo '<form class="mi-communication-send" method="post"><input type="hidden" name="mi_portal_action" value="prepare_communication"><input type="hidden" name="communication_token" value="' . esc_attr( $token ) . '">';
-			wp_nonce_field( 'mi_portal_prepare_communication', 'mi_portal_nonce' );
-			$send_label = 'publish' !== get_post_status( $draft['event_id'] ) || 'ANTEPRIMA' === $draft['mode'] ? 'Conferma preparazione senza invio' : ( 'OPERATIVO' === $draft['mode'] ? 'Conferma invio ai destinatari reali' : 'Conferma invio di prova' );
-			if ( 'OPERATIVO' === $display_mode ) echo '<label>Programma invio <small>Ora italiana. Lascia vuoto per inviare subito.</small><input type="datetime-local" name="communication_start" max="9999-12-31T23:59"></label>';
-			if ( ! empty( $draft['recipient_options'] ) ) {
-				echo '<details><summary>Escludi singole iscrizioni da questo invio</summary>';
-				foreach ( $draft['recipient_options'] as $code => $email ) echo '<label><input type="checkbox" name="omit_orders[]" value="' . esc_attr( $code ) . '"> Escludi ' . esc_html( $email . ' · ' . $code ) . '</label>';
-				echo '</details><input type="hidden" name="selection_complete" value="1">';
-			}
-			echo '<button class="mi-primary" type="submit">' . esc_html( $send_label ) . '</button></form><a href="' . esc_url( add_query_arg( array( 'mi_portal_view' => 'communications', 'mi_comm_edit' => $token ), self::base_url() ) ) . '">Torna alla composizione</a></section>';
+			require dirname( __DIR__ ) . '/templates/portal-communication-preview.php';
 			return;
 		}
 		MI_Email_Jobs::render_progress( sanitize_key( $_GET['mi_comm_job'] ?? get_option( 'mi_email_last_job_' . get_current_user_id(), '' ) ) );
@@ -2311,39 +2176,7 @@ final class MI_Portal {
 		$custom_types = self::custom_communication_types();
 		$test_mode = 'PROVA' === MI_Spedizione_Email::modalita();
 		$test_ready = $test_mode && 'TEST_PENDING' === MI_Spedizione_Email::stato_nuova_email( array( 'attivo' => true ) );
-		$notice = $test_ready ? '<strong>Modalità test.</strong> Le comunicazioni degli eventi pubblicati vengono inviate esclusivamente all’indirizzo configurato per i test, non ai destinatari reali.' : ( $test_mode ? '<strong>Modalità test.</strong> Configura un indirizzo di test per abilitare l’invio. Per ora le comunicazioni vengono preparate senza invio.' : ( 'OPERATIVO' === MI_Spedizione_Email::modalita() ? '' : '<strong>Preparazione senza invio.</strong> Da questa schermata le comunicazioni vengono preparate, ma non inviate.' ) );
-		echo '<section class="mi-portal-communications"><h2>Comunicazioni</h2>';
-		if ( $notice ) echo '<p class="mi-portal-notice">' . $notice . '</p>';
-		if ( ! $events ) echo '<p class="mi-portal-muted">Non ci sono eventi in questo elenco. Puoi consultare lo storico dalla tendina.</p>';
-		echo '<form method="post" data-mi-communication-messages data-events-ajax="' . esc_url( admin_url( 'admin-ajax.php' ) ) . '" data-events-nonce="' . esc_attr( wp_create_nonce( 'mi_communication_events' ) ) . '" data-events-past="' . ( $show_past ? '1' : '0' ) . '"><input type="hidden" name="mi_portal_action" value="prepare_communication">';
-		wp_nonce_field( 'mi_portal_prepare_communication', 'mi_portal_nonce' );
-		echo '<label>Evento<select name="event_id" required><option value="">Scegli un evento</option>';
-		foreach ( $events as $event ) echo '<option value="' . esc_attr( $event->ID ) . '" data-mi-travel-shared="' . ( ( class_exists( 'MI_Travel' ) && ! empty( MI_Travel::config( $event->ID )['enabled'] ) ) ? '1' : '0' ) . '" ' . selected( $selected_event, $event->ID, false ) . '>' . esc_html( $event->post_title ) . '</option>';
-		echo '<option value="__mi_toggle_events__">' . ( $show_past ? 'Torna agli eventi attivi' : 'Visualizza eventi passati' ) . '</option></select><small data-mi-events-help role="status" aria-live="polite"></small></label><label>Tipo<select name="template_type" data-mi-communication-type required>';
-		$types = array_merge( array( 'PRE_DEPARTURE_REMINDER' => 'Informazioni prima dell’evento', 'PARTICIPATION_CANCELLATION_REMINDER' => 'Verifica della partecipazione', 'BALANCE_REMINDER' => 'Promemoria del saldo', 'SIMILAR_EVENTS_INVITE' => 'Invito eventi simili', 'TRAVEL_DRIVER_SUMMARY' => 'Riepilogo dei passaggi condivisi' ), $custom_types );
-		$initial_type = isset( $types[ $edit['template_type'] ?? '' ] ) ? $edit['template_type'] : 'PRE_DEPARTURE_REMINDER';
-		foreach ( $types as $code => $label ) echo '<option value="' . esc_attr( $code ) . '" data-mi-message="' . esc_attr( MI_Modello_Email::default_communication_message( $code ) ) . '" data-mi-help="' . esc_attr( MI_Modello_Email::default_communication_help( $code ) ) . '" ' . selected( $initial_type, $code, false ) . '>' . esc_html( $label ) . '</option>';
-		$initial_message = $edit['message'] ?? MI_Modello_Email::default_communication_message( $initial_type );
-		$initial_help = MI_Modello_Email::default_communication_help( $initial_type );
-		$invite = 'SIMILAR_EVENTS_INVITE' === $initial_type;
-		$group_audience = $invite && 'group' === ( $edit['recipient_source'] ?? '' );
-		echo '</select></label><label>Destinatari<select name="future_only"><option value="0">Tutte le iscrizioni idonee al messaggio</option><option value="1" ' . selected( ! $group_audience && ( $invite || ! empty( $edit['future_only'] ) ), true, false ) . '>Solo iscritti interessati a eventi futuri</option><option value="group" ' . selected( $group_audience, true, false ) . '>Contatti del gruppo per eventi simili</option></select><small>La lista del gruppo include soltanto email attive e viene aggiornata prima della preparazione dell’invio.</small></label>';
-		echo '<label data-mi-communication-subject>Oggetto dell’email<small>Lascia vuoto per usare l’oggetto previsto per il tipo di messaggio.</small><input name="subject" maxlength="180" value="' . esc_attr( $edit['subject'] ?? '' ) . '"></label>';
-		echo '<label>Messaggio<small data-mi-communication-help role="status" aria-live="polite">' . esc_html( $initial_help ) . '</small><textarea name="message" data-mi-communication-message rows="8" maxlength="4000">' . esc_textarea( $initial_message ) . '</textarea></label><button type="button" class="mi-secondary" data-mi-communication-reset hidden>Ripristina testo suggerito</button><p class="mi-portal-muted">Grassetto: **testo** · Corsivo: *testo* · Elenco: una riga per voce preceduta da - . I segnaposto disponibili cambiano in base al tipo di messaggio.</p><button class="mi-primary" type="submit">Controlla anteprima e destinatari</button></form>';
-		if ( current_user_can( 'mi_manage_all_events' ) || current_user_can( 'manage_options' ) ) {
-			echo '<details class="mi-communication-types"><summary>Gestisci i tipi di messaggio</summary><div><form method="post"><input type="hidden" name="mi_portal_action" value="add_communication_type">';
-			wp_nonce_field( 'mi_portal_manage_communication_types', 'mi_portal_nonce' );
-			echo '<label>Nuovo tipo<input name="communication_type_label" maxlength="80" placeholder="Per esempio: Cambio del punto di ritrovo" required></label><button class="mi-secondary" type="submit">Aggiungi e salva</button></form>';
-			if ( $custom_types ) {
-				echo '<form class="mi-communication-type-delete" method="post" data-mi-confirm="Eliminare questo tipo di comunicazione? Le comunicazioni già preparate resteranno conservate."><input type="hidden" name="mi_portal_action" value="delete_communication_type">';
-				wp_nonce_field( 'mi_portal_manage_communication_types', 'mi_portal_nonce' );
-				echo '<label>Tipo personalizzato<select name="communication_type_code" required>';
-				foreach ( $custom_types as $code => $label ) echo '<option value="' . esc_attr( $code ) . '">' . esc_html( $label ) . '</option>';
-				echo '</select></label><button class="mi-text-danger" type="submit">Elimina</button></form>';
-			}
-			echo '<p class="mi-portal-muted"><small>I tipi di sistema non possono essere eliminati.</small></p></div></details>';
-		}
-		echo '</section>';
+		require dirname( __DIR__ ) . '/templates/portal-communications.php';
 	}
 
 	private static function groups_tab() {
@@ -2499,7 +2332,7 @@ final class MI_Portal {
 		// Eventi apre sempre le tessere chiuse; una selezione esplicita resta rispettata.
 		$selected = isset( $_GET['mi_portal_event'] ) ? absint( $_GET['mi_portal_event'] ) : 0;
 		if ( ! in_array( $selected, $ids, true ) ) $selected = 0;
-		require __DIR__ . '/../templates/portal-events.php';
+		require dirname( __DIR__ ) . '/templates/portal-events.php';
 	}
 
 	private static function event_management_card( $event_id, $active_count = null, $registration_count = null ) {
@@ -2527,7 +2360,7 @@ final class MI_Portal {
 		$list_args = array( 'mi_portal_view' => 'manage' );
 		if ( ! empty( $_GET['mi_portal_history'] ) ) $list_args['mi_portal_history'] = '1';
 		$list_url = add_query_arg( $list_args, self::base_url() ) . '#mi-elenco-eventi';
-		require __DIR__ . '/../templates/portal-event-card.php';
+		require dirname( __DIR__ ) . '/templates/portal-event-card.php';
 	}
 
 	private static function booking_detail( $registration_id ) { echo '<div id="mi-portal-booking-detail">'; MI_Portal_Management::render( $registration_id ); echo '</div>'; }
@@ -2680,11 +2513,12 @@ final class MI_Portal {
 	}
 	private static function date_badge( $value ) {
 		if ( ! $value ) return array( 'month' => 'DATA', 'day' => '—' );
-		$date = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', (string) $value, wp_timezone() );
+		$timezone = wp_timezone();
+		$date = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', (string) $value, $timezone );
 		if ( ! $date instanceof DateTimeImmutable ) return array( 'month' => 'DATA', 'day' => '—' );
 		return array(
-			'month' => mb_strtoupper( rtrim( wp_date( 'M', $date->getTimestamp(), wp_timezone() ), '.' ) ),
-			'day'   => wp_date( 'd', $date->getTimestamp(), wp_timezone() ),
+			'month' => mb_strtoupper( rtrim( wp_date( 'M', $date->getTimestamp(), $timezone ), '.' ) ),
+			'day'   => wp_date( 'd', $date->getTimestamp(), $timezone ),
 		);
 	}
 	private static function date_timestamp( $value ) {

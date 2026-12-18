@@ -3,6 +3,10 @@ defined( 'ABSPATH' ) || exit;
 
 echo '<section id="mi-elenco-eventi"><h2>' . ( $show_past ? 'Eventi passati' : 'Eventi' ) . '</h2>';
 if ( $events ) echo '<div class="mi-event-grid">';
+$can_duplicate = current_user_can( 'mi_create_events' ) || current_user_can( 'manage_options' );
+$can_delete = $events && MI_Event_Deletion::allowed();
+$group_covers = array();
+$group_logos = array();
 foreach ( $events as $event ) {
 	$is_selected = $selected === (int) $event->ID;
 	$count = (int) ( $counts[ $event->ID ] ?? 0 );
@@ -30,8 +34,12 @@ foreach ( $events as $event ) {
 	if ( ! $activity_name && $activity_id ) $activity_name = get_the_title( $activity_id );
 	// Le tessere non richiedono la copertina grande conservata nello snapshot.
 	$cover_image = esc_url( (string) ( get_the_post_thumbnail_url( $event->ID, 'medium' ) ?: ( $published['cover_image'] ?? '' ) ) );
-	if ( ! $cover_image ) $cover_image = self::group_cover_url( $activity_id, 'thumbnail' );
-	$group_logo = self::group_logo_url( $activity_id, 'thumbnail' );
+	if ( ! $cover_image ) {
+		$group_covers[ $activity_id ] ??= self::group_cover_url( $activity_id, 'thumbnail' );
+		$cover_image = $group_covers[ $activity_id ];
+	}
+	$group_logos[ $activity_id ] ??= self::group_logo_url( $activity_id, 'thumbnail' );
+	$group_logo = $group_logos[ $activity_id ];
 	$date_badge = self::date_badge( $starts_at );
 	$occupancy_percentage = min( 100, max( 0, (int) round( ( $count / $capacity ) * 100 ) ) );
 	if ( 'draft' === $event->post_status && ! $is_cancelled ) {
@@ -54,15 +62,16 @@ foreach ( $events as $event ) {
 	$price_config = $published ?: array( 'pricing_mode' => get_post_meta( $event->ID, '_mi_pricing_mode', true ) );
 	if ( self::is_free_configuration( $price_config ) ) echo '<span class="mi-event-free">Gratuito</span>';
 	echo '</span>';
-	$status_label = $is_cancelled ? 'Annullato' : ( 'publish' === $event->post_status ? ( self::event_dates_past( $event->ID, $published ) ? 'Concluso' : 'Attivo' ) : 'Bozza' );
+	// Gli archiviati possono essere ancora in corso. Gli altri sono già classificati.
+	$ended = $show_past && ( empty( $archived_events[ $event->ID ] ) || self::event_dates_past( $event->ID, $published ) );
+	$status_label = $is_cancelled ? 'Annullato' : ( 'publish' === $event->post_status ? ( $ended ? 'Concluso' : 'Attivo' ) : 'Bozza' );
 	echo '</span><span class="mi-event-card__footer"><span class="mi-event-card__capacity"><small>Posti occupati</small><strong>' . esc_html( $count . ' / ' . $capacity ) . '</strong><i aria-hidden="true"><b style="width:' . esc_attr( $occupancy_percentage ) . '%"></b></i>' . ( $count > $capacity ? '<small class="mi-event-card__capacity-warning" role="status">Attenzione: capienza superata di ' . esc_html( $count - $capacity ) . ' posti.</small>' : '' ) . '</span><span class="mi-event-card__status"><strong>' . esc_html( $status_label ) . '</strong>' . ( $registration_label ? '<small>' . ( $registration_opens_later ? '<b>' . esc_html( $registration_label ) . '</b>' : esc_html( $registration_label ) ) . '</small>' : '' ) . '<small>Scadenza: ' . esc_html( self::format_date( $closes_at ) ) . '</small></span></span></span></a>';
 	$registration_count = (int) ( $registration_counts[ $event->ID ] ?? 0 );
 	$active_count = (int) ( $active_registration_counts[ $event->ID ] ?? 0 );
 	$can_trash = ! $is_cancelled && 'draft' === $event->post_status && 0 === $registration_count;
 	$can_archive = $is_cancelled && empty( $archived_events[ $event->ID ] );
 	$can_cancel = ! $is_cancelled && 'draft' !== $event->post_status;
-	$can_duplicate = current_user_can( 'mi_create_events' ) || current_user_can( 'manage_options' );
-	if ( $can_trash || $can_archive || $can_cancel || $can_duplicate || MI_Event_Deletion::allowed() ) {
+	if ( $can_trash || $can_archive || $can_cancel || $can_duplicate || $can_delete ) {
 		echo '<details class="mi-event-card-menu"><summary aria-label="Azioni per ' . esc_attr( $event_title ) . '"><span aria-hidden="true">⋮</span></summary><div>';
 		if ( $can_duplicate ) {
 			echo '<form method="post"><input type="hidden" name="mi_portal_action" value="duplicate_event"><input type="hidden" name="event_id" value="' . esc_attr( $event->ID ) . '"><input type="hidden" name="duplicate_request" value="' . esc_attr( wp_generate_uuid4() ) . '">';
@@ -80,7 +89,7 @@ foreach ( $events as $event ) {
 		} elseif ( $can_cancel ) {
 			echo '<button class="mi-text-danger" type="button" data-mi-cancel-dialog-open="mi-cancel-event-' . esc_attr( $event->ID ) . '">Annulla evento</button>';
 		}
-		if ( MI_Event_Deletion::allowed() ) echo '<a class="mi-text-danger" href="' . esc_url( MI_Event_Deletion::url( $event->ID ) ) . '">Elimina definitivamente…</a>';
+		if ( $can_delete ) echo '<a class="mi-text-danger" href="' . esc_url( MI_Event_Deletion::url( $event->ID ) ) . '">Elimina definitivamente…</a>';
 		echo '</div></details>';
 		if ( $can_cancel ) {
 			echo '<dialog class="mi-event-cancel-dialog" id="mi-cancel-event-' . esc_attr( $event->ID ) . '" aria-labelledby="mi-cancel-event-title-' . esc_attr( $event->ID ) . '"><form method="post"><input type="hidden" name="mi_portal_action" value="cancel_event"><input type="hidden" name="event_id" value="' . esc_attr( $event->ID ) . '">';
