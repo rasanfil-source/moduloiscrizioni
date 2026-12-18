@@ -9,8 +9,9 @@ test('la coda evento accorpa le modifiche e non conferma una versione superata',
   assert.match(portal, /\$token !== \(string\) get_post_meta/);
   assert.match(portal, /delete_post_meta\( \$event_id, '_mi_workspace_event_pending', \$token \)/);
   assert.match(portal, /min\( 3600, 30 \* \( 2 \*\* min\( \$attempts, 7 \) \) \)/);
-  assert.match(portal, /sincronizzazione Google in attesa/);
-  assert.match(portal, /_mi_workspace_event_attempts', true \) \) >= 3/);
+  const card = await source('../templates/portal-event-card.php');
+  assert.match(card, /sincronizzazione Google in attesa/);
+  assert.match(card, /_mi_workspace_event_attempts', true \) \) >= 3/);
 });
 
 test('le scritture Google sono serializzate e i retry persistenti non riacquisiscono il lock', async () => {
