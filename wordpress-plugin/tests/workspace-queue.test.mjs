@@ -5,10 +5,12 @@ const source = name => readFile(new URL('../modulo-iscrizioni/includes/' + name,
 
 test('la coda evento accorpa le modifiche e non conferma una versione superata', async () => {
   const portal = await source('class-mi-portal.php');
-  assert.match(portal, /_mi_workspace_event_pending', wp_generate_uuid4\(\)/);
-  assert.match(portal, /\$token !== \(string\) get_post_meta/);
-  assert.match(portal, /delete_post_meta\( \$event_id, '_mi_workspace_event_pending', \$token \)/);
-  assert.match(portal, /min\( 3600, 30 \* \( 2 \*\* min\( \$attempts, 7 \) \) \)/);
+  const sync = await source('class-mi-event-workspace-sync.php');
+  assert.match(portal, /MI_Event_Workspace_Sync::sync_queued\( \$event_id \)/);
+  assert.match(sync, /_mi_workspace_event_pending', wp_generate_uuid4\(\)/);
+  assert.match(sync, /\$token !== \(string\) get_post_meta/);
+  assert.match(sync, /delete_post_meta\( \$event_id, '_mi_workspace_event_pending', \$token \)/);
+  assert.match(sync, /min\( 3600, 30 \* \( 2 \*\* min\( \$attempts, 7 \) \) \)/);
   const card = await source('../templates/portal-event-card.php');
   assert.match(card, /sincronizzazione Google in attesa/);
   assert.match(card, /_mi_workspace_event_attempts', true \) \) >= 3/);

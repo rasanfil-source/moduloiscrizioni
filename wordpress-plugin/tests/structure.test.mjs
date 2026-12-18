@@ -22,6 +22,7 @@ const read = async (path) => {
       const template = await readFile(new URL('templates/' + view + '.php', root), 'utf8');
       source = source.replace(include, () => template);
     }
+    source += '\n' + await readFile(new URL('includes/class-mi-event-workspace-sync.php', root), 'utf8');
   }
   return source;
 };
@@ -34,6 +35,18 @@ test('la scheda evento del portale delega dati e vista al renderer isolato', asy
   assert.match(card, /MI_Access::can_access_event\( \$event_id \)/);
   assert.match(card, /mi_registrations WHERE event_id=%d/);
   assert.match(card, /templates\/portal-event-card\.php/);
+});
+
+test('MI_Portal delega la proiezione e i retry Workspace al servizio evento', async () => {
+  const portal = await readFile(new URL('includes/class-mi-portal.php', root), 'utf8');
+  const sync = await readFile(new URL('includes/class-mi-event-workspace-sync.php', root), 'utf8');
+  assert.match(portal, /require_once __DIR__ \. '\/class-mi-event-workspace-sync\.php'/);
+  assert.match(portal, /return MI_Event_Workspace_Sync::prepare\( \$event_id, \$stato \)/);
+  assert.match(portal, /MI_Event_Workspace_Sync::sync_queued\( \$event_id \)/);
+  assert.match(sync, /MI_Event_Projection::request_payload\( \$event_id \)/);
+  assert.match(sync, /MI_Workspace_Client::request\( 'PROIETTA_EVENTO'/);
+  assert.match(sync, /min\( 3600, 30 \* \( 2 \*\* min\( \$attempts, 7 \) \) \)/);
+  assert.match(sync, /MI_Access::can_access_event\( \$event_id, \$user_id \)/);
 });
 
 test('il catalogo dei gruppi e dei report è italiano e privo di duplicati', async () => {
@@ -1649,7 +1662,7 @@ test('la scheda rapida apre il wizard completo per modificare lo stesso evento a
   assert.match(portal, /if \( \$is_editing \)[\s\S]*?>Salva modifiche</);
   assert.match(portal, /Modifiche salvate\./);
   assert.match(portal, /ensure_published_revision\( \$event_id, true \)/);
-  assert.match(portal, /prepara_produzioni_workspace\( \$event_id, 'PUBBLICATO' \)/);
+  assert.match(portal, /\$result = self::prepare\( \$event_id, 'PUBBLICATO' \)/);
   assert.match(portal, /<summary>Dettagli principali<\/summary>/);
   assert.match(portal, /Link per le iscrizioni/);
   assert.match(portal, /data-mi-share=/);
@@ -2360,14 +2373,14 @@ test('il wizard distingue salvataggio, anteprima e pubblicazione', async () => {
 	assert.doesNotMatch(portal, /Codice e indicazioni per WordPress e Divi/);
   assert.match(portal, /_mi_registration_url/);
   assert.match(portal, /_mi_balance_url/);
-  assert.match(portal, /update_post_meta\( \$event_id, '_mi_registration_url', esc_url_raw\( \$url_iscrizione \) \)/);
-  assert.match(portal, /update_post_meta\( \$event_id, '_mi_balance_url', esc_url_raw\( \$url_saldo \) \)/);
+	assert.match(portal, /update_post_meta\( \$event_id, '_mi_registration_url', esc_url_raw\( \$registration_url \) \)/);
+	assert.match(portal, /update_post_meta\( \$event_id, '_mi_balance_url', esc_url_raw\( \$balance_url \) \)/);
   assert.match(shortcode, /function url_iscrizione/);
   assert.match(shortcode, /function mostra_pagina_iscrizione_pubblica/);
 	assert.match(portal, /publish_event_portal/);
 	assert.match(portal, />Pubblica evento</);
 	assert.match(portal, /prepara_produzioni_workspace\( \$event_id, 'BOZZA' \)/);
-	assert.match(portal, /prepara_produzioni_workspace\( \$event_id, 'PUBBLICATO' \)/);
+	assert.match(portal, /\$result = self::prepare\( \$event_id, 'PUBBLICATO' \)/);
   assert.match(portal, /ensure_published_revision\( \$event_id, true \)/);
   assert.match(activator, /mi_registration_manager[\s\S]*mi_publish_events/);
 });

@@ -8,6 +8,7 @@ require_once __DIR__ . '/class-mi-rate-window.php';
 require_once __DIR__ . '/class-mi-booking-search.php';
 require_once __DIR__ . '/class-mi-amount.php';
 require_once __DIR__ . '/class-mi-portal-event-card.php';
+require_once __DIR__ . '/class-mi-event-workspace-sync.php';
 
 final class MI_Portal {
 	const SHORTCODE = 'mi_portale_gestione';
@@ -930,105 +931,25 @@ final class MI_Portal {
 
 	/** Crea o riallinea il foglio operativo e conserva tutti i collegamenti restituiti. */
 	private static function accoda_evento_workspace( $event_id ) {
-		update_post_meta( $event_id, '_mi_workspace_event_pending', wp_generate_uuid4() );
-		update_post_meta( $event_id, '_mi_workspace_event_attempts', 0 );
-		delete_post_meta( $event_id, '_mi_workspace_event_error' );
-		self::pianifica_evento_workspace( $event_id, 30 );
+		MI_Event_Workspace_Sync::queue( $event_id );
 	}
 
 	private static function pianifica_evento_workspace( $event_id, $delay ) {
-		$args = array( absint( $event_id ) );
-		if ( ! wp_next_scheduled( 'mi_sync_workspace_event', $args ) ) wp_schedule_single_event( time() + $delay, 'mi_sync_workspace_event', $args );
+		MI_Event_Workspace_Sync::schedule( $event_id, $delay );
 	}
 
 	public static function sincronizza_evento_in_coda( $event_id ) {
-		$event_id = absint( $event_id );
-		$token = (string) get_post_meta( $event_id, '_mi_workspace_event_pending', true );
-		if ( ! $token || 'publish' !== get_post_status( $event_id ) ) return;
-		// Legge sempre la configurazione corrente, accorpando i salvataggi ravvicinati.
-		$result = self::prepara_produzioni_workspace( $event_id, 'PUBBLICATO' );
-		if ( $token !== (string) get_post_meta( $event_id, '_mi_workspace_event_pending', true ) ) {
-			self::pianifica_evento_workspace( $event_id, 30 );
-			return;
-		}
-		if ( ! is_wp_error( $result ) ) {
-			delete_post_meta( $event_id, '_mi_workspace_event_pending', $token );
-			delete_post_meta( $event_id, '_mi_workspace_event_error' );
-			delete_post_meta( $event_id, '_mi_workspace_event_attempts' );
-			MI_Sheet_Open::enqueue( $event_id );
-			return;
-		}
-		$attempts = 1 + absint( get_post_meta( $event_id, '_mi_workspace_event_attempts', true ) );
-		update_post_meta( $event_id, '_mi_workspace_event_attempts', $attempts );
-		update_post_meta( $event_id, '_mi_workspace_event_error', sanitize_text_field( $result->get_error_message() ) );
-		self::pianifica_evento_workspace( $event_id, min( 3600, 30 * ( 2 ** min( $attempts, 7 ) ) ) );
+		MI_Event_Workspace_Sync::sync_queued( $event_id );
 	}
 
 	private static function prepara_produzioni_workspace( $event_id, $stato ) {
-		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id ); if ( is_wp_error( $lease ) ) return $lease; }
-		$event = get_post( $event_id );
-		if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type ) return new WP_Error( 'mi_evento_non_valido', 'Evento non valido.' );
-		$gestore = self::risolvi_gestore_evento( $event_id, false );
-		$url_iscrizione = MI_Shortcode::url_iscrizione( $event_id );
-		$ha_saldo = 'DEPOSIT_BALANCE' === get_post_meta( $event_id, '_mi_economic_mode', true );
-		$url_saldo = $ha_saldo ? add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) : '';
-		// Google serializza la preparazione con la cancellazione tramite tombstone.
-		// Non bloccare le iscrizioni mentre aspettiamo la risposta remota.
-		try { $request = MI_Event_Projection::request_payload( $event_id ); }
-		catch ( Throwable $error ) { return new WP_Error( 'mi_proiezione_evento', $error->getMessage() ); }
-		finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event_id ); }
-		$result = MI_Workspace_Client::request( 'PROIETTA_EVENTO', $request['payload'] );
-		if ( is_wp_error( $result ) ) return $result;
-		$sheet_id = sanitize_text_field( (string) ( $result['id_foglio'] ?? '' ) );
-		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id ); if ( is_wp_error( $lease ) ) return $lease; }
-		try { $after = MI_Event_Projection::snapshot( $event_id ); }
-		catch ( Throwable $error ) { return new WP_Error( 'mi_proiezione_evento', $error->getMessage() ); }
-		if ( $after['generation'] !== $request['snapshot']['generation'] || $after['fingerprint'] !== $request['snapshot']['fingerprint'] || (string) get_post_meta( $event_id, '_mi_operational_sheet_id', true ) !== $request['payload']['sheet_id'] ) return new WP_Error( 'mi_projection_changed', 'Evento o foglio modificato durante la preparazione. Riprova.' );
-		$sheet_url = esc_url_raw( (string) ( $result['url_foglio'] ?? '' ) );
-		if ( ! preg_match( '~^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/|$)~D', $sheet_url, $sheet_match ) || ! hash_equals( $sheet_id, $sheet_match[1] ) ) return new WP_Error( 'mi_foglio_non_valido', 'Workspace non ha restituito un collegamento al foglio valido.' );
-		if ( '' !== $request['payload']['sheet_id'] && $request['payload']['sheet_id'] !== $sheet_id ) return new WP_Error( 'mi_foglio_non_valido', 'Workspace ha risposto per un altro foglio.' );
-		update_post_meta( $event_id, '_mi_operational_sheet_id', $sheet_id );
-		update_post_meta( $event_id, '_mi_operational_sheet_url', $sheet_url );
-		update_post_meta( $event_id, '_mi_registration_url', esc_url_raw( $url_iscrizione ) );
-		if ( $url_saldo ) update_post_meta( $event_id, '_mi_balance_url', esc_url_raw( $url_saldo ) );
-		else delete_post_meta( $event_id, '_mi_balance_url' );
-		update_post_meta( $event_id, '_mi_outputs_prepared_at', current_time( 'mysql', true ) );
-		delete_post_meta( $event_id, '_mi_sheet_missing' );
-		delete_post_meta( $event_id, '_mi_sheet_unavailable' );
-		if ( $gestore ) update_post_meta( $event_id, '_mi_manager_user_id', $gestore->ID );
-		else delete_post_meta( $event_id, '_mi_manager_user_id' );
-		// Certifica la proiezione anche a zero iscrizioni, prima del primo Apri.
-		MI_Sheet_Open::enqueue( $event_id );
-		return $result;
+		return MI_Event_Workspace_Sync::prepare( $event_id, $stato );
 	}
 
 
 	/** Individua un solo gestore responsabile, senza ampliare implicitamente l'accesso ai dati. */
 	private static function risolvi_gestore_evento( $event_id, $obbligatorio ) {
-		$event_id = absint( $event_id );
-		$stored_id = absint( get_post_meta( $event_id, '_mi_manager_user_id', true ) );
-		$candidates = array();
-		if ( $stored_id ) $candidates[] = $stored_id;
-		$author_id = absint( get_post_field( 'post_author', $event_id ) );
-		if ( $author_id ) $candidates[] = $author_id;
-		$manager_roles = array( 'mi_group_manager', 'mi_assigned_event_manager' );
-		$users = get_users( array( 'role__in' => $manager_roles, 'fields' => array( 'ID', 'user_email', 'roles' ) ) );
-		foreach ( $users as $user ) {
-			if ( ! MI_Access::is_suspended( $user->ID ) && MI_Access::can_access_event( $event_id, $user->ID ) ) $candidates[] = $user->ID;
-		}
-		$candidates = array_values( array_unique( array_filter( array_map( 'absint', $candidates ) ) ) );
-		$valid = array();
-		foreach ( $candidates as $user_id ) {
-			$user = get_user_by( 'id', $user_id );
-			if ( ! $user || ! is_email( $user->user_email ) || MI_Access::is_suspended( $user_id ) || ! MI_Access::can_access_event( $event_id, $user_id ) ) continue;
-			if ( ! array_intersect( $manager_roles, (array) $user->roles ) ) continue;
-			$valid[ $user_id ] = $user;
-		}
-		if ( $stored_id && isset( $valid[ $stored_id ] ) ) return $valid[ $stored_id ];
-		if ( $author_id && isset( $valid[ $author_id ] ) ) return $valid[ $author_id ];
-		if ( 1 === count( $valid ) ) return reset( $valid );
-		if ( ! $obbligatorio ) return null;
-		return new WP_Error( 'mi_gestore_evento_ambiguo', $valid ? 'Al gruppo risultano assegnati più gestori. Indica un solo responsabile prima di pubblicare.' : 'Assegna al gruppo un gestore con un indirizzo email valido prima di pubblicare.' );
+		return MI_Event_Workspace_Sync::resolve_manager( $event_id, $obbligatorio );
 	}
 
 	private static function handle_event_publication_action() {
