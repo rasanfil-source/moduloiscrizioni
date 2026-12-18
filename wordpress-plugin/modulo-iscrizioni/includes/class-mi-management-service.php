@@ -653,6 +653,7 @@ final class MI_Management_Service {
 			$plan = self::accommodation_plan( $event_id, $data, $save );
 			if ( ! $save ) { $wpdb->query( 'ROLLBACK' ); return $plan; }
 			if ( ! is_string( $version ) || ! hash_equals( $plan['version'], $version ) ) throw new InvalidArgumentException( 'I dati o i versamenti sono cambiati. Ricalcola l’anteprima prima di confermare.' );
+            $room_before = self::room_demand( $event_id );
 			foreach ( $plan['new_rooms'] as $room ) self::save_room( array( 'event_id' => $event_id, 'accommodations' => self::rooms( $event_id ) ), 'room_save', $room );
 			foreach ( (array) ( $plan['room_configs'] ?? array() ) as $rc_code => $rc_cfg ) MI_Room_Availability::set_room_config( $event_id, $rc_code, $rc_cfg );
 			foreach ( $plan['people'] as $person ) if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'options_json' => wp_json_encode( $person['after_options'] ), 'room_code' => $person['after_room'] ), array( 'id' => $person['id'] ) ) ) throw new RuntimeException();
@@ -664,6 +665,7 @@ final class MI_Management_Service {
 				if ( ! MI_Registration_Service::append_registration_event( $order['id'], 'CHANGE_ACCOMMODATION', '', '', 'WP#' . get_current_user_id(), $audit ) ) throw new RuntimeException();
 			}
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) || false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException();
+            self::verify_room_change( $event_id, $room_before );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException();
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
@@ -675,7 +677,26 @@ final class MI_Management_Service {
 		return array( 'saved' => true, 'message' => 'Sistemazione, camera e dovuto aggiornati. Eventuali rimborsi vanno registrati separatamente.', 'orders' => $plan['orders'] );
 	}
 	/** Primo lock nelle transazioni di iscrizione e assegnazione delle camere. */
-	public static function lock_room_event( $event_id ) {
+	private static function room_demand( $event_id ) {
+        if ( ! class_exists( 'MI_Room_Availability' ) ) return array();
+        wp_cache_delete( $event_id, 'post_meta' );
+        $config = MI_Room_Availability::config( $event_id );
+        if ( ! $config['enforced'] ) return array();
+        return MI_Room_Availability::required_by_group( MI_Room_Availability::snapshot( $event_id, true ) );
+    }
+
+    private static function verify_room_change( $event_id, $before ) {
+        if ( ! $before ) return;
+        $after = self::room_demand( $event_id );
+        $qty = MI_Room_Availability::config( $event_id )['quantities'];
+        foreach ( array( 'SINGOLA', 'DOPPIA', 'TRIPLA', 'MULTIPLA_BEDS' ) as $key ) {
+            if ( $after[$key] > max( $before[$key], $qty[$key] ?? 0 ) ) {
+                throw new InvalidArgumentException( 'La modifica non lascia spazio per tutte le richieste già ammesse.' );
+            }
+        }
+    }
+
+    public static function lock_room_event( $event_id ) {
 		global $wpdb;
 		if ( $event_id < 1 || false === $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}mi_management_state (event_id) VALUES (%d) ON DUPLICATE KEY UPDATE event_id=%d", $event_id, $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile per le assegnazioni.' );
 	}
@@ -926,7 +947,8 @@ final class MI_Management_Service {
 		$type = $types[$type_code] ?? null;
 		if ( '' !== $type_code && ( ! $type || ! isset( $definitions[$type_code] ) || 'TICKET' !== ( $definitions[$type_code]['scope'] ?? '' ) ) ) throw new InvalidArgumentException( 'Sistemazione non disponibile per questa iscrizione.' );
 		$changed_type = ( $old[0]['code'] ?? '' ) !== $type_code;
-		if ( $changed_type ) {
+		if ( $changed_type && ! $type && class_exists( 'MI_Room_Availability' ) && MI_Room_Availability::config( $booking['event_id'] )['required'] ) throw new InvalidArgumentException( 'Alloggio obbligatorio.' );
+        if ( $changed_type ) {
 			$options = array_values( array_filter( $options, static function ( $o ) use ( $types ) { return ! isset( $types[$o['code']] ); } ) );
 			if ( $type ) {
 			$target = $definitions[$type_code];
@@ -996,6 +1018,7 @@ final class MI_Management_Service {
 				if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
 				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'message' => 'Modifica già registrata.' );
 			}
+            $room_before = self::room_demand( $event_id );
 			$booking = self::booking( $locked );
 			if ( ! hash_equals( $booking['version'], (string) $version ) ) throw new InvalidArgumentException( 'I dati sono cambiati: ricarica la scheda prima di salvare.' );
 			if ( 'request_review' === $operation ) {
@@ -1066,6 +1089,7 @@ final class MI_Management_Service {
 			if ( 'identity_link' === $operation ) $audit += array( 'participant_id' => (int) $person['id'], 'target_id' => $target_id );
 			if ( 'change_options' === $operation ) $audit += $option_change;
 			if ( ! MI_Registration_Service::append_registration_event( $id, 'MANAGEMENT_' . $operation, '', '', 'WP#' . get_current_user_id(), $audit ) ) throw new RuntimeException( 'Operazione non registrata.' );
+            self::verify_room_change( $event_id, $room_before );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma del salvataggio non disponibile.' );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
@@ -1104,6 +1128,7 @@ final class MI_Management_Service {
 				if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
 				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'confirmations' => 'SHEET_SYNC' === $source ? self::sheet_confirmations( $event_id, $changes ) : array(), 'message' => 'Modifiche già sincronizzate.' );
 			}
+            $room_before = self::room_demand( $event_id );
 			foreach ( $grouped as $code => $patches ) {
 				$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s FOR UPDATE", $event_id, $code ), ARRAY_A );
 				self::check_database();
@@ -1157,7 +1182,8 @@ final class MI_Management_Service {
 				MI_Registration_Service::mark_workspace_changed_locked( (int) $row['id'] );
 				if ( ! MI_Registration_Service::append_registration_event( (int) $row['id'], $source, '', '', 'WP#' . get_current_user_id(), array( 'request_id' => $request_id, 'cells' => count( $patches ), 'assignments' => in_array( $source, array( 'ROOM_ASSIGN', 'ROOM_SWAP' ), true ) ? $patches : array() ) ) ) throw new RuntimeException( 'Registro operazioni non aggiornato.' );
 			}
-			foreach ( self::rooms( $event_id ) as $room ) if ( $room['occupied'] > $room['capacity'] ) throw new InvalidArgumentException( 'Capienza superata per la camera ' . $room['code'] . '. Nessuna modifica applicata.' );
+			self::verify_room_change( $event_id, $room_before );
+            foreach ( self::rooms( $event_id ) as $room ) if ( $room['occupied'] > $room['capacity'] ) throw new InvalidArgumentException( 'Capienza superata per la camera ' . $room['code'] . '. Nessuna modifica applicata.' );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException( 'Versione evento non aggiornata.' );
 			if ( false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException( 'Richiesta non registrata.' );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );

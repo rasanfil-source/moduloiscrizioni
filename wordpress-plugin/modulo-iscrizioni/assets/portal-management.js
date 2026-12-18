@@ -524,7 +524,7 @@
               const totComm=g.SINGOLA.committed+g.DOPPIA.committed+g.TRIPLA.committed+g.MULTIPLA.committed;
               const totFree=(g.SINGOLA.free_beds||0)+(g.DOPPIA.free_beds||0)+(g.TRIPLA.free_beds||0)+(g.MULTIPLA.free_beds||0);
               const totUnass=g.SINGOLA.unassigned+g.DOPPIA.unassigned+g.TRIPLA.unassigned+g.MULTIPLA.unassigned;
-              overviewHtml+='<h4>Disponibilità complessive</h4><table><thead><tr><th>Tipologia</th><th>Camere prenotate</th><th>Posti totali</th><th>Impegnati</th><th>Liberi</th><th>Da assegnare</th></tr></thead><tbody>'+
+              overviewHtml+='<h4>Disponibilità complessive</h4><table><thead><tr><th>Tipologia</th><th>Camere prenotate</th><th>Posti totali</th><th>Impegnati</th><th>Letti liberi</th><th>Da assegnare</th></tr></thead><tbody>'+
                 '<tr><td>Singola</td><td>'+g.SINGOLA.rooms+'</td><td>'+g.SINGOLA.beds+'</td><td>'+g.SINGOLA.committed+'</td><td>'+g.SINGOLA.free_beds+'</td><td>'+g.SINGOLA.unassigned+'</td></tr>'+
                 '<tr><td>Doppia</td><td>'+g.DOPPIA.rooms+'</td><td>'+g.DOPPIA.beds+'</td><td>'+g.DOPPIA.committed+'</td><td>'+g.DOPPIA.free_beds+'</td><td>'+g.DOPPIA.unassigned+'</td></tr>'+
                 '<tr><td>Tripla</td><td>'+g.TRIPLA.rooms+'</td><td>'+g.TRIPLA.beds+'</td><td>'+g.TRIPLA.committed+'</td><td>'+g.TRIPLA.free_beds+'</td><td>'+g.TRIPLA.unassigned+'</td></tr>'+
@@ -549,6 +549,9 @@
                 '<tr><td>Matrimoniale (DM)</td><td>'+d.matrimonial_people+'</td><td>'+d.matrimonial_rooms+'</td></tr>'+
                 '<tr><td>Letti separati (DS)</td><td>'+d.twin_people+'</td><td>'+d.twin_rooms+'</td></tr>'+
                 '</tbody><tfoot><tr><th>Totale</th><th>'+(d.matrimonial_people+d.twin_people)+'</th><th>'+(d.matrimonial_rooms+d.twin_rooms)+'</th></tr></tfoot></table>';
+            }
+            if(rs.bookable?.length){
+              overviewHtml+='<h4>Posti prenotabili per tipologia</h4><ul>'+rs.bookable.map(item=>'<li>'+esc(item.label)+': '+item.places+'</li>').join('')+'</ul><p>Le due configurazioni delle doppie sono alternative. Per i gruppi servono posti nella stessa camera.</p>';
             }
             const deficits=Object.values(rs.deficits||{});
             const partialMat=rs.partial_matrimonials||[];

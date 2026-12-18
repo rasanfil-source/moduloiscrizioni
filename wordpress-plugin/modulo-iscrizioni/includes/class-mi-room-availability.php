@@ -901,9 +901,27 @@ final class MI_Room_Availability {
                 );
             }
         }
+        $bookable = array();
+        if ( $enforced ) {
+            foreach ( (array) get_post_meta( $event_id, '_mi_options', true ) as $option ) {
+                $code = $option['code'] ?? '';
+                if ( ! isset( self::OPTION_TO_GROUP[$code] ) ) continue;
+                // Separate requests may share a twin or triple, never a double bed.
+                $people = (int) ( $committed[$code] ?? 0 );
+                switch ( $code ) {
+                    case 'alloggio-singola': $n = $s_rooms - $people; break;
+                    case 'alloggio-multipla': $n = $m_beds - $people; break;
+                    case 'alloggio-tripla': $n = $req['TRIPLA'] > $t_rooms ? 0 : 3 * $t_rooms - $people; break;
+                    case 'alloggio-doppia-matrimoniale': $n = 2 * ( $dbl_booked - $req['DOPPIA'] ); break;
+                    default: $n = $req['DOPPIA'] > $dbl_booked ? 0 : 2 * ( $dbl_booked - $req['DM'] ) - $people;
+                }
+                $bookable[] = array( 'label' => self::option_label( $code ), 'places' => max( 0, $n ) );
+            }
+        }
         return array(
 			'config'           => $config,
-			'keys' => self::inventory_keys( $event_id ),
+			'bookable' => $bookable,
+            'keys' => self::inventory_keys( $event_id ),
             'physical_doubles' => $snapshot['physical_doubles'],
 			'required'         => $req,
 			'groups'           => array(

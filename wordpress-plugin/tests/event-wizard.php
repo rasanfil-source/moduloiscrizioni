@@ -1,4 +1,6 @@
 <?php
+if (!function_exists('wp_json_encode')) { function wp_json_encode($value){return json_encode($value);} }
+
 function get_option($key,$default=false){return $default;}
 function admin_url($path=''){return '/wp-admin/'.$path;}
 define('ABSPATH',__DIR__);
