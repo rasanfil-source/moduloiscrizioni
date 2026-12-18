@@ -8,6 +8,13 @@ const read = async (path) => {
   if (path === 'includes/class-mi-portal.php') {
     // I controlli sulla struttura seguono il markup nel punto in cui viene incluso.
     for (const view of ['portal-wizard', 'portal-groups', 'portal-login', 'portal-events', 'portal-event-card', 'portal-communications', 'portal-communication-preview', 'portal-cancellation', 'portal-cancellation-demo', 'portal-waitlist', 'portal-waitlist-result', 'portal-status', 'portal-unsubscribe-result', 'portal-unsubscribe', 'portal-cancellation-result']) {
+      if (view === 'portal-event-card') {
+        assert.match(source, /MI_Portal_Event_Card::render\(/, 'La scheda evento è delegata al renderer dedicato');
+        const cardClass = await readFile(new URL('includes/class-mi-portal-event-card.php', root), 'utf8');
+        const template = await readFile(new URL('templates/portal-event-card.php', root), 'utf8');
+        source = source.replace(/MI_Portal_Event_Card::render\([^;]+;/, () => cardClass + '\n' + template);
+        continue;
+      }
       const prefix = ['portal-login', 'portal-wizard', 'portal-groups'].includes(view)
         ? "__DIR__ . '/../templates/" : "dirname( __DIR__ ) . '/templates/";
       const include = "require " + prefix + view + ".php';";
@@ -18,6 +25,16 @@ const read = async (path) => {
   }
   return source;
 };
+
+test('la scheda evento del portale delega dati e vista al renderer isolato', async () => {
+  const portal = await readFile(new URL('includes/class-mi-portal.php', root), 'utf8');
+  const card = await readFile(new URL('includes/class-mi-portal-event-card.php', root), 'utf8');
+  assert.match(portal, /require_once __DIR__ \. '\/class-mi-portal-event-card\.php'/);
+  assert.match(portal, /MI_Portal_Event_Card::render\(/);
+  assert.match(card, /MI_Access::can_access_event\( \$event_id \)/);
+  assert.match(card, /mi_registrations WHERE event_id=%d/);
+  assert.match(card, /templates\/portal-event-card\.php/);
+});
 
 test('il catalogo dei gruppi e dei report è italiano e privo di duplicati', async () => {
   const catalogo = JSON.parse(await readFile(new URL('../../schema/report.example.json', import.meta.url), 'utf8'));
