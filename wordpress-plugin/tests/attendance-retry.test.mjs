@@ -4,7 +4,11 @@ import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import vm from 'node:vm';
 const source=await readFile(new URL('../modulo-iscrizioni/assets/portal-management.js',import.meta.url),'utf8');
-const requestIdSource=source.match(/^  const requestId = .*;$/m)[0];
+const requestIdSource=source.slice(source.indexOf('  const requestId ='),source.indexOf('  const personName ='));
+test('il fallback produce un UUID v4 valido per la richiesta',()=>{
+ const crypto={getRandomValues:bytes=>bytes.fill(255)};
+ assert.equal(vm.runInNewContext(requestIdSource+'\nrequestId()', {crypto}), 'ffffffff-ffff-4fff-bfff-ffffffffffff');
+});
 const requestSource=source.slice(source.indexOf('  async function managementResponse('),source.indexOf('  function initGroupAttendance('))+requestIdSource+'\n'+source.slice(source.indexOf('    const attendanceRetries='),source.indexOf('    if(sheetButton)sheetButton.addEventListener'));
 test('attendance network retries retain the request key; later edits invalidate stale keys',async()=>{
  const sent=[];let fail=true;

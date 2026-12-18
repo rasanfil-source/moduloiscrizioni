@@ -19,7 +19,7 @@ foreach ([null,'manage','management','registrations','groups','payments','paymen
         $_GET=['mi_portal'=>'1'];if ($view!==null) $_GET['mi_portal_view']=$view;$assets=[];
         MI_Portal::assets();
         $managementScript=$logged&&in_array($view,[null,'management','registrations','groups'],true);
-        $managementStyles=$logged&&in_array($view,[null,'management','registrations'],true);
+        $managementStyles=$managementScript;
         // Dal rilascio 278 gli stili sono condizionali quanto gli script.
         if (count(array_filter($assets,fn($h)=>$h==='mi-portal-management'))!==((int)$managementScript+(int)$managementStyles)) throw new Exception('Management assets: '.$view);
         if (in_array('mi-portal-payments',$assets,true)!==($logged&&in_array($view,['payments','payment-report'],true))) throw new Exception('Payment assets: '.$view);

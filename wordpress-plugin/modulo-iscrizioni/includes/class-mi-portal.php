@@ -148,7 +148,7 @@ final class MI_Portal {
 	}
 
 	private static function needs_management_styles() {
-		return self::needs_portal_script() && in_array( self::current_view(), array( 'management', 'registrations' ), true );
+		return self::needs_management_script();
 	}
 
 	private static function is_public_response_view() {

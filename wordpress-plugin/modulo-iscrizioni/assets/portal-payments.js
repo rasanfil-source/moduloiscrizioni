@@ -62,8 +62,9 @@ function init(root) {
       const selected=[...peopleBox.querySelectorAll('input:checked')],person=individual.people.find(item=>item.id===Number(selected[0]?.value));
       const amount=amountCents(field('importo').value);
       const validSelection=!requiresRefundPerson||selected.length===1;
-      const validAmount=!person||!Number.isFinite(amount)||amount<1||amount<=person.paid;
-      field('importo').setCustomValidity(!validSelection?'Seleziona una sola persona.':!validAmount?'Il rimborso supera quanto versato dalla persona selezionata.':'');
+      const positiveAmount=Number.isFinite(amount)&&amount>=1;
+      const validAmount=positiveAmount&&(!person||amount<=person.paid);
+      field('importo').setCustomValidity(!validSelection?'Seleziona una sola persona.':!positiveAmount?'Inserisci un importo positivo.':!validAmount?'Il rimborso supera quanto versato dalla persona selezionata.':'');
       if(person)field('importo').max=(person.paid/100).toFixed(2);else field('importo').removeAttribute('max');
       save.disabled=!validSelection||!validAmount;
       peopleBox.querySelector('[data-selection-total]').textContent=person?'Rimborso attribuito a '+person.name+' · massimo '+money(person.paid):'Seleziona la persona a cui attribuire il rimborso o storno.';
