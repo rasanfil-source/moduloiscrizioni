@@ -37,9 +37,24 @@ Il +13,5% iniziale non è stabile. A freddo resta uno scarto di 1,29 ms sul wiza
 
 Edge a 390×900 e 1280×900 ha prodotto 18 coppie identiche pixel per pixel rispetto alla 3.29.1. Per la scheda dell’evento sintetico 12 si è attesa la fine dello scorrimento automatico. Le prime acquisizioni durante il movimento mostravano due posizioni diverse. Le sette viste con riferimento storico coincidono anche con la fase 0.
 
+## Terza verifica, scheda evento e risposte pubbliche
+
+Il commit `8a4682d` riusa per la pagina i permessi di duplicazione ed eliminazione, le miniature di ciascun gruppo e la classificazione degli eventi già effettuata per l’elenco. Gli eventi archiviati mantengono la verifica della data effettiva. Ogni badge usa un solo oggetto per il fuso orario. La risoluzione dei percorsi dei template evento parte dalla directory del plugin.
+
+| Scheda aperta, mediana di 21 coppie alternate | 3.29.1 | Ramo prima della correzione | Ramo dopo la correzione |
+|---|---:|---:|---:|
+| Serie iniziale | 29,75 ms | 37,99 ms | — |
+| Serie finale | 32,46 ms | — | 32,30 ms |
+
+Ogni campione parte da un nuovo processo PHP senza OPcache con la stessa installazione WordPress sintetica e la scheda 12. Il tempo misura la generazione del documento dopo il bootstrap. Nella serie finale le mediane di bootstrap sono 1.004,00 e 1.005,71 ms. La scheda ha richiesto 12 query e 48 MiB di picco in entrambe le versioni. Il divario osservato nella prima replica non si ripresenta. Lo scarto finale di 0,16 ms è piccolo rispetto alla variabilità tra esecuzioni.
+
+Le comunicazioni e l’anteprima, lo stato iscrizione, l’annullamento e la dimostrazione, la revoca del consenso, la lista d’attesa e i relativi esiti hanno template separati. Su nove coppie a freddo il rendering delle comunicazioni passa da 21,86 a 19,65 ms (17 query), lo stato da 7,22 a 5,96 ms (2 query) e la scheda da 29,19 a 27,08 ms. Per le altre pagine si dispone di una sola coppia per il controllo funzionale.
+
+Edge ha confrontato 14 pagine a 390×900 e 1280×900. Le 28 coppie coincidono pixel per pixel senza overflow. L’anteprima usa una bozza sintetica. Per i link personali si sono verificati collegamenti non validi, dimostrazioni ed esiti simulati, senza eseguire operazioni su iscritti o inviare messaggi. [Campioni e layout](misure-scheda-risposte.json)
+
 ## Interventi aperti
 
-- Restano nel controller le comunicazioni, le risposte pubbliche, gli stati vuoti dell’elenco e la preparazione dei dati. Il template elenco contiene ancora calcoli di presentazione per ogni tessera.
+- Restano nel controller gli stati vuoti dell’elenco e la preparazione dei dati. Il template elenco contiene ancora calcoli di presentazione per ogni tessera.
 - Nel saldo pubblico rimane la deduzione della direzione da nomi di tratte. Una migrazione richiede una verifica delle opzioni storiche e delle proiezioni nei fogli.
 - I modelli email conservano conversioni del testo a runtime. Servono casi di compatibilità con personalizzazioni storiche prima di eliminarle.
 - La preparazione dei job email usa ancora le opzioni WordPress. L’eventuale migrazione resta subordinata alle misure di contesa e recupero della fase 6.
