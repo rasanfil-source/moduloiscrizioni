@@ -3,7 +3,19 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../modulo-iscrizioni/', import.meta.url);
-const read = (path) => readFile(new URL(path, root), 'utf8');
+const read = async (path) => {
+  let source = await readFile(new URL(path, root), 'utf8');
+  if (path === 'includes/class-mi-portal.php') {
+    // I controlli sulla struttura seguono il markup nel punto in cui viene incluso.
+    for (const view of ['portal-wizard', 'portal-groups', 'portal-login']) {
+      const include = "require __DIR__ . '/../templates/" + view + ".php';";
+      assert.ok(source.includes(include), 'Template collegato: ' + view);
+      const template = await readFile(new URL('templates/' + view + '.php', root), 'utf8');
+      source = source.replace(include, () => template);
+    }
+  }
+  return source;
+};
 
 test('il catalogo dei gruppi e dei report è italiano e privo di duplicati', async () => {
   const catalogo = JSON.parse(await readFile(new URL('../../schema/report.example.json', import.meta.url), 'utf8'));
