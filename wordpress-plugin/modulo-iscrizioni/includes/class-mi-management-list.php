@@ -169,7 +169,13 @@ final class MI_Management_List {
 		if ( 'attendance' === $panel ) return array( 'people' => array_values( array_map( static function ( $person ) { return array_intersect_key( $person, array_flip( array( 'id', 'name', 'attendance' ) ) ); }, array_filter( $summary['people'], static function ( $person ) { return in_array( $person['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ); } ) ) ) );
 		if ( 'rooms' !== $panel ) throw new InvalidArgumentException( 'Pannello non disponibile.' );
 		$people = array_values( array_filter( $summary['people'], static function ( $person ) { return ! in_array( $person['status'], array( 'CANCELLED', 'EXPIRED' ), true ); } ) );
-		return array( 'people' => array_map( static function ( $person ) { return array_intersect_key( $person, array_flip( array( 'id', 'number', 'code', 'name', 'status', 'room', 'options' ) ) ); }, $people ), 'rooms' => $summary['rooms'] ?? array(), 'room_types' => $summary['room_types'] ?? array(), 'rooms_version' => hash( 'sha256', wp_json_encode( $summary['rooms'] ?? array() ) ) );
+		return array(
+			'people'        => array_map( static function ( $person ) { return array_intersect_key( $person, array_flip( array( 'id', 'number', 'code', 'name', 'status', 'room', 'options' ) ) ); }, $people ),
+			'rooms'         => $summary['rooms'] ?? array(),
+			'room_types'    => $summary['room_types'] ?? array(),
+			'room_summary'  => $summary['room_summary'] ?? null,
+			'rooms_version' => hash( 'sha256', wp_json_encode( $summary['rooms'] ?? array() ) ),
+		);
 	}
 
 	/** Mantiene solo nomi e assegnazioni necessari per l'inventario e i conteggi dei servizi. */

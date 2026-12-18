@@ -1423,7 +1423,10 @@ final class MI_Modello_Email {
 		elseif ( $payment_required ) $payment_summary .= ' Importo da versare in un’unica soluzione: ' . $due_label . '.';
 		$choice_text = $payment_required ? 'Riceverà una conferma via email quando la segreteria registrerà il versamento.' : '';
 
-		$start = (string) ( $event['event_starts_at'] ?? '' );
+		if ( ! empty( $event['room_availability']['deferred'] ) || ( ! empty( $event['id'] ) && class_exists( 'MI_Room_Availability' ) && MI_Room_Availability::config( $event['id'] )['deferred'] ) ) {
+            $payment_summary .= ' La sistemazione richiesta è soggetta a conferma da parte dell’organizzazione.';
+        }
+        $start = (string) ( $event['event_starts_at'] ?? '' );
 		$end = (string) ( $event['event_ends_at'] ?? '' );
 		$start_date = self::data_conferma( $start, false, false );
 		$end_date = self::data_conferma( $end, false, false );

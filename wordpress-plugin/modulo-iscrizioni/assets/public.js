@@ -460,6 +460,11 @@
         (steps[2].querySelector('[data-mi-review-intro]') || steps[2].querySelector('h2')).after(summary);
       }
       summary.replaceChildren();
+      if(config.event.room_availability?.deferred){
+        const note=document.createElement('p');
+        note.textContent='La sistemazione richiesta è soggetta a conferma da parte dell’organizzazione.';
+        summary.append(note);
+      }
       if (isWaitlistSelection()) {
         const notice = document.createElement('p');
         notice.className = 'mi-registration__waitlist-summary';
@@ -975,9 +980,10 @@
         const choices = document.createElement('div');
         choices.className = 'mi-registration__service-options';
         groupOptions.forEach((option) => choices.append(configuredParticipantOption(option, previous.options?.[option.code] || '0', index)));
+        if (groupCode === 'alloggio' && config.event.room_availability?.deferred) { const note = document.createElement('p'); note.className = 'mi-registration__field-help'; note.textContent = 'La sistemazione richiesta è soggetta a conferma da parte dell’organizzazione.'; fieldset.append(note); }
         const choiceGroups = new Set(groupOptions.map((option) => option.choice_group || (String(option.code || '').startsWith('alloggio-') ? 'alloggio' : '')).filter(Boolean));
         choiceGroups.forEach((choiceGroup) => {
-          if (choiceGroup === 'alloggio') {
+          if (choiceGroup === 'alloggio' && !config.event.room_availability?.required) {
             const none = document.createElement('label');
             none.className = 'mi-registration__no-accommodation';
             const checkbox = document.createElement('input');
@@ -985,7 +991,7 @@
             checkbox.dataset.miNoAccommodation = '1';
             checkbox.checked = Boolean(previous.noAccommodation) && !choices.querySelector('[data-mi-choice-group="alloggio"]:checked');
             const text = document.createElement('span');
-            text.textContent = 'Non desidero alloggio';
+            text.textContent = 'Non mi serve alloggio';
             checkbox.addEventListener('change', () => {
               if (checkbox.checked) choices.querySelectorAll('[data-mi-choice-group="alloggio"]').forEach((input) => { input.checked = false; });
               renderPaymentInstructions(); updateStickySummary();
@@ -1008,6 +1014,133 @@
         serviceGroups.append(fieldset);
       });
       if (serviceGroups.childElementCount) grid.append(serviceGroups);
+      updateAccommodationAvailabilityUI();
+    }
+
+    function canFitAccommodation(extraCode, excludeRow) {
+      const rows = [...participantsRoot.querySelectorAll('.mi-registration__participant')];
+      const ra = config.event.room_availability;
+      if (ra?.matrimonial_requires_pair && extraCode === 'alloggio-doppia-matrimoniale' && rows.length < 2) {
+        return { ok: false, reason: 'Richiede 2 persone nella stessa iscrizione' };
+      }
+      if (!ra || !ra.enforced || (waitlistChoice.checked && !waitlistChoice.disabled)) return { ok: true, reason: '' };
+      const q = ra.quantities || {};
+      const occ = ra.occupied_rooms || {};
+      const partial = ra.partial_slots || {};
+      const ug = ra.unassigned_groups || {};
+      const comm = ra.committed_by_option || {};
+      const added = {};
+      rows.forEach((row) => {
+        if (row === excludeRow) return;
+        const checked = row.querySelector('[data-mi-choice-group="alloggio"]:checked');
+        if (checked) added[checked.dataset.miParticipantOption] = (added[checked.dataset.miParticipantOption] || 0) + 1;
+      });
+      added[extraCode] = (added[extraCode] || 0) + 1;
+
+      if (extraCode === 'alloggio-singola') {
+        const ok = (Number(occ.SINGOLA) || 0) + (Number(ug.singola) || 0) + (added['alloggio-singola'] || 0) <= (Number(q.SINGOLA) || 0);
+        return { ok, reason: ok ? '' : 'Esaurita' };
+      }
+      if (extraCode === 'alloggio-doppia-matrimoniale' || extraCode === 'alloggio-doppia-separati') {
+        const addDm = added['alloggio-doppia-matrimoniale'] || 0;
+        const addDs = added['alloggio-doppia-separati'] || 0;
+        const reqDm = (Number(occ.DM) || 0) + (Number(ug.dm_rooms) || 0) + Math.ceil(addDm / 2);
+        const dsPairs = (Number(ug.ds_pairs) || 0) + Math.floor(addDs / 2);
+        const dsSingles = (Number(ug.ds_singles) || 0) + (addDs % 2);
+        const extraDs = dsPairs + Math.ceil(Math.max(0, dsSingles - (Number(partial.ds_1) || 0)) / 2);
+        const reqDs = (Number(occ.DS) || 0) + extraDs;
+        const ok = (reqDm + reqDs) <= (Number(q.DOPPIA) || 0);
+        return { ok, reason: ok ? '' : 'Esaurita' };
+      }
+      if (extraCode === 'alloggio-tripla') {
+        const addT = added['alloggio-tripla'] || 0;
+        const tTrios = (Number(ug.t_trios) || 0) + Math.floor(addT / 3);
+        const remT = addT % 3;
+        const tPairs = (Number(ug.t_pairs) || 0) + (remT === 2 ? 1 : 0);
+        const tSingles = (Number(ug.t_singles) || 0) + (remT === 1 ? 1 : 0);
+        const usedF2 = Math.min(tPairs, Number(partial.t_free_2) || 0);
+        const remPairs = tPairs - usedF2;
+        const remF2 = (Number(partial.t_free_2) || 0) - usedF2;
+        const availSingle = (Number(partial.t_free_1) || 0) + (remF2 * 2) + remPairs;
+        const remSingles = Math.max(0, tSingles - availSingle);
+        const reqT = (Number(occ.TRIPLA) || 0) + tTrios + remPairs + Math.ceil(remSingles / 3);
+        const ok = reqT <= (Number(q.TRIPLA) || 0);
+        return { ok, reason: ok ? '' : 'Esaurita' };
+      }
+      if (extraCode === 'alloggio-multipla') {
+        const ok = (Number(comm['alloggio-multipla']) || 0) + (added['alloggio-multipla'] || 0) <= (Number(q.MULTIPLA_BEDS) || 0);
+        return { ok, reason: ok ? '' : 'Esaurita' };
+      }
+      return { ok: true, reason: '' };
+    }
+
+    function updateAccommodationAvailabilityUI() {
+      const ra = config.event.room_availability;
+      const rows = [...participantsRoot.querySelectorAll('.mi-registration__participant')];
+      let selectedMatrimonial = 0;
+      rows.forEach((row) => {
+        const checked = row.querySelector('[data-mi-choice-group="alloggio"]:checked');
+        if (checked?.dataset.miParticipantOption === 'alloggio-doppia-matrimoniale') selectedMatrimonial++;
+      });
+      rows.forEach((row) => {
+        let anyAvailable = false;
+        row.querySelectorAll('[data-mi-choice-group="alloggio"]').forEach((input) => {
+          const code = input.dataset.miParticipantOption;
+          if (ra?.matrimonial_requires_pair && input.checked && code === 'alloggio-doppia-matrimoniale' && rows.length < 2) {
+            // Rimuove la selezione non valida ma NON spunta "Non mi serve alloggio".
+            input.checked = false;
+          }
+          const check = canFitAccommodation(code, row);
+          if (!check.ok && ra?.options?.[code]?.available === false) check.reason = 'Esaurita';
+          if (!check.ok) input.checked = false;
+          input.disabled = !check.ok;
+          const label = input.closest('label');
+          label?.classList.toggle('is-sold-out', !check.ok);
+          let badge = label?.querySelector('.mi-registration__sold-out-badge');
+          if (!check.ok && label) {
+            if (!badge) {
+              badge = document.createElement('small');
+              badge.className = 'mi-registration__sold-out-badge';
+              label.querySelector('.mi-registration__option-content')?.append(badge);
+            }
+            badge.textContent = check.reason;
+          } else if (check.ok && badge) {
+            badge.remove();
+          }
+          if (check.ok) anyAvailable = true;
+        });
+        const group = row.querySelector('[data-mi-service-group="alloggio"]');
+        let pairNotice = group?.querySelector('[data-mi-matrimonial-pair-notice]');
+        if (ra?.matrimonial_requires_pair && selectedMatrimonial % 2 !== 0 && group) {
+          if (!pairNotice) {
+            pairNotice = document.createElement('p');
+            pairNotice.dataset.miMatrimonialPairNotice = '1';
+            pairNotice.className = 'mi-registration__field-help';
+            pairNotice.textContent = 'La camera matrimoniale richiede di selezionarla per 2 persone nella stessa iscrizione.';
+            group.append(pairNotice);
+          }
+        } else if (pairNotice) {
+          pairNotice.remove();
+        }
+        let soldOutNotice = group?.querySelector('[data-mi-rooms-sold-out]');
+        if (ra?.enforced && !anyAvailable && group) {
+          const noAccInput = group.querySelector('[data-mi-no-accommodation]');
+          const allowNoAcc = Boolean(noAccInput && !noAccInput.disabled && !noAccInput.hidden);
+          const baseMsg = ra.all_sold_out
+            ? 'I posti disponibili per il pernottamento sono esauriti.'
+            : 'Non sono disponibili sistemazioni compatibili con le scelte effettuate.';
+          const fullMsg = allowNoAcc ? baseMsg + ' Puoi comunque proseguire selezionando «Non mi serve alloggio».' : baseMsg;
+          if (!soldOutNotice) {
+            soldOutNotice = document.createElement('p');
+            soldOutNotice.dataset.miRoomsSoldOut = '1';
+            soldOutNotice.className = 'mi-registration__field-help';
+            group.prepend(soldOutNotice);
+          }
+          soldOutNotice.textContent = fullMsg;
+        } else if (soldOutNotice) {
+          soldOutNotice.remove();
+        }
+      });
     }
 
     function configuredParticipantOption(option, value, index) {
@@ -1076,7 +1209,8 @@
 		last_name: participant.lastName.trim(),
 		fields: participant.fields || {},
 		travel: participant.travel,
-		options: participant.options || {}
+		no_accommodation: Boolean(participant.noAccommodation),
+        options: participant.options || {}
 		};
 	  });
     }
@@ -1164,6 +1298,10 @@
           const event = await response.json();
           if (!event.availability) return;
           config.event.availability = event.availability;
+          if(event.room_availability){
+            config.event.room_availability=event.room_availability;
+            updateAccommodationAvailabilityUI();
+          }
           updateCapacityChoice();
           updateStickySummary();
           renderPaymentInstructions();
@@ -1188,6 +1326,17 @@
         const declined = row.querySelector('[data-mi-no-accommodation]')?.checked;
         return choices.length && !declined && !choices.some((input) => participantOptionQuantity(input) > 0);
       });
+      if (config.event.room_availability?.matrimonial_requires_pair) {
+        if (participantsRoot.querySelectorAll('[data-mi-participant-option="alloggio-doppia-matrimoniale"]:checked').length%2) {
+          showError('La matrimoniale richiede due persone per camera nella stessa iscrizione.');
+          return true;
+        }
+        if(missing.length){
+          showError('Completa la scelta dell’alloggio per ogni partecipante.');
+          missing[0].scrollIntoView({block:'center'});
+          return true;
+        }
+      }
       if (!missing.length) return false;
       const notice = document.createElement('section');
       notice.className = 'mi-registration__accommodation-notice';
@@ -1229,6 +1378,7 @@
       accommodationNotice?.remove();
     });
     participantsRoot.addEventListener('change', () => {
+      updateAccommodationAvailabilityUI();
       renderPaymentInstructions();
       updateContactEmailRequirement();
     });
@@ -1344,6 +1494,11 @@
           }
         }
         if (!response.ok) {
+          if (result.data?.room_availability) {
+            config.event.room_availability = result.data.room_availability;
+            showStep(2,false);
+            updateAccommodationAvailabilityUI();
+          }
           if (result.code === 'mi_economic_terms_changed') {
             if (paymentWindow && !paymentWindow.closed) paymentWindow.close();
             saveDraft();

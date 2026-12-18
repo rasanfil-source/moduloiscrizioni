@@ -294,6 +294,9 @@ final class MI_Registration_Service {
 		$availability = self::availability( $event );
 		if ( is_wp_error( $availability ) ) return $availability;
 		$event['availability'] = $availability;
+		if ( class_exists( 'MI_Room_Availability' ) ) {
+			$event['room_availability'] = MI_Room_Availability::public_summary( $event['id'], $event['options'] ?? array() );
+		}
 		return $event;
 	}
 
@@ -672,6 +675,42 @@ final class MI_Registration_Service {
 				return new WP_Error( 'mi_sold_out', 'I posti disponibili non bastano per tutta la prenotazione. Riduci il numero degli iscritti.', $capacity_error_data );
 			}
 			if ( 'WAITLISTED' !== $status && class_exists( 'MI_Travel' ) && MI_Travel::pending_people( $participants ) ) $status = 'TRAVEL_PENDING';
+			if ( class_exists( 'MI_Room_Availability' ) ) {
+				$has_room_options = (bool) array_filter( (array) ( $event['options'] ?? array() ), static function ( $opt ) {
+					return isset( MI_Room_Availability::OPTION_TO_GROUP[ sanitize_key( $opt['code'] ?? '' ) ] );
+				} );
+				wp_cache_delete( $event_id, 'post_meta' );
+                $room_cfg = MI_Room_Availability::config( $event_id );
+				$snap = 'WAITLISTED' === $status
+					? array( 'config' => array( 'enforced' => false, 'matrimonial_requires_pair' => ! empty( $room_cfg['enforced'] ) || ! empty( $room_cfg['deferred'] ) ) )
+					: MI_Room_Availability::snapshot( $event_id, true );
+				$requested_accommodations = array();
+				foreach ( $participants as $participant_idx => $participant ) {
+					$opt_code = MI_Room_Availability::extract_accommodation_code( $participant['options'] ?? array() );
+					if ( ( $room_cfg['enforced'] || $room_cfg['deferred'] ) && ( ( $opt_code && ( ! empty( $participant['no_accommodation'] ) || ! in_array( $opt_code, array_column( $event['options'], 'code' ), true ) ) ) || ( ! $opt_code && ( $room_cfg['required'] || empty( $participant['no_accommodation'] ) ) ) ) ) {
+                        $wpdb->query( 'ROLLBACK' );
+                        return new WP_Error( 'mi_invalid_room_choice', 'Verifica la scelta della sistemazione per ogni partecipante.', array( 'status' => 400 ) );
+                    }
+                    if ( '' !== $opt_code ) {
+                        $requested_accommodations[] = $opt_code;
+					} elseif ( $has_room_options && ( ! empty( $room_cfg['enforced'] ) || ! empty( $room_cfg['deferred'] ) ) && ! $trusted_operator && ! $allow_unpublished && empty( $participant['no_accommodation'] ) ) {
+						$wpdb->query( 'ROLLBACK' );
+						return new WP_Error(
+							'mi_accommodation_choice_required',
+							'Seleziona una sistemazione disponibile oppure indica esplicitamente che non ti serve alloggio.',
+							array( 'status' => 400, 'participant_index' => $participant_idx )
+						);
+					}
+				}
+				if ( $requested_accommodations ) {
+					$room_check = MI_Room_Availability::validate_request( $snap, $requested_accommodations, (bool) $trusted_operator );
+					if ( is_wp_error( $room_check ) ) {
+						$wpdb->query( 'ROLLBACK' );
+						$room_check->add_data( array_merge( $room_check->get_error_data(), array( 'room_availability' => MI_Room_Availability::public_summary( $event_id, $event['options'] ) ) ) );
+                        return $room_check;
+					}
+				}
+			}
 			$quote_people = array(); $quote_items = array();
 			foreach ( $participants as $n => $person ) $quote_people[] = array( 'id' => $n + 1, 'ticket_type_code' => $person['ticket_type_code'], 'options_json' => wp_json_encode( $person['options'] ) );
 			foreach ( $selection['items'] as $item ) $quote_items[] = array( 'ticket_type_code' => $item['code'], 'unit_price_cents' => $item['unit_price_cents'] );
@@ -1802,6 +1841,18 @@ final class MI_Registration_Service {
 		if ( ! empty( $row['waitlist_partial_type'] ) ) {
 			$row['eligible_people'] = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' AND ticket_type_code=%s ORDER BY id", $registration_id, $row['waitlist_partial_type'] ), ARRAY_A );
 			if ( $wpdb->last_error ) return new WP_Error( 'mi_waitlist_read', 'Impossibile leggere i partecipanti.' );
+			if ( class_exists( 'MI_Room_Availability' ) ) {
+				$offer_detail = MI_Room_Availability::partial_offer_details( array( $registration_id ) )[ $registration_id ] ?? array();
+				if ( ! empty( $offer_detail['partial_eligible_map'] ) && is_array( $offer_detail['partial_eligible_map'] ) ) {
+					$allowed_ids = array_map( 'intval', array_keys( $offer_detail['partial_eligible_map'] ) );
+					$row['eligible_people'] = array_values( array_filter( $row['eligible_people'], static function ( $p ) use ( $allowed_ids ) {
+						return in_array( (int) $p['id'], $allowed_ids, true );
+					} ) );
+					$reserved_opt = (string) ( $offer_detail['partial_reserved_option'] ?? '' );
+					$row['reserved_accommodation']       = $reserved_opt;
+					$row['reserved_accommodation_label'] = MI_Room_Availability::option_label( $reserved_opt );
+				}
+			}
 		}
 		$row['event_title'] = get_the_title( (int) $row['event_id'] );
 		$row['expires_label'] = wp_date( 'j F Y, \\o\\r\\e H:i', $expires, wp_timezone() );
@@ -1844,6 +1895,28 @@ final class MI_Registration_Service {
 			if ( 'TOGETHER' === $decision && ! $partial_type ) throw new RuntimeException( 'Proposta non parziale.' );
 			$waiting_parent = 0;
 			if ( $partial_type && 'ACCEPT' === $decision ) {
+				if ( class_exists( 'MI_Room_Availability' ) ) {
+					$offer_detail = MI_Room_Availability::partial_offer_details( array( $registration_id ) )[ $registration_id ] ?? array();
+					if ( ! empty( $offer_detail['partial_eligible_map'] ) && is_array( $offer_detail['partial_eligible_map'] ) ) {
+						if ( ! array_key_exists( (string) $participant_id, $offer_detail['partial_eligible_map'] ) && ! array_key_exists( (int) $participant_id, $offer_detail['partial_eligible_map'] ) ) {
+							$wpdb->query( 'ROLLBACK' );
+							return new WP_Error( 'mi_waitlist_room_ineligible', 'La persona selezionata non è compresa in questa proposta.' );
+						}
+					}
+					$chosen_opt_json = $wpdb->get_var( $wpdb->prepare( "SELECT options_json FROM {$participants} WHERE id=%d AND registration_id=%d AND status='ACTIVE'", $participant_id, $registration_id ) );
+					$chosen_opt = MI_Room_Availability::extract_accommodation_code( $chosen_opt_json ?: '[]' );
+					if ( array_key_exists( 'partial_reserved_option', $offer_detail ) && sanitize_key( (string) $offer_detail['partial_reserved_option'] ) !== $chosen_opt ) {
+						$wpdb->query( 'ROLLBACK' );
+						return new WP_Error( 'mi_waitlist_room_mismatch', 'La sistemazione della persona selezionata non corrisponde al posto riservato.' );
+					}
+					if ( '' !== $chosen_opt ) {
+						$check_partial = MI_Room_Availability::validate_request( MI_Room_Availability::snapshot( $event_id, true, $registration_id ), array( $chosen_opt ), false );
+						if ( is_wp_error( $check_partial ) ) {
+							$wpdb->query( 'ROLLBACK' );
+							return $check_partial;
+						}
+					}
+				}
 				$waiting_parent = $registration_id;
 				$row = self::split_waitlist_pair_locked( $row, $participant_id, $now );
 				$registration_id = (int) $row['id'];
@@ -2141,6 +2214,41 @@ final class MI_Registration_Service {
 				$active_qty = 1;
 				$items = array( array( 'ticket_type_code' => $partial_type, 'quantity' => 1 ) );
 			}
+			$partial_offer_meta = array();
+			if ( class_exists( 'MI_Room_Availability' ) ) {
+				$cand_rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, options_json FROM {$participants} WHERE registration_id = %d AND status = 'ACTIVE' ORDER BY id", $candidate['id'] ), ARRAY_A );
+				$room_snap = MI_Room_Availability::snapshot( $event_id, true );
+				if ( $partial_type ) {
+					$eligible_by_opt = array();
+					foreach ( (array) $cand_rows as $cand_row ) {
+						if ( $cand_row['ticket_type_code'] !== $partial_type ) continue;
+						$opt_code = MI_Room_Availability::extract_accommodation_code( $cand_row['options_json'] ?? '[]' );
+						if ( '' === $opt_code || ! is_wp_error( MI_Room_Availability::validate_request( $room_snap, array( $opt_code ), false ) ) ) {
+							$eligible_by_opt[ $opt_code ][] = (int) $cand_row['id'];
+						}
+					}
+					if ( ! $eligible_by_opt ) continue;
+					// Un'offerta parziale per 1 posto riserva un'unica sistemazione e consente la scelta solo tra le persone compatibili con quel posto.
+					$reserved_option = array_key_first( $eligible_by_opt );
+					$eligible_map    = array();
+					foreach ( $eligible_by_opt[ $reserved_option ] as $elig_pid ) {
+						$eligible_map[ $elig_pid ] = $reserved_option;
+					}
+					$partial_offer_meta = array(
+						'partial_eligible_map'    => $eligible_map,
+						'partial_reserved_option' => $reserved_option,
+					);
+				} else {
+					$cand_accommodations = array();
+					foreach ( (array) $cand_rows as $cand_row ) {
+						$opt_code = MI_Room_Availability::extract_accommodation_code( $cand_row['options_json'] ?? '[]' );
+						if ( '' !== $opt_code ) $cand_accommodations[] = $opt_code;
+					}
+					if ( $cand_accommodations && is_wp_error( MI_Room_Availability::validate_request( $room_snap, $cand_accommodations, false ) ) ) {
+						continue;
+					}
+				}
+			}
 			$offer_token = bin2hex( random_bytes( 32 ) );
 			$base = DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', $now, new DateTimeZone( 'UTC' ) );
 			if ( ! $base ) throw new RuntimeException( 'Scadenza proposta non calcolabile.' );
@@ -2160,7 +2268,7 @@ final class MI_Registration_Service {
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET waitlisted_count = GREATEST(0, waitlisted_count - %d), confirmed_count = confirmed_count + %d, updated_at = %s WHERE event_id = %d AND ticket_type_code = %s", $item['quantity'], $item['quantity'], $now, $event_id, $item['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
 				$type_counts[ $item['ticket_type_code'] ]['confirmed_count'] = (int) ( $type_counts[ $item['ticket_type_code'] ]['confirmed_count'] ?? 0 ) + (int) $item['quantity'];
 			}
-			if ( ! self::append_registration_event( (int) $candidate['id'], 'WAITLIST_OFFERED', 'WAITLISTED', 'WAITLIST_OFFERED', 'SYSTEM', array( 'expires_at' => $offer_expires ) ) ) throw new RuntimeException( 'Audit proposta non aggiornato.' );
+			if ( ! self::append_registration_event( (int) $candidate['id'], 'WAITLIST_OFFERED', 'WAITLISTED', 'WAITLIST_OFFERED', 'SYSTEM', array_merge( array( 'expires_at' => $offer_expires ), $partial_offer_meta ) ) ) throw new RuntimeException( 'Audit proposta non aggiornato.' );
 			$email_items = array();
 			foreach ( $items as $item ) {
 				foreach ( $event['ticket_types'] as $ticket ) {
@@ -2356,7 +2464,8 @@ final class MI_Registration_Service {
 			if ( $accommodation_count > 1 ) {
 				return new WP_Error( 'mi_accommodation_multiple', 'Scegli un solo tipo di alloggio per partecipante.', array( 'status' => 400 ) );
 			}
-			$participants[] = array( 'ticket_type_code' => $ticket_type_code, 'ticket_index' => $ticket_index, 'first_name' => $first_name, 'last_name' => $last_name, 'fields' => $answers, 'options' => $options );
+			$no_accommodation = true === ( $raw['no_accommodation'] ?? false ) || '1' === (string) ( $raw['no_accommodation'] ?? '' );
+			$participants[] = array( 'ticket_type_code' => $ticket_type_code, 'ticket_index' => $ticket_index, 'first_name' => $first_name, 'last_name' => $last_name, 'fields' => $answers, 'options' => $options, 'no_accommodation' => $no_accommodation );
 		}
 		if ( array_sum( $remaining ) !== 0 ) {
 			return new WP_Error( 'mi_participant_ticket_invalid', 'Associazione tra partecipanti e tipologie incompleta.', array( 'status' => 400 ) );

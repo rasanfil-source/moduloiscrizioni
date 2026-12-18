@@ -204,3 +204,7 @@
   .mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) .mi-registration__pay-later-group { grid-column:1 / -1; }
 }
+
+.mi-registration__sold-out-badge{display:block;color:#833720;font-weight:600}
+.mi-registration .is-sold-out{background:#f1f5f9}
+.mi-registration [data-mi-rooms-sold-out],.mi-registration [data-mi-matrimonial-pair-notice]{padding:.75rem;color:#153e64;background:#eef6ff;border-radius:.6rem}

@@ -6,6 +6,9 @@ if ( ! is_wp_error( $offer ) && isset( $offer['eligible_people'] ) ) {
 	ob_start(); ?>
 	<main class="mi-portal mi-public-status mi-waitlist-offer"><section class="mi-portal-login">
 	<h1><?php echo $together ? 'Attendi 2 posti insieme' : 'Scegli chi partecipa'; ?></h1>
+    <?php if ( ! empty( $offer['reserved_accommodation_label'] ) ) : ?>
+    <p>Sistemazione riservata: <?php echo esc_html( $offer['reserved_accommodation_label'] ); ?></p>
+    <?php endif; ?>
 	<p><?php echo esc_html( $offer['event_title'] . ' · Rispondi entro ' . $offer['expires_label'] ); ?></p>
 	<form method="post" data-mi-waitlist-decision>
 	<input type="hidden" name="mi_portal_action" value="waitlist_offer_decision">

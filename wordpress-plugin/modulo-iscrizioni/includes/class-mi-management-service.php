@@ -87,10 +87,12 @@ final class MI_Management_Service {
 		$counts = $wpdb->get_results( $wpdb->prepare( "SELECT p.room_code,COUNT(*) AS occupied FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND r.status NOT IN ('CANCELLED','EXPIRED') AND p.status='ACTIVE' AND p.room_code<>'' GROUP BY p.room_code", $event_id ), ARRAY_A );
 		self::check_database();
 		$occupied = array_column( $counts, 'occupied', 'room_code' );
+		$double_configs = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::double_configs( $event_id ) : array();
 		foreach ( $rows as &$row ) {
 			$row['capacity'] = (int) $row['capacity'];
 			$row['occupied'] = (int) ( $occupied[$row['code']] ?? 0 );
 			$row['available'] = max( 0, $row['capacity'] - $row['occupied'] );
+			$row['config'] = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::room_config( $event_id, $row['code'], $double_configs ) : '';
 		}
 		return $rows;
 	}
@@ -403,6 +405,9 @@ final class MI_Management_Service {
 				unset( $item );
 			}
 			$result = array( 'ok' => true, 'features' => $features, 'room_types' => $room_types, 'option_definitions' => array_values( $unique_options ), 'items' => $items, 'people' => $individuals, 'field_labels' => $field_labels, 'rooms' => $event_rooms, 'updated_at' => gmdate( 'c' ), 'registration_url' => MI_Shortcode::url_iscrizione( $event_id ) );
+			if ( class_exists( 'MI_Room_Availability' ) ) {
+				$result['room_summary'] = MI_Room_Availability::admin_summary( $event_id );
+			}
 			$result['payment_counts'] = self::payment_counts( $individuals );
 			if ( $cache_state ) {
 				if ( MI_Event_Read_Cache::state( $event_id )['token'] !== $cache_state['token'] ) return new WP_Error( 'mi_management_changed', 'I dati sono cambiati durante la lettura. Riprova.' );
@@ -461,6 +466,11 @@ final class MI_Management_Service {
 		$prefix = (string) ( $type['prefix'] ?? '' );
 		$code = (string) ( $room['code'] ?? '' );
 		$capacity = (int) ( $room['capacity'] ?? 0 );
+		if ( ! $prefix ) return false;
+		if ( in_array( $prefix, array( 'DM', 'DS' ), true ) && preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $code ) ) {
+			$cfg = (string) ( $room['config'] ?? ( preg_match( '/^(DM|DS)[1-9][0-9]*$/D', $code, $m ) ? $m[1] : '' ) );
+			return 2 === $capacity && $cfg === $prefix;
+		}
 		if ( ! $prefix || ! preg_match( '/^' . preg_quote( $prefix, '/' ) . '[1-9][0-9]*$/D', $code ) ) return false;
 		if ( ! empty( $type['individual'] ) ) return $capacity >= 1 && $capacity <= 1000;
 		return $capacity === (int) ( $type['capacity'] ?? 0 );
@@ -486,6 +496,30 @@ final class MI_Management_Service {
 		$automatic_index = 0;
 		$plan = array( 'reason' => sanitize_textarea_field( $data['reason'] ?? '' ), 'people' => array(), 'orders' => array(), 'new_rooms' => array() );
 		$fingerprint = array( $data, $rooms ); $occupancy = array_column( $rooms, 'occupied', 'code' );
+		$room_config = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::config( $event_id ) : array( 'enforced' => false );
+		$enforced_inv = ! empty( $room_config['enforced'] );
+		$planned_configs = array();
+		$auto_shared_room = '';
+		if ( '' === $number && $enforced_inv && count( $data['people'] ) > 1 && $type['capacity'] > 1 ) {
+			$need = count( $data['people'] );
+			// Per una coppia in tripla o doppia cerca prima una camera esistente compatibile (in tripla anche 1/3 -> 3/3).
+			foreach ( $rooms as $cand ) {
+				$free = (int) $cand['capacity'] - (int) ( $occupancy[ $cand['code'] ] ?? 0 );
+				if ( ! self::room_compatible_with_type( $type, $cand ) || $free < $need ) continue;
+				if ( 'DM' === $type['prefix'] && (int) ( $occupancy[ $cand['code'] ] ?? 0 ) > 0 ) continue;
+				if ( 'T' === $type['prefix'] && 2 === $need && 1 === (int) ( $occupancy[ $cand['code'] ] ?? 0 ) ) { $auto_shared_room = $cand['code']; break; }
+				if ( '' === $auto_shared_room && 0 === (int) ( $occupancy[ $cand['code'] ] ?? 0 ) ) $auto_shared_room = $cand['code'];
+			}
+			if ( '' === $auto_shared_room && in_array( $type['prefix'], array( 'DM', 'DS' ), true ) ) {
+				foreach ( $rooms as $cand ) {
+					if ( 0 === (int) ( $occupancy[ $cand['code'] ] ?? 0 ) && 2 === (int) $cand['capacity'] && preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $cand['code'] ) ) {
+						$auto_shared_room = $cand['code'];
+						$planned_configs[ $cand['code'] ] = $type['prefix'];
+						break;
+					}
+				}
+			}
+		}
 		foreach ( $grouped as $code => $numbers ) {
 			sort( $numbers );
 			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s" . ( $lock ? ' FOR UPDATE' : '' ), $event_id, $code ), ARRAY_A ); self::check_database();
@@ -516,10 +550,42 @@ final class MI_Management_Service {
 				$pricing = $snapshot['event']['pricing_mode'] ?? '';
 				if ( ! in_array( $pricing, array( 'FIXED', 'CALCULATED', 'ZERO', 'NONE' ), true ) ) throw new InvalidArgumentException( 'Modalità tariffaria non disponibile per ' . $code . '. Verifica l’iscrizione prima del cambio.' );
 				$change = 'ZERO' === $pricing ? 0 : (int) $target['price_cents'] - (int) $old[0]['unit_price_cents']; $delta += $change;
-				$new_room = '' === $number ? $type['prefix'] . ( $next + intdiv( $automatic_index++, $type['capacity'] ) ) : $shared;
-				if ( ! preg_match( '/^' . $type['prefix'] . '[1-9][0-9]{0,5}$/', $new_room ) ) throw new InvalidArgumentException( 'Numerazione esaurita.' );
-				if ( isset( $inventory[$new_room] ) && ! self::room_compatible_with_type( $type, $inventory[$new_room] ) ) throw new InvalidArgumentException( 'Capienza incompatibile per ' . $new_room );
-				if ( ! isset( $inventory[$new_room] ) ) $plan['new_rooms'][$new_room] = array( 'code' => $new_room, 'name' => $new_room, 'capacity' => $type['capacity'] );
+				if ( '' !== $number ) {
+                    $new_room = $enforced_inv && in_array( $type['prefix'], array( 'DM','DS' ), true ) && isset( $inventory['D'.$number] ) ? 'D'.$number : $shared;
+				} elseif ( '' !== $auto_shared_room ) {
+					$new_room = $auto_shared_room;
+				} elseif ( $enforced_inv && empty( $type['individual'] ) ) {
+					$new_room = '';
+					foreach ( $rooms as $cand ) {
+						$cur_occ = (int) ( $occupancy[ $cand['code'] ] ?? 0 );
+						$free    = (int) $cand['capacity'] - $cur_occ;
+						$cand_eff = $cand;
+						if ( isset( $planned_configs[ $cand['code'] ] ) ) $cand_eff['config'] = $planned_configs[ $cand['code'] ];
+						if ( self::room_compatible_with_type( $type, $cand_eff ) && $free >= 1 && ( 'DM' !== $type['prefix'] || 0 === $cur_occ ) ) {
+							$new_room = $cand['code'];
+							break;
+						}
+					}
+					if ( '' === $new_room && in_array( $type['prefix'], array( 'DM', 'DS' ), true ) ) {
+						foreach ( $rooms as $cand ) {
+							if ( 0 === (int) ( $occupancy[ $cand['code'] ] ?? 0 ) && 2 === (int) $cand['capacity'] && preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $cand['code'] ) ) {
+								$new_room = $cand['code'];
+								$planned_configs[ $cand['code'] ] = $type['prefix'];
+								break;
+							}
+						}
+					}
+					if ( '' === $new_room ) throw new InvalidArgumentException( 'Nessuna camera disponibile nell’inventario per la sistemazione scelta.' );
+				} else {
+					$new_room = $type['prefix'] . ( $next + intdiv( $automatic_index++, $type['capacity'] ) );
+				}
+				$valid_new_pattern = in_array( $type['prefix'], array( 'DM', 'DS' ), true ) ? '/^(?:D|DM|DS)[1-9][0-9]{0,5}$/' : '/^' . $type['prefix'] . '[1-9][0-9]{0,5}$/';
+				if ( ! preg_match( $valid_new_pattern, $new_room ) ) throw new InvalidArgumentException( 'Numerazione esaurita.' );
+				$inv_check_room = $inventory[ $new_room ] ?? null;
+				if ( $inv_check_room && isset( $planned_configs[ $new_room ] ) ) $inv_check_room['config'] = $planned_configs[ $new_room ];
+				if ( $inv_check_room && ! self::room_compatible_with_type( $type, $inv_check_room ) ) throw new InvalidArgumentException( 'Capienza o configurazione incompatibile per ' . $new_room );
+				if ( $enforced_inv && ! isset( $inventory[$new_room] ) ) throw new InvalidArgumentException( 'Camera non prenotata.' );
+                if ( ! isset( $inventory[$new_room] ) ) $plan['new_rooms'][$new_room] = array( 'code' => $new_room, 'name' => $new_room, 'capacity' => $type['capacity'] );
 				if ( $person['room'] ) $occupancy[$person['room']] = ( $occupancy[$person['room']] ?? 0 ) - 1;
 				$occupancy[$new_room] = ( $occupancy[$new_room] ?? 0 ) + 1;
 				$plan['people'][] = array( 'id' => $person['id'], 'registration_id' => (int) $row['id'], 'code' => $code, 'number' => $n, 'name' => trim( $person['last_name'] . ' ' . $person['first_name'] ), 'before_type' => $old[0]['name'] ?? $old[0]['code'], 'after_type' => $type['name'], 'before_room' => $person['room'], 'after_room' => $new_room, 'before_options' => $person['options'], 'after_options' => $options, 'delta' => $change );
@@ -551,6 +617,16 @@ final class MI_Management_Service {
 			$plan['orders'][] = array( 'id' => (int) $row['id'], 'code' => $code, 'before_total' => (int) $row['total_cents'], 'after_total' => $total, 'delta' => $delta, 'paid' => $paid, 'due' => $managed ? ( $individual_known ? $due : null ) : 0, 'refund' => $managed ? ( $individual_known ? $refund : null ) : 0, 'individual_known' => $individual_known, 'changes' => $changes, 'deposits' => null !== $deposits ? $deposits : array() );
 		}
 		foreach ( $occupancy as $code => $count ) if ( $count > ( $inventory[$code]['capacity'] ?? $plan['new_rooms'][$code]['capacity'] ?? 0 ) ) throw new InvalidArgumentException( 'Capienza superata per ' . $code . '. Scegli un’altra camera.' );
+		$plan['room_configs'] = $planned_configs;
+		if ( class_exists( 'MI_Room_Availability' ) ) {
+			$moved_ids = array_map( 'intval', array_column( $plan['people'], 'id' ) );
+			$snapshot  = MI_Room_Availability::snapshot( $event_id, $lock, 0, $moved_ids );
+			if ( ! empty( $snapshot['config']['enforced'] ) ) {
+				$new_requests = array_fill( 0, count( $plan['people'] ), sanitize_key( $data['type'] ) );
+				$check = MI_Room_Availability::validate_request( $snapshot, $new_requests, true );
+				if ( is_wp_error( $check ) ) throw new InvalidArgumentException( $check->get_error_message() );
+			}
+		}
 		$stable_plan = $plan;
 		foreach ( $stable_plan['orders'] as &$order_plan ) { unset( $order_plan['changes']['expires_at'], $order_plan['changes']['payment_deadline_at'] ); } unset( $order_plan );
 		$plan['version'] = hash( 'sha256', wp_json_encode( array( $fingerprint, $stable_plan ) ) );
@@ -578,6 +654,7 @@ final class MI_Management_Service {
 			if ( ! $save ) { $wpdb->query( 'ROLLBACK' ); return $plan; }
 			if ( ! is_string( $version ) || ! hash_equals( $plan['version'], $version ) ) throw new InvalidArgumentException( 'I dati o i versamenti sono cambiati. Ricalcola l’anteprima prima di confermare.' );
 			foreach ( $plan['new_rooms'] as $room ) self::save_room( array( 'event_id' => $event_id, 'accommodations' => self::rooms( $event_id ) ), 'room_save', $room );
+			foreach ( (array) ( $plan['room_configs'] ?? array() ) as $rc_code => $rc_cfg ) MI_Room_Availability::set_room_config( $event_id, $rc_code, $rc_cfg );
 			foreach ( $plan['people'] as $person ) if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'options_json' => wp_json_encode( $person['after_options'] ), 'room_code' => $person['after_room'] ), array( 'id' => $person['id'] ) ) ) throw new RuntimeException();
 			foreach ( $plan['orders'] as $order ) {
 				if ( false === $wpdb->update( $wpdb->prefix . 'mi_registrations', $order['changes'], array( 'id' => $order['id'] ) ) ) throw new RuntimeException();
@@ -608,29 +685,61 @@ final class MI_Management_Service {
 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $registration_id ), ARRAY_A ); self::check_database();
 		if ( ! $row || ! in_array( $row['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) ) return;
 		$event_id = (int) $row['event_id']; $booking = self::booking( $row ); $all = $booking['participants']; $rooms = self::rooms( $event_id ); $next = array(); $assignments = array();
+		$room_config = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::config( $event_id ) : array( 'enforced' => false );
+		$enforced    = ! empty( $room_config['enforced'] );
 		foreach ( self::room_types() as $code => $type ) {
 			$selected = array_values( array_filter( $all, static function ( $person ) use ( $code ) {
 				return 'ACTIVE' === $person['status'] && ! $person['room'] && array_filter( $person['options'], static function ( $option ) use ( $code ) { return ( $option['code'] ?? '' ) === $code && (int) ( $option['quantity'] ?? 0 ) > 0; } );
 			} ) );
 			if ( ! $selected ) continue;
 			$capacity = (int) $type['capacity'];
+			$groups   = array();
 			if ( 1 === $capacity ) {
 				$groups = array_map( static function ( $person ) { return array( $person ); }, $selected );
+			} elseif ( $enforced && 3 === $capacity && in_array( count( $selected ), array( 2, 3 ), true ) ) {
+				$groups = array( $selected );
 			} else {
 				if ( count( $selected ) !== $capacity ) continue;
 				$groups = array( $selected );
 			}
 			foreach ( $groups as $persons ) {
 				$group_size = count( $persons );
-				$empty_room = '';
-				if ( $capacity > 1 ) foreach ( $rooms as $room ) {
-					if ( ! preg_match( '/^' . $type['prefix'] . '[1-9][0-9]*$/', $room['code'] ) || (int) $room['capacity'] !== $capacity || $room['available'] < 1 ) continue;
-					// Non si uniscono prenotazioni diverse nella stessa camera. Un gruppo
-					// può riutilizzare soltanto una camera vuota con posti sufficienti.
-					if ( 0 === (int) $room['occupied'] && $room['available'] >= $group_size ) { $empty_room = $room['code']; break; }
+				$room_code  = '';
+				// Coerenza 1+2 in tripla: per una coppia in tripla cerca prima una tripla con 1 occupante (2 posti liberi), poi una tripla vuota.
+				if ( $enforced && 3 === $capacity && 2 === $group_size ) {
+					foreach ( $rooms as $room ) {
+						if ( self::room_compatible_with_type( $type, $room ) && 1 === (int) $room['occupied'] && $room['available'] >= 2 ) {
+							$room_code = $room['code'];
+							break;
+						}
+					}
 				}
-				$room_code = $empty_room;
+				if ( ! $room_code && ( $capacity > 1 || $enforced ) ) {
+					foreach ( $rooms as $room ) {
+						if ( ! self::room_compatible_with_type( $type, $room ) || $room['available'] < $group_size ) continue;
+						if ( 0 === (int) $room['occupied'] ) {
+							$room_code = $room['code'];
+							break;
+						}
+					}
+				}
+				if ( ! $room_code && $enforced && in_array( $type['prefix'], array( 'DM', 'DS' ), true ) ) {
+					foreach ( array( '', 'DM' === $type['prefix'] ? 'DS' : 'DM' ) as $candidate_cfg ) {
+						foreach ( $rooms as &$cand ) {
+							if ( 0 === (int) $cand['occupied'] && 2 === (int) $cand['capacity'] && preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $cand['code'] ) && (string) ( $cand['config'] ?? '' ) === $candidate_cfg ) {
+								MI_Room_Availability::set_room_config( $event_id, $cand['code'], $type['prefix'] );
+								$cand['config'] = $type['prefix'];
+								$room_code = $cand['code'];
+								break 2;
+							}
+						}
+						unset( $cand );
+					}
+				}
 				if ( ! $room_code ) {
+					if ( $enforced ) {
+						continue;
+					}
 					$prefix = $type['prefix'];
 					if ( ! isset( $next[$prefix] ) ) {
 						$next[$prefix] = 1;
@@ -672,7 +781,17 @@ final class MI_Management_Service {
 			} else {
 				$rooms = self::rooms( $event_id );
 				if ( ! hash_equals( hash( 'sha256', wp_json_encode( $rooms ) ), (string) $version ) ) throw new InvalidArgumentException( 'Le camere sono cambiate. Aggiorna il riepilogo prima di salvare.' );
-				self::save_room( array( 'event_id' => $event_id, 'accommodations' => $rooms ), $operation, $data );
+				if ( isset( $data['inventory'] ) && 'room_save' === $operation ) {
+                    $cfg = MI_Room_Availability::config( $event_id );
+                    if ( ! $cfg['enforced'] && ! $cfg['deferred'] ) throw new InvalidArgumentException( 'Inventario non attivo.' );
+                    $qty = MI_Room_Availability::sanitize_quantities( (array) $data['inventory'] );
+                    $keys = MI_Room_Availability::inventory_keys( $event_id );
+                    if ( ! $keys || array_diff( $keys, array_keys( $qty ) ) || array_diff( array_keys( $qty ), $keys ) ) throw new InvalidArgumentException( 'Controlla le quantità.' );
+                    $saved = MI_Room_Availability::apply_inventory_change( $event_id, '1', 'PREBOOKED', 'KNOWN', $qty );
+                    if ( is_wp_error( $saved ) ) throw new InvalidArgumentException( $saved->get_error_message() );
+                } else {
+                    self::save_room( array( 'event_id' => $event_id, 'accommodations' => $rooms ), $operation, $data );
+                }
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException();
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_registrations SET workspace_revision=workspace_revision+1,workspace_status='PENDING',workspace_attempts=0,workspace_next_attempt_at=NULL WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException();
 				if ( false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException();
@@ -998,11 +1117,18 @@ final class MI_Management_Service {
 						$requested = array_filter( $p['options'], static function ( $option ) use ( $patch ) { return ( $option['code'] ?? '' ) === ( $patch['type'] ?? '' ) && (int) ( $option['quantity'] ?? 0 ) > 0; } );
 						if ( ! $type || ! $requested ) throw new InvalidArgumentException( 'La sistemazione richiesta è cambiata. Aggiorna il riepilogo.' );
 						if ( '' !== $patch['after'] ) {
-							if ( ! preg_match( '/^' . $type['prefix'] . '[1-9][0-9]{0,5}$/', $patch['after'] ) ) throw new InvalidArgumentException( 'Numero o sigla camera non validi per la sistemazione richiesta.' );
+							$valid_pattern = in_array( $type['prefix'], array( 'DM', 'DS' ), true )
+								? '/^(?:D|DM|DS)[1-9][0-9]{0,5}$/'
+								: '/^' . $type['prefix'] . '[1-9][0-9]{0,5}$/';
+							if ( ! preg_match( $valid_pattern, $patch['after'] ) ) throw new InvalidArgumentException( 'Numero o sigla camera non validi per la sistemazione richiesta.' );
 							$existing = array_column( self::rooms( $event_id ), null, 'code' )[$patch['after']] ?? null;
 							$capacity = ! empty( $type['individual'] ) ? ( $existing['capacity'] ?? ( $patch['capacity'] ?? (int) $type['capacity'] ) ) : (int) $type['capacity'];
 							if ( ! is_int( $capacity ) || $capacity < 1 || $capacity > 1000 ) throw new InvalidArgumentException( 'Indica il numero di posti per la camera multipla.' );
-							if ( $existing && ! self::room_compatible_with_type( $type, $existing ) ) throw new InvalidArgumentException( 'La capienza della camera non corrisponde al tipo richiesto. Verifica l’inventario.' );
+							if ( $existing && ! $existing['occupied'] && preg_match( '/^D[1-9][0-9]*$/', $patch['after'] ) && in_array( $type['prefix'], array( 'DS','DM' ), true ) ) {
+                                MI_Room_Availability::set_room_config( $event_id, $patch['after'], $type['prefix'] );
+                                $existing['config'] = $type['prefix'];
+                            }
+                            if ( $existing && ! self::room_compatible_with_type( $type, $existing ) ) throw new InvalidArgumentException( 'La capienza della camera non corrisponde al tipo richiesto. Verifica l’inventario.' );
 							if ( ! $existing ) self::save_room( array( 'event_id' => $event_id, 'accommodations' => self::rooms( $event_id ) ), 'room_save', array( 'code' => $patch['after'], 'name' => $patch['after'], 'capacity' => $capacity ) );
 							$booking['accommodations'] = self::rooms( $event_id );
 						}
@@ -1151,14 +1277,32 @@ final class MI_Management_Service {
 		if ( ! is_string( $code ) || ! preg_match( '/^[A-Za-z0-9_-]{1,80}$/', $code ) ) throw new InvalidArgumentException( 'Usa un codice camera con lettere, numeri o trattini.' );
 		$rooms = array_column( $booking['accommodations'], null, 'code' );
 		$occupied = $rooms[$code]['occupied'] ?? 0;
+        if ( class_exists( 'MI_Room_Availability' ) && MI_Room_Availability::config( $booking['event_id'] )['enforced'] &&
+            ( 'room_delete' === $operation || ! isset( $rooms[$code] ) || (int) $rooms[$code]['capacity'] !== (int) ( $data['capacity'] ?? 0 ) ) ) {
+            throw new InvalidArgumentException( 'Modifica prima le quantità delle camere prenotate.' );
+        }
 		if ( 'room_delete' === $operation ) {
 			if ( $occupied ) throw new InvalidArgumentException( 'Riassegna gli occupanti prima di eliminare la camera.' );
 			$result = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d AND code=%s", $booking['event_id'], $code ) );
+			if ( false !== $result && class_exists( 'MI_Room_Availability' ) ) {
+				MI_Room_Availability::delete_room_config( $booking['event_id'], $code );
+			}
 		} else {
 			$capacity = $data['capacity'] ?? null; $name = $data['name'] ?? null;
 			if ( ! is_int( $capacity ) || $capacity < max( 1, $occupied ) || $capacity > 1000 || ! is_string( $name ) || ! trim( $name ) || mb_strlen( $name ) > 120 ) throw new InvalidArgumentException( 'Nome o capienza non validi.' );
 			$name = sanitize_text_field( $name );
 			if ( ! $name ) throw new InvalidArgumentException( 'Nome camera obbligatorio.' );
+			if ( array_key_exists( 'config', $data ) && class_exists( 'MI_Room_Availability' ) ) {
+				$cfg = strtoupper( (string) $data['config'] );
+				if ( ! in_array( $cfg, array( '', 'DM', 'DS' ), true ) || 2 !== $capacity || ! preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $code ) ) {
+					throw new InvalidArgumentException( 'Configurazione consentita solo per camere doppie.' );
+				}
+				$current_cfg = MI_Room_Availability::room_config( $booking['event_id'], $code );
+				if ( $cfg !== $current_cfg && $occupied > 0 ) {
+					throw new InvalidArgumentException( 'Puoi cambiare la configurazione soltanto di una camera doppia vuota.' );
+				}
+				MI_Room_Availability::set_room_config( $booking['event_id'], $code, $cfg );
+			}
 			$result = $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}mi_rooms (event_id,code,name,capacity) VALUES (%d,%s,%s,%d) ON DUPLICATE KEY UPDATE name=VALUES(name),capacity=VALUES(capacity)", $booking['event_id'], $code, $name, $capacity ) );
 		}
 		if ( false === $result ) throw new RuntimeException( 'Camera non salvata.' );

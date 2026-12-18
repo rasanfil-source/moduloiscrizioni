@@ -630,3 +630,10 @@
 }
 .mi-session-expired a { background:var(--mi-ui-primary,#1b2b52); color:white; }
 .mi-session-expired :focus-visible { outline:3px solid var(--mi-ui-focus,#244fc2); outline-offset:2px; }
+
+.mi-accommodation-inventory {grid-column:1/-1;min-width:0;color:inherit}
+.mi-accommodation-inventory table {width:100%;table-layout:fixed;border-collapse:collapse}
+.mi-accommodation-inventory td,.mi-accommodation-inventory th {padding:.45rem;overflow-wrap:anywhere;text-align:left}
+.mi-accommodation-inventory input[type=number]{width:100%;min-width:0;font-size:16px}
+.mi-accommodation-inventory tfoot,.mi-accommodation-inventory legend{font-weight:700}
+.mi-accommodation-inventory [hidden]{display:none}

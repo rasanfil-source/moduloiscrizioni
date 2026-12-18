@@ -674,6 +674,103 @@ form.addEventListener('submit', (event) => {
       rooms.prepend(management);
       const mode = form.dataset.miAccommodationManagementMode === 'PREBOOKED' ? 'PREBOOKED' : 'ON_DEMAND';
       management.querySelector('input[value="'+mode+'"]').checked = true;
+
+      const inventoryBox = document.createElement('div');
+      inventoryBox.className = 'mi-accommodation-inventory';
+      inventoryBox.dataset.miAccommodationInventory = '';
+      inventoryBox.innerHTML = '<fieldset class="mi-accommodation-inventory-mode"><legend>Conoscete già il numero delle camere disponibili?</legend><label class="mi-check"><input type="radio" name="accommodation_inventory_mode" value="KNOWN"> <strong>Indico ora le camere prenotate.</strong></label><label class="mi-check"><input type="radio" name="accommodation_inventory_mode" value="DEFERRED"> <strong>Indicherò in seguito le camere che saremo riusciti a prenotare.</strong></label></fieldset><p class="mi-portal-muted" data-mi-inventory-deferred-note hidden>Potrai indicare successivamente le camere disponibili. Nel frattempo raccoglieremo le preferenze degli iscritti, informandoli che la sistemazione è soggetta a conferma.</p><div class="mi-accommodation-qty-table" data-mi-inventory-table hidden><table><thead><tr><th>Tipologia</th><th>Camere prenotate</th><th>Posti disponibili</th></tr></thead><tbody data-mi-inventory-rows></tbody><tfoot><tr><th>Totale</th><th data-mi-inventory-total-rooms>0</th><th data-mi-inventory-total-beds>0</th></tr></tfoot></table><div class="mi-portal-warning" data-mi-inventory-preview role="status" hidden></div></div>';
+      management.after(inventoryBox);
+      const mandatory = document.createElement('label');
+      mandatory.className = 'mi-check';
+      mandatory.innerHTML = '<input type="checkbox" name="room_required" value="1"> Alloggio obbligatorio per tutti';
+      mandatory.firstChild.checked = form.dataset.miRoomRequired === '1';
+      inventoryBox.append(mandatory);
+
+      const savedInvMode = form.dataset.miAccommodationInventoryMode || '';
+      if (['KNOWN', 'DEFERRED'].includes(savedInvMode)) {
+        inventoryBox.querySelector('input[name="accommodation_inventory_mode"][value="' + savedInvMode + '"]').checked = true;
+      }
+      let savedQty = {}, requiredQty = {};
+      try { savedQty = JSON.parse(form.dataset.miAccommodationQuantities || '{}') || {}; } catch (_) { savedQty = {}; }
+      try { requiredQty = JSON.parse(form.dataset.miAccommodationRequired || '{}') || {}; } catch (_) { requiredQty = {}; }
+
+      const renderInventoryTable = () => {
+        const tbody = inventoryBox.querySelector('[data-mi-inventory-rows]');
+        const selected = new Set([...rooms.querySelectorAll('[data-mi-accommodation]:checked')].map(el => el.value));
+        const rows = [];
+        if (selected.has('SINGOLA')) rows.push({ key: 'SINGOLA', label: 'Singola', factor: 1 });
+        if (selected.has('DOPPIA_SEPARATI') || selected.has('DOPPIA_MATRIMONIALE')) rows.push({ key: 'DOPPIA', label: 'Doppia (matrimoniale e letti separati)', factor: 2 });
+        if (selected.has('TRIPLA')) rows.push({ key: 'TRIPLA', label: 'Tripla', factor: 3 });
+        if (selected.has('MULTIPLA')) rows.push({ key: 'MULTIPLA_BEDS', label: 'Multipla (posti letto complessivi)', factor: 1, bedsOnly: true });
+        tbody.querySelectorAll('input[name^="accommodation_qty["]').forEach(inp => {
+          const m = inp.name.match(/\[([A-Z_]+)\]$/);
+          if (m && inp.value !== '') savedQty[m[1]] = inp.value;
+        });
+        tbody.innerHTML = rows.map(r => {
+          const val = savedQty[r.key] !== undefined ? savedQty[r.key] : '';
+          return '<tr><td>' + r.label + '</td><td><input type="number" min="0" max="10000" step="1" name="accommodation_qty[' + r.key + ']" data-mi-qty-key="' + r.key + '" data-mi-qty-label="' + r.label + '" data-mi-qty-factor="' + r.factor + '" data-mi-qty-beds-only="' + (r.bedsOnly ? '1' : '0') + '" value="' + val + '" required></td><td data-mi-qty-beds>0</td></tr>';
+        }).join('');
+        updateInventoryTotals();
+      };
+
+      const updateInventoryTotals = () => {
+        let totalRooms = 0, totalBeds = 0;
+        const warnings = [];
+        inventoryBox.querySelectorAll('[data-mi-inventory-rows] tr').forEach(tr => {
+          const inp = tr.querySelector('input');
+          const n = Math.max(0, Number.parseInt(inp.value, 10) || 0);
+          const factor = Number(inp.dataset.miQtyFactor) || 1;
+          const beds = n * factor;
+          tr.querySelector('[data-mi-qty-beds]').textContent = String(beds);
+          if (inp.dataset.miQtyBedsOnly !== '1') totalRooms += n;
+          totalBeds += beds;
+          const req = Number(requiredQty[inp.dataset.miQtyKey] || 0);
+          if (req > 0 && n < req) {
+            const diff = req - n;
+            const unit = inp.dataset.miQtyBedsOnly === '1' ? 'posti' : 'camere';
+            warnings.push(inp.dataset.miQtyLabel + ': impegnate ' + req + ', indicate ' + n + ' (mancano ' + diff + ' ' + unit + ').');
+          }
+        });
+        inventoryBox.querySelector('[data-mi-inventory-total-rooms]').textContent = String(totalRooms);
+        inventoryBox.querySelector('[data-mi-inventory-total-beds]').textContent = String(totalBeds);
+        const preview = inventoryBox.querySelector('[data-mi-inventory-preview]');
+        if (warnings.length) {
+          const prefix = savedInvMode === 'KNOWN'
+            ? 'Riduzione non consentita sotto gli impegni già assunti: '
+            : 'Confronto con le preferenze già raccolte (eccedenze da gestire in Gestione camere dopo il salvataggio): ';
+          preview.textContent = prefix + warnings.join(' ');
+          preview.hidden = false;
+        } else {
+          preview.hidden = true;
+          preview.textContent = '';
+        }
+      };
+
+      const updateInventoryVisibility = () => {
+        const active = pricing?.value === 'CALCULATED' && overnight?.checked && management.querySelector('input[name="accommodation_management"]:checked')?.value === 'PREBOOKED';
+        inventoryBox.hidden = !active;
+        const modeRadios = [...inventoryBox.querySelectorAll('input[name="accommodation_inventory_mode"]')];
+        modeRadios.forEach(r => { r.disabled = !active; r.required = active && !(mode === 'PREBOOKED' && !savedInvMode && Number(form.elements.event_id.value)); });
+        const invMode = active ? (inventoryBox.querySelector('input[name="accommodation_inventory_mode"]:checked')?.value || '') : '';
+        inventoryBox.querySelector('[data-mi-inventory-deferred-note]').hidden = invMode !== 'DEFERRED';
+        const tableWrap = inventoryBox.querySelector('[data-mi-inventory-table]');
+        tableWrap.hidden = invMode !== 'KNOWN';
+        tableWrap.querySelectorAll('input').forEach(inp => { inp.disabled = invMode !== 'KNOWN'; inp.required = invMode === 'KNOWN'; });
+        mandatory.hidden = !invMode;
+        mandatory.firstChild.disabled = !invMode;
+        if (invMode === 'KNOWN') {
+          renderInventoryTable();
+          tableWrap.querySelectorAll('input').forEach(input => { input.required = true; });
+        }
+      };
+
+      management.addEventListener('change', updateInventoryVisibility);
+      inventoryBox.addEventListener('change', e => { if(e.target.name==='accommodation_inventory_mode') updateInventoryVisibility(); });
+      inventoryBox.addEventListener('input', e => { if (e.target.matches('input[name^="accommodation_qty["]')) updateInventoryTotals(); });
+      rooms.querySelectorAll('[data-mi-accommodation]').forEach(el => el.addEventListener('change', () => { if (!inventoryBox.querySelector('[data-mi-inventory-table]').hidden) renderInventoryTable(); }));
+      overnight?.addEventListener('change', updateInventoryVisibility);
+      pricing?.addEventListener('change', updateInventoryVisibility);
+      updateInventoryVisibility();
     }
     const updateOvernight = () => {
       const servicePricing = pricing?.value === 'CALCULATED';

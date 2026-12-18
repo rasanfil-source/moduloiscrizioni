@@ -717,3 +717,10 @@
 @media (max-width:420px){.mi-portal .mi-crew-call,.mi-portal .mi-crew-contact:not(.mi-crew-contact--icon){flex:1 1 100%}.mi-portal .mi-crew-call>.mi-crew-contact:not(.mi-crew-contact--icon){flex:1 1 auto}}
 @media print{.mi-portal .mi-travel-crew{break-inside:avoid}}
 .mi-portal .mi-crew-section{margin:0 0 20px}.mi-portal .mi-crew-section h3{margin:0 0 10px;font-size:1rem}.mi-portal .mi-crew-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:12px}.mi-portal .mi-crew-grid .mi-travel-crew{margin:0}.mi-portal .mi-crew-price{font-size:1rem}.mi-portal .mi-crew-call{flex-wrap:wrap}@media(max-width:420px){.mi-portal .mi-crew-avatar{display:none}}
+
+.mi-room-overview{max-width:100%;overflow-x:auto;grid-column:1/-1}
+.mi-room-overview table{width:100%;border-collapse:collapse}
+.mi-room-overview td,.mi-room-overview th{padding:.55rem;border-bottom:1px solid #d5e4ef;text-align:left}
+.mi-inventory-edit{padding:1rem;background:#edf5fc;color:#163e61;border-radius:12px}
+.mi-inventory-edit label{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:.5rem 0}
+.mi-inventory-edit input{max-width:7rem;min-height:44px;font-size:16px}

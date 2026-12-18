@@ -455,7 +455,31 @@ final class MI_Portal {
 		$capacity_validation = self::validate_capacity_change( $existing_event_id, $event_capacity, $waitlist_enabled, $previous_capacity );
 		if ( is_wp_error( $capacity_validation ) ) return self::wizard_field_error( 'mi_waitlist_has_entries' === $capacity_validation->get_error_code() ? 'waitlist_enabled' : 'capacity', $capacity_validation->get_error_message() );
 		$overnight = ! empty( $_POST['overnight'] ) ? '1' : '0';
+		$effective_overnight = 'CALCULATED' === $portal_pricing_mode ? $overnight : '0';
+		$saved_management_check = $existing_event_id ? ( get_post_meta( $existing_event_id, '_mi_accommodation_management', true ) ?: 'PREBOOKED' ) : 'ON_DEMAND';
+		$submitted_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management_check ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
+		$submitted_inv_mode = strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_inventory_mode'] ?? '' ) ) );
+		$submitted_quantities = MI_Room_Availability::sanitize_quantities( is_array( $_POST['accommodation_qty'] ?? null ) ? wp_unslash( $_POST['accommodation_qty'] ) : array() );
+		if ( $existing_event_id && '1' === $effective_overnight && 'PREBOOKED' === $submitted_management && 'KNOWN' === $submitted_inv_mode ) {
+			$inv_check = MI_Room_Availability::validate_inventory_change( $existing_event_id, 'KNOWN', $submitted_quantities );
+			if ( is_wp_error( $inv_check ) ) {
+				return self::wizard_field_error( 'accommodation_management', $inv_check->get_error_message() );
+			}
+		}
 		$accommodations = '1' === $overnight ? array_values( array_intersect( array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $_POST['accommodations'] ?? array() ) ) ) ) ) : array();
+        if ( '1' === $effective_overnight && 'PREBOOKED' === $submitted_management ) {
+            $legacy = $existing_event_id && 'PREBOOKED' === $saved_management_check && ! get_post_meta( $existing_event_id, '_mi_accommodation_inventory_mode', true );
+            if ( ! in_array( $submitted_inv_mode, array( 'KNOWN', 'DEFERRED' ), true ) && ! ( $legacy && '' === $submitted_inv_mode ) ) {
+                return self::wizard_field_error( 'accommodation_management', 'Indica quando comunicherai le camere disponibili.' );
+            }
+            if ( 'KNOWN' === $submitted_inv_mode ) {
+                $keys = array_unique( str_replace( array( 'DOPPIA_SEPARATI','DOPPIA_MATRIMONIALE','MULTIPLA' ), array( 'DOPPIA','DOPPIA','MULTIPLA_BEDS' ), $accommodations ) );
+                if ( ! $keys || array_diff( $keys, array_keys( $submitted_quantities ) ) || array_diff( array_keys( $submitted_quantities ), $keys ) ) {
+                    return self::wizard_field_error( 'accommodation_management', 'Indica un numero intero da 0 a 10000 per ogni tipologia abilitata.' );
+                }
+            }
+        }
+
 		$candidate_options = self::wizard_priced_options( $existing_event_id ?: $copy_id, $portal_pricing_mode, $accommodations, $extra_services, $transport_settings_present, $bus_requested );
 		$options_valid = MI_Event_Limits::validate_options( $candidate_options );
 		if ( is_wp_error( $options_valid ) ) return self::wizard_field_error( 'pricing_mode', $options_valid->get_error_message() );
@@ -543,10 +567,12 @@ final class MI_Portal {
 		update_post_meta( $event_id, '_mi_reopened_payment_hours', min( 168, max( 1, $reopened_payment_hours ) ) );
 		$operational_profile_default = $existing_event_id ? get_post_meta( $existing_event_id, '_mi_operational_profile', true ) : ( $copy_id ? get_post_meta( $copy_id, '_mi_operational_profile', true ) : 'AUTOMATICO' );
 		update_post_meta( $event_id, '_mi_operational_profile', MI_Field_Schema::sanitize_operational_profile( wp_unslash( $_POST['operational_profile'] ?? $operational_profile_default ) ) );
-		update_post_meta( $event_id, '_mi_overnight_enabled', $overnight );
 		$saved_management = get_post_meta( $event_id, '_mi_accommodation_management', true ) ?: ( $existing_event_id ? 'PREBOOKED' : 'ON_DEMAND' );
 		$accommodation_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
-		update_post_meta( $event_id, '_mi_accommodation_management', $accommodation_management );
+		$inv_saved = MI_Room_Availability::apply_inventory_change( $event_id, $effective_overnight, $accommodation_management, $submitted_inv_mode, $submitted_quantities, ! empty( $_POST['room_required'] ) );
+		if ( is_wp_error( $inv_saved ) ) {
+			return self::wizard_field_error( 'accommodation_management', $inv_saved->get_error_message() );
+		}
 		if ( $transport_settings_present ) {
 			update_post_meta( $event_id, '_mi_bus_assignment_enabled', $bus_requested ? '1' : '0' );
 		} elseif ( array_key_exists( 'bus_assignment_enabled', $_POST ) ) {
@@ -596,7 +622,6 @@ final class MI_Portal {
 		$priced_options = $candidate_options;
 		if ( 'CALCULATED' !== $pricing_mode ) {
 			$accommodations = array();
-			update_post_meta( $event_id, '_mi_overnight_enabled', '0' );
 			update_post_meta( $event_id, '_mi_accommodations', array() );
 		}
 		update_post_meta( $event_id, '_mi_pricing_mode', $pricing_mode );
@@ -1821,7 +1846,7 @@ final class MI_Portal {
 
 	private static function copy_configuration( $source, $target ) {
 		if ( class_exists( 'MI_Travel' ) ) { $travel = MI_Travel::config( $source ); $travel['deadline'] = ''; update_post_meta( $target, '_mi_travel', $travel ); }
-		$keys = array( '_mi_activity_id', '_mi_capacity', '_mi_availability_count_visible', '_mi_waitlist_enabled', '_mi_waitlist_capacity', '_mi_waitlist_offer_hours', '_mi_waitlist_fast', '_mi_reopened_payment_hours', '_mi_pricing_mode', '_mi_fixed_price_cents', '_mi_economic_mode', '_mi_deposit_mode', '_mi_deposit_percentage', '_mi_deposit_fixed_cents', '_mi_payment_methods', '_mi_cash_payment_place', '_mi_cash_payment_hours', '_mi_operational_profile', '_mi_data_profile', '_mi_participant_fields', '_mi_participant_required_fields', '_mi_custom_participant_fields', '_mi_participant_extra_scope', '_mi_ticket_types', '_mi_options', '_mi_marketing_enabled', '_mi_special_requests_enabled', '_mi_completion_url', '_mi_overnight_enabled', '_mi_accommodation_management', '_mi_bus_assignment_enabled', '_mi_accommodations', '_mi_email_template', '_mi_email_style', '_mi_identifier_display', '_mi_event_qr_enabled' );
+		$keys = array( '_mi_activity_id', '_mi_capacity', '_mi_availability_count_visible', '_mi_waitlist_enabled', '_mi_waitlist_capacity', '_mi_waitlist_offer_hours', '_mi_waitlist_fast', '_mi_reopened_payment_hours', '_mi_pricing_mode', '_mi_fixed_price_cents', '_mi_economic_mode', '_mi_deposit_mode', '_mi_deposit_percentage', '_mi_deposit_fixed_cents', '_mi_payment_methods', '_mi_cash_payment_place', '_mi_cash_payment_hours', '_mi_operational_profile', '_mi_data_profile', '_mi_participant_fields', '_mi_participant_required_fields', '_mi_custom_participant_fields', '_mi_participant_extra_scope', '_mi_ticket_types', '_mi_options', '_mi_marketing_enabled', '_mi_special_requests_enabled', '_mi_completion_url', '_mi_overnight_enabled', '_mi_accommodation_management', '_mi_room_required', '_mi_accommodation_inventory_mode', '_mi_accommodation_quantities', '_mi_bus_assignment_enabled', '_mi_accommodations', '_mi_email_template', '_mi_email_style', '_mi_identifier_display', '_mi_event_qr_enabled' );
 		foreach ( $keys as $key ) {
 			$value = get_post_meta( $source, $key, true );
 			if ( '' !== $value ) update_post_meta( $target, $key, $value );
@@ -2397,6 +2422,9 @@ final class MI_Portal {
 		$accommodations_selected = (array) $value( '_mi_accommodations', array() );
 		$accommodation_management = strtoupper( (string) $value( '_mi_accommodation_management', $is_editing ? 'PREBOOKED' : 'ON_DEMAND' ) );
 		if ( ! in_array( $accommodation_management, array( 'PREBOOKED', 'ON_DEMAND' ), true ) ) $accommodation_management = 'ON_DEMAND';
+		$accommodation_inventory_mode = strtoupper( (string) $value( MI_Room_Availability::META_INVENTORY_MODE, '' ) );
+		$accommodation_quantities = MI_Room_Availability::sanitize_quantities( (array) $value( MI_Room_Availability::META_QUANTITIES, array() ) );
+		$accommodation_required = $is_editing ? MI_Room_Availability::required_by_group( MI_Room_Availability::snapshot( $existing_event_id ) ) : array();
 		$payment_methods_selected = (array) $value( '_mi_payment_methods', array() );
 		$pricing_mode_saved = strtoupper( (string) $value( '_mi_pricing_mode', 'ZERO' ) );
 		$pricing_mode_selected = 'ZERO' === $pricing_mode_saved ? 'ZERO' : ( 'FIXED' === $pricing_mode_saved ? 'FIXED' : 'CALCULATED' );

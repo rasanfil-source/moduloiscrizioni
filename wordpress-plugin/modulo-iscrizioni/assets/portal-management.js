@@ -508,7 +508,99 @@
         const renderRoomPanels=()=>{
         if(features.rooms&&Object.keys(data.room_types||{}).length){
           const types=data.room_types,planner=document.createElement('section');planner.className='mi-room-planner';planner.dataset.roomPlanner='';
-          planner.innerHTML='<h3>Assegnazione camere</h3><label><select data-room-type aria-label="Tipo di sistemazione"><option value="">Tutte le sistemazioni</option>'+Object.entries(types).map(([code,type])=>'<option value="'+esc(code)+'">'+esc(type.name)+' ('+esc(type.prefix)+')</option>').join('')+'</select></label><div data-room-assignments></div>';
+          let overviewHtml='';
+          if(data.room_summary?.config?.overnight){
+            const rs=data.room_summary,g=rs.groups,d=rs.doubles;
+            overviewHtml+='<section class="mi-room-overview">';
+            if(rs.config.deferred||rs.config.enforced){
+              const labels={SINGOLA:'Singole',DOPPIA:'Doppie',TRIPLA:'Triple',MULTIPLA_BEDS:'Posti in multipla'};
+              overviewHtml+='<details class="mi-inventory-edit"><summary>Modifica camere prenotate</summary>'+
+                rs.keys.map(key=>'<label>'+labels[key]+'<input type="number" min="0" max="10000" required inputmode="numeric" data-stock="'+key+'" value="'+(rs.config.quantities[key]??'')+'"></label>').join('')+
+                '<button type="button" data-stock-save>Verifica disponibilità</button></details>';
+            }
+            if(rs.config.enforced){
+              const totRooms=(g.SINGOLA.rooms||0)+(g.DOPPIA.rooms||0)+(g.TRIPLA.rooms||0);
+              const totBeds=(g.SINGOLA.beds||0)+(g.DOPPIA.beds||0)+(g.TRIPLA.beds||0)+(g.MULTIPLA.beds||0);
+              const totComm=g.SINGOLA.committed+g.DOPPIA.committed+g.TRIPLA.committed+g.MULTIPLA.committed;
+              const totFree=(g.SINGOLA.free_beds||0)+(g.DOPPIA.free_beds||0)+(g.TRIPLA.free_beds||0)+(g.MULTIPLA.free_beds||0);
+              const totUnass=g.SINGOLA.unassigned+g.DOPPIA.unassigned+g.TRIPLA.unassigned+g.MULTIPLA.unassigned;
+              overviewHtml+='<h4>Disponibilità complessive</h4><table><thead><tr><th>Tipologia</th><th>Camere prenotate</th><th>Posti totali</th><th>Impegnati</th><th>Liberi</th><th>Da assegnare</th></tr></thead><tbody>'+
+                '<tr><td>Singola</td><td>'+g.SINGOLA.rooms+'</td><td>'+g.SINGOLA.beds+'</td><td>'+g.SINGOLA.committed+'</td><td>'+g.SINGOLA.free_beds+'</td><td>'+g.SINGOLA.unassigned+'</td></tr>'+
+                '<tr><td>Doppia</td><td>'+g.DOPPIA.rooms+'</td><td>'+g.DOPPIA.beds+'</td><td>'+g.DOPPIA.committed+'</td><td>'+g.DOPPIA.free_beds+'</td><td>'+g.DOPPIA.unassigned+'</td></tr>'+
+                '<tr><td>Tripla</td><td>'+g.TRIPLA.rooms+'</td><td>'+g.TRIPLA.beds+'</td><td>'+g.TRIPLA.committed+'</td><td>'+g.TRIPLA.free_beds+'</td><td>'+g.TRIPLA.unassigned+'</td></tr>'+
+                ((g.MULTIPLA.beds||g.MULTIPLA.committed)?'<tr><td>Multipla</td><td>—</td><td>'+g.MULTIPLA.beds+'</td><td>'+g.MULTIPLA.committed+'</td><td>'+g.MULTIPLA.free_beds+'</td><td>'+g.MULTIPLA.unassigned+'</td></tr>':'')+
+                '</tbody><tfoot><tr><th>Totale</th><th>'+totRooms+'</th><th>'+totBeds+'</th><th>'+totComm+'</th><th>'+totFree+'</th><th>'+totUnass+'</th></tr></tfoot></table>'+
+                '<h4>Configurazione delle camere doppie</h4><table><thead><tr><th>Configurazione</th><th>Persone richiedenti</th><th>Camere necessarie</th><th>Camere in inventario</th></tr></thead><tbody>'+
+                '<tr><td>Matrimoniale (DM)</td><td>'+d.matrimonial_people+'</td><td>'+d.matrimonial_rooms+'</td><td>'+(rs.physical_doubles?.DM||0)+'</td></tr>'+
+                '<tr><td>Letti separati (DS)</td><td>'+d.twin_people+'</td><td>'+d.twin_rooms+'</td><td>'+(rs.physical_doubles?.DS||0)+'</td></tr>'+
+                '<tr><td>Ancora da configurare (D)</td><td>—</td><td>'+d.unconfigured_rooms+'</td><td>'+(rs.physical_doubles?.D||0)+'</td></tr>'+
+                '</tbody><tfoot><tr><th>Totale</th><th>'+(d.matrimonial_people+d.twin_people)+'</th><th>'+d.total_booked+'</th><th>'+((rs.physical_doubles?.DM||0)+(rs.physical_doubles?.DS||0)+(rs.physical_doubles?.D||0))+'</th></tr></tfoot></table>';
+            } else {
+              const totComm=g.SINGOLA.committed+g.DOPPIA.committed+g.TRIPLA.committed+g.MULTIPLA.committed;
+              const totUnass=g.SINGOLA.unassigned+g.DOPPIA.unassigned+g.TRIPLA.unassigned+g.MULTIPLA.unassigned;
+              overviewHtml+='<div class="mi-portal-notice" role="status"><strong>Disponibilità da dichiarare</strong><p>Le camere prenotate non sono ancora state indicate. Il riepilogo mostra le sole preferenze raccolte finora.</p></div>'+
+                '<h4>Preferenze raccolte</h4><table><thead><tr><th>Tipologia</th><th>Preferenze raccolte</th><th>Da assegnare</th></tr></thead><tbody>'+
+                '<tr><td>Singola</td><td>'+g.SINGOLA.committed+'</td><td>'+g.SINGOLA.unassigned+'</td></tr>'+
+                '<tr><td>Doppia</td><td>'+g.DOPPIA.committed+'</td><td>'+g.DOPPIA.unassigned+'</td></tr>'+
+                '<tr><td>Tripla</td><td>'+g.TRIPLA.committed+'</td><td>'+g.TRIPLA.unassigned+'</td></tr>'+
+                (g.MULTIPLA.committed?'<tr><td>Multipla</td><td>'+g.MULTIPLA.committed+'</td><td>'+g.MULTIPLA.unassigned+'</td></tr>':'')+
+                '</tbody><tfoot><tr><th>Totale</th><th>'+totComm+'</th><th>'+totUnass+'</th></tr></tfoot></table>'+
+                '<h4>Preferenze camere doppie</h4><table><thead><tr><th>Configurazione</th><th>Persone richiedenti</th><th>Camere stimate</th></tr></thead><tbody>'+
+                '<tr><td>Matrimoniale (DM)</td><td>'+d.matrimonial_people+'</td><td>'+d.matrimonial_rooms+'</td></tr>'+
+                '<tr><td>Letti separati (DS)</td><td>'+d.twin_people+'</td><td>'+d.twin_rooms+'</td></tr>'+
+                '</tbody><tfoot><tr><th>Totale</th><th>'+(d.matrimonial_people+d.twin_people)+'</th><th>'+(d.matrimonial_rooms+d.twin_rooms)+'</th></tr></tfoot></table>';
+            }
+            const deficits=Object.values(rs.deficits||{});
+            const partialMat=rs.partial_matrimonials||[];
+            if(deficits.length||partialMat.length){
+              overviewHtml+='<div class="mi-portal-notice mi-portal-error" role="alert"><strong>Situazioni da risolvere</strong>';
+              if(deficits.length){
+                overviewHtml+='<ul>'+deficits.map(df=>'<li>'+esc(df.label)+': disponibili '+df.booked+' '+esc(df.unit)+', necessarie '+df.needed+' (mancano '+df.missing+' '+esc(df.unit)+', persone da sistemare: '+df.people+').</li>').join('')+'</ul>';
+              }
+              if((rs.excess_people||[]).length){
+                overviewHtml+='<p><strong>Persone eccedenti da verificare:</strong> '+rs.excess_people.map(p=>esc(p.name)+' ('+esc(p.order_code)+', '+esc(p.group)+(p.room_code?' · '+esc(p.room_code):' · da assegnare')+')').join('; ')+'</p>';
+              }
+              if(partialMat.length){
+                overviewHtml+='<p><strong>Camere matrimoniali con un solo occupante (camera ancora impegnata):</strong> '+partialMat.map(p=>esc(p.name)+' ('+esc(p.order_code)+(p.room_code?' · '+esc(p.room_code):' · da assegnare')+')').join('; ')+'. Valuta un cambio sistemazione con la persona interessata.</p>';
+              }
+              overviewHtml+='</div>';
+            }
+            const emptyDoubles=(data.rooms||[]).filter(r=>r.occupied===0&&r.capacity===2&&/^(?:D|DM|DS)[1-9][0-9]*$/.test(r.code));
+            if(emptyDoubles.length){
+              overviewHtml+='<details class="mi-room-reconfigure"><summary>Configurazione camere doppie vuote ('+emptyDoubles.length+')</summary><ul>'+
+                emptyDoubles.map(r=>{
+                  const cfg=r.config||'';
+                  const label=r.name&&r.name!==r.code?esc(r.code)+' — '+esc(r.name):esc(r.code);
+                  return '<li><span>'+label+'</span> <select data-reconfigure-target="'+esc(r.code)+'"><option value=""'+(cfg===''?' selected':'')+'>Da definire</option><option value="DM"'+(cfg==='DM'?' selected':'')+'>Matrimoniale</option><option value="DS"'+(cfg==='DS'?' selected':'')+'>Letti separati</option></select> <button type="button" class="mi-secondary" data-reconfigure-room="'+esc(r.code)+'">Salva</button></li>';
+                }).join('')+'</ul></details>';
+            }
+            overviewHtml+='</section>';
+          }
+          planner.innerHTML=overviewHtml+'<h3>Assegnazione camere</h3><label><select data-room-type aria-label="Tipo di sistemazione"><option value="">Tutte le sistemazioni</option>'+Object.entries(types).map(([code,type])=>'<option value="'+esc(code)+'">'+esc(type.name)+' ('+esc(type.prefix)+')</option>').join('')+'</select></label><div data-room-assignments></div>';
+          planner.querySelectorAll('[data-reconfigure-room]').forEach(btn=>{
+            btn.addEventListener('click',async()=>{
+              const code=btn.dataset.reconfigureRoom;
+              const room=(data.rooms||[]).find(r=>r.code===code);
+              if(!room)return;
+              const targetCfg=planner.querySelector('[data-reconfigure-target="'+code+'"]')?.value??'';
+              if((room.config||'')===targetCfg)return;
+              btn.disabled=true;
+              try{
+                await mutate('event_room_save',{code:room.code,name:room.name||room.code,capacity:room.capacity,config:targetCfg});
+              }finally{btn.disabled=false;}
+            });
+          });
+          planner.querySelector('[data-stock-save]')?.addEventListener('click',async()=>{
+            if(dirty||pending||busy)return say('Salva prima le modifiche in corso.','error');
+            const inventory={},lines=[];
+            for(const input of planner.querySelectorAll('[data-stock]')){
+              if(!input.reportValidity())return;
+              const key=input.dataset.stock,n=input.valueAsNumber,need=data.room_summary.required[key]||0;
+              inventory[key]=n;
+              lines.push(input.parentNode.textContent+': '+n+' (necessarie: '+need+', mancanti: '+Math.max(0,need-n)+')');
+            }
+            if(await ask(lines.join(' · '),'Conferma disponibilità'))await mutate('event_room_save',{inventory});
+          });
           content.querySelector('[data-new-registration]').after(planner);
           const typeSelect=planner.querySelector('[data-room-type]'),host=planner.querySelector('[data-room-assignments]');
           typeSelect.closest('label').insertAdjacentHTML('afterend','<label><select data-room-assignment-filter aria-label="Stato assegnazione camere"><option value="all">Tutti gli stati</option><option value="assigned">Assegnate</option><option value="unassigned">Da assegnare</option><option value="partial">Da riempire</option><option value="partial_unassigned">Da riempire e da assegnare</option></select></label>');
@@ -518,6 +610,8 @@
           if(!types[listContext.roomType])listContext.roomType='';typeSelect.value=listContext.roomType;
           const renderAssignments=()=>{
             const selectedType=typeSelect.value;
+            const stocked=Boolean(data.room_summary?.config?.enforced);
+            const roomValue=el=>!el.value?'':stocked?el.value:types[el.dataset.roomType].prefix+Number(el.value);
             const assignedType=p=>p.room&&Object.entries(types).find(([,candidate])=>new RegExp('^'+candidate.prefix+'[1-9][0-9]{0,5}$').test(p.room));
             const requestedType=p=>(p.options||[]).find(o=>types[o.code]&&Number(o.quantity)>0)?.code||'';
             const typeFor=p=>assignedType(p)?.[0]||requestedType(p);
@@ -529,15 +623,18 @@
             const ordered=[...groups.values()].sort((a,b)=>{const typeOrder=types[a.typeCode].name.localeCompare(types[b.typeCode].name,'it');if(typeOrder)return typeOrder;const rank=group=>{const room=rooms.find(r=>r.code===group.code);return !group.code?1:(room&&Number(room.occupied)<Number(room.capacity)?0:2);},rankOrder=rank(a)-rank(b);if(rankOrder)return rankOrder;return !a.code?-1:!b.code?1:a.code.localeCompare(b.code,'it',{numeric:true});});
             let previousType='';host.innerHTML='<p>Se si vuole cambiare tipo di alloggio (per es. da doppia a tripla), andare sotto, alla sezione <strong>Cambia tipo di abitazione</strong>.</p><p>Assegna lo stesso numero alle persone che condividono una camera. Per scambiare due camere, cambia entrambi i numeri prima di salvare.</p><p class="mi-room-assignment-key"><span class="mi-room-key--unassigned">Senza camera</span><span class="mi-room-key--partial">Camera da completare</span></p><form data-room-assign-form novalidate><div class="mi-room-assignment-table" tabindex="0" role="region" aria-label="Assegnazioni camere"><table><thead><tr><th>Sistemazione</th><th>Numero</th><th>Persona</th></tr></thead><tbody>'+ordered.map((group,groupIndex)=>{
               const type=types[group.typeCode],room=rooms.find(r=>r.code===group.code),partial=room&&room.occupied<room.capacity;
-              const heading=group.typeCode===previousType?'':'<tr class="mi-room-type-heading"><th colspan="3">'+esc(type.name)+'</th></tr>';previousType=group.typeCode;const availableNumbers=()=>{const matching=rooms.filter(candidate=>new RegExp('^'+type.prefix+'[1-9][0-9]{0,5}$').test(candidate.code)),used=matching.map(candidate=>Number(candidate.code.slice(type.prefix.length))),choices=matching.filter(candidate=>candidate.available>0||editableRooms.has(candidate.code)).map(candidate=>Number(candidate.code.slice(type.prefix.length))),highest=Math.max(0,...used);let next=1;while(used.includes(next))next++;choices.push(next,highest+1);return [...new Set(choices)].sort((a,b)=>a-b);};const peopleRows=group.people.sort((a,b)=>a.name.localeCompare(b.name,'it')).map((p,index)=>{
-                const match=(p.room||'').match(new RegExp('^'+type.prefix+'([1-9][0-9]{0,5})$')),number=match?match[1]:'';
-                return '<tr class="mi-room-member mi-room-band-'+(groupIndex%2)+(partial?' mi-room-needs-occupant':'')+(!group.code?' mi-room-unassigned':'')+'" data-room-key="'+esc(group.code||'unassigned')+'"><td data-room-preview>'+esc(type.prefix+(number||'—'))+'</td><td><select data-room-person="'+p.id+'" data-room-type="'+esc(group.typeCode)+'" data-initial="'+number+'" aria-label="Numero '+esc(type.name)+' per '+esc(p.name)+'"><option value="">—</option>'+availableNumbers().map(candidate=>'<option value="'+candidate+'" '+(String(candidate)===number?'selected':'')+'>'+candidate+'</option>').join('')+'</select></td><td>'+esc(p.name)+'</td></tr>';
+              const heading=group.typeCode===previousType?'':'<tr class="mi-room-type-heading"><th colspan="3">'+esc(type.name)+'</th></tr>';previousType=group.typeCode;const availableNumbers=()=>{
+                if(stocked)return rooms.filter(r=>(r.available>0||editableRooms.has(r.code))&&
+                  (['DM','DS'].includes(type.prefix)?/^(D|DS|DM)[0-9]+$/.test(r.code)&&(!r.occupied||r.config===type.prefix):r.code.startsWith(type.prefix))).map(r=>r.code);
+                const matching=rooms.filter(candidate=>new RegExp('^'+type.prefix+'[1-9][0-9]{0,5}$').test(candidate.code)),used=matching.map(candidate=>Number(candidate.code.slice(type.prefix.length))),choices=matching.filter(candidate=>candidate.available>0||editableRooms.has(candidate.code)).map(candidate=>Number(candidate.code.slice(type.prefix.length))),highest=Math.max(0,...used);let next=1;while(used.includes(next))next++;choices.push(next,highest+1);return [...new Set(choices)].sort((a,b)=>a-b);};const peopleRows=group.people.sort((a,b)=>a.name.localeCompare(b.name,'it')).map((p,index)=>{
+                const match=(p.room||'').match(new RegExp('^'+type.prefix+'([1-9][0-9]{0,5})$')),number=stocked?(p.room||''):match?match[1]:'';
+                return '<tr class="mi-room-member mi-room-band-'+(groupIndex%2)+(partial?' mi-room-needs-occupant':'')+(!group.code?' mi-room-unassigned':'')+'" data-room-key="'+esc(group.code||'unassigned')+'"><td data-room-preview>'+esc((stocked?'':type.prefix)+(number||'—'))+'</td><td><select data-room-person="'+p.id+'" data-room-type="'+esc(group.typeCode)+'" data-initial="'+number+'" aria-label="Numero '+esc(type.name)+' per '+esc(p.name)+'"><option value="">—</option>'+availableNumbers().map(candidate=>'<option value="'+candidate+'" '+(String(candidate)===number?'selected':'')+'>'+candidate+'</option>').join('')+'</select></td><td>'+esc(p.name)+'</td></tr>';
               }).join('');const vacancy=partial?'<tr class="mi-room-vacancy"><td colspan="3">'+(Number(room.capacity)-Number(room.occupied))+' '+(Number(room.capacity)-Number(room.occupied)===1?'posto libero':'posti liberi')+'</td></tr>':'';return heading+peopleRows+vacancy;
             }).join('')+'</tbody></table></div><p>Lascia il numero vuoto per togliere l’assegnazione. La sistemazione richiesta è il criterio dell’assegnazione.</p><div class="mi-room-assignment-actions mi-room-sticky-actions"><span data-room-assignment-status>Nessuna modifica</span><button type="button" data-discard-room-assignments>Annulla</button><button type="submit" class="mi-primary">Salva assegnazioni</button></div></form>';
             const form=host.querySelector('form');
             const validateRooms=()=>{
               const fields=[...form.querySelectorAll('[data-room-person]')];
-              const destination=el=>el.value?types[el.dataset.roomType].prefix+Number(el.value):'';
+              const destination=roomValue;
               const assignments=new Map(fields.map(el=>[el.dataset.roomPerson,destination(el)]));
               const occupancy=new Map(),capacities=new Map();
               const count=(code,delta)=>{if(code)occupancy.set(code,(occupancy.get(code)||0)+delta);};
@@ -560,14 +657,14 @@
               }
             };
             const updateAssignmentStatus=()=>{const changed=[...form.querySelectorAll('[data-room-person]')].filter(el=>el.value!==el.dataset.initial).length;form.querySelector('[data-room-assignment-status]').textContent=changed?(changed+' '+(changed===1?'assegnazione modificata':'assegnazioni modificate')):'Nessuna modifica';};
-            form.onchange=e=>{if(!e.target.matches('[data-room-person]'))return;const input=e.target,type=types[input.dataset.roomType];validateRooms();input.closest('tr').querySelector('[data-room-preview]').textContent=input.value?type.prefix+input.value:'Da assegnare';updateAssignmentStatus();};
+            form.onchange=e=>{if(!e.target.matches('[data-room-person]'))return;const input=e.target,type=types[input.dataset.roomType];validateRooms();input.closest('tr').querySelector('[data-room-preview]').textContent=roomValue(input)||'Da assegnare';updateAssignmentStatus();};
             form.querySelector('[data-discard-room-assignments]').onclick=()=>{if(busy||pending)return;dirty=false;dirtyForm=null;content.querySelectorAll('[data-draft-locked]').forEach(el=>{el.disabled=false;delete el.dataset.draftLocked;});renderAssignments();say('Assegnazioni ripristinate. Nessuna modifica registrata.');};
             form.onsubmit=e=>{
               e.preventDefault();e.stopPropagation();if(busy||pending)return;
               validateRooms();const invalid=[...form.querySelectorAll('[data-room-person]')].find(el=>!el.checkValidity());if(invalid){invalid.reportValidity();return;}
               const changes=[];for(const el of form.querySelectorAll('[data-room-person]')){
                 if(el.value===el.dataset.initial)continue;const person=persons.find(p=>String(p.id)===el.dataset.roomPerson);
-                const type=types[el.dataset.roomType];changes.push({order_code:person.code,number:person.number,key:'room',before:person.room||'',after:el.value?type.prefix+Number(el.value):'',type:el.dataset.roomType});
+                const type=types[el.dataset.roomType];changes.push({order_code:person.code,number:person.number,key:'room',before:person.room||'',after:roomValue(el),type:el.dataset.roomType});
               }
               if(!changes.length){dirty=false;dirtyForm=null;content.querySelectorAll('[data-draft-locked]').forEach(el=>{el.disabled=false;delete el.dataset.draftLocked;});say('Nessuna assegnazione da modificare.');return;}
               if(changes.length>500){say('Salva al massimo 500 assegnazioni alla volta.', 'error');return;}
@@ -716,7 +813,7 @@
           const roomSection=document.createElement('details');roomSection.dataset.roomSection='';roomSection.innerHTML='<summary><span class="mi-room-section-icon" aria-hidden="true">🛏️</span><span class="mi-room-section-copy"><strong>Gestione camere</strong><small>Assegna o modifica le camere</small></span><span class="mi-room-section-chevron" aria-hidden="true">⌄</span></summary>';const attendancePanel=content.querySelector('[data-attendance-panel]');(attendancePanel||listHost).after(roomSection);
           lazyPanel(roomSection,async()=>{
             const result=await loadPanel('rooms');if(ticket!==generation)return;
-            roomPeople=result.people;admitted=roomPeople.filter(p=>['CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING'].includes(p.status));rooms=result.rooms||[];data.room_types=result.room_types||{};booking={version:result.rooms_version||''};
+            roomPeople=result.people;admitted=roomPeople.filter(p=>['CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING'].includes(p.status));rooms=result.rooms||[];data.room_summary=result.room_summary;data.rooms=rooms;data.rooms_version=result.rooms_version;data.room_types=result.room_types||{};booking={version:result.rooms_version||''};
             renderRoomPanels();
           const planner=content.querySelector('[data-room-planner]');if(planner){planner.querySelector('h3')?.remove();roomSection.append(planner);}
           for(const selector of ['[data-room-inventory]','[data-room-occupants]']){const panel=content.querySelector(selector);if(panel&&!panel.hidden)roomSection.append(panel);}

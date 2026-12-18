@@ -139,7 +139,10 @@ final class MI_Public_Balance {
 		$result = self::person( $event, (int) $matches[0]['id'] );
 		// Solo una camera matrimoniale dichiarata condivisa comporta una scelta comune.
 		$result['partner'] = null;
-		if ( ! self::phone_enabled( $event ) && preg_match( '/^DM[1-9][0-9]*$/', (string) $matches[0]['room_code'] ) ) foreach ( $rows as $row ) {
+		$is_matrimonial = class_exists( 'MI_Room_Availability' )
+			? MI_Room_Availability::is_matrimonial_room( $event, (string) $matches[0]['room_code'] )
+			: (bool) preg_match( '/^DM[1-9][0-9]*$/', (string) $matches[0]['room_code'] );
+		if ( ! self::phone_enabled( $event ) && $is_matrimonial ) foreach ( $rows as $row ) {
 			if ( $row['id'] !== $matches[0]['id'] && $row['room_code'] === $matches[0]['room_code'] ) { $result['partner'] = self::person( $event, (int) $row['id'] ); break; }
 		}
 		return $result;

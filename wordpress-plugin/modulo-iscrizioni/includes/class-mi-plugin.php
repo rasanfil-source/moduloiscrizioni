@@ -1,6 +1,7 @@
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-room-availability.php';
 
 final class MI_Plugin {
 	private static $instance;
