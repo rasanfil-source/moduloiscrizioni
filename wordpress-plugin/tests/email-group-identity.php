@@ -113,3 +113,18 @@ $snapshot['attivo']=true;
 $prepare=new ReflectionMethod(MI_Spedizione_Email::class,'invia_istantanea');
 $prepared=$prepare->invoke(null,'prova@example.invalid',$snapshot,'test',true,null,true);
 expect($prepared['reply_to']==='segreteria@example.invalid' && $prepared['indirizzo_mittente']===MI_Modello_Email::EMAIL_SEGRETERIA,'Ripiego mittente e risposte');
+
+unset($GLOBALS['email_test_options']['mi_email_segreteria_eventi'],$GLOBALS['email_test_options']['mi_email_stile_default']);
+$GLOBALS['email_test_options']['mi_organization']=[
+    'name'=>'Centro attività','address'=>'Via Roma 1','email'=>'ufficio@example.invalid',
+    'sender'=>'alias@example.invalid','secretariat'=>'Ufficio','signature'=>'La direzione'
+];
+$style=MI_Modello_Email::stile_risolto(777);
+expect($style['identity_name']==='Centro attività' && $style['identity_detail']==='Via Roma 1','Identità generale');
+expect($style['signature']==='La direzione' && $style['contact_email']==='ufficio@example.invalid','Firma e contatto');
+expect($style['sender_email']==='alias@example.invalid','Mittente distinto dalle risposte');
+$GLOBALS['email_meta'][777]=['_mi_activity_id'=>778,'_mi_email_style'=>['signature'=>'Firma evento']];
+$GLOBALS['email_meta'][778]=['_mi_email_style'=>['identity_name'=>'Gruppo storico','contact_email'=>'gruppo@example.invalid']];
+$style=MI_Modello_Email::stile_risolto(777);
+expect($style['identity_name']==='Gruppo storico' && $style['signature']==='Firma evento' && $style['contact_email']==='gruppo@example.invalid','Precedenze personalizzazioni');
+echo "PASS identità organizzazione e personalizzazioni\n";

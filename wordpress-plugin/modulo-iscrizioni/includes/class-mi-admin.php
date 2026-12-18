@@ -17,7 +17,8 @@ final class MI_Admin {
 		add_action( 'admin_post_mi_cancel_registration', array( __CLASS__, 'cancel_registration' ) );
 		add_action( 'admin_post_mi_seed_demo_registrations', array( __CLASS__, 'seed_demo_registrations' ) );
 		add_action( 'admin_post_mi_cancel_demo_registrations', array( __CLASS__, 'cancel_demo_registrations' ) );
-		add_action( 'admin_post_mi_save_payment_settings', array( __CLASS__, 'save_payment_settings' ) );
+		add_action( 'admin_post_mi_save_organization', array( __CLASS__, 'save_organization' ) );
+        add_action( 'admin_post_mi_save_payment_settings', array( __CLASS__, 'save_payment_settings' ) );
 		add_filter( 'post_row_actions', array( __CLASS__, 'event_row_actions' ), 10, 2 );
 		add_filter( 'wp_insert_post_data', array( __CLASS__, 'guard_publication' ), 20, 2 );
 		add_action( 'admin_notices', array( __CLASS__, 'publication_notice' ) );
@@ -73,10 +74,24 @@ final class MI_Admin {
 		$config = MI_Public_Balance::payment_config( 0 );
 		$saved = ! empty( $_GET['mi_payment_settings_saved'] );
 		$error = sanitize_text_field( wp_unslash( $_GET['mi_payment_settings_error'] ?? '' ) );
-		?><div class="wrap"><h1>Dati per i pagamenti</h1><p>Questi dati vengono salvati nel database e utilizzati come impostazioni generali per gli eventi a pagamento. Non vengono richiesti né conservati dati delle carte.</p>
-		<?php if ( $saved ) : ?><div class="notice notice-success is-dismissible"><p>Impostazioni di pagamento salvate.</p></div><?php endif; ?>
+		?><div class="wrap"><h1>Organizzazione e pagamenti</h1><p>Questi dati vengono salvati nel database e utilizzati come impostazioni generali per gli eventi a pagamento. Non vengono richiesti né conservati dati delle carte.</p>
+		<?php if ( $saved ) : ?><div class="notice notice-success is-dismissible"><p>Impostazioni salvate.</p></div><?php endif; ?>
 		<?php if ( $error ) : ?><div class="notice notice-error"><p><?php echo esc_html( $error ); ?></p></div><?php endif; ?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="mi_save_payment_settings"><?php wp_nonce_field( 'mi_save_payment_settings' ); ?>
+		<h2>Dati dell’organizzazione</h2>
+        <p>Lascia vuoto per usare il valore indicato come esempio. Restano valide le personalizzazioni di gruppo, evento e modello. L’email di segreteria già impostata in Workspace ha precedenza sul contatto generale. Usa come mittente solo un indirizzo autorizzato in Workspace.</p>
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+            <input type="hidden" name="action" value="mi_save_organization">
+            <?php wp_nonce_field( 'mi_save_organization' ); $org = MI_Organization::settings(); ?>
+            <table class="form-table" role="presentation">
+            <?php foreach ( MI_Organization::fields() as $key => $field ) : ?>
+                <tr><th><label for="mi_org_<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $field[0] ); ?></label></th>
+                <td><input class="regular-text" id="mi_org_<?php echo esc_attr( $key ); ?>" name="organization[<?php echo esc_attr( $key ); ?>]" type="<?php echo in_array( $key, array( 'email','sender' ), true ) ? 'email' : 'text'; ?>" maxlength="250" placeholder="<?php echo esc_attr( $field[1] ); ?>" value="<?php echo esc_attr( $org[$key] ?? '' ); ?>"></td></tr>
+            <?php endforeach; ?>
+            </table>
+            <?php submit_button( 'Salva dati organizzazione' ); ?>
+        </form>
+        <h2>Conto e pagamenti</h2>
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="mi_save_payment_settings"><?php wp_nonce_field( 'mi_save_payment_settings' ); ?>
 		<table class="form-table" role="presentation"><tr><th><label for="mi_payment_holder">Intestatario del conto</label></th><td><input class="regular-text" id="mi_payment_holder" name="holder" maxlength="160" value="<?php echo esc_attr( $config['holder'] ); ?>" required></td></tr>
 		<tr><th><label for="mi_org_cash_place">Luogo predefinito per i contanti</label></th><td><input class="regular-text" id="mi_org_cash_place" name="organization_cash_place" maxlength="180" value="<?php echo esc_attr( MI_Organization::cash_place() ); ?>"><p class="description">Usato quando evento e gruppo non indicano un luogo.</p></td></tr>
         <tr><th><label for="mi_payment_iban">IBAN</label></th><td><input class="regular-text code" id="mi_payment_iban" name="iban" maxlength="34" value="<?php echo esc_attr( $config['iban'] ); ?>" autocomplete="off" required><p class="description">L’IBAN italiano viene salvato senza spazi e in lettere maiuscole.</p></td></tr>
@@ -91,7 +106,23 @@ final class MI_Admin {
 	private static function payment_installment_label( $kind ) {
 		return array( 'DEPOSIT' => 'Caparra', 'BALANCE' => 'Saldo', 'FULL' => 'Quota intera', 'OTHER' => 'Altro' )[$kind] ?? $kind;
 	}
-	public static function save_payment_settings() {
+	public static function save_organization() {
+        if ( ! current_user_can( 'manage_options' ) ) wp_die( 'Accesso non consentito.' );
+        check_admin_referer( 'mi_save_organization' );
+        $clean = MI_Organization::sanitize( wp_unslash( $_POST['organization'] ?? null ) );
+        $url = admin_url( 'edit.php?post_type=' . MI_Event_Post_Type::EVENT_TYPE . '&page=mi-payment-settings' );
+        if ( is_wp_error( $clean ) ) {
+            $url = add_query_arg( 'mi_payment_settings_error', $clean->get_error_message(), $url );
+        } elseif ( $clean !== MI_Organization::settings() && ! update_option( 'mi_organization', $clean, false ) ) {
+            $url = add_query_arg( 'mi_payment_settings_error', 'Salvataggio non riuscito.', $url );
+        } else {
+            $url = add_query_arg( 'mi_payment_settings_saved', '1', $url );
+        }
+        wp_safe_redirect( $url );
+        exit;
+    }
+
+    public static function save_payment_settings() {
 		if ( ! current_user_can( 'manage_options' ) ) wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
 		check_admin_referer( 'mi_save_payment_settings' );
 		$holder = sanitize_text_field( wp_unslash( $_POST['holder'] ?? '' ) );

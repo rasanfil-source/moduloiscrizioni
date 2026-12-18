@@ -150,49 +150,8 @@
   const money = n => (Number(n || 0)/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
   const emailContact = email => email ? '<a class="mi-contact-icon" href="mailto:'+esc(email)+'" title="Scrivi a '+esc(email)+'" aria-label="Scrivi a '+esc(email)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5h17v13h-17zM4 6l8 6 8-6"/></svg></a>' : '';
   const phoneContact = phone => phone ? '<a class="mi-contact-icon" href="tel:'+esc(phone).replace(/[^+0-9]/g,'')+'" title="Chiama '+esc(phone)+'" aria-label="Chiama '+esc(phone)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5 4.7 5.8c-.7.7-.9 1.8-.5 2.7 2.1 5 5.9 8.8 10.9 10.9.9.4 2 .2 2.7-.5l2.3-2.3-3.5-3.5-2.2 1.5c-1.5-.8-2.8-2.1-3.6-3.6l1.5-2.2z"/></svg></a>' : '';
-  const presentDialog=(dialog,previous,done)=>{
-    document.body.append(dialog);
-    const finish=value=>{dialog.remove();previous?.focus();done(value);};
-    if(dialog.showModal){dialog.addEventListener('close',()=>finish(dialog.returnValue||'cancel'),{once:true});dialog.showModal();return;}
-    const backdrop=document.createElement('div');backdrop.className='mi-management-confirm-backdrop';backdrop.dataset.miPortalScope='reserved';document.body.insertBefore(backdrop,dialog);
-    const hidden=[...document.body.children].filter(element=>element!==dialog&&element!==backdrop).map(element=>({element,aria:element.getAttribute('aria-hidden'),inert:element.inert}));
-    hidden.forEach(({element})=>{element.setAttribute('aria-hidden','true');element.inert=true;});
-    const restore=value=>{hidden.forEach(({element,aria,inert})=>{if(aria===null)element.removeAttribute('aria-hidden');else element.setAttribute('aria-hidden',aria);element.inert=inert;});backdrop.remove();finish(value);};
-    const focusable=()=>[...dialog.querySelectorAll('button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled])')];
-    dialog.dataset.miFallbackDialog='';dialog.setAttribute('open','');dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');
-    dialog.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;event.preventDefault();restore(button.value||'cancel');});
-    dialog.addEventListener('submit',event=>{event.preventDefault();restore(event.submitter?.value||'cancel');});
-    dialog.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();restore('cancel');return;}if(event.key!=='Tab')return;const items=focusable();if(!items.length)return;const first=items[0],last=items.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}});
-    (dialog.querySelector('[autofocus]')||focusable()[0]||dialog).focus();
-  };
-    async function ask(message,action='Continua') {
-      const previous=document.activeElement,dialog=document.createElement('dialog');dialog.className='mi-management-confirm'+(/^(Annulla|Elimina|Rimuovi)/i.test(action)?' mi-management-confirm--danger':'');
-    dialog.dataset.miPortalScope='reserved';
-    dialog.innerHTML='<form method="dialog" novalidate><h2>Conferma operazione</h2><p></p><button value="cancel" autofocus>Torna indietro</button> <button value="accept"></button></form>';
-    dialog.querySelector('p').textContent=message;dialog.querySelector('[value=accept]').textContent=action;
-    const title='mi-confirm-'+requestId();dialog.querySelector('h2').id=title;dialog.setAttribute('aria-labelledby',title);
-    return new Promise(resolve=>presentDialog(dialog,previous,value=>resolve(value==='accept')));
-  }
-  // Le conferme sono usate anche dai moduli di eventi e gruppi al di fuori della gestione.
-  const confirmingForms = new WeakSet(), approvedForms = new WeakSet();
-  document.addEventListener('submit', async event => {
-    const form = event.target;
-    if (!form.matches('form[data-mi-confirm]')) return;
-    if (approvedForms.has(form)) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    if (confirmingForms.has(form)) return;
-    confirmingForms.add(form);
-    const submitter = event.submitter;
-    try {
-      if (await ask(form.dataset.miConfirm, submitter?.textContent.trim() || 'Conferma')) {
-        approvedForms.add(form);
-        try { window.MIFormSubmit(form, submitter); }
-        finally { approvedForms.delete(form); }
-      }
-    } finally { confirmingForms.delete(form); }
-  }, true);
-  window.MIManagementHandlesConfirm = true;
+  const ask=(...args)=>window.MIDialog.confirm(...args);
+  const presentDialog=(...args)=>window.MIDialog.present(...args);
   async function managementResponse(url,options) {
     let response, json;
     try {

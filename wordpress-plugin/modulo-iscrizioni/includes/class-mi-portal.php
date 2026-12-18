@@ -174,7 +174,8 @@ final class MI_Portal {
 		if ( ! empty( $_GET['mi_status'] ) ) wp_enqueue_script( 'mi-core', MI_PLUGIN_URL . 'assets/core.js', array(), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
 		wp_enqueue_style( 'mi-ui-tokens', MI_PLUGIN_URL . 'assets/ui-tokens.css', array(), MI_VERSION );
 		wp_enqueue_style( 'mi-portal', MI_PLUGIN_URL . 'assets/portal.css', array( 'mi-ui-tokens' ), MI_VERSION );
-		if ( self::needs_portal_script() || ! empty( $_GET['mi_waitlist_offer'] ) ) wp_enqueue_script( 'mi-form-submit', MI_PLUGIN_URL . 'assets/form-submit.js', array(), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
+		if ( self::needs_portal_script() || ! empty( $_GET['mi_waitlist_offer'] ) ) wp_enqueue_script( 'mi-dialog', MI_PLUGIN_URL . 'assets/dialog.js', array(), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
+		if ( self::needs_portal_script() || ! empty( $_GET['mi_waitlist_offer'] ) ) wp_enqueue_script( 'mi-form-submit', MI_PLUGIN_URL . 'assets/form-submit.js', array( 'mi-dialog' ), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
 		if ( self::needs_portal_script() ) wp_enqueue_script( 'mi-portal', MI_PLUGIN_URL . 'assets/portal.js', array( 'mi-form-submit' ), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
 		if ( self::needs_portal_script() && 'communications' === self::current_view() ) wp_enqueue_script( 'mi-portal-communications', MI_PLUGIN_URL . 'assets/portal-communications.js', array( 'mi-portal' ), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
 		if ( self::needs_management_script() ) wp_enqueue_script( 'mi-portal-management', MI_PLUGIN_URL . 'assets/portal-management.js', array( 'mi-form-submit' ), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
@@ -1087,7 +1088,7 @@ final class MI_Portal {
 		self::accoda_evento_workspace( $event_id );
 		$workspace = $preparazione;
 		$gestore = self::risolvi_gestore_evento( $event_id, false );
-		$email_segreteria = sanitize_email( get_option( 'mi_email_segreteria_eventi', '' ) ) ?: sanitize_email( get_option( 'admin_email', '' ) );
+		$email_segreteria = sanitize_email( get_option( 'mi_email_segreteria_eventi', '' ) ) ?: ( sanitize_email( MI_Organization::settings()['email'] ?? '' ) ?: sanitize_email( get_option( 'admin_email', '' ) ) );
 		$notifica = MI_Spedizione_Email::accoda_notifiche_attivazione_evento( $event_id, $gestore, (string) ( $workspace['url_foglio'] ?? '' ), $email_segreteria );
 		if ( is_wp_error( $notifica ) ) return self::redirect_result( 'Evento pubblicato e foglio Google collegato; non è stato possibile preparare la comunicazione di attivazione: ' . $notifica->get_error_message(), true, $event_id, true );
 		$publication_message = 'Evento pubblicato. Foglio Google collegato e comunicazione di attivazione preparata ai destinatari previsti in modalità ' . esc_html( $notifica['mode'] ?? 'ANTEPRIMA' ) . '.';
@@ -1634,6 +1635,7 @@ final class MI_Portal {
 		<body class="mi-portal-standalone">
 			<?php echo self::render(); ?>
 			<?php if ( ! empty( $_GET['mi_status'] ) ) : ?><script defer src="<?php echo esc_url( MI_Assets::filter_url( MI_PLUGIN_URL . 'assets/core.js?ver=' . $asset_version ) ); ?>"></script><?php endif; ?>
+			<?php if ( self::needs_portal_script() || ! empty( $_GET['mi_waitlist_offer'] ) ) : ?><script defer src="<?php echo esc_url( MI_Assets::filter_url( MI_PLUGIN_URL . 'assets/dialog.js?ver=' . $asset_version ) ); ?>"></script><?php endif; ?>
 			<?php if ( self::needs_portal_script() || ! empty( $_GET['mi_waitlist_offer'] ) ) : ?><script defer src="<?php echo esc_url( MI_Assets::filter_url( MI_PLUGIN_URL . 'assets/form-submit.js?ver=' . $asset_version ) ); ?>"></script><?php endif; ?>
 			<?php if ( self::needs_portal_script() ) : ?><script defer src="<?php echo esc_url( MI_Assets::filter_url( MI_PLUGIN_URL . 'assets/portal.js?ver=' . $asset_version ) ); ?>"></script><?php endif; ?>
 				<?php if ( self::needs_portal_script() && 'communications' === self::current_view() ) : ?><script defer src="<?php echo esc_url( MI_Assets::filter_url( MI_PLUGIN_URL . 'assets/portal-communications.js?ver=' . $asset_version ) ); ?>"></script><?php endif; ?>
@@ -2619,7 +2621,7 @@ final class MI_Portal {
 		if ( ! $event_title ) $event_title = 'Evento';
 		$group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
 		$group_title = $group_id ? trim( (string) get_the_title( $group_id ) ) : '';
-		if ( ! $group_title ) $group_title = MI_Organization::NAME;
+		if ( ! $group_title ) $group_title = MI_Organization::value( 'name' );
 		$group_logo_id = $group_id ? get_post_thumbnail_id( $group_id ) : 0;
 		$group_logo = $group_logo_id ? (string) wp_get_attachment_image_url( $group_logo_id, 'thumbnail' ) : '';
 		if ( ! $group_logo && $group_id ) $group_logo = esc_url( (string) get_post_meta( $group_id, '_mi_group_logo_url', true ) );

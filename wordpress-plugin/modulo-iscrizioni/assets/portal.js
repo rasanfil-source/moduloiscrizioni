@@ -520,7 +520,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	  }
       void goTo(Math.max(0, index - 1), -1);
     });
-form.addEventListener('submit', (event) => {
+    let wizardPending=false, wizardApproved=false;
+    form.addEventListener('submit', async (event) => {
       validateWizardRelations();
       if (index < steps.length - 1) {
         event.preventDefault();
@@ -529,23 +530,33 @@ form.addEventListener('submit', (event) => {
       }
       const invalid = [...form.elements].find((field) => !field.disabled && field.validity && !field.validity.valid);
       if (!invalid) {
-        const keptRoutes = new Set([...form.querySelectorAll('[name="bus_route_id[]"]')].map(field => field.value));
-        if (savedBusIds.some(id => pricing.value !== 'CALCULATED' || !busEnabled?.checked || !keptRoutes.has(id))
-            && !window.confirm('Il salvataggio eliminerà una o più tratte del pullman. Vuoi continuare?')) {
-          event.preventDefault();
-          return;
+        if (!wizardApproved) {
+          const removed = savedBusIds.some(id => pricing.value !== 'CALCULATED' || !busEnabled?.checked ||
+            ![...form.querySelectorAll('[name="bus_route_id[]"]')].some(field => field.value === id));
+          const changed = form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot();
+          if (removed || changed) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (wizardPending) return;
+            wizardPending = true;
+            try {
+              if (removed && !await window.MIDialog.confirm('Il salvataggio eliminerà una o più tratte del pullman. Vuoi continuare?', 'Elimina tratte')) return;
+              if (changed) {
+                const modeImpact = pricing?.value !== 'CALCULATED' && pricing?.querySelector('option[value="CALCULATED"]')?.defaultSelected
+                  ? ' Servizi a scelta, tipi di alloggio e tratte del pullman configurati nel wizard non saranno più proposti.' : '';
+                if (!await window.MIDialog.confirm('Hai modificato quote o condizioni di pagamento. Le iscrizioni già salvate mantengono gli importi registrati. Le nuove condizioni si applicheranno alle nuove iscrizioni.' + modeImpact + ' Vuoi salvare?', 'Salva')) return;
+                if (economicChangeConfirmed) economicChangeConfirmed.value = '1';
+              }
+              wizardApproved = true;
+              window.MIFormSubmit(form,event.submitter);
+            } finally {
+              wizardApproved = wizardPending = false;
+              if (economicChangeConfirmed) economicChangeConfirmed.value = '0';
+            }
+            return;
+          }
         }
-		if (form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot()) {
-			const pricing = form.elements.namedItem('pricing_mode');
-            const modeImpact = pricing?.value !== 'CALCULATED' && pricing?.querySelector('option[value="CALCULATED"]')?.defaultSelected
-              ? ' Servizi a scelta, tipi di alloggio e tratte del pullman configurati nel wizard non saranno più proposti.'
-              : '';
-            const confirmed = window.confirm('Hai modificato quote o condizioni di pagamento. Le iscrizioni già salvate mantengono gli importi registrati. Le nuove condizioni si applicheranno alle nuove iscrizioni.' + modeImpact + ' Vuoi salvare?');
-			if (!confirmed) { event.preventDefault(); return; }
-
-			if (economicChangeConfirmed) economicChangeConfirmed.value = '1';
-		}
-		try { sessionStorage.setItem(wizardRestoreStorageKey, JSON.stringify(captureWizardState())); } catch (_) {}
+        try { sessionStorage.setItem(wizardRestoreStorageKey, JSON.stringify(captureWizardState())); } catch (_) {}
 		return;
 	  }
       event.preventDefault();
@@ -1909,8 +1920,8 @@ function miPortalSession(response, result) {
   const reload = document.createElement('button');
   reload.type = 'button';
   reload.textContent = 'Ricarica il portale';
-  reload.addEventListener('click', () => {
-    if (window.confirm('Ricaricando la pagina perderai le modifiche non salvate. Continuare?')) {
+  reload.addEventListener('click', async () => {
+    if (await window.MIDialog.confirm('Ricaricando la pagina perderai le modifiche non salvate. Continuare?')) {
       const url = new URL(location.href);
       url.hash = '';
       location.assign(url.href);

@@ -19,16 +19,16 @@ final class MI_Modello_Email {
 	/** Token sempre disponibili: le configurazioni di gruppo ed evento contengono solo override. */
 	public static function stile_default() {
 		$defaults = array(
-			'identity_name'   => get_bloginfo( 'name' ) ?: MI_Organization::NAME,
-			'identity_detail' => MI_Organization::ADDRESS,
-			'contact_email'   => self::EMAIL_SEGRETERIA,
-			'sender_email'    => self::EMAIL_SEGRETERIA,
+			'identity_name'   => MI_Organization::value( 'name', get_bloginfo( 'name' ) ),
+			'identity_detail' => MI_Organization::value( 'address' ),
+			'contact_email'   => MI_Organization::value( 'email' ),
+			'sender_email'    => MI_Organization::value( 'sender' ),
 			'logo_url'        => '',
 			'logo_enabled'    => false,
 			'banner_url'      => defined( 'MI_PLUGIN_URL' ) ? MI_PLUGIN_URL . 'assets/email-banner-default.png' : '',
 			'primary_color'   => '#151b38',
 			'secondary_color' => '#337ab7',
-			'signature'       => self::NOME_SEGRETERIA,
+			'signature'       => MI_Organization::value( 'signature', MI_Organization::value( 'secretariat' ) ),
 		);
 		$saved = get_option( self::OPZIONE_STILE_DEFAULT, array() );
 		return self::sanitizza_stile( array_merge( $defaults, is_array( $saved ) ? $saved : array() ), false );
@@ -229,8 +229,8 @@ final class MI_Modello_Email {
 		$legacy_text = "Buongiorno {{sottoscrittore.nome_completo}}.\n\nL’iscrizione a {{evento.titolo}} è stata registrata.\n\nQuando: {{evento.data}}\nDove: {{evento.luogo}}\nStato: {{ordine.stato}}\nPartecipazione: {{ordine.riepilogo}}\n\nSituazione economica: {{ordine.riepilogo_economico}}\nIndicazioni per il pagamento: {{pagamento.istruzioni}}\nScadenza: {{pagamento.scadenza}}\nCausale: {{pagamento.causale}}";
 		$defaults = array(
 			'enabled'   => '1',
-			'sender_name' => self::NOME_SEGRETERIA,
-			'reply_to'    => self::EMAIL_SEGRETERIA,
+			'sender_name' => MI_Organization::value( 'secretariat' ),
+			'reply_to'    => MI_Organization::value( 'email' ),
 			'internal_recipients' => array(),
 			'subject'   => 'Iscrizione confermata — {{evento.titolo}}',
 			'preheader' => self::ANTEPRIMA_QUOTA,
@@ -258,8 +258,8 @@ final class MI_Modello_Email {
 			|| ! in_array( $saved_html, $expected_html, true )
 			|| ( ! empty( $saved['subject'] ) && $saved['subject'] !== $defaults['subject'] );
 		$settings = self::aggiorna_segnaposto( array_merge( $defaults, is_array( $saved ) ? $saved : array() ) );
-		if ( empty( $settings['sender_name'] ) ) $settings['sender_name'] = self::NOME_SEGRETERIA;
-		if ( empty( $settings['reply_to'] ) || 'wordpress@parrocchiasanteugenio.it' === strtolower( $settings['reply_to'] ) ) $settings['reply_to'] = self::EMAIL_SEGRETERIA;
+		if ( empty( $settings['sender_name'] ) ) $settings['sender_name'] = MI_Organization::value( 'secretariat' );
+		if ( empty( $settings['reply_to'] ) || 'wordpress@parrocchiasanteugenio.it' === strtolower( $settings['reply_to'] ) ) $settings['reply_to'] = MI_Organization::value( 'email' );
 		$settings = self::ripara_modello_testuale( $settings );
 		$settings['html'] = self::uniforma_grafica_corpo( $settings['html'] );
 		// Il confronto con i vecchi modelli serve solo prima del primo salvataggio esplicito.
@@ -465,7 +465,7 @@ final class MI_Modello_Email {
 	public static function anteprime_conferma( $event_id ) {
 		$case_data = array(
 			'Evento gratuito' => array( 'Festa delle famiglie', 'FAM-2718', '2027-05-23T15:30', 'Cortile dell’oratorio', 'Anna Rossi', 'NONE', 0, 0, '', '' ),
-			'Quota unica' => array( 'Giornata ad Assisi', 'ASS-2742', '2027-05-16T07:30', 'Piazzale della Parrocchia Sant’Eugenio', 'Anna Rossi e Paolo Bianchi', 'FULL_PAYMENT', 10000, 10000, '2027-05-05T22:00', '' ),
+			'Quota unica' => array( 'Giornata ad Assisi', 'ASS-2742', '2027-05-16T07:30', MI_Organization::value( 'address' ), 'Anna Rossi e Paolo Bianchi', 'FULL_PAYMENT', 10000, 10000, '2027-05-05T22:00', '' ),
 			'Caparra e saldo' => array( 'Due giorni in montagna', 'MON-2763', '2027-06-12T08:00', 'Casa parrocchiale San Francesco', 'Anna Rossi e Paolo Bianchi', 'DEPOSIT_BALANCE', 20000, 6000, '2027-05-10T22:00', '2027-06-01T22:00' ),
 		);
 		$previews = array();
@@ -482,7 +482,7 @@ final class MI_Modello_Email {
 			$values['_confirmation_names'] = $names;
 			$values['_participant_management'][] = array( 'name' => 'Anna Rossi', 'url' => $base_url . '/annulla/anna' );
 			if ( $total ) $values['_participant_management'][] = array( 'name' => 'Paolo Bianchi', 'url' => $base_url . '/annulla/paolo' );
-			$values['_confirmation_payment'] = array_replace( $values['_confirmation_payment'], array( 'iban' => 'DEMO 0000 0000 0000 0000 0000 000', 'holder' => 'Parrocchia Sant’Eugenio', 'cash' => 'la segreteria, sportello 1, martedì e giovedì dalle 17:00 alle 19:00', 'card' => $base_url . '/pagamento' ) );
+			$values['_confirmation_payment'] = array_replace( $values['_confirmation_payment'], array( 'iban' => 'DEMO 0000 0000 0000 0000 0000 000', 'holder' => MI_Organization::value( 'name' ), 'cash' => 'la segreteria, sportello 1, martedì e giovedì dalle 17:00 alle 19:00', 'card' => $base_url . '/pagamento' ) );
 			$snapshot = self::crea_conferma_iscrizione( $event_id, $values, true );
 			$snapshot['evento']['url'] = $base_url . '/evento';
 			if ( $total ) $snapshot['status_url'] = $base_url . '/saldo';
@@ -787,9 +787,9 @@ final class MI_Modello_Email {
 			'cover_url' => esc_url_raw( (string) $style['banner_url'], array( 'https' ) ),
 		);
 		$snapshot['identita_email'] = array(
-			'nome_mittente'        => $style['identity_name'] ?: ( $settings['sender_name'] ?: self::NOME_SEGRETERIA ),
-			'indirizzo_mittente'   => $style['sender_email'] ?? self::EMAIL_SEGRETERIA,
-			'indirizzo_risposte'   => $style['contact_email'] ?: self::EMAIL_SEGRETERIA,
+			'nome_mittente'        => $style['identity_name'] ?: ( $settings['sender_name'] ?: MI_Organization::value( 'secretariat' ) ),
+			'indirizzo_mittente'   => $style['sender_email'] ?? MI_Organization::value( 'sender' ),
+			'indirizzo_risposte'   => $style['contact_email'] ?: MI_Organization::value( 'email' ),
 			'destinatari_interni'  => array_values( (array) $settings['internal_recipients'] ),
 		);
 		$snapshot['identificativo'] = array(
@@ -1202,8 +1202,8 @@ final class MI_Modello_Email {
 		$event_title = sanitize_text_field( get_the_title( absint( $event_id ) ) );
 		$buyer_name = sanitize_text_field( (string) $buyer_name );
 		$order_code = sanitize_text_field( (string) $order_code );
-		$contact = sanitize_email( (string) ( self::stile_risolto( $event_id )['contact_email'] ?? self::EMAIL_SEGRETERIA ) );
-		if ( ! is_email( $contact ) ) $contact = self::EMAIL_SEGRETERIA;
+		$contact = sanitize_email( (string) ( self::stile_risolto( $event_id )['contact_email'] ?? MI_Organization::value( 'email' ) ) );
+		if ( ! is_email( $contact ) ) $contact = MI_Organization::value( 'email' );
 		$subject = 'Iscrizione annullata — ' . $event_title;
 		$greeting = self::saluto( $buyer_name );
 		$reason = 'la segreteria ha annullato la sua iscrizione all’evento «' . $event_title . '».';
@@ -1215,7 +1215,7 @@ final class MI_Modello_Email {
 		$snapshot['identita_email']['indirizzo_risposte'] = $contact;
 		$style = self::stile_risolto( $event_id );
 		$snapshot['identita_email']['nome_mittente'] = $style['identity_name'];
-		$snapshot['identita_email']['indirizzo_mittente'] = $style['sender_email'] ?? self::EMAIL_SEGRETERIA;
+		$snapshot['identita_email']['indirizzo_mittente'] = $style['sender_email'] ?? MI_Organization::value( 'sender' );
 		return $snapshot;
 	}
 
@@ -1273,7 +1273,7 @@ final class MI_Modello_Email {
 		$snapshot['footer'] = 'Cordiali saluti.';
 		$style = self::stile_risolto( $event_id );
 		$snapshot['identita_email']['nome_mittente'] = $style['identity_name'];
-		$snapshot['identita_email']['indirizzo_mittente'] = $style['sender_email'] ?? self::EMAIL_SEGRETERIA;
+		$snapshot['identita_email']['indirizzo_mittente'] = $style['sender_email'] ?? MI_Organization::value( 'sender' );
 		return $snapshot;
 	}
 
@@ -1342,7 +1342,7 @@ final class MI_Modello_Email {
 				$label = sanitize_text_field( (string) ( $action['label'] ?? '' ) );
 				return $url && $label ? array( 'url' => $url, 'label' => $label ) : null;
 			}, (array) $actions ) ) ),
-			'identita_email' => array( 'nome_mittente' => self::NOME_SEGRETERIA, 'indirizzo_mittente' => self::EMAIL_SEGRETERIA, 'indirizzo_risposte' => MI_Spedizione_Email::destinatario_evento( $event_id ) ),
+			'identita_email' => array( 'nome_mittente' => MI_Organization::value( 'secretariat' ), 'indirizzo_mittente' => MI_Organization::value( 'sender' ), 'indirizzo_risposte' => MI_Spedizione_Email::destinatario_evento( $event_id ) ),
 			'identificativo' => array( 'modalita' => 'NONE', 'codice' => '', 'payload_qr' => '' ),
 		);
 		if ( ! $participant && $actions ) $snapshot['identita']['secondary_color'] = self::stile_risolto( $event_id )['secondary_color'];
@@ -1698,7 +1698,7 @@ final class MI_Modello_Email {
 			. '<h1 style="font-family:Georgia,serif;font-size:24px;font-weight:400;margin:7px 0 0;">' . esc_html( $title ) . '</h1>';
 		$closing = '<div style="border-top:1px solid #dbe1e7;margin-top:22px;padding-top:16px;font-size:14px;color:#46556a;">'
 			. ( ! empty( $snapshot['footer'] ) ? '<p>' . esc_html( $snapshot['footer'] ) . '</p>' : '' )
-			. esc_html( MI_Organization::NAME . ' · ' . MI_Organization::ADDRESS ) . '</div>';
+			. esc_html( MI_Organization::value( 'name' ) . ' · ' . MI_Organization::value( 'address' ) ) . '</div>';
 		return self::email_document( $title, $snapshot['preheader'] ?? '', $header, $body, $actions, $closing, '', '#e5e7eb', '#111827' );
 	}
 
@@ -1812,8 +1812,9 @@ final class MI_Modello_Email {
 		$footer = sanitize_textarea_field( (string) ( $istantanea['footer'] ?? '' ) );
 		if ( in_array( $footer, array( 'A presto!', 'A presto,' ), true ) ) $footer = empty( $istantanea['chiusura_sobria'] ) ? 'Un saluto,' : '';
 		$firma = sanitize_textarea_field( (string) ( $istantanea['identita']['firma'] ?? '' ) );
-		$footer = str_replace( self::NOME_SEGRETERIA, self::FIRMA_PAGINA_EVENTO, $footer );
-		if ( self::NOME_SEGRETERIA === $firma ) $firma = self::FIRMA_PAGINA_EVENTO;
+		// Normalizza solo la vecchia firma standard, mai il testo di una firma personalizzata.
+        $footer = str_replace( self::NOME_SEGRETERIA, self::FIRMA_PAGINA_EVENTO, $footer );
+        if ( self::NOME_SEGRETERIA === $firma ) $firma = self::FIRMA_PAGINA_EVENTO;
 		if ( $firma && substr( $footer, -strlen( $firma ) ) === $firma ) $firma = '';
 
 		return implode( "\n", array_unique( array_filter( array( $footer, $firma ), static function ( $value ) { return '' !== $value; } ) ) );

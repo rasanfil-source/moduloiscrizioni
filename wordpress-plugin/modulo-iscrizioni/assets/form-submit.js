@@ -1,12 +1,22 @@
 (() => {
-  // Le viste prive del dialogo di gestione usano la conferma del browser.
-  document.addEventListener('submit', event => {
+  // Le conferme sono usate anche dai moduli di eventi e gruppi al di fuori della gestione.
+  const confirmingForms = new WeakSet(), approvedForms = new WeakSet();
+  document.addEventListener('submit', async event => {
     const form = event.target;
-    if (window.MIManagementHandlesConfirm || !form.matches('form[data-mi-confirm]')) return;
-    if (!window.confirm(form.dataset.miConfirm)) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
+    if (!form.matches('form[data-mi-confirm]')) return;
+    if (approvedForms.has(form)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (confirmingForms.has(form)) return;
+    confirmingForms.add(form);
+    const submitter = event.submitter;
+    try {
+      if (await window.MIDialog.confirm(form.dataset.miConfirm, submitter?.textContent?.trim() || 'Conferma')) {
+        approvedForms.add(form);
+        try { window.MIFormSubmit(form, submitter); }
+        finally { approvedForms.delete(form); }
+      }
+    } finally { confirmingForms.delete(form); }
   }, true);
   window.MIFormSubmit = (form, submitter) => {
     if (!form) return;

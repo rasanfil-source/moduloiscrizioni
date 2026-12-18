@@ -37,7 +37,7 @@ final class MI_Spedizione_Email {
 	}
 	public static function destinatario_segreteria() {
 		$email = sanitize_email( get_option( 'mi_email_segreteria_eventi', '' ) );
-		return is_email( $email ) ? $email : MI_Modello_Email::EMAIL_SEGRETERIA;
+		return is_email( $email ) ? $email : ( class_exists( 'MI_Organization' ) ? MI_Organization::value( 'email' ) : MI_Modello_Email::EMAIL_SEGRETERIA );
 	}
 	private static function gestore_assegnato_evento( $event_id ) {
 		$user_id = absint( get_post_meta( $event_id, '_mi_manager_user_id', true ) );
@@ -1099,7 +1099,7 @@ final class MI_Spedizione_Email {
 		}
 		$corpo = MI_Modello_Email::componi_html( $istantanea, $codice_html );
 		self::$corpo_testo = MI_Modello_Email::componi_testo( $istantanea );
-		$mittente = trim( (string) ( $identita['indirizzo_mittente'] ?? MI_Modello_Email::EMAIL_SEGRETERIA ) );
+		$mittente = trim( (string) ( $identita['indirizzo_mittente'] ?? ( class_exists( 'MI_Organization' ) ? MI_Organization::value( 'sender' ) : MI_Modello_Email::EMAIL_SEGRETERIA ) ) );
 		if ( ! is_email( $mittente ) ) return new WP_Error( 'mi_email_sender_invalid', 'Email non inviata: indirizzo mittente del gruppo non valido.' );
 		// Apps Script verifica l'azione con mittente esplicito prima di avviare l'invio.
 		$azione = strtolower( $mittente ) === strtolower( MI_Modello_Email::EMAIL_SEGRETERIA ) ? 'INVIA_EMAIL_CONFERMA' : 'INVIA_EMAIL_CONFERMA_MITTENTE';
@@ -1110,7 +1110,7 @@ final class MI_Spedizione_Email {
 			'test_only' => 'PROVA_PUNTUALE' === $mode_override,
 			'destinatario' => sanitize_email( $destinatario ),
 			'reply_to' => $reply_to,
-			'nome_mittente' => html_entity_decode( sanitize_text_field( $identita['nome_mittente'] ?? MI_Modello_Email::NOME_SEGRETERIA ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+			'nome_mittente' => html_entity_decode( sanitize_text_field( $identita['nome_mittente'] ?? ( class_exists( 'MI_Organization' ) ? MI_Organization::value( 'secretariat' ) : MI_Modello_Email::NOME_SEGRETERIA ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 			'oggetto' => html_entity_decode( sanitize_text_field( $istantanea['oggetto'] ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 			'html' => $corpo,
 			'testo' => self::$corpo_testo,

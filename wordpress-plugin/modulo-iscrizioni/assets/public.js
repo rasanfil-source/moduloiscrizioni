@@ -1484,7 +1484,7 @@
         let response = requestResult.response;
         let result = requestResult.result;
         if (!response.ok && result.code === 'mi_duplicate_participant' && !payload.confirm_duplicate) {
-          if (window.confirm(result.message + '\n\nSe è una persona diversa con lo stesso nome, puoi continuare.')) {
+          if (await window.MIDialog.confirm(result.message + '\n\nSe è una persona diversa con lo stesso nome, puoi continuare.')) {
             payload.confirm_duplicate = true;
             requestResult = await sendRegistrationRequest();
             response = requestResult.response;
@@ -1735,8 +1735,8 @@
       discard.type = 'button';
       discard.className = 'mi-registration__back';
       discard.textContent = 'Ricomincia';
-      discard.addEventListener('click', () => {
-        if (!window.confirm('Vuoi cancellare i dati recuperati e ricominciare?')) return;
+      discard.addEventListener('click', async () => {
+        if (!await window.MIDialog.confirm('Vuoi cancellare i dati recuperati e ricominciare?')) return;
         draftFinished = true;
         clearDraft();
         window.location.reload();

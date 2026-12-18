@@ -154,9 +154,10 @@ final class MI_Shortcode {
 		wp_enqueue_style( 'mi-ui-tokens', MI_PLUGIN_URL . 'assets/ui-tokens.css', array(), MI_VERSION );
 		wp_enqueue_style( 'mi-public', MI_PLUGIN_URL . 'assets/public.css', array( 'mi-ui-tokens' ), MI_VERSION );
 		// WordPress mantiene l'ordine delle dipendenze e valuta gli eventuali script inline.
+		wp_enqueue_script( 'mi-dialog', MI_PLUGIN_URL . 'assets/dialog.js', array(), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
 		wp_enqueue_script( 'mi-core', MI_PLUGIN_URL . 'assets/core.js', array(), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
 		wp_enqueue_script( 'mi-travel', MI_PLUGIN_URL . 'assets/travel.js', array(), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
-		wp_enqueue_script( 'mi-public', MI_PLUGIN_URL . 'assets/public.js', array( 'mi-core', 'mi-travel' ), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
+		wp_enqueue_script( 'mi-public', MI_PLUGIN_URL . 'assets/public.js', array( 'mi-core', 'mi-travel', 'mi-dialog' ), MI_VERSION, array( 'in_footer' => true, 'strategy' => 'defer' ) );
 	}
 
 	public static function render( $attributes ) {

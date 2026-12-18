@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 const asset = name => readFileSync(new URL('../modulo-iscrizioni/assets/'+name+'.js', import.meta.url),'utf8');
 
-test('Sessione scaduta distinta dai permessi, nessuna navigazione automatica', () => {
+test('Sessione scaduta distinta dai permessi, nessuna navigazione automatica', async () => {
   const script = asset('portal');
   let notice, destination, consent = false;
   const location = { href:'https://example.test/?mi_portal=1#draft', assign(url){destination=url;} };
@@ -15,7 +15,7 @@ test('Sessione scaduta distinta dai permessi, nessuna navigazione automatica', (
       append(...children){this.children=children;},remove(){notice=null;}})
   };
   const handle = vm.runInNewContext(script.slice(script.lastIndexOf('function miPortalSession('))+'\nmiPortalSession',
-    {document, location, window:{confirm:()=>consent}, URL});
+    {document, location, window:{MIDialog:{confirm:async()=>consent}}, URL});
   const expired = {success:false,data:{code:'mi_session_expired'}};
   assert.equal(handle({status:403},{success:false,data:{message:'Accesso negato'}}),false);
   assert.equal(handle({status:500},expired),false);
@@ -28,10 +28,10 @@ test('Sessione scaduta distinta dai permessi, nessuna navigazione automatica', (
   assert.match(message.textContent,/storico/);
   assert.equal(open.target,'_blank');
   assert.equal(open.href,location.href);
-  reload.click();
+  await reload.click();
   assert.equal(destination,undefined);
   consent=true;
-  reload.click();
+  await reload.click();
   assert.equal(destination,'https://example.test/?mi_portal=1');
   close.click();
   assert.equal(notice,null);

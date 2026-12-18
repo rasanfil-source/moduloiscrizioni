@@ -74,7 +74,7 @@ final class MI_Public_Balance {
 		$place = $event_cash_place ?: ( $group_cash_place ?: MI_Organization::cash_place() );
 		$hours = $event ? trim( sanitize_text_field( get_post_meta( $event, '_mi_cash_payment_hours', true ) ) ) : '';
 		if ( ! $hours && ! $event_cash_place && $group_id ) $hours = trim( sanitize_text_field( get_post_meta( $group_id, '_mi_cash_payment_hours', true ) ) );
-		if ( ! $hours && self::DEFAULT_CASH_PAYMENT_PLACE === $place && ! $event_cash_place ) $hours = 'ogni giorno feriale dalle 9 alle 12';
+		if ( ! $hours && ! $event_cash_place ) $hours = MI_Organization::cash_hours( $place );
 		return array(
 			'iban' => (string) ( $event ? get_post_meta( $event, '_mi_balance_iban', true ) : '' ) ?: (string) ( $defaults['iban'] ?? '' ),
 			'holder' => (string) ( $event ? get_post_meta( $event, '_mi_balance_holder', true ) : '' ) ?: (string) ( $defaults['holder'] ?? '' ),
@@ -497,6 +497,6 @@ final class MI_Public_Balance {
 		echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>Servizi e saldo — ' . esc_html( get_the_title( $event ) ) . '</title><link rel="stylesheet" href="' . esc_url( MI_Assets::filter_url( $asset . 'ui-tokens.css?ver=' . MI_VERSION ) ) . '"><link rel="stylesheet" href="' . esc_url( MI_Assets::filter_url( $asset . 'public-balance.css?ver=' . MI_VERSION ) ) . '"></head><body class="mi-balance-page">';
 		include MI_PLUGIN_DIR . 'templates/public-balance.php';
 		if ( self::phone_enabled( $event ) ) echo '<link rel="stylesheet" href="' . esc_url( MI_Assets::filter_url( $asset . 'balance-phone.css?ver=' . MI_VERSION ) ) . '"><script src="' . esc_url( MI_Assets::filter_url( $asset . 'balance-phone.js?ver=' . MI_VERSION ) ) . '"></script>';
-		echo '<script>window.MIBalance=' . wp_json_encode( $config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . ';</script><script src="' . esc_url( MI_Assets::filter_url( $asset . 'public-balance.js?ver=' . MI_VERSION ) ) . '"></script></body></html>';
+		echo '<script>window.MIBalance=' . wp_json_encode( $config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . ';</script><script src="' . esc_url( MI_Assets::filter_url( $asset . 'dialog.js?ver=' . MI_VERSION ) ) . '"></script><script src="' . esc_url( MI_Assets::filter_url( $asset . 'public-balance.js?ver=' . MI_VERSION ) ) . '"></script></body></html>';
 	}
 }

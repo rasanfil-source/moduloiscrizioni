@@ -887,14 +887,14 @@ async function copyPopupField(fieldId, btn) {
     btn.classList.add('copied');
     setTimeout(() => { btn.textContent = '📋'; btn.classList.remove('copied'); }, 2000);
   } catch {
-    prompt('Copia manualmente:', val);
+    await window.MIDialog.copy('Copia manualmente:', val);
   }
 }
 
 document.getElementById('copyPaymentIban')?.addEventListener('click', async (event) => {
   const button=event.currentTarget;const value=document.getElementById('paymentIban')?.textContent||'';
   try{await navigator.clipboard.writeText(value);button.textContent='Copiato';setTimeout(()=>button.textContent='Copia IBAN',1800)}
-  catch{prompt('Copia manualmente l’IBAN:',value)}
+  catch{await window.MIDialog.copy('Copia manualmente l’IBAN:',value)}
 });
 function displayTransferReference(id,reference){
   const field=document.getElementById(id);
@@ -909,7 +909,7 @@ function displayTransferReference(id,reference){
 document.getElementById('copyPaymentReference')?.addEventListener('click', async (event) => {
   const button=event.currentTarget;const value=document.getElementById('paymentReference')?.textContent||'';
   try{await navigator.clipboard.writeText(value);button.textContent='Copiata';setTimeout(()=>button.textContent='Copia causale',1800)}
-  catch{prompt('Copia manualmente la causale:',value)}
+  catch{await window.MIDialog.copy('Copia manualmente la causale:',value)}
 });
 
 function openCardPayment() {
