@@ -10,7 +10,7 @@ test('ricerca e ordinamento locali conservano stato, camere numeriche e pagina d
   const start = script.indexOf('const query=listContext.query.trim()');
   const code = script.slice(start, script.indexOf('exportRows=all;', start));
   const people = [
-    {id:1, room:'D10', name:'Anna', email:'a@example.org', status:'CONFIRMED'},
+    {id:1, room:'D10', name:'Anna', email:'a@example.invalid', status:'CONFIRMED'},
     {id:2, room:'D1', name:'Bea', phone:'331222', status:'CANCELLED'},
     {id:3, room:'D2', name:'Carlo', status:'CONFIRMED'}
   ];
