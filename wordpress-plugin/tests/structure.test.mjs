@@ -2294,14 +2294,28 @@ test('presenze: i nomi restano testo anche con virgolette e segnaposto', async (
   assert.equal(body.innerHTML, '');
 });
 
+test('anteprima foglio: valori letterali, ordine colonne e dati originali', async () => {
+  const script = await read('assets/portal-management.js');
+  const panels = await read('templates/portal-management-panels.php');
+  const row = panels.match(/data-mi-panel="sheet-row">(<tr>.*?<\/tr>)/)[1];
+  const body = {};
+  const render = Function('preview', 'row', 'changes', script.match(/const esc = v => .*;/)[0] +
+    script.slice(script.indexOf("preview.querySelector('tbody').innerHTML = changes.map"),
+      script.indexOf('content.replaceChildren(preview)')));
+  const change = Object.freeze({order_code: 'A&B', number: 0, key: 'Nota', before: null, after: '<b>{{number}} $&'});
+  render({querySelector: () => body}, row, [change]);
+  assert.equal(body.innerHTML, '<tr><td>A&amp;B</td><td>0</td><td>Nota</td><td></td><td>&lt;b&gt;{{number}} $&amp;</td></tr>');
+});
+
 test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () => {
   const script = await read('assets/portal-management.js');
   const css = await read('assets/portal-management.css');
   const service = await read('includes/class-mi-management-service.php');
-  assert.match(script, /data-room-mode="assign"/);
-  assert.match(script, /data-room-mode="change"/);
-  assert.match(script, /Assegna stanze/);
-  assert.match(script, /Cambia tipo di abitazione/);
+  const panels = await read('templates/portal-management-panels.php');
+  assert.match(panels, /data-room-mode="assign"/);
+  assert.match(panels, /data-room-mode="change"/);
+  assert.match(panels, /Assegna stanze/);
+  assert.match(panels, /Cambia tipo di abitazione/);
   assert.match(script, /mi-room-section-copy[\s\S]*Gestione camere[\s\S]*Assegna o modifica le camere/);
   assert.match(script, /\[\['ordinal','N\.'\]/);
   assert.match(script, /features\.rooms\?\[\['room','Stanza'\]\]/);
@@ -2338,7 +2352,7 @@ test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () =>
   assert.ok(confirmationBinding > script.indexOf('const previewButton=changeForm.querySelector'));
   assert.ok(confirmationBinding < script.indexOf("content.querySelector('[data-list]').insertAdjacentHTML('beforebegin','<details data-room-inventory>"));
   assert.equal(script.match(/confirmButton\.onclick=/g)?.length, 1);
-  assert.match(script, /data-preview-accommodation[\s\S]*data-confirm-accommodation hidden/);
+  assert.match(panels, /data-preview-accommodation[\s\S]*data-confirm-accommodation hidden/);
   assert.match(css, /\.mi-room-sticky-actions\{position:fixed;z-index:1000/);
   assert.match(css, /bottom:max\(10px,env\(safe-area-inset-bottom,0px\)\)/);
   assert.match(css, /form:has\(>\.mi-room-sticky-actions\)\{padding-bottom:88px\}/);

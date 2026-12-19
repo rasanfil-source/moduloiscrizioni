@@ -192,3 +192,5 @@ Ogni rilascio deve superare la suite di riferimento e i nuovi casi interessati, 
 3.29.21 — Completato il passaggio della sezione alloggi del wizard alla vista PHP. Restano i pannelli dinamici di portal-management.js.
 
 3.29.22 — Spostati in vista i modelli di presenze, filtri, intestazione ed equipaggi. Restano da esaminare assegnazione camere, dettaglio iscrizione e sincronizzazione foglio.
+
+3.29.23 — Consolidati controlli camere, intestazione e avvisi del dettaglio, anteprima del foglio. Restano dinamici, tra gli altri, il prospetto economico individuale e le righe del piano camere.

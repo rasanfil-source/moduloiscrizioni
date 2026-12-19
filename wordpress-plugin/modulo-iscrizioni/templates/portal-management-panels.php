@@ -20,3 +20,23 @@
 <template data-mi-panel="attendance-row">
 	<tr><td><input type="checkbox" data-attendance-person="{{id}}" aria-label="Seleziona {{name}}"></td><td>{{name}}</td><td><select data-attendance-state aria-label="Presenza di {{name}}"><option value="UNRECORDED">Non rilevata</option><option value="PRESENT">Presente</option><option value="ABSENT">Assente</option></select></td></tr>
 </template>
+<template data-mi-panel="room-operations"><div class="mi-room-mode-controls"><button type="button" data-room-mode="assign" aria-expanded="true">Assegna stanze</button><button type="button" data-room-mode="change" aria-expanded="false">Cambia tipo di abitazione</button></div>
+<section data-room-mode-panel="assign" class="mi-room-operation-panel"><h4>Assegna stanze</h4></section>
+<details data-accommodation-change data-room-mode-panel="change" class="mi-room-operation-panel" open hidden><summary>Cambia tipo di abitazione</summary><p>Seleziona le persone a cui cambiare tipo di alloggio e assegna contestualmente la stanza di destinazione.</p><form data-accommodation-form novalidate>
+<label class="mi-accommodation-search">Cerca persona o sistemazione<input type="search" data-accommodation-search placeholder="Nome, cognome o sistemazione"></label><fieldset><legend>Elenco persone</legend></fieldset>
+<label>Nuova sistemazione<select name="type"></select></label>
+<label>Camera di destinazione<select name="number"></select></label><p>Scegli una camera consultando occupanti e posti disponibili, oppure crea una nuova camera con numero automatico.</p><details data-accommodation-notes><summary>Annotazioni (facoltative)</summary>
+<label>Annotazioni<textarea name="reason" maxlength="500"></textarea></label></details><div data-accommodation-preview aria-live="polite"></div><div class="mi-room-sticky-actions"><span data-accommodation-action-status>Nessuna persona selezionata</span>
+<button type="button" data-discard-accommodation>Annulla</button>
+<button type="submit" class="mi-primary" data-preview-accommodation>Verifica il cambio</button>
+<button type="button" class="mi-primary" data-confirm-accommodation hidden>Conferma cambio e importi</button></div></form></details></template>
+<template data-mi-panel="room-person"><label class="mi-accommodation-person"><input type="checkbox" name="person"><span class="mi-accommodation-person-code"></span><span></span></label></template>
+<template data-mi-panel="sheet-preview"><h3>Modifiche dal foglio Google</h3><p><span data-sheet-count></span> celle da sincronizzare. In caso di conflitto nessuna modifica verrà applicata.</p>
+<table><thead><tr><th>Iscrizione</th><th>Partecipante</th><th>Campo</th><th>Prima</th><th>Dopo</th></tr></thead><tbody></tbody></table>
+<button type="button" data-apply-sheet>Sincronizza <span data-sheet-count></span> celle</button></template>
+<template data-mi-panel="sheet-row"><tr><td>{{order_code}}</td><td>{{number}}</td><td>{{key}}</td><td>{{before}}</td><td>{{after}}</td></tr></template>
+<template data-mi-panel="booking-back"><p class="mi-detail-back"><button type="button" data-back>Vai a Elenco partecipanti</button></p></template>
+<template data-mi-panel="booking-detail"><div data-booking-print></div><h3>Scheda iscritto</h3><p data-person-contact></p><div data-person-intro-end></div></template>
+<template data-mi-panel="expiry-warning"><p class="mi-portal-warning" role="status"><strong>Scadenza da verificare:</strong> non è stato possibile attribuire i pagamenti ai singoli partecipanti. Nessuno è decaduto automaticamente; verifica le quote e i versamenti prima di decidere come procedere.</p></template>
+<template data-mi-panel="deadline-warning"><p class="mi-portal-warning" role="status"><strong>Scadenza da verificare:</strong> non è stato possibile confermare l’origine del termine di pagamento. Nessuno è decaduto automaticamente; verifica la scadenza prima di procedere.</p></template>
+<template data-mi-panel="travel-recovery"><details><summary>Recupero del link alla scheda di viaggio</summary><p>Se il referente ha perso il link, puoi inviargliene uno nuovo via email. Il precedente smetterà di funzionare.</p><button type="button">Invia un nuovo link al referente</button></details></template>
