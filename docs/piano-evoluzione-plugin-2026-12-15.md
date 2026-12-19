@@ -117,6 +117,10 @@ Con 50 prenotazioni per esecuzione e una pianificazione ogni cinque minuti, 300 
 
 Priorità ridotta. Prima di introdurre un meccanismo di prosecuzione automatica, misurare su dati sintetici il tempo di rilascio dei posti e di avanzamento della lista d’attesa con 50, 150 e 300 prenotazioni scadute insieme. Verificare separatamente la regolarità del cron sull’hosting. Valutare modifiche in base ai ritardi osservati nei volumi indicati.
 
+## Stato dopo la 3.29.8
+
+La separazione dei sorgenti delle quattro classi indicate è completata per i principali blocchi operativi. I punti di ingresso e lo stato condiviso restano nelle classi originali tramite trait. Il lavoro non introduce servizi con dipendenze iniettate. Il [rapporto di verifica](verifica-scomposizione-3.29.8.md) documenta confronto dei metodi, test e misure locali.
+
 ## Condizioni di rilascio
 
 Ogni rilascio deve superare la suite di riferimento e i nuovi casi interessati, senza differenze funzionali inspiegate. Conservare la consultazione pubblica per cognome, il recapito email scelto dal richiedente, la verifica telefonica opzionale e i link di consultazione senza login. Verificare la compatibilità con PHP 7.4 dichiarata dal plugin. Per ogni variazione distribuita usare una nuova versione e nuovi ZIP secondo le regole del progetto. Questo documento non modifica il plugin.

@@ -3,9 +3,14 @@ import { readFileSync } from 'node:fs';
 
 const model = readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-modello-email.php', import.meta.url), 'utf8')
   + '\n'
-  + readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-email-text-renderer.php', import.meta.url), 'utf8');
+  + readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-email-text-renderer.php', import.meta.url), 'utf8')
+  + '\n'
+  + readFileSync(new URL('../modulo-iscrizioni/includes/trait-mi-email-html-composition.php', import.meta.url), 'utf8');
 const shipment = readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-spedizione-email.php', import.meta.url), 'utf8');
-const portal = readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-portal.php', import.meta.url), 'utf8');
+const portal = readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-portal.php', import.meta.url), 'utf8')
+  + '\n' + readFileSync(new URL('../modulo-iscrizioni/includes/trait-mi-portal-views.php', import.meta.url), 'utf8')
+  + '\n' + readFileSync(new URL('../modulo-iscrizioni/includes/trait-mi-portal-event-actions.php', import.meta.url), 'utf8')
+  + '\n' + readFileSync(new URL('../modulo-iscrizioni/includes/trait-mi-portal-request-handlers.php', import.meta.url), 'utf8');
 
 assert.match(model, /function stile_default/);
 assert.match(model, /function stile_risolto/);

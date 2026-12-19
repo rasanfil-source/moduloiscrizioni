@@ -77,7 +77,8 @@ $wpdb=new RefreshReminderDatabase();
 $row=['id'=>71,'registration_id'=>1,'template_type'=>'BALANCE_REMINDER','status'=>'TEST_PENDING','payload_json'=>json_encode(['reminder_message'=>'Promemoria','email_preview'=>[]])];
 $refresh=new ReflectionMethod(MI_Spedizione_Email::class,'refresh_payment_reminder');
 expect($refresh->invokeArgs(null,[&$row]) && $wpdb->stored===$row['payload_json'],'Il database deve conservare il promemoria di prova ricalcolato');
-$portalSource=file_get_contents($tests . '/../modulo-iscrizioni/includes/class-mi-portal.php');
+$portalSource=file_get_contents($tests . '/../modulo-iscrizioni/includes/class-mi-portal.php')
+    . file_get_contents($tests . '/../modulo-iscrizioni/includes/trait-mi-portal-communication-actions.php');
 expect(str_contains($portalSource,"array( 'BALANCE_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' )") && str_contains($portalSource,"status IN ('CONFIRMED','PENDING_PAYMENT')"), 'anteprima portale non deve includere chi attende ancora un passaggio');
 $split = ['status'=>'CONFIRMED', 'economic_mode'=>'DEPOSIT_BALANCE', 'payment_deadline_at'=>'2027-03-20 11:00:00',
     'snapshot_json'=>json_encode(['event'=>['payment_deadline_balance_at'=>'2027-04-20T12:00']])];

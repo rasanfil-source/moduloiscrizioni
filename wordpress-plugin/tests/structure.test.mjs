@@ -5,6 +5,16 @@ import test from 'node:test';
 const root = new URL('../modulo-iscrizioni/', import.meta.url);
 const read = async (path) => {
   let source = await readFile(new URL(path, root), 'utf8');
+  const extracted = {
+    'includes/class-mi-portal.php': ['trait-mi-portal-communication-actions.php', 'trait-mi-portal-event-actions.php', 'trait-mi-portal-views.php', 'trait-mi-portal-request-handlers.php', 'trait-mi-portal-public-views.php'],
+    'includes/class-mi-registration-service.php': ['trait-mi-registration-creation.php', 'trait-mi-registration-lifecycle.php', 'trait-mi-registration-workspace.php'],
+    'includes/class-mi-travel.php': ['trait-mi-travel-presentation.php', 'trait-mi-travel-notices.php', 'trait-mi-travel-decisions.php'],
+    'includes/class-mi-modello-email.php': ['trait-mi-email-html-composition.php'],
+  };
+  for (const file of extracted[path] || []) {
+    assert.ok(source.includes("'" + '/' + file + "'"), 'Responsabilità collegata: ' + file);
+    source += '\n' + await readFile(new URL('includes/' + file, root), 'utf8');
+  }
   if (path === 'includes/class-mi-modello-email.php') {
     source += '\n' + await readFile(new URL('includes/class-mi-email-text-renderer.php', root), 'utf8');
   }
@@ -43,7 +53,8 @@ test('MI_Modello_Email conserva la facciata e delega il rendering testuale dedic
 });
 
 test('la scheda evento del portale delega dati e vista al renderer isolato', async () => {
-  const portal = await readFile(new URL('includes/class-mi-portal.php', root), 'utf8');
+  const portal = await readFile(new URL('includes/class-mi-portal.php', root), 'utf8')
+    + '\n' + await readFile(new URL('includes/trait-mi-portal-views.php', root), 'utf8');
   const card = await readFile(new URL('includes/class-mi-portal-event-card.php', root), 'utf8');
   assert.match(portal, /require_once __DIR__ \. '\/class-mi-portal-event-card\.php'/);
   assert.match(portal, /MI_Portal_Event_Card::render\(/);
@@ -1107,11 +1118,12 @@ test('i valori dei segnaposto email sono protetti in base al contesto', async ()
 });
 
 test('l’idempotenza viene risolta prima dello stato evento e dei limiti anti abuso', async () => {
-  const service = await read('includes/class-mi-registration-service.php');
-  const create = service.slice(service.indexOf('public static function create'), service.indexOf('public static function riepilogo_economico'));
+  const service = await readFile(new URL('includes/trait-mi-registration-creation.php', root), 'utf8');
+  const create = service.slice(service.indexOf('public static function create'), service.indexOf('private static function validate_selection'));
   assert.ok(create.indexOf('SELECT id, order_code, status') < create.indexOf('public_event( $event_id,'));
   assert.ok(create.indexOf("'replayed' => true") < create.indexOf('registration_time_state( $event )'));
-  assert.ok(create.indexOf("'replayed' => true") < create.indexOf('set_transient'));
+  assert.ok(create.indexOf('if ( ! $replay_preflight )') >= 0);
+  assert.ok(create.indexOf('if ( ! $replay_preflight )') < create.indexOf('consume_registration_rate_limit('));
 });
 
 test('revisioni, snapshot e consensi sono immutabili e replicati', async () => {
@@ -2581,7 +2593,8 @@ test('le azioni sensibili verificano capability e ambito sul server', async () =
   const access = await read('includes/class-mi-access.php');
   assert.match(portal, /cancel_participant_portal[\s\S]*current_user_can\( 'mi_manage_events' \)[\s\S]*MI_Access::can_access_event/);
   assert.match(portal, /function handle_event_management_action[\s\S]*current_user_can\( 'mi_manage_events' \)[\s\S]*MI_Access::can_access_event/);
-  assert.match(portal, /function handle_communication_action[\s\S]*current_user_can\( 'mi_manage_communications' \)[\s\S]*MI_Access::can_access_event/);
+  assert.match(portal, /function handle_communication_action[\s\S]*can_manage_communications\(\)[\s\S]*MI_Access::can_access_event/);
+  assert.match(portal, /function can_manage_communications[\s\S]*current_user_can\( 'mi_manage_communications' \)/);
   assert.match(portal, /\$required_capability = \$existing_event_id \? 'mi_manage_events' : 'mi_create_events'/);
   assert.match(portal, /Scegli un gruppo organizzatore accessibile\./);
   assert.match(access, /function event_ids[\s\S]*mi_assigned_event_manager[\s\S]*_mi_event_scope/);

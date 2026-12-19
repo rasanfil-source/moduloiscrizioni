@@ -9,7 +9,8 @@ const management = read('../modulo-iscrizioni/includes/class-mi-management-servi
 const paymentsUi = read('../modulo-iscrizioni/assets/portal-payments.js');
 const managementUi = read('../modulo-iscrizioni/assets/portal-management.js');
 const admin = read('../modulo-iscrizioni/includes/class-mi-admin.php');
-const registration = read('../modulo-iscrizioni/includes/class-mi-registration-service.php');
+const registration = read('../modulo-iscrizioni/includes/class-mi-registration-service.php')
+  + '\n' + read('../modulo-iscrizioni/includes/trait-mi-registration-creation.php');
 const publicBalance = read('../modulo-iscrizioni/includes/class-mi-public-balance.php');
 const publicUi = read('../modulo-iscrizioni/assets/public.js');
 

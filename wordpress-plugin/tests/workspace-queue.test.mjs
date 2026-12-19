@@ -18,7 +18,7 @@ test('la coda evento accorpa le modifiche e non conferma una versione superata',
 
 test('le scritture Google sono serializzate e i retry persistenti non riacquisiscono il lock', async () => {
   const client = await source('class-mi-workspace-client.php');
-  const service = await source('class-mi-registration-service.php');
+  const service = await source('class-mi-registration-service.php') + '\n' + await source('trait-mi-registration-workspace.php');
   assert.match(client, /GET_LOCK\(%s, %d\)/);
   assert.match(client, /'PROIETTA_EVENTO' !== strtoupper\( \$action \)/);
   assert.match(client, /\$wait = 3/);
