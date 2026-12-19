@@ -70,6 +70,9 @@ foreach(['opens_at','closes_at','starts_at','ends_at','full_payment_deadline_at'
  check_wizard(preg_match('/name="'.preg_quote($date_field,'/').'"[^>]*value=""/',$html)===1,'Event model date copied: '.$date_field);
 }
 check_wizard(str_contains($html,'name="event_id" value="0"'),'Source event edited');
+foreach (['data-mi-accommodation-management>', 'data-mi-accommodation-inventory>', 'name="room_required"', '<template data-mi-inventory-row>', 'data-mi-inventory-rows>'] as $marker) {
+  check_wizard(substr_count($html, $marker) === 1, 'Missing or duplicate inventory control '.$marker);
+ }
 check_wizard(str_contains($html,'data-mi-accommodation-management-mode="PREBOOKED"'),'Accommodation mode not copied');
 check_wizard(str_contains($html,'name="reopened_payment_hours" min="1" max="168" value="72"'),'Dedicated payment window not copied from model');
 $GLOBALS['meta'][42]['_mi_pricing_mode']='FIXED';$GLOBALS['meta'][42]['_mi_fixed_price_cents']=4200;ob_start();$render->invoke(null);$fixed_html=ob_get_clean();

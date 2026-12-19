@@ -677,25 +677,14 @@ document.addEventListener('DOMContentLoaded', () => {
 	updateBookingLimit();
     const overnight = form.querySelector('[data-mi-overnight]');
     const rooms = form.querySelector('[data-mi-accommodations]');
-    if (rooms && !rooms.querySelector('[data-mi-accommodation-management]')) {
-      const management = document.createElement('fieldset');
-      management.className = 'mi-accommodation-management';
-      management.dataset.miAccommodationManagement = '';
-      management.innerHTML = '<legend>Come gestirete gli alloggi?</legend><label class="mi-check"><input type="radio" name="accommodation_management" value="PREBOOKED"> <strong>Prenotando camere e riempendole</strong><small>Prenoterete un numero definito di camere e assegnerete le persone rispettando i posti disponibili.</small></label><label class="mi-check"><input type="radio" name="accommodation_management" value="ON_DEMAND" checked> <strong>Sistemazione da cercare</strong><small>Raccoglierete le preferenze; il riepilogo indicherà quante camere cercare per ciascuna tipologia.</small></label>';
-      rooms.prepend(management);
+    const management = rooms?.querySelector('[data-mi-accommodation-management]');
+    const inventoryBox = rooms?.querySelector('[data-mi-accommodation-inventory]');
+    const rowTemplate = rooms?.querySelector('[data-mi-inventory-row]');
+    if (management && inventoryBox && rowTemplate) {
       const mode = form.dataset.miAccommodationManagementMode === 'PREBOOKED' ? 'PREBOOKED' : 'ON_DEMAND';
       management.querySelector('input[value="'+mode+'"]').checked = true;
-
-      const inventoryBox = document.createElement('div');
-      inventoryBox.className = 'mi-accommodation-inventory';
-      inventoryBox.dataset.miAccommodationInventory = '';
-      inventoryBox.innerHTML = '<fieldset class="mi-accommodation-inventory-mode"><legend>Conoscete già il numero delle camere disponibili?</legend><label class="mi-check"><input type="radio" name="accommodation_inventory_mode" value="KNOWN"> <strong>Indico ora le camere prenotate.</strong></label><label class="mi-check"><input type="radio" name="accommodation_inventory_mode" value="DEFERRED"> <strong>Indicherò in seguito le camere che saremo riusciti a prenotare.</strong></label></fieldset><p class="mi-portal-muted" data-mi-inventory-deferred-note hidden>Potrai indicare successivamente le camere disponibili. Nel frattempo raccoglieremo le preferenze degli iscritti, informandoli che la sistemazione è soggetta a conferma.</p><div class="mi-accommodation-qty-table" data-mi-inventory-table hidden><table><thead><tr><th>Tipologia</th><th>Camere prenotate</th><th>Posti disponibili</th></tr></thead><tbody data-mi-inventory-rows></tbody><tfoot><tr><th>Totale</th><th data-mi-inventory-total-rooms>0</th><th data-mi-inventory-total-beds>0</th></tr></tfoot></table><div class="mi-portal-warning" data-mi-inventory-preview role="status" hidden></div></div>';
-      management.after(inventoryBox);
-      const mandatory = document.createElement('label');
-      mandatory.className = 'mi-check';
-      mandatory.innerHTML = '<input type="checkbox" name="room_required" value="1"> Alloggio obbligatorio per tutti';
-      mandatory.firstChild.checked = form.dataset.miRoomRequired === '1';
-      inventoryBox.append(mandatory);
+      const requiredInput = inventoryBox.querySelector('[name="room_required"]');
+      requiredInput.checked = form.dataset.miRoomRequired === '1';
 
       const savedInvMode = form.dataset.miAccommodationInventoryMode || '';
       if (['KNOWN', 'DEFERRED'].includes(savedInvMode)) {
@@ -717,10 +706,18 @@ document.addEventListener('DOMContentLoaded', () => {
           const m = inp.name.match(/\[([A-Z_]+)\]$/);
           if (m && inp.value !== '') savedQty[m[1]] = inp.value;
         });
-        tbody.innerHTML = rows.map(r => {
-          const val = savedQty[r.key] !== undefined ? savedQty[r.key] : '';
-          return '<tr><td>' + r.label + '</td><td><input type="number" min="0" max="10000" step="1" name="accommodation_qty[' + r.key + ']" data-mi-qty-key="' + r.key + '" data-mi-qty-label="' + r.label + '" data-mi-qty-factor="' + r.factor + '" data-mi-qty-beds-only="' + (r.bedsOnly ? '1' : '0') + '" value="' + val + '" required></td><td data-mi-qty-beds>0</td></tr>';
-        }).join('');
+        tbody.replaceChildren(...rows.map(r => {
+          const tr = rowTemplate.content.firstElementChild.cloneNode(true);
+          tr.cells[0].textContent = r.label;
+          const input = tr.querySelector('input');
+          input.name = 'accommodation_qty[' + r.key + ']';
+          input.dataset.miQtyKey = r.key;
+          input.dataset.miQtyLabel = r.label;
+          input.dataset.miQtyFactor = String(r.factor);
+          input.dataset.miQtyBedsOnly = r.bedsOnly ? '1' : '0';
+          input.defaultValue = savedQty[r.key] ?? '';
+          return tr;
+        }));
         updateInventoryTotals();
       };
 
@@ -767,8 +764,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const tableWrap = inventoryBox.querySelector('[data-mi-inventory-table]');
         tableWrap.hidden = invMode !== 'KNOWN';
         tableWrap.querySelectorAll('input').forEach(inp => { inp.disabled = invMode !== 'KNOWN'; inp.required = invMode === 'KNOWN'; });
-        mandatory.hidden = !invMode;
-        mandatory.firstChild.disabled = !invMode;
+        requiredInput.closest('label').hidden = !invMode;
+        requiredInput.disabled = !invMode;
         if (invMode === 'KNOWN') {
           renderInventoryTable();
           tableWrap.querySelectorAll('input').forEach(input => { input.required = true; });

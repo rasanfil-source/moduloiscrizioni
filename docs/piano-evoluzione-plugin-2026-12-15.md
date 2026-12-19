@@ -188,3 +188,5 @@ Interventi aperti in ordine proposto
 ## Condizioni di rilascio
 
 Ogni rilascio deve superare la suite di riferimento e i nuovi casi interessati, senza differenze funzionali inspiegate. Conservare la consultazione pubblica per cognome, il recapito email scelto dal richiedente, la verifica telefonica opzionale e i link di consultazione senza login. Verificare la compatibilità con PHP 7.4 dichiarata dal plugin. Per ogni variazione distribuita usare una nuova versione e nuovi ZIP secondo le regole del progetto. Questo documento non modifica il plugin.
+
+3.29.21 — Completato il passaggio della sezione alloggi del wizard alla vista PHP. Restano i pannelli dinamici di portal-management.js.
