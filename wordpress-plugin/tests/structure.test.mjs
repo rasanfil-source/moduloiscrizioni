@@ -2307,6 +2307,46 @@ test('anteprima foglio: valori letterali, ordine colonne e dati originali', asyn
   assert.equal(body.innerHTML, '<tr><td>A&amp;B</td><td>0</td><td>Nota</td><td></td><td>&lt;b&gt;{{number}} $&amp;</td></tr>');
 });
 
+test('prospetto individuale: residuo, credito, rimborso e attribuzione incerta', async () => {
+  const script = await read('assets/portal-management.js');
+  const panels = await read('templates/portal-management-panels.php');
+  const panelFragment = (_, key) => ({
+    firstElementChild: {outerHTML: panels.split('data-mi-panel="' + key + '">')[1].split('</template>')[0]}
+  });
+  const renderer = Function('panelFragment', 'position', 'root', 'b', 'money',
+    script.match(/const esc = v => .*;/)[0] +
+    script.slice(script.indexOf('function fillPanel'), script.indexOf('function attendanceForm')) +
+    script.slice(script.indexOf('const amounts = !b.is_free_event'), script.indexOf('if (!b.is_free_event) {', script.indexOf('const amounts = !b.is_free_event'))) +
+    'return economics;');
+  const position = {quotes_known: true, payments_known: true};
+  const render = renderer(panelFragment, position, null, {}, String);
+  const person = {total: 300, paid: 200, balance: 100, credit: 0};
+  assert.match(render(person), /Residuo<\/dt><dd>100/);
+  assert.match(render({...person, credit: 25}), /Credito da restituire<\/dt><dd>25/);
+  assert.match(render(person, true), /Rimborso da registrare<\/dt><dd>200/);
+  position.payments_known = false;
+  assert.match(render(person, true), /Da attribuire.*Rimborso da verificare<\/dt><dd>Da verificare/);
+  assert.match(render(null), /Importi individuali non disponibili/);
+});
+
+test('numeri camera: disponibilità, scambi, primo vuoto e doppie a inventario', async () => {
+  const script = await read('assets/portal-management.js');
+  const choices = Function('rooms', 'editableRooms', 'stocked',
+    script.slice(script.indexOf('function availableNumbers(prefix)'), script.indexOf('function roomOptions(typeCode')) +
+    'return availableNumbers;');
+  const rooms = [
+    {code: 'D1', occupied: 2, available: 0, config: 'DM'},
+    {code: 'D3', occupied: 1, available: 1, config: 'DS'},
+    {code: 'D4', occupied: 0, available: 2},
+  ];
+  assert.deepEqual(choices(rooms, new Set(), false)('D'), [2,3,4,5]);
+  const editable = new Set(['D1']);
+  assert.deepEqual(choices(rooms, editable, false)('D'), [1,2,3,4,5]);
+  assert.deepEqual(choices(rooms, editable, true)('DM'), ['D1','D4']);
+  assert.deepEqual(choices(rooms, editable, true)('DS'), ['D3','D4']);
+  assert.deepEqual(choices([], editable, false)('S'), [1]);
+});
+
 test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () => {
   const script = await read('assets/portal-management.js');
   const css = await read('assets/portal-management.css');
@@ -2346,7 +2386,7 @@ test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () =>
   assert.doesNotMatch(css, /\.mi-participant-table button\[data-open\]/);
   assert.match(css, /\.mi-participant-table tbody tr\{height:48px\}/);
   assert.match(css, /\.mi-participant-table tbody td\{padding-top:2px;padding-bottom:2px;[^}]*vertical-align:middle/);
-  assert.match(script, /mi-room-assignment-actions mi-room-sticky-actions/);
+  assert.match(panels, /mi-room-assignment-actions mi-room-sticky-actions/);
   assert.match(script, /data-accommodation-action-status/);
   const confirmationBinding = script.indexOf('confirmButton.onclick=');
   assert.ok(confirmationBinding > script.indexOf('const previewButton=changeForm.querySelector'));

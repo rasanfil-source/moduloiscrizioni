@@ -4,6 +4,11 @@
     return document.importNode(template.content, true);
   }
 
+  // Values are always text, including when a placeholder occurs in an attribute.
+  function fillPanel(markup, values) {
+    return markup.replace(/{{([a-z]+)}}/g, (_, key) => esc(values[key]));
+  }
+
   function attendanceForm(root, people, esc) {
     const form = panelFragment(root, 'attendance-form');
     const row = panelFragment(root, 'attendance-row').firstElementChild;
@@ -603,21 +608,101 @@
             const requestedType=p=>(p.options||[]).find(o=>types[o.code]&&Number(o.quantity)>0)?.code||'';
             const typeFor=p=>assignedType(p)?.[0]||requestedType(p);
             const isPartial=p=>{const room=rooms.find(candidate=>candidate.code===p.room);return !!(room&&Number(room.occupied)<Number(room.capacity));};
-            const persons=admitted.filter(p=>{const code=typeFor(p),state=assignmentFilter.value;return code&&(!selectedType||code===selectedType)&&(state==='all'||(state==='assigned'?!!p.room:state==='unassigned'?!p.room:state==='partial'?isPartial(p):(isPartial(p)||!p.room)));});
-            if(!persons.length){host.innerHTML='<p>Nessuna persona corrisponde ai filtri scelti.</p>';return;}
+            const persons = admitted.filter(person => {
+              const code = typeFor(person);
+              if (!code || (selectedType && code !== selectedType)) return false;
+              switch (assignmentFilter.value) {
+                case 'all': return true;
+                case 'assigned': return !!person.room;
+                case 'unassigned': return !person.room;
+                case 'partial': return isPartial(person);
+                default: return !person.room || isPartial(person);
+              }
+            });
+            if (!persons.length) {
+              host.replaceChildren(panelFragment(root, 'room-empty'));
+              return;
+            }
             const editableRooms=new Set(persons.map(person=>person.room).filter(Boolean));
             const groups=new Map();for(const person of persons){const typeCode=typeFor(person),key=typeCode+'|'+(person.room||'');if(!groups.has(key))groups.set(key,{typeCode,code:person.room||'',people:[]});groups.get(key).people.push(person);}
             const ordered=[...groups.values()].sort((a,b)=>{const typeOrder=types[a.typeCode].name.localeCompare(types[b.typeCode].name,'it');if(typeOrder)return typeOrder;const rank=group=>{const room=rooms.find(r=>r.code===group.code);return !group.code?1:(room&&Number(room.occupied)<Number(room.capacity)?0:2);},rankOrder=rank(a)-rank(b);if(rankOrder)return rankOrder;return !a.code?-1:!b.code?1:a.code.localeCompare(b.code,'it',{numeric:true});});
-            let previousType='';host.innerHTML='<p>Se si vuole cambiare tipo di alloggio (per es. da doppia a tripla), andare sotto, alla sezione <strong>Cambia tipo di abitazione</strong>.</p><p>Assegna lo stesso numero alle persone che condividono una camera. Per scambiare due camere, cambia entrambi i numeri prima di salvare.</p><p class="mi-room-assignment-key"><span class="mi-room-key--unassigned">Senza camera</span><span class="mi-room-key--partial">Camera da completare</span></p><form data-room-assign-form novalidate><div class="mi-room-assignment-table" tabindex="0" role="region" aria-label="Assegnazioni camere"><table><thead><tr><th>Sistemazione</th><th>Numero</th><th>Persona</th></tr></thead><tbody>'+ordered.map((group,groupIndex)=>{
-              const type=types[group.typeCode],room=rooms.find(r=>r.code===group.code),partial=room&&room.occupied<room.capacity;
-              const heading=group.typeCode===previousType?'':'<tr class="mi-room-type-heading"><th colspan="3">'+esc(type.name)+'</th></tr>';previousType=group.typeCode;const availableNumbers=()=>{
-                if(stocked)return rooms.filter(r=>(r.available>0||editableRooms.has(r.code))&&
-                  (['DM','DS'].includes(type.prefix)?/^(D|DS|DM)[0-9]+$/.test(r.code)&&(!r.occupied||r.config===type.prefix):r.code.startsWith(type.prefix))).map(r=>r.code);
-                const matching=rooms.filter(candidate=>new RegExp('^'+type.prefix+'[1-9][0-9]{0,5}$').test(candidate.code)),used=matching.map(candidate=>Number(candidate.code.slice(type.prefix.length))),choices=matching.filter(candidate=>candidate.available>0||editableRooms.has(candidate.code)).map(candidate=>Number(candidate.code.slice(type.prefix.length))),highest=Math.max(0,...used);let next=1;while(used.includes(next))next++;choices.push(next,highest+1);return [...new Set(choices)].sort((a,b)=>a-b);};const peopleRows=group.people.sort((a,b)=>a.name.localeCompare(b.name,'it')).map((p,index)=>{
-                const match=(p.room||'').match(new RegExp('^'+type.prefix+'([1-9][0-9]{0,5})$')),number=stocked?(p.room||''):match?match[1]:'';
-                return '<tr class="mi-room-member mi-room-band-'+(groupIndex%2)+(partial?' mi-room-needs-occupant':'')+(!group.code?' mi-room-unassigned':'')+'" data-room-key="'+esc(group.code||'unassigned')+'"><td data-room-preview>'+esc((stocked?'':type.prefix)+(number||'—'))+'</td><td><select data-room-person="'+p.id+'" data-room-type="'+esc(group.typeCode)+'" data-initial="'+number+'" aria-label="Numero '+esc(type.name)+' per '+esc(p.name)+'"><option value="">—</option>'+availableNumbers().map(candidate=>'<option value="'+candidate+'" '+(String(candidate)===number?'selected':'')+'>'+candidate+'</option>').join('')+'</select></td><td>'+esc(p.name)+'</td></tr>';
-              }).join('');const vacancy=partial?'<tr class="mi-room-vacancy"><td colspan="3">'+(Number(room.capacity)-Number(room.occupied))+' '+(Number(room.capacity)-Number(room.occupied)===1?'posto libero':'posti liberi')+'</td></tr>':'';return heading+peopleRows+vacancy;
-            }).join('')+'</tbody></table></div><p>Lascia il numero vuoto per togliere l’assegnazione. La sistemazione richiesta è il criterio dell’assegnazione.</p><div class="mi-room-assignment-actions mi-room-sticky-actions"><span data-room-assignment-status>Nessuna modifica</span><button type="button" data-discard-room-assignments>Annulla</button><button type="submit" class="mi-primary">Salva assegnazioni</button></div></form>';
+            const plan = root.querySelector('template[data-mi-panel="room-plan"]').innerHTML;
+            const heading = panelFragment(root, 'room-heading').firstElementChild.outerHTML;
+            const vacancy = panelFragment(root, 'room-vacancy').firstElementChild.outerHTML;
+            const member = panelFragment(root, 'room-member').firstElementChild;
+            member.querySelector('select').append('{{choices}}');
+            const parts = member.outerHTML.split(/{{([a-z]+)}}/g);
+            const option = panelFragment(root, 'room-number').firstElementChild.outerHTML;
+            const optionsByType = new Map();
+            function availableNumbers(prefix) {
+              if (stocked) {
+                const double = ['DM', 'DS'].includes(prefix);
+                return rooms.filter(room => {
+                  if (!(room.available > 0 || editableRooms.has(room.code))) return false;
+                  if (!double) return room.code.startsWith(prefix);
+                  return /^(D|DS|DM)[0-9]+$/.test(room.code) && (!room.occupied || room.config === prefix);
+                }).map(room => room.code);
+              }
+              const pattern = new RegExp('^' + prefix + '[1-9][0-9]{0,5}$');
+              const used = new Set(), numbers = new Set();
+              let highest = 0;
+              for (const room of rooms) {
+                if (!pattern.test(room.code)) continue;
+                const number = Number(room.code.slice(prefix.length));
+                highest = Math.max(highest, number);
+                used.add(number);
+                if (room.available > 0 || editableRooms.has(room.code)) numbers.add(number);
+              }
+              let next = 1;
+              while (used.has(next)) next++;
+              numbers.add(next);
+              numbers.add(highest + 1);
+              return [...numbers].sort((a,b) => a - b);
+            }
+
+            function roomOptions(typeCode, type, number) {
+              if (!optionsByType.has(typeCode)) {
+                const choices = availableNumbers(type.prefix).map(value => [String(value), fillPanel(option, {number: value})]);
+                optionsByType.set(typeCode, {choices, selections: new Map()});
+              }
+              const {choices, selections} = optionsByType.get(typeCode);
+              if (!selections.has(number)) {
+                selections.set(number, choices.map(([value, html]) =>
+                  value === number ? html.replace('<option ', '<option selected ') : html
+                ).join(''));
+              }
+              return selections.get(number);
+            }
+            let previousType = '';
+            const planRows = ordered.map((group, groupIndex) => {
+              const type = types[group.typeCode];
+              const room = rooms.find(r => r.code === group.code);
+              const partial = room && room.occupied < room.capacity;
+              const title = group.typeCode === previousType ? '' : fillPanel(heading, {title: type.name});
+              previousType = group.typeCode;
+              const band = String(groupIndex % 2) + (partial ? ' mi-room-needs-occupant' : '') +
+                (!group.code ? ' mi-room-unassigned' : '');
+              const match = group.code.match(new RegExp('^' + type.prefix + '([1-9][0-9]{0,5})$'));
+              const number = stocked ? group.code : match?.[1] || '';
+              // Only choices contains markup, built from escaped option values.
+              const values = {
+                band, room: esc(group.code || 'unassigned'), type: esc(group.typeCode), title: esc(type.name),
+                preview: esc((stocked ? '' : type.prefix) + (number || '—')), number: esc(number),
+                choices: roomOptions(group.typeCode, type, number)
+              };
+              const rows = group.people.sort((a,b) => a.name.localeCompare(b.name, 'it')).map(p => {
+                values.id = esc(p.id);
+                values.name = esc(p.name);
+                let html = parts[0];
+                for (let i = 1; i < parts.length; i += 2) html += values[parts[i]] + parts[i + 1];
+                return html;
+              }).join('');
+              if (!partial) return title + rows;
+              const free = Number(room.capacity) - Number(room.occupied);
+              return title + rows + fillPanel(vacancy, {vacancy: free + (free === 1 ? ' posto libero' : ' posti liberi')});
+            }).join('');
+            // Parse the table once, avoiding a second attachment of all the select options.
+            host.innerHTML = plan.replace('</tbody>', () => planRows + '</tbody>');
             const form=host.querySelector('form');
             const validateRooms=()=>{
               const fields=[...form.querySelectorAll('[data-room-person]')];
@@ -1126,15 +1211,31 @@
         if (b.payment_expiry_review_required) content.prepend(panelFragment(root, 'expiry-warning'));
         else if (b.payment_deadline_review_required) content.prepend(panelFragment(root, 'deadline-warning'));
         const position=b.individual,personEconomics=position?.people?.find(p=>p.id===selectedPerson?.id);
-        const economics=(p,cancelled=false)=>{
-          if(!p)return '<p>Importi individuali non disponibili.</p>';
+        const amounts = !b.is_free_event && panelFragment(root, 'personal-amounts').firstElementChild.outerHTML;
+        const economics = (p, cancelled = false) => {
+          if (!p) return panelFragment(root, 'personal-unavailable').firstElementChild.outerHTML;
           const refund=cancelled?Math.max(0,Number(p.paid)||0):Math.max(0,Number(p.credit)||0);
           const refundLabel=cancelled?(position?.payments_known?'Rimborso da registrare':'Rimborso da verificare'):'Credito da restituire';
           const showRefund=refund>0;
           const amount=!position.quotes_known||!position.payments_known?'Da verificare':money(showRefund?refund:(p.balance||0));
-          return '<dl><div><dt>Quota</dt><dd>'+(position.quotes_known?money(p.total):'Da verificare')+'</dd></div><div><dt>Versato</dt><dd>'+(position.payments_known?money(p.paid):'Da attribuire')+'</dd></div><div><dt>'+(showRefund?refundLabel:'Residuo')+'</dt><dd>'+amount+'</dd></div></dl>';
+          return fillPanel(amounts, {
+            total: position.quotes_known ? money(p.total) : 'Da verificare',
+            paid: position.payments_known ? money(p.paid) : 'Da attribuire',
+            label: showRefund ? refundLabel : 'Residuo',
+            amount
+          });
         };
-        if(!b.is_free_event)content.querySelector('[data-person-intro-end]').insertAdjacentHTML('beforebegin','<section class="mi-person-economic" aria-label="Importi personali">'+economics(personEconomics,['CANCELLED','EXPIRED'].includes(selectedPerson?.status)||['CANCELLED','EXPIRED'].includes(b.status))+(position?.message?'<p>'+esc(position.message)+'</p>':'')+'</section>');
+        if (!b.is_free_event) {
+          const personal = panelFragment(root, 'personal-summary').firstElementChild;
+          const cancelled = [selectedPerson?.status, b.status].some(status => ['CANCELLED', 'EXPIRED'].includes(status));
+          personal.innerHTML = economics(personEconomics, cancelled);
+          if (position?.message) {
+            const message = document.createElement('p');
+            message.textContent = position.message;
+            personal.append(message);
+          }
+          content.querySelector('[data-person-intro-end]').before(personal);
+        }
         const personalBalances=position?.people?.reduce((sum,p)=>sum+p.balance,0)||0,cancellationStatuses=['CANCELLED','EXPIRED'],personalRefunds=position?.people?.reduce((sum,p)=>{const record=b.participants.find(person=>person.id===p.id);const cancelled=cancellationStatuses.includes(b.status)||cancellationStatuses.includes(record?.status);return sum+(cancelled?Math.max(0,p.paid||0):Math.max(0,p.credit||0));},0)||0;
         const bookingOverview='<details class="mi-booking-overview" data-booking-overview><summary>Vedi tutta l’iscrizione</summary><h4>'+esc(b.event_title)+'</h4>'+b.participants.map(p=>'<section><h4><button type="button" data-open="'+esc(b.order_code)+'" data-person-focus="'+p.number+'">'+esc(personName(p))+'</button>'+(p.status==='CANCELLED'?' · Annullata':p.status==='EXPIRED'?' · Scaduta per mancato pagamento':'')+'</h4>'+participantOptionsGroups(p.options,b.option_definitions)+(b.features?.rooms?'<p>Camera assegnata: '+esc(p.room||'Da assegnare')+'</p>':'')+(!b.is_free_event?economics(position?.people?.find(row=>row.id===p.id),cancellationStatuses.includes(b.status)||cancellationStatuses.includes(p.status)):'')+'</section>').join('')+((b.order_options||[]).length?'<h4>Servizi dell’iscrizione</h4>'+participantOptionsGroups(b.order_options,b.option_definitions):'')+(!b.is_free_event?'<section class="mi-booking-totals"><h4>Totali dell’iscrizione</h4><p>Quota '+money(b.total_cents)+' · Versato '+money(b.paid_cents)+' · '+(position?.quotes_known&&position?.payments_known?'Residui individuali '+money(personalBalances)+(personalRefunds?' · Rimborsi da registrare '+money(personalRefunds):''):'Residuo netto '+money(b.balance_cents))+'</p></section>':'')+'</details>';
         content.querySelector('[data-person-intro-end]').insertAdjacentHTML('beforebegin',bookingOverview);

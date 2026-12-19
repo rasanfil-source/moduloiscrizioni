@@ -723,11 +723,41 @@
 
 ===== modulo-iscrizioni/assets/portal-management.js =====
 (() => {
+  function panelFragment(root, key) {
+    const template = root.querySelector('template[data-mi-panel="' + key + '"]');
+    return document.importNode(template.content, true);
+  }
+
+  // Values are always text, including when a placeholder occurs in an attribute.
+  function fillPanel(markup, values) {
+    return markup.replace(/{{([a-z]+)}}/g, (_, key) => esc(values[key]));
+  }
+
+  function attendanceForm(root, people, esc) {
+    const form = panelFragment(root, 'attendance-form');
+    const row = panelFragment(root, 'attendance-row').firstElementChild;
+    // Serialize once per state so the browser can parse all rows in a single pass.
+    const rows = new Map();
+    for (const option of row.querySelector('select').options) {
+      option.defaultSelected = true;
+      rows.set(option.value, row.outerHTML);
+      option.defaultSelected = false;
+    }
+    form.querySelector('tbody').innerHTML = people.map(person => {
+      const state = person.attendance?.state || person.attendance;
+      const markup = rows.get(state) || rows.get('UNRECORDED');
+      const name = esc(person.name);
+      return markup.replace(/{{(id|name)}}/g, (_, key) => key === 'id' ? String(Number(person.id)) : name);
+    }).join('');
+    return form;
+  }
+
   const crewScript=document.currentScript?.src;
-  function createTravelCrewsPanel(load,esc,isCurrent,save,act){
+  function createTravelCrewsPanel(root,load,esc,isCurrent,save,act){
     const panel=document.createElement('details');
     panel.className='mi-travel-crews';
-    panel.innerHTML='<summary><span aria-hidden="true">🚗</span> Equipaggi e passaggi auto</summary><p role="status"></p>';
+
+    panel.append(panelFragment(root, 'crews'));
     let loading=false;
     const open=async()=>{if(!panel.open||loading)return;loading=true;
       try{const url=new URL('crew-board.js',crewScript);url.search=new URL(crewScript).search;
@@ -1136,7 +1166,7 @@
         content.innerHTML=`<section class="mi-management-summary" aria-label="Riepilogo evento"><h3>Riepilogo</h3><div class="mi-management-summary-cards">${summaryCards}</div></section><p data-new-registration><a class="mi-primary mi-new-registration" href="${esc(data.registration_url||'#')}" target="_blank" rel="noopener">Inserisci nuova iscrizione</a></p><label>Cerca nome o codice <input type="search" data-query></label><button data-clear-query>Cancella ricerca</button><div data-list></div>`;
         if(hasTravelOverview){
           const selectedEvent=event;
-          const panel=createTravelCrewsPanel(()=>request('travel_crews',{event_id:selectedEvent}),esc,()=>ticket===generation&&event===selectedEvent,data=>request('travel_move',{...data,event_id:selectedEvent}),({action,...data})=>request('travel_crew_action',{...data,event_id:selectedEvent,crew_action:action}));
+          const panel=createTravelCrewsPanel(root,()=>request('travel_crews',{event_id:selectedEvent}),esc,()=>ticket===generation&&event===selectedEvent,data=>request('travel_move',{...data,event_id:selectedEvent}),({action,...data})=>request('travel_crew_action',{...data,event_id:selectedEvent,crew_action:action}));
           content.querySelector('.mi-management-summary').after(panel);
         }
         const newRegistration=content.querySelector('[data-new-registration]');
@@ -1302,21 +1332,101 @@
             const requestedType=p=>(p.options||[]).find(o=>types[o.code]&&Number(o.quantity)>0)?.code||'';
             const typeFor=p=>assignedType(p)?.[0]||requestedType(p);
             const isPartial=p=>{const room=rooms.find(candidate=>candidate.code===p.room);return !!(room&&Number(room.occupied)<Number(room.capacity));};
-            const persons=admitted.filter(p=>{const code=typeFor(p),state=assignmentFilter.value;return code&&(!selectedType||code===selectedType)&&(state==='all'||(state==='assigned'?!!p.room:state==='unassigned'?!p.room:state==='partial'?isPartial(p):(isPartial(p)||!p.room)));});
-            if(!persons.length){host.innerHTML='<p>Nessuna persona corrisponde ai filtri scelti.</p>';return;}
+            const persons = admitted.filter(person => {
+              const code = typeFor(person);
+              if (!code || (selectedType && code !== selectedType)) return false;
+              switch (assignmentFilter.value) {
+                case 'all': return true;
+                case 'assigned': return !!person.room;
+                case 'unassigned': return !person.room;
+                case 'partial': return isPartial(person);
+                default: return !person.room || isPartial(person);
+              }
+            });
+            if (!persons.length) {
+              host.replaceChildren(panelFragment(root, 'room-empty'));
+              return;
+            }
             const editableRooms=new Set(persons.map(person=>person.room).filter(Boolean));
             const groups=new Map();for(const person of persons){const typeCode=typeFor(person),key=typeCode+'|'+(person.room||'');if(!groups.has(key))groups.set(key,{typeCode,code:person.room||'',people:[]});groups.get(key).people.push(person);}
             const ordered=[...groups.values()].sort((a,b)=>{const typeOrder=types[a.typeCode].name.localeCompare(types[b.typeCode].name,'it');if(typeOrder)return typeOrder;const rank=group=>{const room=rooms.find(r=>r.code===group.code);return !group.code?1:(room&&Number(room.occupied)<Number(room.capacity)?0:2);},rankOrder=rank(a)-rank(b);if(rankOrder)return rankOrder;return !a.code?-1:!b.code?1:a.code.localeCompare(b.code,'it',{numeric:true});});
-            let previousType='';host.innerHTML='<p>Se si vuole cambiare tipo di alloggio (per es. da doppia a tripla), andare sotto, alla sezione <strong>Cambia tipo di abitazione</strong>.</p><p>Assegna lo stesso numero alle persone che condividono una camera. Per scambiare due camere, cambia entrambi i numeri prima di salvare.</p><p class="mi-room-assignment-key"><span class="mi-room-key--unassigned">Senza camera</span><span class="mi-room-key--partial">Camera da completare</span></p><form data-room-assign-form novalidate><div class="mi-room-assignment-table" tabindex="0" role="region" aria-label="Assegnazioni camere"><table><thead><tr><th>Sistemazione</th><th>Numero</th><th>Persona</th></tr></thead><tbody>'+ordered.map((group,groupIndex)=>{
-              const type=types[group.typeCode],room=rooms.find(r=>r.code===group.code),partial=room&&room.occupied<room.capacity;
-              const heading=group.typeCode===previousType?'':'<tr class="mi-room-type-heading"><th colspan="3">'+esc(type.name)+'</th></tr>';previousType=group.typeCode;const availableNumbers=()=>{
-                if(stocked)return rooms.filter(r=>(r.available>0||editableRooms.has(r.code))&&
-                  (['DM','DS'].includes(type.prefix)?/^(D|DS|DM)[0-9]+$/.test(r.code)&&(!r.occupied||r.config===type.prefix):r.code.startsWith(type.prefix))).map(r=>r.code);
-                const matching=rooms.filter(candidate=>new RegExp('^'+type.prefix+'[1-9][0-9]{0,5}$').test(candidate.code)),used=matching.map(candidate=>Number(candidate.code.slice(type.prefix.length))),choices=matching.filter(candidate=>candidate.available>0||editableRooms.has(candidate.code)).map(candidate=>Number(candidate.code.slice(type.prefix.length))),highest=Math.max(0,...used);let next=1;while(used.includes(next))next++;choices.push(next,highest+1);return [...new Set(choices)].sort((a,b)=>a-b);};const peopleRows=group.people.sort((a,b)=>a.name.localeCompare(b.name,'it')).map((p,index)=>{
-                const match=(p.room||'').match(new RegExp('^'+type.prefix+'([1-9][0-9]{0,5})$')),number=stocked?(p.room||''):match?match[1]:'';
-                return '<tr class="mi-room-member mi-room-band-'+(groupIndex%2)+(partial?' mi-room-needs-occupant':'')+(!group.code?' mi-room-unassigned':'')+'" data-room-key="'+esc(group.code||'unassigned')+'"><td data-room-preview>'+esc((stocked?'':type.prefix)+(number||'—'))+'</td><td><select data-room-person="'+p.id+'" data-room-type="'+esc(group.typeCode)+'" data-initial="'+number+'" aria-label="Numero '+esc(type.name)+' per '+esc(p.name)+'"><option value="">—</option>'+availableNumbers().map(candidate=>'<option value="'+candidate+'" '+(String(candidate)===number?'selected':'')+'>'+candidate+'</option>').join('')+'</select></td><td>'+esc(p.name)+'</td></tr>';
-              }).join('');const vacancy=partial?'<tr class="mi-room-vacancy"><td colspan="3">'+(Number(room.capacity)-Number(room.occupied))+' '+(Number(room.capacity)-Number(room.occupied)===1?'posto libero':'posti liberi')+'</td></tr>':'';return heading+peopleRows+vacancy;
-            }).join('')+'</tbody></table></div><p>Lascia il numero vuoto per togliere l’assegnazione. La sistemazione richiesta è il criterio dell’assegnazione.</p><div class="mi-room-assignment-actions mi-room-sticky-actions"><span data-room-assignment-status>Nessuna modifica</span><button type="button" data-discard-room-assignments>Annulla</button><button type="submit" class="mi-primary">Salva assegnazioni</button></div></form>';
+            const plan = root.querySelector('template[data-mi-panel="room-plan"]').innerHTML;
+            const heading = panelFragment(root, 'room-heading').firstElementChild.outerHTML;
+            const vacancy = panelFragment(root, 'room-vacancy').firstElementChild.outerHTML;
+            const member = panelFragment(root, 'room-member').firstElementChild;
+            member.querySelector('select').append('{{choices}}');
+            const parts = member.outerHTML.split(/{{([a-z]+)}}/g);
+            const option = panelFragment(root, 'room-number').firstElementChild.outerHTML;
+            const optionsByType = new Map();
+            function availableNumbers(prefix) {
+              if (stocked) {
+                const double = ['DM', 'DS'].includes(prefix);
+                return rooms.filter(room => {
+                  if (!(room.available > 0 || editableRooms.has(room.code))) return false;
+                  if (!double) return room.code.startsWith(prefix);
+                  return /^(D|DS|DM)[0-9]+$/.test(room.code) && (!room.occupied || room.config === prefix);
+                }).map(room => room.code);
+              }
+              const pattern = new RegExp('^' + prefix + '[1-9][0-9]{0,5}$');
+              const used = new Set(), numbers = new Set();
+              let highest = 0;
+              for (const room of rooms) {
+                if (!pattern.test(room.code)) continue;
+                const number = Number(room.code.slice(prefix.length));
+                highest = Math.max(highest, number);
+                used.add(number);
+                if (room.available > 0 || editableRooms.has(room.code)) numbers.add(number);
+              }
+              let next = 1;
+              while (used.has(next)) next++;
+              numbers.add(next);
+              numbers.add(highest + 1);
+              return [...numbers].sort((a,b) => a - b);
+            }
+
+            function roomOptions(typeCode, type, number) {
+              if (!optionsByType.has(typeCode)) {
+                const choices = availableNumbers(type.prefix).map(value => [String(value), fillPanel(option, {number: value})]);
+                optionsByType.set(typeCode, {choices, selections: new Map()});
+              }
+              const {choices, selections} = optionsByType.get(typeCode);
+              if (!selections.has(number)) {
+                selections.set(number, choices.map(([value, html]) =>
+                  value === number ? html.replace('<option ', '<option selected ') : html
+                ).join(''));
+              }
+              return selections.get(number);
+            }
+            let previousType = '';
+            const planRows = ordered.map((group, groupIndex) => {
+              const type = types[group.typeCode];
+              const room = rooms.find(r => r.code === group.code);
+              const partial = room && room.occupied < room.capacity;
+              const title = group.typeCode === previousType ? '' : fillPanel(heading, {title: type.name});
+              previousType = group.typeCode;
+              const band = String(groupIndex % 2) + (partial ? ' mi-room-needs-occupant' : '') +
+                (!group.code ? ' mi-room-unassigned' : '');
+              const match = group.code.match(new RegExp('^' + type.prefix + '([1-9][0-9]{0,5})$'));
+              const number = stocked ? group.code : match?.[1] || '';
+              // Only choices contains markup, built from escaped option values.
+              const values = {
+                band, room: esc(group.code || 'unassigned'), type: esc(group.typeCode), title: esc(type.name),
+                preview: esc((stocked ? '' : type.prefix) + (number || '—')), number: esc(number),
+                choices: roomOptions(group.typeCode, type, number)
+              };
+              const rows = group.people.sort((a,b) => a.name.localeCompare(b.name, 'it')).map(p => {
+                values.id = esc(p.id);
+                values.name = esc(p.name);
+                let html = parts[0];
+                for (let i = 1; i < parts.length; i += 2) html += values[parts[i]] + parts[i + 1];
+                return html;
+              }).join('');
+              if (!partial) return title + rows;
+              const free = Number(room.capacity) - Number(room.occupied);
+              return title + rows + fillPanel(vacancy, {vacancy: free + (free === 1 ? ' posto libero' : ' posti liberi')});
+            }).join('');
+            // Parse the table once, avoiding a second attachment of all the select options.
+            host.innerHTML = plan.replace('</tbody>', () => planRows + '</tbody>');
             const form=host.querySelector('form');
             const validateRooms=()=>{
               const fields=[...form.querySelectorAll('[data-room-person]')];
@@ -1360,18 +1470,44 @@
           assignmentFilter.onchange=()=>{if(dirty||pending||busy){assignmentFilter.value=listContext.roomAssignment;say('Salva o scarta le assegnazioni prima di cambiare filtro.');return;}listContext.roomAssignment=assignmentFilter.value;renderAssignments();};
           typeSelect.onchange=()=>{if(dirty||pending||busy){typeSelect.value=listContext.roomType||'';say('Salva o scarta le assegnazioni prima di cambiare sistemazione.');return;}listContext.roomType=typeSelect.value;renderAssignments();};renderAssignments();
           if(!features.room_inventory){const demandNames={'alloggio-singola':['singola','singole'],'alloggio-doppia-separati':['doppia con letti separati','doppie con letti separati'],'alloggio-doppia-matrimoniale':['doppia matrimoniale','doppie matrimoniali'],'alloggio-tripla':['tripla','triple'],'alloggio-multipla':['multipla','multiple']};const demand=Object.entries(types).map(([code,type])=>{const people=admitted.filter(p=>(p.options||[]).some(o=>o.code===code&&Number(o.quantity)>0));if(!people.length)return '';const roomsNeeded=type.individual?people.length:Math.ceil(people.length/Number(type.capacity)),names=demandNames[code]||[String(type.name).toLowerCase(),String(type.name).toLowerCase()];return '<li><strong>'+roomsNeeded+' '+esc(names[roomsNeeded===1?0:1])+'</strong> ('+people.length+' '+(people.length===1?'persona':'persone')+')</li>';}).join('');if(demand)planner.insertAdjacentHTML('beforeend','<section class="mi-accommodation-demand"><h4>Riepilogo prenotazioni camere</h4><p>Numero indicativo di camere da prenotare, calcolato sulle preferenze raccolte.</p><ul>'+demand+'</ul></section>');}
-          const changePanel=document.createElement('details');changePanel.dataset.accommodationChange='';
-          changePanel.innerHTML='<summary>Cambia tipo di abitazione</summary><p>Seleziona le persone a cui cambiare tipo di alloggio e assegna contestualmente la stanza di destinazione.</p><form data-accommodation-form novalidate><label class="mi-accommodation-search">Cerca persona o sistemazione<input type="search" data-accommodation-search placeholder="Nome, cognome o sistemazione"></label><fieldset><legend>Elenco persone</legend>'+admitted.filter(p=>(p.options||[]).some(o=>String(o.code||'').startsWith('alloggio-')&&Number(o.quantity)>0)).map(p=>'<label class="mi-accommodation-person"><input type="checkbox" name="person" value="'+p.id+'"> '+esc(p.name)+' · '+esc(p.room||'da assegnare')+'</label>').join('')+'</fieldset><label>Nuova sistemazione<select name="type">'+Object.entries(types).map(([code,t])=>'<option value="'+esc(code)+'">'+esc(t.name)+'</option>').join('')+'</select></label><label>Camera di destinazione<select name="number"></select></label><p>Scegli una camera consultando occupanti e posti disponibili, oppure crea una nuova camera con numero automatico.</p><details data-accommodation-notes><summary>Annotazioni (facoltative)</summary><label>Annotazioni<textarea name="reason" maxlength="500"></textarea></label></details><div data-accommodation-preview aria-live="polite"></div><div class="mi-room-sticky-actions"><span data-accommodation-action-status>Nessuna persona selezionata</span><button type="button" data-discard-accommodation>Annulla</button><button type="submit" class="mi-primary" data-preview-accommodation>Verifica il cambio</button><button type="button" class="mi-primary" data-confirm-accommodation hidden>Conferma cambio e importi</button></div></form>';
-          planner.append(changePanel);
-          const assignmentPanel=document.createElement('section');assignmentPanel.dataset.roomModePanel='assign';assignmentPanel.className='mi-room-operation-panel';assignmentPanel.innerHTML='<h4>Assegna stanze</h4>';for(const node of [...planner.children])if(node!==changePanel)assignmentPanel.append(node);changePanel.dataset.roomModePanel='change';changePanel.classList.add('mi-room-operation-panel');changePanel.open=true;const modeControls=document.createElement('div');modeControls.className='mi-room-mode-controls';modeControls.innerHTML='<button type="button" data-room-mode="assign" aria-expanded="true">Assegna stanze</button><button type="button" data-room-mode="change" aria-expanded="false">Cambia tipo di abitazione</button>';planner.prepend(modeControls,assignmentPanel,changePanel);changePanel.hidden=true;const activateRoomMode=mode=>{assignmentPanel.hidden=mode!=='assign';changePanel.hidden=mode!=='change';for(const button of modeControls.querySelectorAll('button'))button.setAttribute('aria-expanded',button.dataset.roomMode===mode?'true':'false');};modeControls.onclick=e=>{const button=e.target.closest('[data-room-mode]');if(button)activateRoomMode(button.dataset.roomMode);};
-          const changeForm=changePanel.querySelector('form'),previewHost=changePanel.querySelector('[data-accommodation-preview]');let changePreview=null;
+          const operations = panelFragment(root, 'room-operations');
+          const assignmentPanel = operations.querySelector('[data-room-mode-panel="assign"]');
+          const changePanel = operations.querySelector('[data-accommodation-change]');
+          const modeControls = operations.querySelector('.mi-room-mode-controls');
+          assignmentPanel.append(...planner.children);
+          planner.prepend(operations);
+          const activateRoomMode = mode => {
+            assignmentPanel.hidden = mode !== 'assign';
+            changePanel.hidden = mode !== 'change';
+            for (const button of modeControls.querySelectorAll('button')) {
+              button.setAttribute('aria-expanded', String(button.dataset.roomMode === mode));
+            }
+          };
+          modeControls.onclick = e => {
+            const button = e.target.closest('[data-room-mode]');
+            if (button) activateRoomMode(button.dataset.roomMode);
+          };
+          const changeForm = changePanel.querySelector('form');
+          const previewHost = changePanel.querySelector('[data-accommodation-preview]');
+          let changePreview = null;
+          const changeType = changeForm.elements.namedItem('type');
+          for (const [value, type] of Object.entries(types)) {
+            const item = document.createElement('option');
+            item.value = value;
+            item.textContent = type.name;
+            changeType.append(item);
+          }
+          const personTemplate = panelFragment(root, 'room-person').firstElementChild;
           const personGroups=new Map();
-          for(const label of changeForm.querySelectorAll('.mi-accommodation-person')){
-            const person=admitted.find(p=>String(p.id)===label.querySelector('input').value);
+          for (const person of admitted) {
+            if (!(person.options || []).some(o => String(o.code || '').startsWith('alloggio-') && Number(o.quantity) > 0)) continue;
+            const label = personTemplate.cloneNode(true);
             const option=(person.options||[]).find(o=>types[o.code]&&Number(o.quantity)>0);
             const assigned=person.room&&Object.entries(types).find(([,type])=>new RegExp('^'+type.prefix+'[1-9][0-9]{0,5}$').test(person.room));
             const typeCode=assigned?.[0]||option?.code,title=types[typeCode]?.name||'Altra sistemazione',code=person.room||((types[typeCode]?.prefix||'')+'—');
-            label.innerHTML='<input type="checkbox" name="person" value="'+person.id+'"><span class="mi-accommodation-person-code">'+esc(code)+'</span><span>'+esc(person.name)+'</span>';
+            label.querySelector('input').value = person.id;
+            label.querySelector('.mi-accommodation-person-code').textContent = code;
+            label.lastElementChild.textContent = person.name;
             if(!personGroups.has(title))personGroups.set(title,[]);personGroups.get(title).push(label);
           }
           const peopleBox=changeForm.querySelector('fieldset');
@@ -1467,26 +1603,72 @@
         if(printButton){printButton.innerHTML='<svg class="mi-action-icon mi-action-icon--print" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/></svg><span>Stampa</span>';content.querySelector('[data-report-actions]').prepend(printButton);}
         if(!features.rooms&&listContext.sort==='room')listContext.sort='name';
         const searchBar=document.createElement('div');searchBar.className='mi-management-search mi-search-order-row';searchBar.append(search.closest('label'),content.querySelector('[data-clear-query]'));content.querySelector('[data-list]').before(searchBar);
-        const participantHeading=document.createElement('h3');participantHeading.dataset.participantHeading='';participantHeading.innerHTML='<span class="mi-participant-heading-label">Elenco partecipanti</span><span class="mi-participant-count" data-participant-count></span>';
+        const participantHeading=document.createElement('h3');participantHeading.dataset.participantHeading='';
+        participantHeading.append(panelFragment(root, 'heading'));
         const listHost=content.querySelector('[data-list]');
         listHost.before(participantHeading);
-        const filterSection=document.createElement('section');filterSection.dataset.participantFilters='';filterSection.innerHTML='<header class="mi-filter-heading"><h3>Filtra</h3></header><div class="mi-participant-filters"></div>';participantHeading.before(filterSection);
+        const filterSection=document.createElement('section');filterSection.dataset.participantFilters='';
+        filterSection.append(panelFragment(root, 'filters'));participantHeading.before(filterSection);
         const filterControls=filterSection.querySelector('div');filterControls.append(searchBar,depositFilter.closest('label'),criticalFilter.closest('label'),serviceFilter.closest('label'),requestFilter.closest('label'),deadlineFilter.closest('label'));
         const closedLabel=document.createElement('label');closedLabel.className='mi-include-closed';
         const closedToggle=document.createElement('input');closedToggle.type='checkbox';closedToggle.checked=!!listContext.includeClosed;closedToggle.dataset.includeClosed='';closedLabel.append(closedToggle,' Mostra anche le iscrizioni chiuse');filterSection.append(closedLabel);
         const advancedFilters=document.createElement('details');advancedFilters.className='mi-advanced-filters';
-        advancedFilters.innerHTML='<summary><svg class="mi-filter-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16l-6 7v5l-4 2v-7z"/></svg><span>Filtri</span><span data-filter-count></span></summary>';
+
+        advancedFilters.append(panelFragment(root, 'advanced'));
         filterControls.before(searchBar,advancedFilters);advancedFilters.append(filterControls,closedLabel);
         const activeFilterCount=()=>[listContext.filter&&listContext.filter!=='all',listContext.deposit,listContext.service,listContext.requests,listContext.deadline,listContext.includeClosed].filter(Boolean).length;
         advancedFilters.open=false;
         closedToggle.onchange=()=>{listContext.includeClosed=closedToggle.checked;listContext.shown=30;draw();};
         if(data.attendance_availability?.available){
-          if(metrics?metrics.admitted:data.people.some(person=>['CONFIRMED','PENDING_PAYMENT'].includes(person.status))){const attendancePanel=document.createElement('details');attendancePanel.dataset.attendancePanel='';attendancePanel.innerHTML='<summary>Registra presenze</summary>';listHost.after(attendancePanel);lazyPanel(attendancePanel,async()=>{const result=await loadPanel('attendance');if(ticket!==generation)return;const attendancePeople=result.people;attendancePanel.innerHTML='<summary>Registra presenze</summary><p>Seleziona le persone da aggiornare, imposta lo stato e salva tutte le modifiche insieme.</p><div class="mi-attendance-actions"><button type="button" data-attendance-select-all>Seleziona tutti</button><button type="button" data-attendance-clear-all>Deseleziona tutti</button></div><form data-attendance-bulk><div class="mi-attendance-table" role="region" aria-label="Registrazione presenze"><table><thead><tr><th scope="col">Seleziona</th><th scope="col">Partecipante</th><th scope="col">Presenza</th></tr></thead><tbody>'+attendancePeople.map(person=>'<tr><td><input type="checkbox" data-attendance-person="'+person.id+'" aria-label="Seleziona '+esc(person.name)+'"></td><td>'+esc(person.name)+'</td><td><select data-attendance-state aria-label="Presenza di '+esc(person.name)+'">'+[['UNRECORDED','Non rilevata'],['PRESENT','Presente'],['ABSENT','Assente']].map(([value,label])=>'<option value="'+value+'" '+((person.attendance?.state||person.attendance||'UNRECORDED')===value?'selected':'')+'>'+label+'</option>').join('')+'</select></td></tr>').join('')+'</tbody></table></div><button type="submit" class="mi-primary">Salva presenze selezionate</button></form>';listHost.after(attendancePanel);attendancePanel.querySelector('[data-attendance-select-all]').onclick=()=>attendancePanel.querySelectorAll('[data-attendance-person]').forEach(input=>input.checked=true);attendancePanel.querySelector('[data-attendance-clear-all]').onclick=()=>attendancePanel.querySelectorAll('[data-attendance-person]').forEach(input=>input.checked=false);attendancePanel.querySelector('form').onsubmit=async e=>{e.preventDefault();const changes=[...attendancePanel.querySelectorAll('[data-attendance-person]:checked')].map(input=>({id:Number(input.dataset.attendancePerson),attendance:input.closest('tr').querySelector('[data-attendance-state]').value}));if(!changes.length){say('Seleziona almeno una persona.', 'error');return;}busy=true;attendancePanel.querySelectorAll('button,input,select').forEach(control=>control.disabled=true);say('Salvataggio presenze…', 'busy');try{const result=await request('attendance_bulk',{data:JSON.stringify(changes)});busy=false;dirty=false;dirtyForm=null;await summary();say(result.message, 'success');}catch(error){say('Presenze non salvate. '+error.message, 'error');}finally{busy=false;attendancePanel.querySelectorAll('button,input,select').forEach(control=>control.disabled=false);}};});}
+          if(metrics?metrics.admitted:data.people.some(person=>['CONFIRMED','PENDING_PAYMENT'].includes(person.status))){
+            const attendancePanel = panelFragment(root, 'attendance').firstElementChild;
+            listHost.after(attendancePanel);
+            lazyPanel(attendancePanel, async () => {
+              const result = await loadPanel('attendance');
+              if (ticket !== generation) return;
+              attendancePanel.append(attendanceForm(root, result.people, esc));
+              const selectAll = checked => {
+                attendancePanel.querySelectorAll('[data-attendance-person]').forEach(input => input.checked = checked);
+              };
+              attendancePanel.querySelector('[data-attendance-select-all]').onclick = () => selectAll(true);
+              attendancePanel.querySelector('[data-attendance-clear-all]').onclick = () => selectAll(false);
+              const disableControls = disabled => {
+                attendancePanel.querySelectorAll('button,input,select').forEach(control => control.disabled = disabled);
+              };
+              attendancePanel.querySelector('form').onsubmit = async e => {
+                e.preventDefault();
+                const changes = [...attendancePanel.querySelectorAll('[data-attendance-person]:checked')].map(input => ({
+                  id: Number(input.dataset.attendancePerson),
+                  attendance: input.closest('tr').querySelector('[data-attendance-state]').value
+                }));
+                if (!changes.length) {
+                  say('Seleziona almeno una persona.', 'error');
+                  return;
+                }
+                busy = true;
+                disableControls(true);
+                say('Salvataggio presenze…', 'busy');
+                try {
+                  const result = await request('attendance_bulk', {data: JSON.stringify(changes)});
+                  busy = false;
+                  dirty = false;
+                  dirtyForm = null;
+                  await summary();
+                  say(result.message, 'success');
+                } catch (error) {
+                  say('Presenze non salvate. ' + error.message, 'error');
+                } finally {
+                  busy = false;
+                  disableControls(false);
+                }
+              };
+            });
+          }
         }
         search.closest('label').firstChild.textContent='Cerca nome ';serviceFilter.closest('label').firstChild.textContent='Servizio scelto';
         const searchButton=document.createElement('button');searchButton.type='button';searchButton.dataset.runQuery='';searchButton.textContent='Cerca';searchBar.append(searchButton);
         const filterButton=document.createElement('button');filterButton.type='button';filterButton.dataset.toggleFilters='';
-        filterButton.innerHTML=advancedFilters.querySelector('summary').innerHTML;
+        filterButton.append(...advancedFilters.querySelector('summary').cloneNode(true).childNodes);
         advancedFilters.querySelector('summary').hidden=true;
         advancedFilters.id='mi-participant-filters-'+requestId();filterButton.setAttribute('aria-controls',advancedFilters.id);
         const syncFilterButton=()=>filterButton.setAttribute('aria-expanded',String(advancedFilters.open));
@@ -1692,7 +1874,13 @@
         if(result.errors?.length){say(result.errors.join(' '), 'error');return;}
         const changes=result.changes||[];
         if(!changes.length){say('Il foglio non contiene modifiche da sincronizzare.');return;}
-        content.innerHTML=`<h3>Modifiche dal foglio Google</h3><p>${changes.length} celle da sincronizzare. In caso di conflitto nessuna modifica verrà applicata.</p><table><thead><tr><th>Iscrizione</th><th>Partecipante</th><th>Campo</th><th>Prima</th><th>Dopo</th></tr></thead><tbody>${changes.map(c=>`<tr><td>${esc(c.order_code)}</td><td>${esc(c.number)}</td><td>${esc(c.key)}</td><td>${esc(c.before)}</td><td>${esc(c.after)}</td></tr>`).join('')}</tbody></table><button type="button" data-apply-sheet>Sincronizza ${changes.length} celle</button>`;
+        const preview = panelFragment(root, 'sheet-preview');
+        preview.querySelectorAll('[data-sheet-count]').forEach(node => node.textContent = changes.length);
+        const row = panelFragment(root, 'sheet-row').firstElementChild.outerHTML;
+        preview.querySelector('tbody').innerHTML = changes.map(change =>
+          row.replace(/{{(order_code|number|key|before|after)}}/g, (_, key) => esc(change[key]))
+        ).join('');
+        content.replaceChildren(preview);
         const button=content.querySelector('[data-apply-sheet]');
         button.onclick=async()=>{
           if(busy)return;busy=true;button.disabled=true;select.disabled=true;
@@ -1741,24 +1929,42 @@
       if(!await canLeave())return;const ticket=++generation;if(order!==code)currentPerson=null;order=code;personNumber=personNumber??currentPerson;say('Caricamento scheda…', 'busy');
       try{const b=await request('detail');if(ticket!==generation)return;booking=b;printList=null;parkPanels();dirty=false;select.disabled=false;const selectedPerson=b.participants.find(p=>p.number===Number(personNumber))||b.participants[0];currentPerson=selectedPerson?.number??null;document.title=(selectedPerson?personName(selectedPerson):'Iscritto')+' — Scheda iscritto';
         if(printButton){printButton.hidden=false;printButton.textContent='Stampa riepilogo iscrizione';}
-        content.innerHTML='<p class="mi-detail-back"><button type="button" data-back>Vai a Elenco partecipanti</button></p><div data-booking-print></div><h3>'+(selectedPerson?esc(personName(selectedPerson)):'Scheda iscritto')+'</h3><p data-person-contact></p><div data-person-intro-end></div>';
-        if(b.payment_expiry_review_required)content.insertAdjacentHTML('afterbegin','<p class="mi-portal-warning" role="status"><strong>Scadenza da verificare:</strong> non è stato possibile attribuire i pagamenti ai singoli partecipanti. Nessuno è decaduto automaticamente; verifica le quote e i versamenti prima di decidere come procedere.</p>');
-        else if(b.payment_deadline_review_required)content.insertAdjacentHTML('afterbegin','<p class="mi-portal-warning" role="status"><strong>Scadenza da verificare:</strong> non è stato possibile confermare l’origine del termine di pagamento. Nessuno è decaduto automaticamente; verifica la scadenza prima di procedere.</p>');
+        const detail = panelFragment(root, 'booking-detail');
+        if (selectedPerson) detail.querySelector('h3').textContent = personName(selectedPerson);
+        content.replaceChildren(panelFragment(root, 'booking-back'), detail);
+        if (b.payment_expiry_review_required) content.prepend(panelFragment(root, 'expiry-warning'));
+        else if (b.payment_deadline_review_required) content.prepend(panelFragment(root, 'deadline-warning'));
         const position=b.individual,personEconomics=position?.people?.find(p=>p.id===selectedPerson?.id);
-        const economics=(p,cancelled=false)=>{
-          if(!p)return '<p>Importi individuali non disponibili.</p>';
+        const amounts = !b.is_free_event && panelFragment(root, 'personal-amounts').firstElementChild.outerHTML;
+        const economics = (p, cancelled = false) => {
+          if (!p) return panelFragment(root, 'personal-unavailable').firstElementChild.outerHTML;
           const refund=cancelled?Math.max(0,Number(p.paid)||0):Math.max(0,Number(p.credit)||0);
           const refundLabel=cancelled?(position?.payments_known?'Rimborso da registrare':'Rimborso da verificare'):'Credito da restituire';
           const showRefund=refund>0;
           const amount=!position.quotes_known||!position.payments_known?'Da verificare':money(showRefund?refund:(p.balance||0));
-          return '<dl><div><dt>Quota</dt><dd>'+(position.quotes_known?money(p.total):'Da verificare')+'</dd></div><div><dt>Versato</dt><dd>'+(position.payments_known?money(p.paid):'Da attribuire')+'</dd></div><div><dt>'+(showRefund?refundLabel:'Residuo')+'</dt><dd>'+amount+'</dd></div></dl>';
+          return fillPanel(amounts, {
+            total: position.quotes_known ? money(p.total) : 'Da verificare',
+            paid: position.payments_known ? money(p.paid) : 'Da attribuire',
+            label: showRefund ? refundLabel : 'Residuo',
+            amount
+          });
         };
-        if(!b.is_free_event)content.querySelector('[data-person-intro-end]').insertAdjacentHTML('beforebegin','<section class="mi-person-economic" aria-label="Importi personali">'+economics(personEconomics,['CANCELLED','EXPIRED'].includes(selectedPerson?.status)||['CANCELLED','EXPIRED'].includes(b.status))+(position?.message?'<p>'+esc(position.message)+'</p>':'')+'</section>');
+        if (!b.is_free_event) {
+          const personal = panelFragment(root, 'personal-summary').firstElementChild;
+          const cancelled = [selectedPerson?.status, b.status].some(status => ['CANCELLED', 'EXPIRED'].includes(status));
+          personal.innerHTML = economics(personEconomics, cancelled);
+          if (position?.message) {
+            const message = document.createElement('p');
+            message.textContent = position.message;
+            personal.append(message);
+          }
+          content.querySelector('[data-person-intro-end]').before(personal);
+        }
         const personalBalances=position?.people?.reduce((sum,p)=>sum+p.balance,0)||0,cancellationStatuses=['CANCELLED','EXPIRED'],personalRefunds=position?.people?.reduce((sum,p)=>{const record=b.participants.find(person=>person.id===p.id);const cancelled=cancellationStatuses.includes(b.status)||cancellationStatuses.includes(record?.status);return sum+(cancelled?Math.max(0,p.paid||0):Math.max(0,p.credit||0));},0)||0;
         const bookingOverview='<details class="mi-booking-overview" data-booking-overview><summary>Vedi tutta l’iscrizione</summary><h4>'+esc(b.event_title)+'</h4>'+b.participants.map(p=>'<section><h4><button type="button" data-open="'+esc(b.order_code)+'" data-person-focus="'+p.number+'">'+esc(personName(p))+'</button>'+(p.status==='CANCELLED'?' · Annullata':p.status==='EXPIRED'?' · Scaduta per mancato pagamento':'')+'</h4>'+participantOptionsGroups(p.options,b.option_definitions)+(b.features?.rooms?'<p>Camera assegnata: '+esc(p.room||'Da assegnare')+'</p>':'')+(!b.is_free_event?economics(position?.people?.find(row=>row.id===p.id),cancellationStatuses.includes(b.status)||cancellationStatuses.includes(p.status)):'')+'</section>').join('')+((b.order_options||[]).length?'<h4>Servizi dell’iscrizione</h4>'+participantOptionsGroups(b.order_options,b.option_definitions):'')+(!b.is_free_event?'<section class="mi-booking-totals"><h4>Totali dell’iscrizione</h4><p>Quota '+money(b.total_cents)+' · Versato '+money(b.paid_cents)+' · '+(position?.quotes_known&&position?.payments_known?'Residui individuali '+money(personalBalances)+(personalRefunds?' · Rimborsi da registrare '+money(personalRefunds):''):'Residuo netto '+money(b.balance_cents))+'</p></section>':'')+'</details>';
         content.querySelector('[data-person-intro-end]').insertAdjacentHTML('beforebegin',bookingOverview);
         if(selectedPerson&&(b.travel_participant_ids||[]).includes(selectedPerson.id)){
-          const tools=document.createElement('details');tools.innerHTML='<summary>Recupero del link alla scheda di viaggio</summary><p>Se il referente ha perso il link, puoi inviargliene uno nuovo via email. Il precedente smetterà di funzionare.</p><button type="button">Invia un nuovo link al referente</button>';
+          const tools = panelFragment(root, 'travel-recovery').firstElementChild;
           content.querySelector('[data-person-intro-end]').before(tools);
           tools.querySelector('button').addEventListener('click',async e=>{
             const button=e.currentTarget;
@@ -1835,7 +2041,7 @@
           actions.append(save);if(printButton)actions.append(printButton);actions.append(cancel);personForm.append(actions);printFallback.remove();
           personalBaselines.set(personForm,personalValues(personForm));save.hidden=true;
         }else if(printButton)printFallback.append(printButton);
-        content.insertAdjacentHTML('beforeend','<p class="mi-detail-back"><button type="button" data-back>Vai a Elenco partecipanti</button></p>');
+        content.append(panelFragment(root, 'booking-back'));
         if(personNumber){const person=content.querySelector('[data-person="'+Number(personNumber)+'"]');person?.scrollIntoView({block:'center'});person?.querySelector('input')?.focus();}
         say('');if(b.pending){pending=b.pending;say('Un salvataggio interrotto può essere completato.', 'error');const resume=document.createElement('button');resume.textContent='Completa il salvataggio interrotto';resume.onclick=()=>mutate(pending.operation,JSON.parse(pending.data));status.append(' ',resume);}
       }catch(e){if(ticket===generation)say('Scheda non disponibile. '+e.message, 'error');}
