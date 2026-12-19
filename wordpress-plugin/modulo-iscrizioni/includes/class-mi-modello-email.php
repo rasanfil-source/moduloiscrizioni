@@ -3,6 +3,7 @@ require_once __DIR__ . '/class-mi-email-copy.php';
 
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-organization.php';
+require_once __DIR__ . '/class-mi-email-style.php';
 require_once __DIR__ . '/class-mi-email-template-compatibility.php';
 
 require_once __DIR__ . '/class-mi-payment-reference.php';
@@ -79,24 +80,21 @@ final class MI_Modello_Email {
 			if ( ! isset( $group[$color] ) && $fallback ) $group[$color] = $fallback;
 		}
 		$event = $event_id ? self::sanitizza_stile( get_post_meta( $event_id, '_mi_email_style', true ) ) : array();
-		// L’indirizzo per gli iscritti appartiene al gruppo e non può essere sostituito dal gestore del singolo evento.
-		unset( $event['contact_email'], $event['sender_email'] );
-		$style = array_merge( self::stile_default(), $group, $event );
-		// Contatti e Reply-To seguono la stessa regola delle notifiche agli organizzatori.
-		$style['contact_email'] = MI_Spedizione_Email::destinatario_evento( $event_id );
+		$organization = self::stile_default();
+		$contact = MI_Spedizione_Email::destinatario_evento( $event_id );
 		$group_logo_id = $group_id ? get_post_thumbnail_id( $group_id ) : 0;
 		$group_cover_id = $group_id ? absint( get_post_meta( $group_id, '_mi_group_cover_image_id', true ) ) : 0;
 		$event_image = $event_id ? (string) get_the_post_thumbnail_url( $event_id, 'medium_large' ) : '';
 		$group_banner = $group_cover_id ? (string) wp_get_attachment_image_url( $group_cover_id, 'medium_large' ) : (string) get_post_meta( $group_id, '_mi_group_cover_image_url', true );
 		$group_logo = $group_logo_id ? (string) wp_get_attachment_image_url( $group_logo_id, 'medium' ) : (string) get_post_meta( $group_id, '_mi_group_logo_url', true );
-		if ( empty( $event['logo_url'] ) && empty( $group['logo_url'] ) && $group_logo ) $style['logo_url'] = esc_url_raw( $group_logo, array( 'https' ) );
-		if ( $group_logo && ! array_key_exists( 'logo_enabled', $event ) && ! array_key_exists( 'logo_enabled', $group ) ) $style['logo_enabled'] = true;
-		if ( empty( $style['logo_enabled'] ) ) $style['logo_url'] = '';
-		// Un override esplicito resta possibile; altrimenti l'immagine evento è automatica.
-		if ( empty( $event['banner_url'] ) ) $style['banner_url'] = $event_image ?: ( ! empty( $group['banner_url'] ) ? $group['banner_url'] : ( $group_banner ?: $style['banner_url'] ) );
+		$media = array(
+			'event_image'    => $event_image,
+			'group_banner'   => $group_banner,
+			'has_group_logo' => (bool) $group_logo,
+			'group_logo'     => $group_logo ? esc_url_raw( $group_logo, array( 'https' ) ) : '',
+		);
+		$style = MI_Email_Style::resolve( $organization, $group, $event, $media, $contact, $group_id );
 		$style['banner_url'] = self::optimized_banner_url( $style['banner_url'] ?? '', true );
-		$style['source'] = ( $event || $event_image ) ? 'event' : ( ( $group || $group_logo || $group_banner ) ? 'group' : 'default' );
-		$style['group_id'] = $group_id;
 		return $style;
 	}
 	/** Crea una copia per email senza modificare l'immagine originale. */

@@ -1813,7 +1813,8 @@ test('il portale gestisce i gruppi in una scheda dedicata e il wizard vi rimanda
   assert.match(portal, /Email per le comunicazioni con gli iscritti/);
   assert.match(portal, /name="group_email_contact"/);
   assert.doesNotMatch(portal, /name="event_email_contact"/);
-  assert.match(emailModel, /unset\( \$event\['contact_email'\], \$event\['sender_email'\] \)/);
+  assert.match(emailModel, /MI_Email_Style::resolve/);
+  assert.match(await read('includes/class-mi-email-style.php'), /unset\( \$event\['contact_email'\], \$event\['sender_email'\] \)/);
   assert.match(portal, /name="group_email_sender"/);
   assert.match(emailModel, /'indirizzo_risposte'\s*=> \$style\['contact_email'\]/);
   assert.match(css, /\.mi-group-form-grid/);

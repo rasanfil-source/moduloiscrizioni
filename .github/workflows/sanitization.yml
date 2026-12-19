@@ -73,6 +73,8 @@ jobs:
           php wordpress-plugin/tests/travel.php
           php wordpress-plugin/tests/email-travel.php
           php wordpress-plugin/tests/confirmation-variants.php
+          php wordpress-plugin/tests/email-style-precedence.php
+          php wordpress-plugin/tests/email-logo-override.php
           php wordpress-plugin/tests/email-revision.php
           php wordpress-plugin/tests/email-banner-optimization.php
           php wordpress-plugin/tests/email-template-matrix.php
@@ -194,6 +196,7 @@ jobs:
           php wordpress-plugin/tests/percentage-deposit-unit.php
           php wordpress-plugin/tests/sheet-receipts-innodb.php
           php wordpress-plugin/tests/email-bulk-integration.php
+          php wordpress-plugin/tests/group-email-routing.php
           MI_SHEET_LOCK_PROBE=1 php wordpress-plugin/tests/sheet-open.php
           php wordpress-plugin/tests/room-postcommit-innodb.php
           php wordpress-plugin/tests/audit-275-innodb.php

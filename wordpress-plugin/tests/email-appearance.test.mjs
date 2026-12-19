@@ -14,8 +14,7 @@ const portal = readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-port
 
 assert.match(model, /function stile_default/);
 assert.match(model, /function stile_risolto/);
-assert.match(model, /\$event_image \?:/);
-assert.match(model, /\$group_banner \?: \$style\['banner_url'\]/);
+assert.match(model, /MI_Email_Style::resolve\( \$organization, \$group, \$event, \$media, \$contact, \$group_id \)/);
 assert.match(model, /layout' => 'INSTITUTIONAL'/);
 assert.match(model, /function componi_html_istituzionale/);
 assert.match(model, /border-radius:50%/);

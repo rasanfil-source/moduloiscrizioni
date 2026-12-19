@@ -180,7 +180,7 @@ La 3.29.17 ha separato le letture di disponibilità e la 3.29.18 ha isolato il t
 
 Interventi aperti in ordine proposto
 
-1. Separare in MI_Modello_Email le letture dello stile dalle regole di precedenza tra organizzazione, gruppo ed evento. Verificare anche la scelta esplicita di nascondere il logo e le anteprime.
+1. Completato nella [3.29.20](rilascio-3.29.20.md) il distacco delle regole di precedenza tra organizzazione, gruppo ed evento dalle letture di WordPress. Verificati logo nascosto, anteprime e modelli personalizzati.
 2. Esaminare per componente i blocchi costruiti in portal-management.js e portal.js, con confronto grafico e di prestazioni prima di spostarli. Le occorrenze di innerHTML da sole non indicano un difetto.
 3. Isolare la deduzione della direzione dei pullman in MI_Public_Balance. Conservare il riconoscimento delle tratte storiche quando manca la direzione strutturata.
 4. Misurare il ritardo dei job in wp_options e i costi della ricerca prima di cambiare persistenza o indici. La prova locale sui messaggi non misura la contesa in produzione.
