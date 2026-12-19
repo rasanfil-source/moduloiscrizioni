@@ -35,6 +35,7 @@ const read = async (path) => {
     source += '\n' + await readFile(new URL('includes/' + file, root), 'utf8');
   }
   if (path === 'includes/class-mi-modello-email.php') {
+    source += '\n' + await readFile(new URL('includes/class-mi-email-template-compatibility.php', root), 'utf8');
     source += '\n' + await readFile(new URL('includes/class-mi-email-text-renderer.php', root), 'utf8');
   }
   if (path === 'includes/class-mi-portal.php') {

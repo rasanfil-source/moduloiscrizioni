@@ -11,10 +11,27 @@ $GLOBALS['email_meta'][42]['_mi_email_template'] = array(
 	'html' => '<p>Benvenuta {{sottoscrittore.nome}}</p>',
 );
 $cases['personalizzato'] = MI_Modello_Email::crea_istantanea( 42, $values );
+$saved = $GLOBALS['email_meta'][42]['_mi_email_template'];
+foreach ( array( 'standard' => false, 'custom' => true, 'legacy' => true, 'unknown' => true ) as $mode => $expected ) {
+	$template = $saved;
+	$template['confirmation_mode'] = $mode;
+	if ( 'legacy' === $mode ) unset( $template['confirmation_mode'] );
+	$template['subject'] = 'Avviso {{referente.nome_completo}}';
+	$GLOBALS['email_meta'][42]['_mi_email_template'] = $template;
+	$settings = MI_Modello_Email::impostazioni( 42 );
+	expect( $expected === $settings['custom_confirmation'], 'Scelta modello ' . $mode );
+	expect( 'Avviso {{sottoscrittore.nome_completo}}' === $settings['subject'], 'Segnaposto ' . $mode );
+	expect( $template === $GLOBALS['email_meta'][42]['_mi_email_template'], 'Modello modificato in lettura' );
+}
+$GLOBALS['email_meta'][42]['_mi_email_template'] = $saved;
+$build = in_array( '--build-custom', $argv, true );
 $times = array();
 $runs = in_array( '--benchmark', $argv, true ) ? 32 : 1;
 for ( $i = 0; $i < $runs; ++$i ) {
 	$start = hrtime( true );
+	if ( $build ) {
+		for ( $n = 0; $n < 10; ++$n ) $custom = MI_Modello_Email::crea_istantanea( 42, $values );
+	}
 	foreach ( $cases as $type => $snapshot ) {
 		$payloads[$type] = $prepare->invoke( null, 'test@example.invalid', $snapshot, 'key-' . $type, true, 'PROVA_PUNTUALE', true );
 	}

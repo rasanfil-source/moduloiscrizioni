@@ -960,22 +960,6 @@ final class MI_Admin {
 		return array( $conditions ? 'WHERE ' . implode( ' AND ', $conditions ) : '', $parameters );
 	}
 
-	private static function totale_pagamenti( $registration_id ) {
-		global $wpdb;
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(CASE WHEN transaction_kind = 'REFUND' THEN -amount_cents ELSE amount_cents END), 0) FROM {$wpdb->prefix}mi_payments WHERE registration_id = %d", $registration_id ) );
-	}
-
-	private static function contiene_numero_carta( $value ) {
-		preg_match_all( '/(?:\d[ -]?){13,19}/', (string) $value, $matches );
-		foreach ( $matches[0] as $match ) {
-			$digits = preg_replace( '/\D/', '', $match );
-			$sum = 0; $alternate = false;
-			for ( $index = strlen( $digits ) - 1; $index >= 0; $index-- ) { $digit = (int) $digits[ $index ]; if ( $alternate ) { $digit *= 2; if ( $digit > 9 ) { $digit -= 9; } } $sum += $digit; $alternate = ! $alternate; }
-			if ( strlen( $digits ) >= 13 && strlen( $digits ) <= 19 && 0 === $sum % 10 ) { return true; }
-		}
-		return false;
-	}
-
 	private static function etichetta_modalita_economica( $mode ) {
 		$labels = array( 'REGISTRATION_ONLY' => 'Nessun pagamento previsto', 'PRICE_ONLY' => 'Prezzo solamente informativo', 'FULL_PAYMENT' => 'Pagamento completo richiesto', 'DEPOSIT_BALANCE' => 'Caparra richiesta, saldo successivo' );
 		return $labels[ $mode ] ?? 'Nessun pagamento previsto';

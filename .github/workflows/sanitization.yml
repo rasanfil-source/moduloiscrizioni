@@ -25,6 +25,7 @@ jobs:
           php wordpress-plugin/tests/sheet-organization.php
           php wordpress-plugin/tests/availability-dependencies.php
           php wordpress-plugin/tests/email-transport.php
+          php wordpress-plugin/tests/email-template-compatibility.php
           php wordpress-plugin/tests/travel-legacy-companions.php
 
   tests:
@@ -76,6 +77,7 @@ jobs:
           php wordpress-plugin/tests/email-banner-optimization.php
           php wordpress-plugin/tests/email-template-matrix.php
           php wordpress-plugin/tests/email-payload-compatibility.php
+          php wordpress-plugin/tests/email-template-compatibility.php
           php wordpress-plugin/tests/email-group-identity.php
           php wordpress-plugin/tests/email-transport.php
           php wordpress-plugin/tests/travel-driver-summary.php
