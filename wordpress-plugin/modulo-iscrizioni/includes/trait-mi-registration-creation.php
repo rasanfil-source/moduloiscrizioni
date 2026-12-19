@@ -15,7 +15,7 @@ trait MI_Registration_Creation {
 			return new WP_Error( 'mi_idempotency', 'Identificativo richiesta non valido.', array( 'status' => 400 ) );
 		}
 		$registrations_table = $wpdb->prefix . 'mi_registrations';
-		$replay_preflight = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$registrations_table} WHERE event_id=%d AND idempotency_key=%s LIMIT 1", $event_id, $idempotency_key ) );
+		$replay_preflight = self::repository()->replay_id( $event_id, $idempotency_key );
 		if ( ! $replay_preflight ) {
 			if ( ! $trusted_operator && ! empty( $payload['website'] ) ) return new WP_Error( 'mi_spam', 'Richiesta non valida.', array( 'status' => 400 ) );
 			$buyer = self::validate_buyer( $payload['buyer'] ?? array() );
@@ -37,7 +37,7 @@ trait MI_Registration_Creation {
 		}
 		$transaction_started = false;
 		try {
-			$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
+			$existing = self::repository()->replay( $event_id, $idempotency_key );
 			if ( $existing ) {
 				$replay_error = self::check_replay_payload( $existing, $payload );
 				if ( $replay_error ) {
@@ -100,7 +100,6 @@ trait MI_Registration_Creation {
 			$ticket_counters_table = $wpdb->prefix . 'mi_ticket_counters';
 			$items_table = $wpdb->prefix . 'mi_registration_items';
 			$participants_table = $wpdb->prefix . 'mi_participants';
-			$payments_table = $wpdb->prefix . 'mi_payments';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
 			$now = current_time( 'mysql', true );
 			$order_code = '';
@@ -114,14 +113,14 @@ trait MI_Registration_Creation {
 			$transaction_started = true;
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $event_id );
 			if ( false === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$counters_table} (event_id, confirmed_count, waitlisted_count, updated_at) VALUES (%d, 0, 0, %s)", $event_id, $now ) ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-			$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$counters_table} WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A );
+			$counter = self::repository()->lock_event_counts( $event_id );
 			if ( ! $counter ) {
 				throw new RuntimeException( 'Contatore non disponibile.' );
 			}
 			$now = current_time( 'mysql', true );
 			// Un'altra richiesta con la stessa chiave può essersi conclusa durante l'attesa del lock evento.
 			// Una lettura bloccante la rileva anche con REPEATABLE READ prima di verificare capienza e date.
-			$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s FOR UPDATE", $event_id, $idempotency_key ), ARRAY_A );
+			$existing = self::repository()->lock_replay( $event_id, $idempotency_key );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica richiesta non disponibile.' );
 			if ( $existing ) {
 				$wpdb->query( 'ROLLBACK' );
@@ -143,13 +142,7 @@ trait MI_Registration_Creation {
 					$key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $first . '|' . $last, 'UTF-8' ) : strtolower( $first . '|' . $last );
 					$duplicate = isset( $seen[ $key ] );
 					if ( ! $duplicate ) {
-						$duplicate = (bool) $wpdb->get_var( $wpdb->prepare(
-							"SELECT 1 FROM {$participants_table} p JOIN {$registrations_table} r ON r.id = p.registration_id
-							 WHERE r.event_id = %d AND p.status = 'ACTIVE'
-							   AND r.status IN ('PENDING_PAYMENT','CONFIRMED','WAITLISTED','WAITLIST_OFFERED','TRAVEL_PENDING')
-							   AND p.first_name = %s AND p.last_name = %s LIMIT 1",
-							$event_id, $first, $last
-						) );
+						$duplicate = (bool) self::repository()->matching_participant( $event_id, $first, $last );
 						if ( $wpdb->last_error ) throw new RuntimeException( 'Controllo duplicati non riuscito.' );
 					}
 					$seen[ $key ] = true;
@@ -166,7 +159,7 @@ trait MI_Registration_Creation {
 			$ticket_codes = array_column( $selection['items'], 'code' );
 			sort( $ticket_codes, SORT_STRING );
 			foreach ( $ticket_codes as $ticket_code ) {
-				$ticket_counts[ $ticket_code ] = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$ticket_counters_table} WHERE event_id = %d AND ticket_type_code = %s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A );
+				$ticket_counts[ $ticket_code ] = self::repository()->lock_ticket_counts( $event_id, $ticket_code );
 				if ( $wpdb->last_error || ! $ticket_counts[ $ticket_code ] ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			}
 			$remaining = max( 0, (int) $event['capacity'] - (int) $counter['confirmed_count'] );
@@ -318,7 +311,7 @@ trait MI_Registration_Creation {
 			);
 			if ( ! $inserted ) {
 				$wpdb->query( 'ROLLBACK' );
-				$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
+				$existing = self::repository()->replay( $event_id, $idempotency_key );
 				if ( $existing ) {
 					$replay_error = self::check_replay_payload( $existing, $payload );
 					if ( $replay_error ) return $replay_error;
@@ -682,7 +675,7 @@ trait MI_Registration_Creation {
 		global $wpdb;
 		$table = $wpdb->prefix . 'mi_booking_codes';
 		// Viene chiamata nella transazione di iscrizione dopo aver acquisito il lock dell'evento.
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT prefix,sequence FROM {$table} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A );
+		$row = self::repository()->lock_booking_code( $event_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Codice prenotazione non disponibile.' );
 		if ( ! $row ) {
 			$words = preg_split( '/[^A-Z]+/', strtoupper( remove_accents( wp_strip_all_tags( $title ) ) ), -1, PREG_SPLIT_NO_EMPTY );

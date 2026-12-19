@@ -3,11 +3,30 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const root = new URL('../modulo-iscrizioni/', import.meta.url);
+test('le letture delle iscrizioni usano la connessione del servizio e mantengono i lock', async () => {
+  const load = name => readFile(new URL('includes/' + name + '.php', root), 'utf8');
+  const service = await load('class-mi-registration-service');
+  const repository = await load('class-mi-registration-repository');
+  assert.match(service, /new MI_Registration_Repository\( \$wpdb \)/);
+  assert.doesNotMatch(repository, /global \$wpdb|START TRANSACTION|COMMIT|ROLLBACK/);
+  for (const name of ['class-mi-registration-service', 'trait-mi-registration-creation',
+    'trait-mi-registration-lifecycle', 'trait-mi-registration-workspace']) {
+    const source = await load(name);
+    assert.doesNotMatch(source, /\$wpdb->get_(row|results|var|col)\(/);
+    for (const [,method] of source.matchAll(/self::repository\(\)->(\w+)\(/g)) {
+      assert.ok(repository.includes('public function ' + method + '('), method);
+    }
+  }
+  for (const method of ['lock_event_counts', 'lock_ticket_counts', 'lock_replay', 'lock_registration', 'lock_candidates']) {
+    const body = repository.split('public function ' + method + '(')[1].split('\n\t}')[0];
+    assert.match(body, /FOR UPDATE/);
+  }
+});
 const read = async (path) => {
   let source = await readFile(new URL(path, root), 'utf8');
   const extracted = {
     'includes/class-mi-portal.php': ['trait-mi-portal-communication-actions.php', 'trait-mi-portal-event-actions.php', 'trait-mi-portal-views.php', 'trait-mi-portal-request-handlers.php', 'trait-mi-portal-public-views.php'],
-    'includes/class-mi-registration-service.php': ['trait-mi-registration-creation.php', 'trait-mi-registration-lifecycle.php', 'trait-mi-registration-workspace.php'],
+    'includes/class-mi-registration-service.php': ['trait-mi-registration-creation.php', 'trait-mi-registration-lifecycle.php', 'trait-mi-registration-workspace.php', 'class-mi-registration-repository.php'],
     'includes/class-mi-travel.php': ['trait-mi-travel-presentation.php', 'trait-mi-travel-notices.php', 'trait-mi-travel-decisions.php'],
     'includes/class-mi-modello-email.php': ['trait-mi-email-html-composition.php'],
   };
@@ -183,7 +202,8 @@ test('MODULI AUTONOMO non espone creazione manuale tramite il segreto Workspace'
   assert.doesNotMatch(rest, /function (?:manual_registration_schema|create_manual_registration|create_group_from_workspace|create_event_draft_from_workspace)\(/);
   assert.match(service, /\$trusted_operator = false/);
   assert.match(service, /! \$allow_unpublished && ! \$trusted_operator/);
-  assert.match(service, /FOR UPDATE[\s\S]+\$counter_field/);
+  assert.match(service, /repository\(\)->lock_event_counts\( \$event_id \)[\s\S]+\$counter_field/);
+  assert.match(service, /function lock_event_counts\([^}]+?SELECT confirmed_count, waitlisted_count .*FOR UPDATE/);
 });
 
 test('la pubblicazione mostra attesa ed esito vicino al comando senza duplicare il pannello', async () => {
@@ -307,8 +327,8 @@ test('le iscrizioni vengono replicate con idempotenza senza perdere il salvatagg
   assert.match(service, /workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s/);
   assert.match(service, /ORDER BY workspace_attempts,id LIMIT 10/);
   assert.doesNotMatch(service, /mi_workspace_retry_/);
-  assert.match(service, /\$payments_table\s*=\s*\$wpdb->prefix\s*\.\s*'mi_payments'/);
-	assert.match(service, /administrative_note, participant_allocations_json, origin_channel FROM \{\$payments_table\}/);
+  assert.match(service, /repository\(\)->workspace_payments\( \$registration_id \)/);
+  assert.match(service, /administrative_note, participant_allocations_json, origin_channel FROM \{\$wpdb->prefix\}mi_payments/);
   assert.match(activator, /workspace_status varchar\(24\)/);
   assert.match(activator, /workspace_next_attempt_at datetime NULL/);
   assert.match(activator, /workspace_queue \(workspace_status,workspace_next_attempt_at,workspace_attempts,id\)/);
@@ -633,7 +653,7 @@ test('capienza, scadenze e lista d’attesa sono verificate anche nella transazi
   const shortcode = await read('includes/class-mi-shortcode.php');
   const postType = await read('includes/class-mi-event-post-type.php');
   assert.match(service, /registration_time_state/);
-  assert.match(service, /FOR UPDATE[\s\S]+registration_time_state/);
+  assert.match(service, /repository\(\)->lock_event_counts\( \$event_id \)[\s\S]+registration_time_state/);
   assert.match(service, /'SOLD_OUT'/);
   assert.match(service, /'remaining'/);
   assert.match(shortcode, /Posti ordinari esauriti/);

@@ -9,10 +9,7 @@ trait MI_Registration_Workspace {
 		global $wpdb;
 		$registration_id = absint( $registration_id );
 		$registrations_table = $wpdb->prefix . 'mi_registrations';
-		$items_table = $wpdb->prefix . 'mi_registration_items';
-		$participants_table = $wpdb->prefix . 'mi_participants';
-		$payments_table = $wpdb->prefix . 'mi_payments';
-		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations_table} WHERE id = %d", $registration_id ), ARRAY_A );
+		$registration = self::repository()->registration( $registration_id );
 		if ( ! $registration ) {
 			return 'UNAVAILABLE';
 		}
@@ -26,11 +23,11 @@ trait MI_Registration_Workspace {
 			return 'PENDING';
 		}
 		// Inviare il payload completo include tutti i movimenti registrati nella proiezione.
-		$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, ticket_type_name, quantity, unit_price_cents, options_json FROM {$items_table} WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+		$items = self::repository()->workspace_items( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, ticket_index, first_name, last_name, extra_json, room_code, options_json, status, cancelled_at, deposit_due_cents FROM {$participants_table} WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+		$rows = self::repository()->workspace_people( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$all_payments = $wpdb->get_results( $wpdb->prepare( "SELECT id AS payment_id, transaction_kind, movement_kind, installment_kind, effective_at, amount_cents, payment_source, external_reference, operator_label, administrative_note, participant_allocations_json, origin_channel FROM {$payments_table} WHERE registration_id = %d ORDER BY effective_at, id", $registration_id ), ARRAY_A );
+		$all_payments = self::repository()->workspace_payments( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
 		// I pagamenti locali alimentano il riepilogo; i movimenti già registrati in Workspace non vengono duplicati.
 		$payments = array_values( array_map( static function ( $payment ) { unset( $payment['origin_channel'] ); return $payment; }, array_filter( $all_payments, static function ( $payment ) { return 'WORKSPACE' !== ( $payment['origin_channel'] ?? '' ); } ) ) );
@@ -43,17 +40,17 @@ trait MI_Registration_Workspace {
 			return 'PENDING';
 		}
 		$attendance = array();
-		$attendance_rows = $wpdb->get_results( $wpdb->prepare( "SELECT detail_json FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_attendance' ORDER BY id", $registration_id ), ARRAY_A );
+		$attendance_rows = self::repository()->attendance_events( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
 		foreach ( $attendance_rows as $entry ) { $detail = json_decode( $entry['detail_json'], true ); if ( isset( $detail['participant_id'], $detail['attendance'] ) ) $attendance[(int) $detail['participant_id']] = $detail['attendance']; }
 		// Una modifica durante la lettura combinerebbe revisioni diverse nello stesso contenuto.
-		$read_revision = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_revision FROM {$registrations_table} WHERE id=%d", $registration_id ) );
+		$read_revision = self::repository()->workspace_revision( $registration_id );
 		if ( null === $read_revision || (string) $read_revision !== (string) $registration['workspace_revision'] ) return 'PENDING';
-		$event_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $registration['event_id'] ) );
+		$event_revision = self::repository()->management_revision( $registration['event_id'] );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$rooms = $wpdb->get_results( $wpdb->prepare( "SELECT code,name,capacity FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d ORDER BY code", $registration['event_id'] ), ARRAY_A );
+		$rooms = self::repository()->rooms( $registration['event_id'] );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$current_event_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $registration['event_id'] ) );
+		$current_event_revision = self::repository()->management_revision( $registration['event_id'] );
 		if ( $wpdb->last_error || (string) $current_event_revision !== (string) $event_revision ) return 'PENDING';
 		$participants = array_map(
 			static function ( $row ) use ( $individual_by_id, $individual_summary, $attendance, $registration, &$travel_rows ) {
@@ -183,23 +180,21 @@ trait MI_Registration_Workspace {
 	}
 
 	public static function sync_pending_workspace() {
-		global $wpdb;
-		$table = $wpdb->prefix . 'mi_registrations';
 		$now = current_time( 'mysql', true );
 		if ( class_exists( 'MI_Event_Projection' ) && class_exists( 'MI_Sheet_Open' ) ) {
 		// L'aggiornamento dell'evento comprende tutte le iscrizioni e le relative operazioni pendenti.
 			$cursor = absint( get_option( 'mi_workspace_pending_event_cursor', 0 ) );
-			$events = (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$table} WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id > %d ORDER BY event_id LIMIT 10", $now, $cursor ) );
+			$events = (array) self::repository()->pending_events_after( $now, $cursor );
 			if ( count( $events ) < 10 ) {
 				$remaining = 10 - count( $events );
-				$events = array_merge( $events, (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$table} WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id <= %d ORDER BY event_id LIMIT %d", $now, $cursor, $remaining ) ) );
+				$events = array_merge( $events, (array) self::repository()->pending_events_through( $now, $cursor, $remaining ) );
 			}
 			foreach ( $events as $event_id ) MI_Sheet_Open::enqueue( (int) $event_id );
 			// Ruota tra gli eventi pendenti: un gruppo bloccato non occupa sempre i primi posti.
 			if ( $events ) update_option( 'mi_workspace_pending_event_cursor', (int) end( $events ), false );
 			return;
 		}
-		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) ORDER BY workspace_attempts,id LIMIT 10", $now ) );
+		$ids = self::repository()->pending_registrations( $now );
 		$started = microtime( true );
 		foreach ( $ids as $registration_id ) {
 			if ( microtime( true ) - $started > 20 ) break;
@@ -214,10 +209,8 @@ trait MI_Registration_Workspace {
 
 	public static function accoda_iscrizione_workspace( $registration_id ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $registration_id ) ); if ( is_wp_error( $lease ) ) return $lease; }
-		global $wpdb;
 		$registration_id = absint( $registration_id );
-		$table = $wpdb->prefix . 'mi_registrations';
-		$current_status = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_status FROM {$table} WHERE id = %d", $registration_id ) );
+		$current_status = self::repository()->workspace_status( $registration_id );
 		if ( ! $current_status ) {
 			return 'UNAVAILABLE';
 		}
@@ -240,13 +233,13 @@ trait MI_Registration_Workspace {
 		$registration_id = absint( $registration_id );
 		if ( class_exists( 'MI_Event_Projection' ) && class_exists( 'MI_Sheet_Open' ) ) {
 			global $wpdb;
-			MI_Sheet_Open::enqueue( (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) ) );
+			MI_Sheet_Open::enqueue( (int) self::repository()->event_id( $registration_id ) );
 			return 'PENDING';
 		}
 		if ( $registration_id ) self::schedule_workspace_registration( $registration_id, time() );
 		if ( class_exists( 'MI_Sheet_Open' ) ) {
 			global $wpdb;
-			MI_Sheet_Open::enqueue( (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) ) );
+			MI_Sheet_Open::enqueue( (int) self::repository()->event_id( $registration_id ) );
 		}
 		} catch ( Throwable $error ) { /* The registration remains PENDING for periodic recovery. */ }
 		return 'PENDING';
@@ -281,8 +274,7 @@ trait MI_Registration_Workspace {
 			$result = 'PENDING';
 		}
 		if ( 'PENDING' === $result ) {
-			global $wpdb;
-			$next_attempt = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_next_attempt_at FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ) );
+				$next_attempt = self::repository()->next_attempt( $registration_id );
 			$delay = $next_attempt ? max( 1, strtotime( $next_attempt . ' UTC' ) - time() ) : 30;
 			self::schedule_workspace_registration( $registration_id, time() + $delay );
 		}

@@ -25,7 +25,8 @@ test('le scritture Google sono serializzate e i retry persistenti non riacquisis
   assert.match(client, /finally.*RELEASE_LOCK/s);
   assert.match(client, /self::request_unlocked\( \$action, \$payload, 1 \)/);
   assert.match(service, /workspace_next_attempt_at = %s/);
-  assert.match(service, /workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s/);
+  assert.match(service, /repository\(\)->pending_registrations\( \$now \)/);
+  assert.match(await source('class-mi-registration-repository.php'), /workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s/);
   assert.match(service, /wp_unschedule_event\( \$scheduled, 'mi_sync_workspace_registration'/);
   assert.match(service, /schedule_workspace_registration\( \$registration_id, time\(\) \)/);
   assert.doesNotMatch(service, /mi_workspace_retry_/);
