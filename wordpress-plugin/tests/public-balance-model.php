@@ -16,11 +16,12 @@ class MI_Modello_Email{
 class MI_Spedizione_Email{static function destinatario_evento($id){return 'segreteria@example.invalid';}static function destinatario_segreteria(){return 'segreteria@example.invalid';}static function stato_nuova_email($s){return 'PREVIEW';}static function email_da_spedire($status){return in_array($status,['PENDING','TEST_PENDING'],true);}static function pianifica_spedizione(){}}
 class MI_Registration_Service{static function reopened_payment_deadline($registration,$now=null){$now=$now??time();$deadline=trim((string)($registration['payment_deadline_at']??''));$timestamp=$deadline===''?false:strtotime($deadline.' UTC');return false!==$timestamp&&$timestamp>$now?$deadline:gmdate('Y-m-d H:i:s',$now+48*3600);}static function mark_workspace_changed_locked($id){}static function accoda_iscrizione_workspace($id){}static function append_registration_event($id,$type,$from,$to,$key,$data){global $wpdb;$wpdb->events[$key]=$data;return true;}}
 class BalanceDB{
- public $prefix='wp_',$last_error='',$events=[],$writes=0,$reg,$persons,$payments=[],$backup;
+	public $prefix='wp_',$last_error='',$events=[],$writes=0,$reg,$persons,$payments=[],$backup,$last_query='',$last_args=[],$participant_query=[];
 	function __construct(){$this->reg=['id'=>1,'event_id'=>42,'economic_mode'=>'DEPOSIT_BALANCE','status'=>'PENDING_PAYMENT','total_cents'=>50000,'initial_due_cents'=>15000,'balance_cents'=>35000,'buyer_email'=>'demo@example.invalid','snapshot_json'=>json_encode(['event'=>['participant_extra_scope'=>'ALL','options'=>[],'deposit_mode'=>'FIXED','deposit_fixed_cents'=>15000]]),'payment_deadline_at'=>'2026-10-01'];$this->persons=[['id'=>1,'registration_id'=>1,'ticket_type_code'=>'base','first_name'=>'Marco','last_name'=>"D’Ecclesia",'status'=>'ACTIVE','room_code'=>'S1','options_json'=>'[]','extra_json'=>'{}','deposit_due_cents'=>15000]];}
- function prepare($sql,...$args){if(count($args)===1&&is_array($args[0]))$args=$args[0];return [$sql,$args];}
+	function prepare($sql,...$args){if(count($args)===1&&is_array($args[0]))$args=$args[0];$this->last_args=$args;return [$sql,$args];}
  function get_row($query,$format){[$sql,$args]=$query;return $args[0]===42?$this->reg:null;}
-	function get_results($query,$format){[$sql,$args]=$query;if(strpos($sql,'mi_payments')!==false)return $this->payments;if(strpos($sql,'mi_registration_items')!==false)return [['ticket_type_code'=>'base','unit_price_cents'=>50000]];return array_map(static function($p){$p['buyer_phone']='+390001234567';return $p;},$this->persons);}
+	function esc_like($value){return addcslashes($value,'_%\\');}
+	function get_results($query,$format){[$sql,$args]=$query;$this->last_query=$sql;if(strpos($sql,'mi_participants')!==false)$this->participant_query=$query;if(strpos($sql,'mi_payments')!==false)return $this->payments;if(strpos($sql,'mi_registration_items')!==false)return [['ticket_type_code'=>'base','unit_price_cents'=>50000]];return array_map(static function($p){$p['buyer_phone']='+390001234567';return $p;},$this->persons);}
  function get_var($query){[$sql,$args]=$query;return isset($this->events[$args[0]])?json_encode($this->events[$args[0]]):null;}
  function query($query){$sql=is_array($query)?$query[0]:$query;if($sql==='START TRANSACTION')$this->backup=[$this->reg,$this->persons,$this->events,$this->writes];if($sql==='ROLLBACK')[$this->reg,$this->persons,$this->events,$this->writes]=$this->backup;return 1;}
  function update($table,$data,$where){$this->writes++;if(strpos($table,'participants')!==false){foreach($this->persons as &$p)if($p['id']===$where['id'])$p=array_merge($p,$data);}else $this->reg=array_merge($this->reg,$data);return 1;}
@@ -35,6 +36,7 @@ foreach([[0,15000,35000,50000],[5000,10000,35000,45000],[15000,0,35000,35000],[2
 $wpdb=new BalanceDB();
 check_balance(MI_Public_Balance::normalize("  D’Ècclesia ")===MI_Public_Balance::normalize('decclesia'),'Normalizzazione');
 $lookup=MI_Public_Balance::lookup(42,['action'=>'lookupByCognome','cognome'=>'decclesia']);check_balance($lookup['success']&&$lookup['row']===1,'Cognome normalizzato');
+check_balance(str_contains($wpdb->participant_query[0],'p.last_name LIKE %s')&&$wpdb->participant_query[1][1]==='d%','La query restringe le righe lette senza cambiare la normalizzazione esatta');
 check_balance(!isset($lookup['persona']['email']) && $lookup['persona']['email_masked']==='d*****@e***.invalid','Email mascherata sul server senza indirizzo completo');
 $wpdb->persons[] = array_merge($wpdb->persons[0],['id'=>2,'first_name'=>'Maria','room_code'=>'S2']);
 $wpdb->reg['total_cents']=100000;$wpdb->reg['initial_due_cents']=30000;$wpdb->reg['balance_cents']=70000;

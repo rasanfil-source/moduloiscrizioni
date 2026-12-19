@@ -216,11 +216,13 @@ final class MI_Payment_People {
 			if ( $due < 1 ) throw new InvalidArgumentException( 'Una delle persone selezionate ha già versato questa quota. Aggiorna la selezione.' );
 			$plan[] = array( 'participant_id' => (int) $id, 'name' => $person['name'], 'amount_cents' => $due ); $total += $due;
 		}
-		if ( 1 === count( $plan ) && $amount > 0 && $amount < $total ) {
+		// Una singola persona può versare una quota parziale o lasciare un'eccedenza
+		// nel pagamento complessivo. La caparra resta entro la propria rata.
+		if ( 1 === count( $plan ) && $amount > 0 && ( $amount < $total || ( 'DEPOSIT' !== $installment && $amount > $total ) ) ) {
 			$plan[0]['amount_cents'] = $amount;
 			return $plan;
 		}
-		if ( $total !== $amount ) throw new InvalidArgumentException( 'Per un versamento parziale seleziona una sola persona e indica un importo entro il suo residuo. Per più persone occorre il totale delle quote selezionate.' );
+		if ( $total !== $amount ) throw new InvalidArgumentException( 'Per più persone occorre il totale esatto delle quote selezionate. Per registrare un’eccedenza sul pagamento complessivo, seleziona una sola persona a cui attribuire il credito.' );
 		return $plan;
 	}
 	public static function refund_plan( array $position, array $ids, $amount ) {

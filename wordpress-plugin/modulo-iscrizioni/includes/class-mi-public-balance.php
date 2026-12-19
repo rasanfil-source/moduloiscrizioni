@@ -114,7 +114,10 @@ final class MI_Public_Balance {
 		if ( ! $surname ) throw new InvalidArgumentException( 'Inserisci il cognome.' );
 		$phone_enabled = self::phone_enabled( $event );
 		$contact_columns = $phone_enabled ? ',p.extra_json,r.buyer_phone' : '';
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY p.last_name,p.first_name,p.id", $event ), ARRAY_A ); self::check();
+		// La normalizzazione finale resta PHP (apostrofi, accenti e trattini); il filtro
+		// per iniziale riduce le righe lette senza escludere varianti equivalenti.
+		$prefix = $wpdb->esc_like( substr( $surname, 0, 1 ) ) . '%';
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') AND p.last_name LIKE %s ORDER BY p.last_name,p.first_name,p.id", $event, $prefix ), ARRAY_A ); self::check();
 		$matches = array_values( array_filter( $rows, static function ( $row ) use ( $surname ) { return self::normalize( $row['last_name'] ) === $surname; } ) );
 		if ( in_array( $data['action'] ?? '', array( 'lookupPersona', 'verifyPhone' ), true ) ) $matches = array_values( array_filter( $matches, static function ( $row ) use ( $name, $data ) { return self::normalize( $row['first_name'] ) === $name && ( empty( $data['candidate'] ) || (int) $row['id'] === (int) $data['candidate'] ); } ) );
 		if ( ! $matches ) return array( 'success' => false, 'error' => 'not_found' );

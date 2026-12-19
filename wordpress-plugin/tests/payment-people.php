@@ -26,7 +26,13 @@ check($p['people'][0]['paid']===0&&$p['people'][1]['paid']===10000,'only selecte
 $summary=MI_Payment_People::summary($p);check($summary['known']&&$summary['balance']===50000&&$summary['credit']===0,'individual summary');
 check(MI_Payment_People::plan($p,[2],'BALANCE',20000)[0]['amount_cents']===20000,'balance after deposit');
 check(MI_Payment_People::plan($p,[2],'BALANCE',1500)[0]['amount_cents']===1500,'partial balance after deposit');
+$excess_plan=MI_Payment_People::plan($p,[2],'BALANCE',45000);
+check($excess_plan[0]['amount_cents']===45000,'single-person excess is explicitly allocated as credit');
+$with_excess=MI_Payment_People::calculate($r,$people,$items,array_merge($payments,[['transaction_kind'=>'PAYMENT','amount_cents'=>45000,'participant_allocations_json'=>json_encode($excess_plan)]]));
+$excess_summary=MI_Payment_People::summary($with_excess);
+check($excess_summary['balance']===30000&&$excess_summary['credit']===25000,'individual credit does not offset another participant debt');
 reject(fn()=>MI_Payment_People::plan($p,[1,2],'BALANCE',40000));
+reject(fn()=>MI_Payment_People::plan($p,[1,2],'BALANCE',50000));
 check(count(MI_Payment_People::plan($p,[1,2],'FULL',50000))===2,'total outstanding mixed states');
 $old=MI_Payment_People::calculate($r,$people,$items,[['transaction_kind'=>'PAYMENT','amount_cents'=>10000]]);check(!$old['ready'],'no invented historical allocation');
 check(!MI_Payment_People::summary($old)['known'],'aggregate legacy movements use safe fallback');

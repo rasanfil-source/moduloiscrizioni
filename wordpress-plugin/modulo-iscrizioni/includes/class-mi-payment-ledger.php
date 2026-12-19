@@ -162,7 +162,9 @@ final class MI_Payment_Ledger {
 	}
 	public static function save( $id, array $input ) {
 		if ( ! MI_Portal_Payments::allowed() ) return new WP_Error( 'mi_payment_forbidden', 'Accesso non consentito.' );
-		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $id ) ); if ( is_wp_error( $lease ) ) return $lease; }
+		// Mantiene il blocco contro eliminazioni/scritture concorrenti, ma i pagamenti
+		// non alterano il messaggio già acquisito da un invio massivo in corso.
+		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $id ), false, false, true ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		try { $payment = self::normalize( $input ); } catch ( InvalidArgumentException $e ) { return array( 'ok' => true, 'saved' => false, 'message' => $e->getMessage() ); }
 		$actor = 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name;

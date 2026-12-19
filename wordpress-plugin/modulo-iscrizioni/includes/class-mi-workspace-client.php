@@ -101,8 +101,9 @@ final class MI_Workspace_Client {
 		}
 		$body = wp_remote_retrieve_body( $response );
 		$decoded = json_decode( $body, true );
-		// Il contenuto applicativo firmato è autorevole anche quando il ponte Google
-		// restituisce un codice HTTP diverso da quello canonico per una risposta JSON.
+		// La richiesta è firmata; l’endpoint corrente non firma ancora la risposta.
+		// Non dichiarare autenticato il contenuto remoto: HTTPS e URL configurato
+		// restano le protezioni effettive fino alla distribuzione del protocollo risposta.
 		if ( is_array( $decoded ) && ! empty( $decoded['ok'] ) ) {
 			return $decoded;
 		}

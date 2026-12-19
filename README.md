@@ -2,13 +2,15 @@
 
 Modulo WordPress per configurare eventi, raccogliere iscrizioni e gestire partecipanti, servizi, presenze e pagamenti. WordPress e MySQL registrano i dati operativi; Google Apps Script prepara i fogli dei singoli eventi e gestisce le attività affidate a Google.
 
+Versione del plugin: **3.29.13**.
+
 ## Architettura
 
 - **WordPress e MySQL** gestiscono eventi, gruppi, autorizzazioni, iscrizioni, disponibilità, pagamenti e comunicazioni.
 - **MODULI AUTONOMO**, il progetto Apps Script collegato a WordPress, aggiorna i fogli evento e restituisce al portale le modifiche operative confermate.
 - **I fogli evento** presentano i dati dell'evento e consentono le modifiche operative previste dal portale.
 
-Le richieste tra WordPress e Apps Script sono firmate. MySQL conserva il registro autorevole; i fogli sono viste operative aggiornabili.
+Le richieste da WordPress ad Apps Script sono firmate e viaggiano su HTTPS. MySQL conserva il registro autorevole; i fogli sono viste operative aggiornabili. La risposta di Apps Script non dispone ancora di una firma verificata dal plugin.
 
 ## Funzioni
 

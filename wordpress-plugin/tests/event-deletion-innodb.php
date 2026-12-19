@@ -53,6 +53,14 @@ foreach([42,43]as$id){
  $wpdb->query("INSERT INTO wp_mi_rooms VALUES ($id,'A','Camera',2)");
  $wpdb->query("INSERT INTO wp_mi_email_outbox (registration_id,recipient,template_type,payload_json,status,created_at) VALUES (0,'test@example.invalid','EVENT_MANAGER_READY','{\"event_id\":$id}','PREVIEW',NOW())");
 }
+$deliveryDb=new mysqli('127.0.0.1','root','local-ledger-test-only','mi_deletion_test',(int)(getenv('MI_TEST_DB_PORT')?:33317));
+$deliveryName='mi_delivery_'.md5($wpdb->prefix.':42');
+$deliveryResult=$deliveryDb->query("SELECT GET_LOCK('".$deliveryDb->real_escape_string($deliveryName)."',0)");
+check($deliveryResult&&(int)$deliveryResult->fetch_row()[0]===1,'Cannot hold synthetic delivery lock');
+check(is_wp_error(MI_Event_Deletion::enter(42)),'Normal event mutation must wait for mass delivery');
+check(!is_wp_error(MI_Event_Deletion::enter(42,false,false,true)),'Payment-safe event lease must not be blocked by mass delivery');
+MI_Event_Deletion::release(42);
+$deliveryDb->query("SELECT RELEASE_LOCK('".$deliveryDb->real_escape_string($deliveryName)."')");$deliveryDb->close();
 $wpdb->query("INSERT INTO wp_mi_cancellation_tokens (participant_id,token_hash,created_at) VALUES (42,REPEAT(CHAR(97),64),NOW()),(43,REPEAT(CHAR(98),64),NOW())");
 $meta[42]['_mi_public_slug']='bozza42';$options['mi_public_slug_bozza42']=42;
 $request='12345678-1234-4234-8234-123456789abc';$preview=MI_Event_Deletion::preview(42);

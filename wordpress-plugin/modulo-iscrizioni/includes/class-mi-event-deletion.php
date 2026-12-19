@@ -72,7 +72,7 @@ final class MI_Event_Deletion {
 		$name = 'mi_delivery_' . md5( $wpdb->prefix . ':' . absint( $id ) );
 		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 	}
-	public static function enter( $id, $deleting = false, $new_registration = false ) {
+	public static function enter( $id, $deleting = false, $new_registration = false, $allow_during_delivery = false ) {
 		global $wpdb;
 		$id = absint( $id );
 		if ( ! $id ) return new WP_Error( 'mi_event_missing', 'Evento non disponibile.' );
@@ -81,7 +81,7 @@ final class MI_Event_Deletion {
 			if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $name ) ) ) return new WP_Error( 'mi_event_busy', 'È in corso un’altra operazione sull’evento. Riprova tra poco.', array( 'status' => 409 ) );
 			// L'invio può terminare mentre si ammettono nuovi iscritti. Le operazioni
 			// che possono cambiare un messaggio già preparato attendono il prossimo tentativo.
-			if ( ! $new_registration ) {
+			if ( ! $new_registration && ! $allow_during_delivery ) {
 				if ( ! self::delivery_lock( $id ) ) {
 					$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 					return new WP_Error( 'mi_event_busy', 'Invio email in corso. Riprova tra poco.', array( 'status' => 409 ) );

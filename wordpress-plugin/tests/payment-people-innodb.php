@@ -56,4 +56,12 @@ $full=MI_Payment_People::calculate(
 	[]
 );
 check(!$full['deposit_plan']&&$full['people'][0]['deposit']===0&&$full['people'][0]['deposit_missing']===0&&$full['people'][0]['saldo']===30000,'caparra residua applicata fuori dal piano caparra/saldo');
+$wpdb->insert('wp_mi_registrations',['id'=>2,'event_id'=>42,'order_code'=>'OVERPAY-DEMO','status'=>'CONFIRMED','buyer_first_name'=>'Ada','buyer_last_name'=>'Esempio','buyer_phone'=>'','buyer_email'=>'ada@example.invalid','total_qty'=>1,'total_cents'=>10000,'initial_due_cents'=>0,'economic_mode'=>'FULL_PAYMENT','snapshot_json'=>'{}','idempotency_key'=>'overpay-demo','created_at'=>gmdate('Y-m-d H:i:s')]);
+$wpdb->insert('wp_mi_registration_items',['registration_id'=>2,'ticket_type_code'=>'base','quantity'=>1,'unit_price_cents'=>10000]);
+$wpdb->insert('wp_mi_participants',['id'=>3,'registration_id'=>2,'ticket_type_code'=>'base','ticket_index'=>1,'first_name'=>'Ada','last_name'=>'Esempio','status'=>'ACTIVE','options_json'=>'[]']);
+$excess=['request_id'=>'wp_7_12345678-1234-4234-8234-123456789ad0','importo'=>'110','tipo'=>'INCASSO','metodo'=>'BONIFICO','data'=>'2026-09-14','rata'=>'FULL','participant_ids'=>'[3]'];
+$saved_excess=MI_Payment_Ledger::save(2,$excess);check(!empty($saved_excess['saved']),'overpayment recorded for one participant');
+$overpayment=MI_Payment_Ledger::detail(2)['saldo'];
+check($overpayment['versato']===11000&&$overpayment['individual']['people'][0]['credit']===1000&&$overpayment['individual']['people'][0]['balance']===0,'overpayment remains visible as an individual credit');
+check((int)$wpdb->get_var("SELECT amount_cents FROM wp_mi_payments WHERE registration_id=2")===11000,'ledger reconciles the full bank receipt');
 echo "PASS InnoDB: attribuzione atomica, caparra e saldo, isolamento persone, rimborso individuale, retry e rifiuto duplicati.\n";

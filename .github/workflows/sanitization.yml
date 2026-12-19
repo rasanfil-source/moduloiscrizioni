@@ -100,6 +100,7 @@ jobs:
           php wordpress-plugin/tests/email-progress-retention.php
           php wordpress-plugin/tests/audit-comproved-email.php
           php wordpress-plugin/tests/audit-schema-index.php
+          php wordpress-plugin/tests/payment-people.php
           php wordpress-plugin/tests/payment-ledger.php
           php wordpress-plugin/tests/event-card-layout.php
           php wordpress-plugin/tests/operational-profile.php
