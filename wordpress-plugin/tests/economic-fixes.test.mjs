@@ -43,7 +43,8 @@ test('la caparra percentuale viene ricalcolata senza cambiare la caparra fissa',
 	assert.match(people, /'PERCENTAGE' !== strtoupper/);
 	assert.match(people, /round\( \$sum \* \$percentage \/ 100 \)/);
   assert.match(management, /'deposits' => null !== \$deposits/);
-	assert.match(managementUi, /caparra è percentuale viene ricalcolata sulle quote individuali/);
+	const panels = read('../modulo-iscrizioni/templates/portal-management-panels.php');
+	assert.match(panels, /data-mi-panel="change-preview"[\s\S]*caparra è percentuale viene ricalcolata sulle quote individuali/);
 });
 
 test('la variazione dei servizi richiede il permesso pagamenti nel backend e nella UI', () => {

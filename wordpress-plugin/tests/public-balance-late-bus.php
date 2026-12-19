@@ -39,6 +39,12 @@ function late_run(){
  check_balance(late_lookup()['persona']['services']===[],'Il pullman non deve esistere all’apertura');
  $historical=$wpdb->reg['snapshot_json'];$payments=$wpdb->payments;$locked=$wpdb->persons[0]['options_json'];
  $GLOBALS['late_routes']=late_routes();
+ check_balance(array_column(late_lookup()['persona']['services'],'direction')===['All’andata','All’andata','Al ritorno','Al ritorno'],'Direzioni delle quattro tratte storiche');
+ $GLOBALS['late_routes'][3]['direction']='outbound';
+ check_balance(late_lookup()['persona']['services'][3]['direction']==='All’andata','Andata esplicita su una tratta storica di ritorno');
+ unset($GLOBALS['late_routes'][3]['direction']);
+ check_balance(MI_Option_Rules::bus_direction_label(['name'=>'Navetta locale'])==='Trasferimenti','Tratta senza direzione');
+ check_balance(MI_Option_Rules::bus_direction_label(['name'=>'Andata e ritorno','direction'=>'legacy'])==='Al ritorno','Precedenza storica in caso di nome ambiguo');
  $GLOBALS['late_routes'][0]['direction']='return';
  check_balance(late_lookup()['persona']['services'][0]['direction']==='Al ritorno','Direzione scelta per la tratta prevale sul nome');
  $person=late_lookup()['persona'];

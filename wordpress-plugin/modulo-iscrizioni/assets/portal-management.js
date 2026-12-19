@@ -9,6 +9,23 @@
     return markup.replace(/{{([a-z]+)}}/g, (_, key) => esc(values[key]));
   }
 
+  function renderAccommodationPreview(root, host, plan) {
+    const preview = panelFragment(root, 'change-preview');
+    const person = panelFragment(root, 'change-person').firstElementChild.outerHTML;
+    const order = panelFragment(root, 'change-order').firstElementChild.outerHTML;
+    const optionalAmount = value => value === null ? 'Da verificare' : money(value);
+    preview.querySelector('ul').innerHTML = plan.people.map(p => fillPanel(person, {
+      name: p.name, code: p.code, from: p.before_type, to: p.after_type,
+      before: p.before_room || 'senza codice', after: p.after_room
+    })).join('');
+    preview.querySelector('tbody').innerHTML = plan.orders.map(o => fillPanel(order, {
+      code: o.code, before: money(o.before_total), after: money(o.after_total),
+      delta: money(o.delta), paid: money(o.paid),
+      due: optionalAmount(o.due), refund: optionalAmount(o.refund)
+    })).join('');
+    host.replaceChildren(preview);
+  }
+
   function attendanceForm(root, people, esc) {
     const form = panelFragment(root, 'attendance-form');
     const row = panelFragment(root, 'attendance-row').firstElementChild;
@@ -177,7 +194,11 @@
     const cents=Number(whole)*100+Number(fraction.padEnd(2,'0'));
     return Number.isSafeInteger(cents)&&cents<=100000000?cents:null;
   }
-  const money = n => (Number(n || 0)/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
+  let euroFormatter;
+  const money = n => {
+    if (!euroFormatter) euroFormatter = new Intl.NumberFormat('it-IT', {style:'currency', currency:'EUR'});
+    return euroFormatter.format(Number(n || 0) / 100);
+  };
   const emailContact = email => email ? '<a class="mi-contact-icon" href="mailto:'+esc(email)+'" title="Scrivi a '+esc(email)+'" aria-label="Scrivi a '+esc(email)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5h17v13h-17zM4 6l8 6 8-6"/></svg></a>' : '';
   const phoneContact = phone => phone ? '<a class="mi-contact-icon" href="tel:'+esc(phone).replace(/[^+0-9]/g,'')+'" title="Chiama '+esc(phone)+'" aria-label="Chiama '+esc(phone)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5 4.7 5.8c-.7.7-.9 1.8-.5 2.7 2.1 5 5.9 8.8 10.9 10.9.9.4 2 .2 2.7-.5l2.3-2.3-3.5-3.5-2.2 1.5c-1.5-.8-2.8-2.1-3.6-3.6l1.5-2.2z"/></svg></a>' : '';
   const ask=(...args)=>window.MIDialog.confirm(...args);
@@ -819,7 +840,7 @@
             try{
               const plan=await request('accommodation_preview',{data:JSON.stringify(payload)});if(plan.saved===false)throw new Error(plan.message);
               changePreview={payload,version:plan.version};
-              previewHost.innerHTML='<h4>Anteprima del cambio</h4><ul>'+plan.people.map(p=>'<li>'+esc(p.name)+' · '+esc(p.code)+': '+esc(p.before_type)+' → '+esc(p.after_type)+'; '+esc(p.before_room||'senza codice')+' → <strong>'+esc(p.after_room)+'</strong></li>').join('')+'</ul><div class="mi-room-assignment-table" tabindex="0" role="region" aria-label="Variazione importi"><table><thead><tr><th>Iscrizione</th><th>Dovuto prima</th><th>Dovuto dopo</th><th>Differenza</th><th>Versato</th><th>Residuo totale</th><th>Da restituire</th></tr></thead><tbody>'+plan.orders.map(o=>'<tr><th scope="row">'+esc(o.code)+'</th><td>'+money(o.before_total)+'</td><td>'+money(o.after_total)+'</td><td>'+money(o.delta)+'</td><td>'+money(o.paid)+'</td><td>'+(o.due===null?'Da verificare':money(o.due))+'</td><td>'+(o.refund===null?'Da verificare':money(o.refund))+'</td></tr>').join('')+'</tbody></table></div><p>Il residuo totale comprende anche il saldo successivo: non indica la sola caparra da versare ora. La conferma aggiorna sistemazione, camera e dovuto insieme. Non registra pagamenti né rimborsi. Se la caparra è percentuale viene ricalcolata sulle quote individuali; se è fissa resta invariata, entro la nuova quota.</p>';
+              renderAccommodationPreview(root, previewHost, plan);
               previewButton.hidden=true;confirmButton.hidden=false;actionStatus.textContent='Anteprima pronta';
               say('Anteprima pronta. Verifica camere e importi prima di confermare.', 'success');
             }catch(error){say('Anteprima non disponibile. '+error.message, 'error');}finally{busy=false;controls.forEach(el=>el.disabled=false);}

@@ -2307,6 +2307,33 @@ test('anteprima foglio: valori letterali, ordine colonne e dati originali', asyn
   assert.equal(body.innerHTML, '<tr><td>A&amp;B</td><td>0</td><td>Nota</td><td></td><td>&lt;b&gt;{{number}} $&amp;</td></tr>');
 });
 
+test('il formato in euro del portale conserva segni, centesimi e separatori', async () => {
+  const script = await read('assets/portal-management.js');
+  const format = Function(script.match(/let euroFormatter;[\s\S]*?\n  };/)[0] + 'return money;')();
+  for (const cents of [null, undefined, 0, -1, 1, 123, -10000, 123456789, '2010']) {
+    assert.equal(format(cents), (Number(cents || 0) / 100).toLocaleString('it-IT', {style:'currency', currency:'EUR'}));
+  }
+});
+
+test('anteprima cambio camera: importi nulli, zero, differenza negativa e nomi letterali', async () => {
+  const script = await read('assets/portal-management.js');
+  const panels = await read('templates/portal-management-panels.php');
+  const list = {}, body = {};
+  const preview = {querySelector: selector => selector === 'ul' ? list : body};
+  const fragment = (_, key) => key === 'change-preview' ? preview : {
+    firstElementChild: {outerHTML: panels.split('data-mi-panel="' + key + '">')[1].split('</template>')[0]}
+  };
+  const render = Function('panelFragment', 'money', script.match(/const esc = v => .*;/)[0] +
+    script.slice(script.indexOf('function fillPanel'), script.indexOf('function attendanceForm')) +
+    'return renderAccommodationPreview;')(fragment, String);
+  render(null, {replaceChildren: node => assert.equal(node, preview)}, {
+    people: [{name: '<Ada> {{code}}', code: 'A', before_type: 'Singola', after_type: 'Doppia', after_room: 'D1'}],
+    orders: [{code: 'A', before_total: 500, after_total: 400, delta: -100, paid: 400, due: 0, refund: null}]
+  });
+  assert.match(list.innerHTML, /&lt;Ada&gt; {{code}}.*senza codice → <strong>D1/);
+  assert.equal(body.innerHTML, '<tr><th scope="row">A</th><td>500</td><td>400</td><td>-100</td><td>400</td><td>0</td><td>Da verificare</td></tr>');
+});
+
 test('prospetto individuale: residuo, credito, rimborso e attribuzione incerta', async () => {
   const script = await read('assets/portal-management.js');
   const panels = await read('templates/portal-management-panels.php');

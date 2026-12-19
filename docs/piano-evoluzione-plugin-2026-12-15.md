@@ -196,3 +196,13 @@ Ogni rilascio deve superare la suite di riferimento e i nuovi casi interessati, 
 3.29.23 — Consolidati controlli camere, intestazione e avvisi del dettaglio, anteprima del foglio. Restano dinamici, tra gli altri, il prospetto economico individuale e le righe del piano camere.
 
 3.29.25 — Consolidati prospetto economico individuale e righe del piano camere nella vista del portale. Le scelte per tipologia sono riutilizzate solo durante il singolo aggiornamento della tabella.
+
+## Riesame dopo la 3.29.25
+
+La 3.29.26 sposta in vista l’anteprima del cambio camera e completa il punto 3. MI_Option_Rules riconosce le vecchie tratte solo in assenza di una direzione valida. Il saldo mantiene le regole di precedenza tra impostazioni correnti e dati salvati.
+
+Restano da esaminare, in ordine proposto
+
+1. Elenco e ricerca partecipanti, contatti, ordinamento e stampa in portal-management.js. Confrontare anche permessi, filtri e paginazione su archivi con più eventi.
+2. Finestra di dettaglio e stati di caricamento in portal.js, regole CSS residue e separazione progressiva dei gestori dalle query e dalle viste.
+3. Ritardo dei job email, tempi del cron e costo delle ricerche sotto traffico operativo. Le misure locali non giustificano da sole una migrazione di wp_options o nuovi indici.

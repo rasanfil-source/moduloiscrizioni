@@ -105,6 +105,7 @@ jobs:
           php wordpress-plugin/tests/email-queue-fairness.php
           php wordpress-plugin/tests/public-balance.php
           php wordpress-plugin/tests/public-balance-model.php
+          php wordpress-plugin/tests/public-balance-late-bus.php
           php wordpress-plugin/tests/balance-phone.php
           php wordpress-plugin/tests/balance-phone-setting.php
           php wordpress-plugin/tests/management-no-drafts.php
