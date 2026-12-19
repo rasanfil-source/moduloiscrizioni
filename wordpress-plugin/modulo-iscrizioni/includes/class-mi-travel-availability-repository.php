@@ -1,8 +1,9 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-travel-reader.php';
 
 /** Letture dei passaggi sulla stessa connessione della transazione chiamante. */
-final class MI_Travel_Availability_Repository {
+final class MI_Travel_Availability_Repository implements MI_Travel_Rows {
 	private $db;
 
 	public function __construct( $db ) {

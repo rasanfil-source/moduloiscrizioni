@@ -209,8 +209,10 @@ class MI_Travel {
 		return false;
 	}
 	protected static function rows( $event_id, $lock = false, $availability_only = false ) {
-		$rows = self::availability_repository()->rows( $event_id, $lock, $availability_only );
-		return $availability_only ? $rows : self::restore_companions( $rows );
+		$reader = new MI_Travel_Reader( self::availability_repository(), static function ( array $rows ) {
+			return self::restore_companions( $rows );
+		} );
+		return $reader->rows( $event_id, $lock, $availability_only );
 	}
 	/** Ricostruisce in lettura i legami omessi dal vecchio modulo comune alla prenotazione. */
 	private static function restore_companions( array $rows ) {

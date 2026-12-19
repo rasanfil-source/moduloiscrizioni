@@ -153,6 +153,27 @@ Prossimi interventi in ordine di verifica
    transazioni, registro pagamenti e sincronizzazione dei fogli.
 3. Riesaminare ricerca e code soltanto su evidenza di ritardi misurati.
 
+## Verifica dopo la 3.29.16
+
+Le letture indicate ai punti 1 e 2 sono ora in MI_Travel_Availability_Repository
+e MI_Registration_Repository. Resta il criterio del punto 3 per ricerca e code.
+Il test Workspace su main (f2eb140) richiede schema 1.14.2 o successivo
+della serie 1 e protocollo di firma 1.
+
+Nel portale riservato la regola finale per i link del menu ha specificità
+maggiore e copre tutti gli schermi. Rimosse sette dichiarazioni precedenti
+su padding, dimensione del testo, interlinea, altezza minima e spazi.
+Restano le regole per stampa e dimensionamento flessibile.
+
+Confronto locale WebKit con i frammenti sintetici di lazy3299, menu aperto
+fino a 760 px. Wizard, elenco e scheda identici in 24 confronti a 390,
+600, 601, 760, 761, 1100, 1101 e 1366 px, senza overflow orizzontale.
+Mediane prima/dopo in ms su 20 alternanze per vista, esclusi server e rete.
+390 px: 7/8, 15,5/16, 20/21,5. 1366 px: 8/8, 19/17, 16/16,5.
+La singola serie non dimostra un vantaggio di velocità.
+Per ripetere, usare il checkout precedente e passare il nuovo portal.css
+come secondo argomento a tools/compare-portal-css.cjs dopo la cartella HTML.
+
 ## Condizioni di rilascio
 
 Ogni rilascio deve superare la suite di riferimento e i nuovi casi interessati, senza differenze funzionali inspiegate. Conservare la consultazione pubblica per cognome, il recapito email scelto dal richiedente, la verifica telefonica opzionale e i link di consultazione senza login. Verificare la compatibilità con PHP 7.4 dichiarata dal plugin. Per ogni variazione distribuita usare una nuova versione e nuovi ZIP secondo le regole del progetto. Questo documento non modifica il plugin.

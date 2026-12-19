@@ -91,8 +91,8 @@
   },
   "portal.css": {
     "file": "min/portal.css",
-    "source": "e8b46bba89577395c90bb95d34121a626a2f190b30ad1e9f0ceab39f408ed2c3",
-    "hash": "722d20be768f7a962c3a34458920e086c4510254f17e68b5e7ea84841fe0c2ea"
+    "source": "280428479501a05e70870170a280951054be8181dd20a7984a08e00dc427948f",
+    "hash": "45028d6c8604c1843ee41a8d7737123469438e035648f717fe0589e78bcb066f"
   },
   "portal.js": {
     "file": "min/portal.js",

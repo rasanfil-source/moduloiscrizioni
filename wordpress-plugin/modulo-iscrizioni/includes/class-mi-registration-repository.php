@@ -1,11 +1,12 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-registration-availability.php';
 
 /**
  * Letture delle iscrizioni. Il chiamante mantiene la transazione, controlla
  * gli errori e decide quando confermare o annullare le modifiche.
  */
-final class MI_Registration_Repository {
+final class MI_Registration_Repository implements MI_Registration_Counts {
 	private $db;
 
 	public function __construct( $db ) {
@@ -37,6 +38,10 @@ final class MI_Registration_Repository {
 	public function latest_revision( $event_id ) {
 		$wpdb = $this->db;
 		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$wpdb->prefix}mi_event_revisions WHERE event_id = %d ORDER BY revision_number DESC LIMIT 1", $event_id ), ARRAY_A );
+	}
+
+	public function counts_failed() {
+		return (bool) $this->db->last_error;
 	}
 
 	public function event_counts( $event_id ) {

@@ -1980,7 +1980,9 @@ final class MI_Payment_Ledger {
 	}
 	public static function save( $id, array $input ) {
 		if ( ! MI_Portal_Payments::allowed() ) return new WP_Error( 'mi_payment_forbidden', 'Accesso non consentito.' );
-		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $id ) ); if ( is_wp_error( $lease ) ) return $lease; }
+		// Mantiene il blocco contro eliminazioni/scritture concorrenti, ma i pagamenti
+		// non alterano il messaggio già acquisito da un invio massivo in corso.
+		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $id ), false, false, true ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		try { $payment = self::normalize( $input ); } catch ( InvalidArgumentException $e ) { return array( 'ok' => true, 'saved' => false, 'message' => $e->getMessage() ); }
 		$actor = 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name;
@@ -2282,11 +2284,13 @@ final class MI_Payment_People {
 			if ( $due < 1 ) throw new InvalidArgumentException( 'Una delle persone selezionate ha già versato questa quota. Aggiorna la selezione.' );
 			$plan[] = array( 'participant_id' => (int) $id, 'name' => $person['name'], 'amount_cents' => $due ); $total += $due;
 		}
-		if ( 1 === count( $plan ) && $amount > 0 && $amount < $total ) {
+		// Una singola persona può versare una quota parziale o lasciare un'eccedenza
+		// nel pagamento complessivo. La caparra resta entro la propria rata.
+		if ( 1 === count( $plan ) && $amount > 0 && ( $amount < $total || ( 'DEPOSIT' !== $installment && $amount > $total ) ) ) {
 			$plan[0]['amount_cents'] = $amount;
 			return $plan;
 		}
-		if ( $total !== $amount ) throw new InvalidArgumentException( 'Per un versamento parziale seleziona una sola persona e indica un importo entro il suo residuo. Per più persone occorre il totale delle quote selezionate.' );
+		if ( $total !== $amount ) throw new InvalidArgumentException( 'Per più persone occorre il totale esatto delle quote selezionate. Per registrare un’eccedenza sul pagamento complessivo, seleziona una sola persona a cui attribuire il credito.' );
 		return $plan;
 	}
 	public static function refund_plan( array $position, array $ids, $amount ) {
@@ -4502,7 +4506,10 @@ final class MI_Public_Balance {
 		if ( ! $surname ) throw new InvalidArgumentException( 'Inserisci il cognome.' );
 		$phone_enabled = self::phone_enabled( $event );
 		$contact_columns = $phone_enabled ? ',p.extra_json,r.buyer_phone' : '';
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY p.last_name,p.first_name,p.id", $event ), ARRAY_A ); self::check();
+		// La normalizzazione finale resta PHP (apostrofi, accenti e trattini); il filtro
+		// per iniziale riduce le righe lette senza escludere varianti equivalenti.
+		$prefix = $wpdb->esc_like( substr( $surname, 0, 1 ) ) . '%';
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') AND p.last_name LIKE %s ORDER BY p.last_name,p.first_name,p.id", $event, $prefix ), ARRAY_A ); self::check();
 		$matches = array_values( array_filter( $rows, static function ( $row ) use ( $surname ) { return self::normalize( $row['last_name'] ) === $surname; } ) );
 		if ( in_array( $data['action'] ?? '', array( 'lookupPersona', 'verifyPhone' ), true ) ) $matches = array_values( array_filter( $matches, static function ( $row ) use ( $name, $data ) { return self::normalize( $row['first_name'] ) === $name && ( empty( $data['candidate'] ) || (int) $row['id'] === (int) $data['candidate'] ); } ) );
 		if ( ! $matches ) return array( 'success' => false, 'error' => 'not_found' );
@@ -4895,32 +4902,60 @@ final class MI_Public_Balance {
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Rate_Window {
-	/** Reserve one request in the current fixed window. A database or cache error denies admission. */
-	public static function consume( $base, $seconds, $limit ) {
+	const LOCK_WAIT_SECONDS = 5;
+
+	/** Reserve one request in a rolling window. A database or cache error denies admission. */
+	public static function consume( $base, $seconds, $limit, $now_ms = null ) {
 		global $wpdb;
-		$key = self::key( $base, $seconds );
+		$seconds = absint( $seconds );
+		$limit = absint( $limit );
+		if ( ! $seconds || ! $limit ) return false;
+		$now_ms = null === $now_ms ? (int) floor( microtime( true ) * 1000 ) : (int) $now_ms;
+		$cutoff = $now_ms - $seconds * 1000;
+		$key = 'mi_rate_window_' . hash( 'sha256', (string) $base . '|' . $seconds );
 		$lock = 'mi_rate_' . md5( $wpdb->options . ':' . $key );
-		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) ) return false;
+		// The critical section contains only the counter read/write; a short burst
+		// of parallel public requests should wait instead of receiving an avoidable 503.
+		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, self::LOCK_WAIT_SECONDS ) ) ) return false;
 		try {
 			if ( wp_using_ext_object_cache() ) {
-				$count = (int) wp_cache_get( $key, 'transient', true );
-				return $count < $limit && wp_cache_set( $key, $count + 1, 'transient', $seconds );
+				$history = wp_cache_get( $key, 'transient', true );
+				if ( false !== $history && ! is_array( $history ) ) return false;
+				$history = self::recent( is_array( $history ) ? $history : array(), $cutoff, $now_ms );
+				if ( count( $history ) >= $limit ) return false;
+				$history[] = $now_ms;
+				return wp_cache_set( $key, $history, 'transient', $seconds );
 			}
 			// Read and write the transient rows directly: a waiting request may have stale option caches.
 			$name = '_transient_' . $key;
-			$count = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", $name ) );
-			if ( $wpdb->last_error || (int) $count >= $limit ) return false;
-			if ( null === $count ) {
-				$timeout = $wpdb->query( $wpdb->prepare(
-					"INSERT INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%d,'no')
-					ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)", '_transient_timeout_' . $key, time() + $seconds
-				) );
-				return false !== $timeout && 1 === $wpdb->insert( $wpdb->options, array( 'option_name' => $name, 'option_value' => 1, 'autoload' => 'no' ) );
-			}
-			return 1 === $wpdb->update( $wpdb->options, array( 'option_value' => (int) $count + 1 ), array( 'option_name' => $name ) );
+			$stored = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", $name ) );
+			if ( $wpdb->last_error ) return false;
+			$history = null === $stored ? array() : json_decode( (string) $stored, true );
+			if ( ! is_array( $history ) ) return false;
+			$history = self::recent( $history, $cutoff, $now_ms );
+			if ( count( $history ) >= $limit ) return false;
+			$history[] = $now_ms;
+			$encoded = wp_json_encode( $history );
+			if ( ! is_string( $encoded ) ) return false;
+			$write = $wpdb->query( $wpdb->prepare(
+				"INSERT INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%d,'no'),(%s,%s,'no')
+				ON DUPLICATE KEY UPDATE option_value=VALUES(option_value),autoload='no'",
+				'_transient_timeout_' . $key,
+				time() + $seconds,
+				$name,
+				$encoded
+			) );
+			return false !== $write;
 		} finally {
 			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 		}
+	}
+
+	private static function recent( array $history, $cutoff, $now_ms ) {
+		$history = array_filter( $history, static function ( $timestamp ) use ( $cutoff, $now_ms ) {
+			return ( is_int( $timestamp ) || ( is_string( $timestamp ) && ctype_digit( $timestamp ) ) ) && (int) $timestamp > $cutoff && (int) $timestamp <= $now_ms;
+		} );
+		return array_values( array_map( 'intval', $history ) );
 	}
 
 	public static function key( $base, $seconds, $timestamp = null ) {
@@ -4928,15 +4963,75 @@ final class MI_Rate_Window {
 	}
 }
 
+===== modulo-iscrizioni/includes/class-mi-registration-availability.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+interface MI_Registration_Counts {
+	public function event_counts( $event_id );
+	public function ticket_counts( $event_id );
+	public function counts_failed();
+}
+
+final class MI_Registration_Availability {
+	private $counts;
+
+	public function __construct( MI_Registration_Counts $counts ) {
+		$this->counts = $counts;
+	}
+
+	public function availability( $event ) {
+		$event_id = absint( $event['id'] ?? 0 );
+		$capacity = max( 1, absint( $event['capacity'] ?? 1 ) );
+		$confirmed = 0;
+		$waitlisted = 0;
+		if ( $event_id ) {
+			$counter = $this->counts->event_counts( $event_id );
+			if ( $this->counts->counts_failed() ) return self::availability_error();
+			$confirmed = max( 0, (int) ( $counter['confirmed_count'] ?? 0 ) );
+			$waitlisted = max( 0, (int) ( $counter['waitlisted_count'] ?? 0 ) );
+		}
+		$remaining = max( 0, $capacity - $confirmed );
+		$ticket_availability = array();
+		$any_ticket_available = false;
+		if ( $event_id ) {
+			$rows = $this->counts->ticket_counts( $event_id );
+			if ( $this->counts->counts_failed() || ! is_array( $rows ) ) return self::availability_error();
+			$indexed = array();
+			foreach ( $rows as $row ) {
+				$indexed[ $row['ticket_type_code'] ] = $row;
+			}
+			foreach ( (array) ( $event['ticket_types'] ?? array() ) as $ticket ) {
+				$code = (string) $ticket['code'];
+				$type_capacity = absint( $ticket['capacity'] ?? 0 );
+				$type_confirmed = (int) ( $indexed[ $code ]['confirmed_count'] ?? 0 );
+				$type_remaining = $type_capacity ? max( 0, $type_capacity - $type_confirmed ) : null;
+				if ( null === $type_remaining || $type_remaining > 0 ) {
+					$any_ticket_available = true;
+				}
+				$ticket_availability[ $code ] = array( 'capacity' => $type_capacity, 'confirmed' => $type_confirmed, 'waitlisted' => (int) ( $indexed[ $code ]['waitlisted_count'] ?? 0 ), 'remaining' => $type_remaining );
+			}
+		}
+		$waitlist_capacity = min( 10000, max( 1, absint( $event['waitlist_capacity'] ?? 20 ) ) );
+		$waitlist_remaining = max( 0, $waitlist_capacity - $waitlisted );
+		return array( 'capacity' => $capacity, 'confirmed' => $confirmed, 'waitlisted' => $waitlisted, 'waitlist_capacity' => $waitlist_capacity, 'waitlist_remaining' => $waitlist_remaining, 'remaining' => $remaining, 'full' => 0 === $remaining || ( ! empty( $event['ticket_types'] ) && ! $any_ticket_available ), 'ticket_types' => $ticket_availability );
+	}
+
+	private static function availability_error() {
+		return new WP_Error( 'mi_availability_unavailable', 'Disponibilità dei posti temporaneamente non verificabile. Riprova tra poco.', array( 'status' => 503 ) );
+	}
+}
+
 ===== modulo-iscrizioni/includes/class-mi-registration-repository.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-registration-availability.php';
 
 /**
  * Letture delle iscrizioni. Il chiamante mantiene la transazione, controlla
  * gli errori e decide quando confermare o annullare le modifiche.
  */
-final class MI_Registration_Repository {
+final class MI_Registration_Repository implements MI_Registration_Counts {
 	private $db;
 
 	public function __construct( $db ) {
@@ -4970,6 +5065,10 @@ final class MI_Registration_Repository {
 		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$wpdb->prefix}mi_event_revisions WHERE event_id = %d ORDER BY revision_number DESC LIMIT 1", $event_id ), ARRAY_A );
 	}
 
+	public function counts_failed() {
+		return (bool) $this->db->last_error;
+	}
+
 	public function event_counts( $event_id ) {
 		$wpdb = $this->db;
 		return $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id = %d", $event_id ), ARRAY_A );
@@ -4982,7 +5081,9 @@ final class MI_Registration_Repository {
 
 	public function acquire_rate_lock( $lock_name ) {
 		$wpdb = $this->db;
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock_name ) );
+		// Rate counters have a bounded, lightweight critical section. Allow brief
+		// request bursts to queue before rejecting a legitimate registration.
+		return $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock_name ) );
 	}
 
 	public function release_rate_lock( $lock_name ) {
@@ -5704,45 +5805,7 @@ final class MI_Registration_Service {
 	}
 
 	public static function availability( $event ) {
-		global $wpdb;
-		$event_id = absint( $event['id'] ?? 0 );
-		$capacity = max( 1, absint( $event['capacity'] ?? 1 ) );
-		$confirmed = 0;
-		$waitlisted = 0;
-		if ( $event_id ) {
-			$counter = self::repository()->event_counts( $event_id );
-			if ( $wpdb->last_error ) return self::availability_error();
-			$confirmed = max( 0, (int) ( $counter['confirmed_count'] ?? 0 ) );
-			$waitlisted = max( 0, (int) ( $counter['waitlisted_count'] ?? 0 ) );
-		}
-		$remaining = max( 0, $capacity - $confirmed );
-		$ticket_availability = array();
-		$any_ticket_available = false;
-		if ( $event_id ) {
-			$rows = self::repository()->ticket_counts( $event_id );
-			if ( $wpdb->last_error || ! is_array( $rows ) ) return self::availability_error();
-			$indexed = array();
-			foreach ( $rows as $row ) {
-				$indexed[ $row['ticket_type_code'] ] = $row;
-			}
-			foreach ( (array) ( $event['ticket_types'] ?? array() ) as $ticket ) {
-				$code = (string) $ticket['code'];
-				$type_capacity = absint( $ticket['capacity'] ?? 0 );
-				$type_confirmed = (int) ( $indexed[ $code ]['confirmed_count'] ?? 0 );
-				$type_remaining = $type_capacity ? max( 0, $type_capacity - $type_confirmed ) : null;
-				if ( null === $type_remaining || $type_remaining > 0 ) {
-					$any_ticket_available = true;
-				}
-				$ticket_availability[ $code ] = array( 'capacity' => $type_capacity, 'confirmed' => $type_confirmed, 'waitlisted' => (int) ( $indexed[ $code ]['waitlisted_count'] ?? 0 ), 'remaining' => $type_remaining );
-			}
-		}
-		$waitlist_capacity = min( 10000, max( 1, absint( $event['waitlist_capacity'] ?? 20 ) ) );
-		$waitlist_remaining = max( 0, $waitlist_capacity - $waitlisted );
-		return array( 'capacity' => $capacity, 'confirmed' => $confirmed, 'waitlisted' => $waitlisted, 'waitlist_capacity' => $waitlist_capacity, 'waitlist_remaining' => $waitlist_remaining, 'remaining' => $remaining, 'full' => 0 === $remaining || ( ! empty( $event['ticket_types'] ) && ! $any_ticket_available ), 'ticket_types' => $ticket_availability );
-	}
-
-	private static function availability_error() {
-		return new WP_Error( 'mi_availability_unavailable', 'Disponibilità dei posti temporaneamente non verificabile. Riprova tra poco.', array( 'status' => 503 ) );
+		return ( new MI_Registration_Availability( self::repository() ) )->availability( $event );
 	}
 
 	/**

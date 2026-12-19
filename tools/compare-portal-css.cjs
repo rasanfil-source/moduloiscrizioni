@@ -4,21 +4,31 @@ const path = require('node:path');
 const playwright = require(process.env.MI_PLAYWRIGHT_MODULE || 'playwright');
 const assets = path.resolve(__dirname, '../wordpress-plugin/modulo-iscrizioni/assets');
 const read = file => fs.readFileSync(file, 'utf8');
+const candidate = process.argv[3];
 const css = ['', 'min'].map(dir => ['ui-tokens', 'portal'].map(name =>
   read(path.join(assets, dir, name + '.css'))).join('\n'));
+if (candidate) css[1] = read(path.join(assets, 'ui-tokens.css')) + '\n' + read(candidate);
+if (candidate && process.argv.includes('--min')) {
+  const tokens = read(path.join(assets, 'min/ui-tokens.css'));
+  css[0] = tokens + '\n' + read(path.join(assets, 'min/portal.css'));
+  css[1] = tokens + '\n' + read(candidate);
+}
 
 async function main() {
   const browser = process.env.MI_BROWSER_ENGINE
     ? await playwright[process.env.MI_BROWSER_ENGINE].launch()
     : await playwright.chromium.launch({channel: process.env.MI_BROWSER_CHANNEL || 'msedge'});
   try {
-    for (const width of [390, 1366]) {
+    for (const width of candidate && !process.argv.includes('--compact') ? [390, 600, 601, 760, 761, 1100, 1101, 1366] : [390, 1366]) {
       const page = await browser.newPage({viewport: {width, height: 844}});
       await page.route('**/*', route => route.abort());
       for (const view of ['create', 'events', 'card']) {
         const html = read(path.join(process.argv[2], view + '-base.html'));
         await page.setContent('<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><style></style>' + html);
         await page.locator('main.mi-portal').waitFor();
+        if (candidate && width <= 760) {
+          await page.locator('.mi-portal-switcher').first().evaluate(nav => nav.classList.add('is-open'));
+        }
         const medians = await page.evaluate(styles => {
           const sheet = document.querySelector('style');
           const samples = [[], []];

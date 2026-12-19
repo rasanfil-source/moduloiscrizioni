@@ -53,6 +53,7 @@ jobs:
       - name: Verify public balance workflow and actual payments
         run: |
           php wordpress-plugin/tests/room-availability.php
+          php wordpress-plugin/tests/availability-dependencies.php
           php wordpress-plugin/tests/payment-settings-audit.php
           php wordpress-plugin/tests/travel-availability-audit.php
           php wordpress-plugin/tests/rate-window.php
