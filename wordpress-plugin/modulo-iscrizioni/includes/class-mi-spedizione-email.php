@@ -2,6 +2,7 @@
 
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-email-date.php';
+require_once __DIR__ . '/class-mi-email-transport.php';
 require_once __DIR__ . '/class-mi-payment-deadline.php';
 
 final class MI_Spedizione_Email {
@@ -576,7 +577,7 @@ final class MI_Spedizione_Email {
 		self::$corpo_testo = MI_Modello_Email::componi_testo( $istantanea );
 		// La prova usa esclusivamente il canale firmato verso Apps Script.
 		// La posta generale di WordPress e degli altri plugin resta invariata.
-		$risposta_workspace = MI_Workspace_Client::request( 'INVIA_EMAIL_PROVA', array( 'delivery_key' => hash( 'sha256', home_url() . '|settings-test|' . bin2hex( random_bytes( 16 ) ) ), 'indirizzo_mittente' => MI_Modello_Email::EMAIL_SEGRETERIA, 'destinatario' => $destinatario, 'oggetto' => $oggetto, 'html' => $corpo, 'testo' => self::$corpo_testo ) );
+		$risposta_workspace = self::transport()->test( array( 'delivery_key' => hash( 'sha256', home_url() . '|settings-test|' . bin2hex( random_bytes( 16 ) ) ), 'indirizzo_mittente' => MI_Modello_Email::EMAIL_SEGRETERIA, 'destinatario' => $destinatario, 'oggetto' => $oggetto, 'html' => $corpo, 'testo' => self::$corpo_testo ) );
 		$inviata = ! is_wp_error( $risposta_workspace ) && ! empty( $risposta_workspace['ok'] );
 		self::$corpo_testo = '';
 		if ( $inviata ) {
@@ -980,37 +981,22 @@ final class MI_Spedizione_Email {
 		return false;
 	}
 
+	private static function transport() {
+		return new MI_Email_Transport(
+			static function ( $action, $payload ) {
+				return MI_Workspace_Client::request( $action, $payload );
+			},
+			static function ( $key, $value, $autoload ) {
+				return update_option( $key, $value, $autoload );
+			}
+		);
+	}
+
 	/** Una richiesta firmata con esiti distinti e chiavi stabili per ogni destinatario. */
 	private static function spedisci_lotto( array $deliveries ) {
-		try {
-			$response = MI_Workspace_Client::request( 'INVIA_EMAIL_LOTTO', array( 'messages' => array_column( $deliveries, 'payload' ) ) );
-		} catch ( Throwable $error ) { $response = new WP_Error( 'mi_email_transport', 'Trasporto interrotto: verifica in corso tramite la stessa chiave di consegna.' ); }
-		if ( ! is_wp_error( $response ) && isset( $response['quota_remaining'] ) ) update_option( 'mi_email_quota_remaining', max( 0, (int) $response['quota_remaining'] ), false );
-		foreach ( $deliveries as $delivery ) {
-			$key = $delivery['payload']['delivery_key'];
-			$result = ! is_wp_error( $response ) && isset( $response['results'][$key] ) ? $response['results'][$key] : null;
-			if ( is_wp_error( $response ) ) $outcome = $response;
-			elseif ( is_array( $result ) && ! empty( $result['ok'] ) && 'GOOGLE_WORKSPACE' === ( $result['channel'] ?? '' ) ) $outcome = true;
-			else {
-				$code = sanitize_key( $result['error'] ?? 'EMAIL_RESULT_MISSING' );
-				if ( in_array( $code, array( 'email_alias_not_authorized', 'email_alias_check_failed' ), true ) ) {
-					update_option( 'mi_last_alias_failure', array(
-						'sender' => sanitize_email( $delivery['payload']['indirizzo_mittente'] ),
-						'time' => time(),
-					), false );
-				}
-				$messages = array(
-					'email_alias_not_authorized' => 'Invio fermato. Verifica il mittente del gruppo in Gmail, «Invia messaggio come».',
-					'email_alias_check_failed' => 'Invio fermato. Controlla le autorizzazioni Gmail di MODULI AUTONOMO.',
-					'email_quota_exceeded' => 'Quota giornaliera Google esaurita: invio sospeso, ripresa automatica.',
-					'email_delivery_uncertain' => 'Esito incerto: verifica la consegna prima di rigenerare. Reinvio automatico bloccato.',
-					'email_busy' => 'Google occupato: invio mantenuto in coda.',
-					'email_deferred' => 'Lotto concluso: email mantenuta nel prossimo passaggio.',
-				);
-				$outcome = new WP_Error( 'mi_email_remote', $messages[$code] ?? 'Google ha rifiutato l’email (' . strtoupper( $code ) . ').', array( 'remote_code' => strtoupper( $code ) ) );
-			}
-			self::registra_esito( $delivery['row'], $outcome );
-		}
+		self::transport()->batch( $deliveries, static function ( $row, $outcome ) {
+			self::registra_esito( $row, $outcome );
+		} );
 	}
 
 	private static function registra_esito( array $row, $result ) {
@@ -1080,15 +1066,13 @@ final class MI_Spedizione_Email {
 		}
 		$istantanea = MI_Modello_Email::ripara_istantanea_codifica( $istantanea );
 		$identita = isset( $istantanea['identita_email'] ) && is_array( $istantanea['identita_email'] ) ? $istantanea['identita_email'] : array();
-		$intestazioni = array( 'Content-Type: text/html; charset=UTF-8' );
 		$reply_to = ! empty( $identita['indirizzo_risposte'] ) && is_email( $identita['indirizzo_risposte'] ) ? sanitize_email( $identita['indirizzo_risposte'] ) : self::destinatario_segreteria();
-		$intestazioni[] = 'Reply-To: ' . $reply_to;
 		$codice_html = '';
-		self::$codice_incorporato = '';
+		$codice_svg = '';
 		if ( isset( $istantanea['identificativo'] ) && is_array( $istantanea['identificativo'] ) && in_array( $istantanea['identificativo']['modalita'] ?? 'NONE', array( 'QR', 'BARCODE' ), true ) ) {
 				$code_payload = 'QR' === $istantanea['identificativo']['modalita'] ? ( $istantanea['identificativo']['payload_qr'] ?? '' ) : ( $istantanea['identificativo']['codice'] ?? '' );
 				try {
-					self::$codice_incorporato = MI_Code_Image::svg( $istantanea['identificativo']['modalita'], $code_payload );
+					$codice_svg = MI_Code_Image::svg( $istantanea['identificativo']['modalita'], $code_payload );
 				} catch ( LengthException $error ) {
 					// Interrompe l'invio prima di contattare Google e registra un esito consultabile,
 					// senza scrivere il contenuto nel log o inviare un identificativo troncato.
@@ -1098,7 +1082,7 @@ final class MI_Spedizione_Email {
 				$codice_html = '<p><img src="cid:mi-registration-code" alt="Codice grafico dell’iscrizione" style="display:block;max-width:280px;height:auto;border:0;"></p>';
 		}
 		$corpo = MI_Modello_Email::componi_html( $istantanea, $codice_html );
-		self::$corpo_testo = MI_Modello_Email::componi_testo( $istantanea );
+		$testo = MI_Modello_Email::componi_testo( $istantanea );
 		$mittente = trim( (string) ( $identita['indirizzo_mittente'] ?? ( class_exists( 'MI_Organization' ) ? MI_Organization::value( 'sender' ) : MI_Modello_Email::EMAIL_SEGRETERIA ) ) );
 		if ( ! is_email( $mittente ) ) return new WP_Error( 'mi_email_sender_invalid', 'Email non inviata: indirizzo mittente del gruppo non valido.' );
 		// Apps Script verifica l'azione con mittente esplicito prima di avviare l'invio.
@@ -1113,16 +1097,16 @@ final class MI_Spedizione_Email {
 			'nome_mittente' => html_entity_decode( sanitize_text_field( $identita['nome_mittente'] ?? ( class_exists( 'MI_Organization' ) ? MI_Organization::value( 'secretariat' ) : MI_Modello_Email::NOME_SEGRETERIA ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 			'oggetto' => html_entity_decode( sanitize_text_field( $istantanea['oggetto'] ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 			'html' => $corpo,
-			'testo' => self::$corpo_testo,
-			'codice_svg' => self::$codice_incorporato,
+			'testo' => $testo,
+			'codice_svg' => $codice_svg,
 		);
-		$inviata = $prepare_only ? null : MI_Workspace_Client::request( $azione, $request_payload );
+		$inviata = $prepare_only ? null : self::transport()->send( $azione, $request_payload );
 		self::$nome_mittente = '';
 		self::$indirizzo_mittente = '';
 		self::$codice_incorporato = '';
 		self::$corpo_testo = '';
 		if ( $prepare_only ) return $request_payload;
-		return is_wp_error( $inviata ) ? $inviata : ( ! empty( $inviata['ok'] ) && 'GOOGLE_WORKSPACE' === ( $inviata['channel'] ?? '' ) );
+		return $inviata;
 	}
 
 	public static function incorpora_codice( $phpmailer ) {

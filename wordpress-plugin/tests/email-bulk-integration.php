@@ -69,7 +69,10 @@ function set_transient($k,$v,$ttl){return update_option('_transient_'.$k,$v);}
 class MI_Event_Deletion {
  static function delivery_lock($id){return true;}
  static function release_delivery($id){}
- static function enter($id){return true;} static function release($id){}
+ private static $leases = [];
+ static function has_lease($id){return isset(self::$leases[$id]);}
+ static function enter($id){self::$leases[$id]=true;return true;}
+ static function release($id){unset(self::$leases[$id]);}
  static function registration_event($id){global $wpdb;return (int)$wpdb->get_var("SELECT event_id FROM wp_mi_registrations WHERE id=".(int)$id);}
 }
 class MI_Access{static function can_access_event($id){return $id===42;}}
@@ -130,7 +133,9 @@ check(MI_Email_Jobs::enqueue(bulk_payload())['job_id']===$job['job_id'],'Duplica
 $other=new mysqli('127.0.0.1','root','local-ledger-test-only','mi_ledger_test',33317);
 $lock='mi_mail_worker_'.md5($wpdb->prefix);$other->query("SELECT GET_LOCK('$lock',0)");
 MI_Spedizione_Email::spedisci_coda();check(MI_Workspace_Client::$calls===0,'Concurrent worker was not excluded');$other->query("SELECT RELEASE_LOCK('$lock')");$other->close();
+$batchStart = hrtime(true);
 $state=complete_job($job['job_id']);
+printf("Campaign 198: %.2f ms\n", (hrtime(true)-$batchStart)/1e6);
 check($state['sent']===198&&$state['prepared']===198&&$state['pending']===0&&$state['failed']===0,'Incorrect campaign counts: '.json_encode($state));
 check(MI_Workspace_Client::$calls===20&&count(MI_Workspace_Client::$accepted)===198,'Expected 20 calls and 198 individual acceptances');
 foreach(MI_Workspace_Client::$payloads as $p)check($p['mode']==='OPERATIVO'&&!isset($p['cc'])&&!isset($p['bcc'])&&str_contains($p['html'],'Persona'),'Message mode, privacy or personalisation broken');

@@ -24,6 +24,7 @@ jobs:
           php wordpress-plugin/tests/organization-defaults.php
           php wordpress-plugin/tests/sheet-organization.php
           php wordpress-plugin/tests/availability-dependencies.php
+          php wordpress-plugin/tests/email-transport.php
           php wordpress-plugin/tests/travel-legacy-companions.php
 
   tests:
@@ -74,6 +75,9 @@ jobs:
           php wordpress-plugin/tests/email-revision.php
           php wordpress-plugin/tests/email-banner-optimization.php
           php wordpress-plugin/tests/email-template-matrix.php
+          php wordpress-plugin/tests/email-payload-compatibility.php
+          php wordpress-plugin/tests/email-group-identity.php
+          php wordpress-plugin/tests/email-transport.php
           php wordpress-plugin/tests/travel-driver-summary.php
           php wordpress-plugin/tests/travel-driver-preview.php
           php wordpress-plugin/tests/travel-driver-communication.php
@@ -187,6 +191,7 @@ jobs:
           php wordpress-plugin/tests/accommodation-change-innodb.php
           php wordpress-plugin/tests/percentage-deposit-unit.php
           php wordpress-plugin/tests/sheet-receipts-innodb.php
+          php wordpress-plugin/tests/email-bulk-integration.php
           MI_SHEET_LOCK_PROBE=1 php wordpress-plugin/tests/sheet-open.php
           php wordpress-plugin/tests/room-postcommit-innodb.php
           php wordpress-plugin/tests/audit-275-innodb.php

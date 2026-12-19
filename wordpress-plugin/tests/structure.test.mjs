@@ -732,7 +732,8 @@ test('la coda email resta sicura fino all’attivazione operativa', async () => 
   assert.match(sender, /'OPERATIVO' === self::modalita\(\)/);
   assert.match(sender, /prova_verificata/);
   assert.match(sender, /'INVIA_EMAIL_CONFERMA' : 'INVIA_EMAIL_CONFERMA_MITTENTE'/);
-  assert.match(sender, /MI_Workspace_Client::request\( \$azione/);
+  assert.match(sender, /self::transport\(\)->send\( \$azione, \$request_payload \)/);
+  assert.match(sender, /MI_Workspace_Client::request\( \$action, \$payload \)/);
   assert.doesNotMatch(sender, /wp_mail\s*\(/);
   assert.doesNotMatch(sender, /MI-PROVA-0001/);
   assert.match(sender, /'PROVA' === self::modalita\(\).*'TEST_PENDING'/s);
