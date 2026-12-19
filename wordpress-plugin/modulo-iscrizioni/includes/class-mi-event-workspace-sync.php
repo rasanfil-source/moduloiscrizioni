@@ -48,25 +48,28 @@ final class MI_Event_Workspace_Sync {
 
 	public static function prepare( $event_id, $state ) {
 		$event_id = absint( $event_id );
-		if ( class_exists( 'MI_Event_Deletion' ) ) {
-			$lease = MI_Event_Deletion::enter( $event_id );
-			if ( is_wp_error( $lease ) ) {
-				return $lease;
-			}
+		if ( class_exists( 'MI_Event_Deletion' ) && MI_Event_Deletion::has_lease( $event_id ) ) {
+			return new WP_Error( 'mi_event_busy', 'Sincronizzazione da riprovare al termine della modifica.' );
 		}
-
-		$event = get_post( $event_id );
-		if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type ) {
-			return new WP_Error( 'mi_evento_non_valido', 'Evento non valido.' );
-		}
-		$manager = self::resolve_manager( $event_id, false );
-		$registration_url = MI_Shortcode::url_iscrizione( $event_id );
-		$has_balance = 'DEPOSIT_BALANCE' === get_post_meta( $event_id, '_mi_economic_mode', true );
-		$balance_url = $has_balance ? add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) : '';
-
-		// La preparazione del payload è protetta dal tombstone, senza mantenere
-		// il blocco mentre si attende la risposta remota di Google.
 		try {
+			if ( class_exists( 'MI_Event_Deletion' ) ) {
+				$lease = MI_Event_Deletion::enter( $event_id );
+				if ( is_wp_error( $lease ) ) {
+					return $lease;
+				}
+			}
+
+			$event = get_post( $event_id );
+			if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type ) {
+				return new WP_Error( 'mi_evento_non_valido', 'Evento non valido.' );
+			}
+			$manager = self::resolve_manager( $event_id, false );
+			$registration_url = MI_Shortcode::url_iscrizione( $event_id );
+			$has_balance = 'DEPOSIT_BALANCE' === get_post_meta( $event_id, '_mi_economic_mode', true );
+			$balance_url = $has_balance ? add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) : '';
+
+			// La preparazione del payload è protetta dal tombstone, senza mantenere
+			// il blocco mentre si attende la risposta remota di Google.
 			$request = MI_Event_Projection::request_payload( $event_id );
 		} catch ( Throwable $error ) {
 			return new WP_Error( 'mi_proiezione_evento', $error->getMessage() );
@@ -82,48 +85,53 @@ final class MI_Event_Workspace_Sync {
 		}
 
 		$sheet_id = sanitize_text_field( (string) ( $result['id_foglio'] ?? '' ) );
-		if ( class_exists( 'MI_Event_Deletion' ) ) {
-			$lease = MI_Event_Deletion::enter( $event_id );
-			if ( is_wp_error( $lease ) ) {
-				return $lease;
-			}
-		}
+		$owned = class_exists( 'MI_Event_Deletion' ) && ! MI_Event_Deletion::has_lease( $event_id );
 		try {
-			$after = MI_Event_Projection::snapshot( $event_id );
-		} catch ( Throwable $error ) {
-			return new WP_Error( 'mi_proiezione_evento', $error->getMessage() );
-		}
-		if ( $after['generation'] !== $request['snapshot']['generation'] || $after['fingerprint'] !== $request['snapshot']['fingerprint'] || (string) get_post_meta( $event_id, '_mi_operational_sheet_id', true ) !== $request['payload']['sheet_id'] ) {
-			return new WP_Error( 'mi_projection_changed', 'Evento o foglio modificato durante la preparazione. Riprova.' );
-		}
+			if ( class_exists( 'MI_Event_Deletion' ) ) {
+				$lease = MI_Event_Deletion::enter( $event_id );
+				if ( is_wp_error( $lease ) ) {
+					return $lease;
+				}
+			}
+			try {
+				$after = MI_Event_Projection::snapshot( $event_id );
+			} catch ( Throwable $error ) {
+				return new WP_Error( 'mi_proiezione_evento', $error->getMessage() );
+			}
+			if ( $after['generation'] !== $request['snapshot']['generation'] || $after['fingerprint'] !== $request['snapshot']['fingerprint'] || (string) get_post_meta( $event_id, '_mi_operational_sheet_id', true ) !== $request['payload']['sheet_id'] ) {
+				return new WP_Error( 'mi_projection_changed', 'Evento o foglio modificato durante la preparazione. Riprova.' );
+			}
 
-		$sheet_url = esc_url_raw( (string) ( $result['url_foglio'] ?? '' ) );
-		if ( ! preg_match( '~^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/|$)~D', $sheet_url, $sheet_match ) || ! hash_equals( $sheet_id, $sheet_match[1] ) ) {
-			return new WP_Error( 'mi_foglio_non_valido', 'Workspace non ha restituito un collegamento al foglio valido.' );
-		}
-		if ( '' !== $request['payload']['sheet_id'] && $request['payload']['sheet_id'] !== $sheet_id ) {
-			return new WP_Error( 'mi_foglio_non_valido', 'Workspace ha risposto per un altro foglio.' );
-		}
+			$sheet_url = esc_url_raw( (string) ( $result['url_foglio'] ?? '' ) );
+			if ( ! preg_match( '~^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/|$)~D', $sheet_url, $sheet_match ) || ! hash_equals( $sheet_id, $sheet_match[1] ) ) {
+				return new WP_Error( 'mi_foglio_non_valido', 'Workspace non ha restituito un collegamento al foglio valido.' );
+			}
+			if ( '' !== $request['payload']['sheet_id'] && $request['payload']['sheet_id'] !== $sheet_id ) {
+				return new WP_Error( 'mi_foglio_non_valido', 'Workspace ha risposto per un altro foglio.' );
+			}
 
-		update_post_meta( $event_id, '_mi_operational_sheet_id', $sheet_id );
-		update_post_meta( $event_id, '_mi_operational_sheet_url', $sheet_url );
-		update_post_meta( $event_id, '_mi_registration_url', esc_url_raw( $registration_url ) );
-		if ( $balance_url ) {
-			update_post_meta( $event_id, '_mi_balance_url', esc_url_raw( $balance_url ) );
-		} else {
-			delete_post_meta( $event_id, '_mi_balance_url' );
+			update_post_meta( $event_id, '_mi_operational_sheet_id', $sheet_id );
+			update_post_meta( $event_id, '_mi_operational_sheet_url', $sheet_url );
+			update_post_meta( $event_id, '_mi_registration_url', esc_url_raw( $registration_url ) );
+			if ( $balance_url ) {
+				update_post_meta( $event_id, '_mi_balance_url', esc_url_raw( $balance_url ) );
+			} else {
+				delete_post_meta( $event_id, '_mi_balance_url' );
+			}
+			update_post_meta( $event_id, '_mi_outputs_prepared_at', current_time( 'mysql', true ) );
+			delete_post_meta( $event_id, '_mi_sheet_missing' );
+			delete_post_meta( $event_id, '_mi_sheet_unavailable' );
+			if ( $manager ) {
+				update_post_meta( $event_id, '_mi_manager_user_id', $manager->ID );
+			} else {
+				delete_post_meta( $event_id, '_mi_manager_user_id' );
+			}
+			// Certifica la proiezione anche a zero iscrizioni, prima del primo Apri.
+			MI_Sheet_Open::enqueue( $event_id );
+			return $result;
+		} finally {
+			if ( $owned ) MI_Event_Deletion::release( $event_id );
 		}
-		update_post_meta( $event_id, '_mi_outputs_prepared_at', current_time( 'mysql', true ) );
-		delete_post_meta( $event_id, '_mi_sheet_missing' );
-		delete_post_meta( $event_id, '_mi_sheet_unavailable' );
-		if ( $manager ) {
-			update_post_meta( $event_id, '_mi_manager_user_id', $manager->ID );
-		} else {
-			delete_post_meta( $event_id, '_mi_manager_user_id' );
-		}
-		// Certifica la proiezione anche a zero iscrizioni, prima del primo Apri.
-		MI_Sheet_Open::enqueue( $event_id );
-		return $result;
 	}
 
 	/** Individua un solo gestore responsabile senza ampliare l'accesso ai dati. */

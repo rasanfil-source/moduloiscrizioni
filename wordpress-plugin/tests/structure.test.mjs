@@ -2719,7 +2719,8 @@ test('solo l amministratore può aggiornare IBAN e pagina carta dal pannello', a
 	assert.match(admin, /admin_post_mi_save_payment_settings/);
 	assert.match(admin, /save_payment_settings[\s\S]*current_user_can\( 'manage_options' \)[\s\S]*check_admin_referer\( 'mi_save_payment_settings' \)/);
 	assert.match(admin, /wp_parse_url\( \$card_url, PHP_URL_SCHEME \)/);
-	assert.match(admin, /update_option\( 'mi_public_balance_payment'[\s\S]*'cardUrl' => \$card_url/);
+	assert.match(admin, /'cardUrl' => \$card_url[\s\S]*self::store_setting\( 'mi_public_balance_payment', \$payment \)/);
+	assert.match(admin, /function store_setting[\s\S]*update_option\( \$key, \$value, false \);\s*return get_option\( \$key \) === \$value/);
 	assert.match(admin, /Non vengono richiesti né conservati dati delle carte/);
 });
 

@@ -52,6 +52,7 @@ final class MI_Group_Contacts {
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile bloccare il gruppo.' );
 	}
 
+	/** Richiede la transazione di iscrizione già aperta dal chiamante. */
 	public static function record( $group, $buyer, $title, $date ) {
 		global $wpdb;
 		$email = strtolower( trim( $buyer['email'] ) );
@@ -147,6 +148,13 @@ final class MI_Group_Contacts {
 			$contact = absint( $token_row['contact_id'] );
 			$contacts_table = $wpdb->prefix . 'mi_group_contacts';
 			self::lock_group( $group );
+			// Rilettura corrente dopo l'attesa sul gruppo, anche in REPEATABLE READ.
+			$valid = $wpdb->get_var( $wpdb->prepare( "SELECT contact_id FROM {$tokens_table} WHERE token_hash=%s AND group_id=%d AND contact_id=%d FOR UPDATE", hash( 'sha256', $token ), $group, $contact ) );
+			if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile verificare la revoca.' );
+			if ( ! $valid ) {
+				self::checked( $wpdb->query( 'COMMIT' ) );
+				return array( 'status' => 'inactive', 'sheet_synced' => false );
+			}
 			$active = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$contacts_table} WHERE group_id=%d AND id=%d FOR UPDATE", $group, $contact ) );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile verificare il contatto.' );
 			if ( ! $active ) {

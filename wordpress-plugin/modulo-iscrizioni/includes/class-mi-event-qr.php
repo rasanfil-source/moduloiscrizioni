@@ -56,8 +56,9 @@ final class MI_Event_QR {
 			if ( $parish_logo ) { $id = $parish_logo; $url = wp_get_attachment_image_url( $parish_logo, 'medium' ); }
 		}
 		if ( ! $url ) {
-			$bytes = file_get_contents( __DIR__ . '/../assets/portal-icon-192.png' );
-			return 'data:image/png;base64,' . base64_encode( $bytes );
+			$file = __DIR__ . '/../assets/portal-icon-192.png';
+			$logo = self::logo_data( @file_get_contents( $file, false, null, 0, 2097153 ) );
+			return $logo ?: $missing;
 		}
 		if ( ! $id && function_exists( 'attachment_url_to_postid' ) ) $id = attachment_url_to_postid( $url );
 		if ( $id && function_exists( 'get_attached_file' ) ) {

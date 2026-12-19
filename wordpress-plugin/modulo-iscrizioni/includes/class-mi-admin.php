@@ -135,11 +135,22 @@ final class MI_Admin {
 		$url = admin_url( 'edit.php?post_type=' . MI_Event_Post_Type::EVENT_TYPE . '&page=mi-payment-settings' );
 		if ( $error ) wp_safe_redirect( add_query_arg( 'mi_payment_settings_error', $error, $url ) );
 		else {
-			if ( isset( $_POST['organization_cash_place'] ) && is_string( $_POST['organization_cash_place'] ) ) update_option( 'mi_organization_cash_place', sanitize_text_field( wp_unslash( $_POST['organization_cash_place'] ) ), false );
-			update_option( 'mi_public_balance_payment', array( 'holder' => $holder, 'iban' => $iban, 'cardUrl' => $card_url ), false );
-			wp_safe_redirect( add_query_arg( 'mi_payment_settings_saved', '1', $url ) );
+			$payment = array( 'holder' => $holder, 'iban' => $iban, 'cardUrl' => $card_url );
+			if ( ! self::store_setting( 'mi_public_balance_payment', $payment ) ) {
+				$error = 'Dati di pagamento non salvati. Verifica le impostazioni prima di riprovare.';
+			} elseif ( isset( $_POST['organization_cash_place'] ) && is_string( $_POST['organization_cash_place'] )
+				&& ! self::store_setting( 'mi_organization_cash_place', sanitize_text_field( wp_unslash( $_POST['organization_cash_place'] ) ) ) ) {
+				$error = 'Dati bancari salvati, ma luogo del pagamento in contanti non aggiornato.';
+			}
+			wp_safe_redirect( $error ? add_query_arg( 'mi_payment_settings_error', $error, $url ) : add_query_arg( 'mi_payment_settings_saved', '1', $url ) );
 		}
 		exit;
+	}
+
+	private static function store_setting( $key, $value ) {
+		if ( get_option( $key ) === $value ) return true;
+		update_option( $key, $value, false );
+		return get_option( $key ) === $value;
 	}
 
 	public static function demo_data_page() {

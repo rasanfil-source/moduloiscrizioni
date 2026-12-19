@@ -21,11 +21,12 @@ class MI_Spedizione_Email {
     public static function modalita() { return self::$mode; }
     public static function stato_nuova_email( $snapshot ) { return ! self::$ready || self::$mode === 'ANTEPRIMA' ? 'PREVIEW' : ( self::$mode === 'OPERATIVO' ? 'PENDING' : 'TEST_PENDING' ); }
     public static function accoda_comunicazione_operativa( $payload, $campaign = '' ) {
+        if (!empty($payload['busy'])) return new WP_Error('mi_event_busy', 'Occupato');
         $GLOBALS['job_batches'][] = array($payload['communication_id'], $campaign);
         return array( 'count' => count( $payload['recipients'] ), 'origin_keys' => array(), 'mode' => 'ANTEPRIMA' );
     }
 }
-class MI_Event_Deletion { public static function release( $id ) {} }
+class MI_Event_Deletion { public static function has_lease( $id ) { return false; } public static function release( $id ) {} }
 class AuditJobsDatabase {
     public $options = 'wp_options';
     public $prefix = 'wp_';
@@ -36,10 +37,16 @@ class AuditJobsDatabase {
         return array_values( array_filter( $GLOBALS['options'], static fn( $key ) => str_starts_with( $key, rtrim( $args[0], '%' ) ), ARRAY_FILTER_USE_KEY ) );
     }
     public function get_results( $args, $format ) {
+        $args = $args[0];
+        $cursor = array_pop($args);
         $rows = array();
-        foreach ( $GLOBALS['ids'] as $key => $id ) if ( str_starts_with( $key, 'mi_email_pending_' ) && isset( $GLOBALS['options'][$key] ) && ( $id > $args[1] || str_starts_with( $key, 'mi_email_pending_test_' ) ) ) $rows[] = array( 'option_id' => $id, 'option_value' => $GLOBALS['options'][$key] );
-        usort( $rows, fn( $a, $b ) => $a['option_id'] <=> $b['option_id'] );
-        return array_slice( $rows, 0, 10 );
+        foreach ($GLOBALS['ids'] as $key => $id) {
+            if (!isset($GLOBALS['options'][$key]) || !str_starts_with($key, rtrim($args[0], '%'))) continue;
+            if (isset($args[1]) && str_starts_with($key, rtrim($args[1], '%'))) continue;
+            $rows[] = array('option_id' => $id, 'option_value' => $GLOBALS['options'][$key]);
+        }
+        usort($rows, fn($a,$b) => [$a['option_id'] <= $cursor, $a['option_id']] <=> [$b['option_id'] <= $cursor, $b['option_id']]);
+        return array_slice($rows, 0, 101);
     }
 }
 require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-email-jobs.php';
@@ -122,3 +129,17 @@ MI_Email_Jobs::prepare_next();
 MI_Email_Jobs::prepare_next();
 $campaign = 'job-' . $job['job_id'];
 if ($GLOBALS['job_batches'] !== array(array($campaign.'-0', $campaign), array($campaign.'-10', $campaign))) throw new RuntimeException('Identità invito diversa tra lotti.');
+
+reset_jobs();
+foreach (array('busy', 'long', 'short', 'test') as $name) {
+    $id = hash('sha256', $name);
+    $keys[$name] = 'mi_email_job_' . $id;
+    add_option('mi_email_pending_' . ($name === 'test' ? 'test_' : '') . $id, $id);
+    $size = $name === 'short' ? 1 : 300;
+    update_option($keys[$name], array('state'=>'pending','mode'=>'ANTEPRIMA','event_id'=>42,'offset'=>0,'total'=>$size,'origin_keys'=>array(),
+        'payload'=>array('recipients'=>range(1,$size),'busy'=>$name==='busy','test_only'=>$name==='test')));
+}
+for ($n=0; $n<100; $n++) MI_Email_Jobs::prepare_next();
+foreach (array('busy'=>0,'long'=>300,'short'=>1,'test'=>300) as $name=>$expected) {
+    if (get_option($keys[$name])['offset'] !== $expected) throw new RuntimeException('Rotazione fallita: '.$name);
+}

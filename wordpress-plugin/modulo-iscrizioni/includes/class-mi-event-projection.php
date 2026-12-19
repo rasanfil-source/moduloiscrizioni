@@ -9,15 +9,16 @@ final class MI_Event_Projection {
 		$id = absint( $payload['event_id'] ?? 0 );
 		$floor = filter_var( $payload['generation'] ?? '', FILTER_VALIDATE_INT );
 		if ( ! $id || false === $floor || $floor < 1 || $floor >= 9007199254740991 ) return new WP_Error( 'mi_generation_invalid', 'Generazione non valida.' );
-		$lease = MI_Event_Deletion::enter( $id );
-		if ( is_wp_error( $lease ) ) return $lease;
+		$owned = ! MI_Event_Deletion::has_lease( $id );
 		try {
+			$lease = MI_Event_Deletion::enter( $id );
+			if ( is_wp_error( $lease ) ) return $lease;
 			$current = self::snapshot( $id );
 			if ( ! hash_equals( $current['fingerprint'], (string) ( $payload['fingerprint'] ?? '' ) ) ) return new WP_Error( 'mi_projection_changed', 'Proiezione cambiata.' );
 			$next = max( $floor + 1, (int) $current['generation'] + 1 );
 			update_post_meta( $id, '_mi_projection_version', array( 'generation' => (string) $next, 'fingerprint' => $current['fingerprint'] ) );
 			return array( 'ok' => true, 'generation' => (string) $next );
-		} finally { MI_Event_Deletion::release( $id ); }
+		} finally { if ( $owned ) MI_Event_Deletion::release( $id ); }
 	}
 	private static function check_database() {
 		global $wpdb;
@@ -53,6 +54,15 @@ final class MI_Event_Projection {
 	}
 
 	public static function snapshot( $event_id ) {
+		$owned = class_exists( 'MI_Event_Deletion' ) && ! MI_Event_Deletion::has_lease( $event_id );
+		try {
+			return self::read_snapshot( $event_id );
+		} finally {
+			if ( $owned ) MI_Event_Deletion::release( $event_id );
+		}
+	}
+
+	private static function read_snapshot( $event_id ) {
 		global $wpdb;
 		$event_id = absint( $event_id );
 		if ( class_exists( 'MI_Event_Deletion' ) ) {

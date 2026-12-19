@@ -12,6 +12,12 @@ function add_post_meta($id, $key, $value, $unique = false) { $GLOBALS['meta'][$i
 function wp_insert_post($data, $error = false) { $GLOBALS['posts'][43] = (object)($data + ['ID' => 43]); return 43; }
 class MI_Event_Post_Type { const EVENT_TYPE = 'mi_event'; }
 class MI_Access { static function can_access_event($id) { return true; } }
+class MI_Event_Deletion {
+    public static $held = false;
+    static function enter($id) { self::$held = true; return true; }
+    static function has_lease($id) { return self::$held; }
+    static function release($id) { self::$held = false; }
+}
 class DuplicateDB {
     public $prefix = 'wp_', $posts = 'wp_posts', $postmeta = 'wp_postmeta';
     function prepare($sql, ...$args) { return $sql; }
@@ -25,6 +31,11 @@ $meta[42] += array_fill_keys(['_mi_payment_deadline_at', '_mi_full_payment_deadl
 $original = $meta[42];
 require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-event-duplicator.php';
 $copy = MI_Event_Duplicator::duplicate(42, '12345678-1234-4234-8234-123456789abc');
+if (MI_Event_Deletion::$held) throw new RuntimeException('Lock trattenuto dopo la copia');
+MI_Event_Deletion::enter(42);
+if (!is_wp_error(MI_Event_Duplicator::duplicate(42, 'invalid')) || !MI_Event_Deletion::$held) throw new RuntimeException('Lock esterno perso');
+MI_Event_Deletion::release(42);
+if (!is_wp_error(MI_Event_Duplicator::duplicate(42, 'invalid')) || MI_Event_Deletion::$held) throw new RuntimeException('Lock trattenuto dopo errore');
 if ($copy !== 43 || $posts[43]->post_status !== 'draft' || $meta[43]['_mi_capacity'] !== 10 || $meta[42] !== $original) throw new RuntimeException('Copy or source configuration changed unexpectedly');
 foreach (['_mi_event_cancelled_at', '_mi_event_cancellation_reason', '_mi_event_cancellation_job'] as $key) {
     if (isset($meta[43][$key])) throw new RuntimeException('Copied cancellation state: ' . $key);

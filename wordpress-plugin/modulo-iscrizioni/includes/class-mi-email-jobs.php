@@ -124,61 +124,76 @@ final class MI_Email_Jobs {
 	}
 	public static function prepare_next() {
 		global $wpdb;
-		$cursor = absint( get_option( 'mi_email_job_cursor', 0 ) );
-		// Salta pagine di job sospesi nello stesso passaggio, senza fermare quelli successivi.
-		for ( $page = 0; $page < 10; $page++ ) {
-		$ids = $wpdb->get_results( $wpdb->prepare( "SELECT option_id,option_value FROM {$wpdb->options} WHERE option_name LIKE %s AND (option_id > %d OR option_name LIKE %s) ORDER BY (option_name LIKE %s) DESC,option_id LIMIT 10", $wpdb->esc_like( 'mi_email_pending_' ) . '%', $cursor, $wpdb->esc_like( 'mi_email_pending_test_' ) . '%', $wpdb->esc_like( 'mi_email_pending_test_' ) . '%' ), ARRAY_A );
-		if ( ! $ids ) { update_option( 'mi_email_job_cursor', 0, false ); return; }
-		foreach ( $ids as $entry ) {
-			$id = $entry['option_value'];
-			$cursor = (int) $entry['option_id'];
-			update_option( 'mi_email_job_cursor', $cursor, false );
-			if ( ! preg_match( '/^[a-f0-9]{64}$/D', $id ) ) continue;
-			$key = 'mi_email_job_' . $id;
-			$job = get_option( $key );
-			if ( ! is_array( $job ) || 'pending' !== $job['state'] ) { self::remove_pending( $id ); continue; }
-			if ( (int) ( $job['start_at'] ?? 0 ) > time() ) continue;
-			$payload = $job['payload'];
-			if ( empty( $payload['test_only'] ) && 'ANTEPRIMA' !== $job['mode'] && ( $job['mode'] !== MI_Spedizione_Email::modalita() || ! self::mode_ready( $job['mode'] ) ) ) continue;
-			if ( 'ANTEPRIMA' === $job['mode'] ) $payload['allow_operational'] = false;
-			if ( ! empty( $job['start_at'] ) && empty( $job['started_at'] ) ) {
-				$job['started_at'] = time();
-				if ( ! update_option( $key, $job, false ) ) continue;
-				delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
-			}
-			$chunk = array_slice( $payload['recipients'], $job['offset'], 10 );
-			// Una campagna ripresa dopo l'aggiornamento può avere chiavi per lotto.
-			if ( ! isset( $job['legacy_invite_offset'] ) ) $job['legacy_invite_offset'] = $job['offset'];
-			$payload['recipients'] = $chunk;
-			$payload['communication_id'] = 'job-' . $id . '-' . $job['offset'];
-			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload, 'job-' . $id, $job['legacy_invite_offset'] ); }
-			catch ( Throwable $error ) { $result = new WP_Error( 'mi_email_job_failed', 'Preparazione interrotta: verifica il registro prima di ripetere la richiesta.' ); }
-			finally { MI_Event_Deletion::release( $job['event_id'] ); }
-			if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_operational_email_busy' ), true ) ) {
-				update_option( 'mi_email_job_cursor', 0, false );
-				if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 30, 'mi_prepara_comunicazioni' );
+		// Alterna prove e campagne, con cursori indipendenti e ritorno circolare.
+		$tests_first = ! get_option( 'mi_email_last_was_test', false );
+		foreach ( array( $tests_first, ! $tests_first ) as $test ) {
+			$key_cursor = $test ? 'mi_email_test_cursor' : 'mi_email_job_cursor';
+			$cursor = absint( get_option( $key_cursor, 0 ) );
+			$tests = $wpdb->esc_like( 'mi_email_pending_test_' ) . '%';
+			$prefix = $test ? $tests : $wpdb->esc_like( 'mi_email_pending_' ) . '%';
+			$exclude = $test ? '' : ' AND option_name NOT LIKE %s';
+			$ids = $wpdb->get_results( $wpdb->prepare(
+				"SELECT option_id,option_value FROM {$wpdb->options} WHERE option_name LIKE %s" . $exclude . " ORDER BY (option_id > %d) DESC,option_id LIMIT 101",
+				$test ? array( $prefix, $cursor ) : array( $prefix, $tests, $cursor )
+			), ARRAY_A );
+			if ( ! $ids ) continue;
+			$start = $cursor;
+			foreach ( array_slice( $ids, 0, 100 ) as $entry ) {
+				$id = $entry['option_value'];
+				$cursor = (int) $entry['option_id'];
+				if ( ! preg_match( '/^[a-f0-9]{64}$/D', $id ) ) continue;
+				$key = 'mi_email_job_' . $id;
+				$job = get_option( $key );
+				if ( ! is_array( $job ) || 'pending' !== $job['state'] ) { self::remove_pending( $id ); continue; }
+				if ( (int) ( $job['start_at'] ?? 0 ) > time() ) continue;
+				$payload = $job['payload'];
+				if ( empty( $payload['test_only'] ) && 'ANTEPRIMA' !== $job['mode'] && ( $job['mode'] !== MI_Spedizione_Email::modalita() || ! self::mode_ready( $job['mode'] ) ) ) continue;
+				update_option( $key_cursor, $cursor, false );
+				update_option( 'mi_email_last_was_test', (int) $test, false );
+				if ( 'ANTEPRIMA' === $job['mode'] ) $payload['allow_operational'] = false;
+				if ( ! empty( $job['start_at'] ) && empty( $job['started_at'] ) ) {
+					$job['started_at'] = time();
+					if ( ! update_option( $key, $job, false ) ) continue;
+					delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
+				}
+				$chunk = array_slice( $payload['recipients'], $job['offset'], 10 );
+				// Una campagna ripresa dopo l'aggiornamento può avere chiavi per lotto.
+				if ( ! isset( $job['legacy_invite_offset'] ) ) $job['legacy_invite_offset'] = $job['offset'];
+				$payload['recipients'] = $chunk;
+				$payload['communication_id'] = 'job-' . $id . '-' . $job['offset'];
+				$owned = ! MI_Event_Deletion::has_lease( $job['event_id'] );
+				try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload, 'job-' . $id, $job['legacy_invite_offset'] ); }
+				catch ( Throwable $error ) { $result = new WP_Error( 'mi_email_job_failed', 'Preparazione interrotta: verifica il registro prima di ripetere la richiesta.' ); }
+				finally { if ( $owned ) MI_Event_Deletion::release( $job['event_id'] ); }
+				if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_operational_email_busy' ), true ) ) {
+					if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 30, 'mi_prepara_comunicazioni' );
+					// Una sola attesa per coda evita di sommare i timeout dei lock.
+					break;
+				}
+				if ( is_wp_error( $result ) ) {
+					$job['state'] = 'failed'; $job['error'] = $result->get_error_message(); unset( $job['payload'] );
+				} else {
+					$job['origin_keys'] = array_values( array_unique( array_merge( $job['origin_keys'], $result['origin_keys'] ?? array() ) ) );
+					$job['offset'] += count( $chunk );
+					$job['excluded'] = (int) ( $job['excluded'] ?? 0 ) + (int) ( $result['excluded'] ?? 0 );
+					if ( $job['offset'] >= $job['total'] ) { $job['state'] = 'prepared'; unset( $job['payload'] ); }
+				}
+				update_option( $key, $job, false );
+				if ( 'pending' !== $job['state'] ) {
+					self::remove_pending( $id );
+					if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 1, 'mi_prepara_comunicazioni' );
+				}
+				else {
+					if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 30, 'mi_prepara_comunicazioni' );
+					add_action( 'shutdown', array( __CLASS__, 'dispatch' ) );
+				}
 				return;
 			}
-			if ( is_wp_error( $result ) ) {
-				$job['state'] = 'failed'; $job['error'] = $result->get_error_message(); unset( $job['payload'] );
-			} else {
-				$job['origin_keys'] = array_values( array_unique( array_merge( $job['origin_keys'], $result['origin_keys'] ?? array() ) ) );
-				$job['offset'] += count( $chunk );
-				$job['excluded'] = (int) ( $job['excluded'] ?? 0 ) + (int) ( $result['excluded'] ?? 0 );
-				update_option( 'mi_email_job_cursor', 0, false );
-				if ( $job['offset'] >= $job['total'] ) { $job['state'] = 'prepared'; unset( $job['payload'] ); }
-			}
-			update_option( $key, $job, false );
-			if ( 'pending' !== $job['state'] ) self::remove_pending( $id );
-			else {
+			if ( count( $ids ) > 100 && $cursor > $start ) {
+				update_option( $key_cursor, $cursor, false );
 				if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 30, 'mi_prepara_comunicazioni' );
-				add_action( 'shutdown', array( __CLASS__, 'dispatch' ) );
 			}
-			return;
 		}
-		if ( count( $ids ) < 10 ) { update_option( 'mi_email_job_cursor', 0, false ); return; }
-		}
-		if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 1, 'mi_prepara_comunicazioni' );
 	}
 	public static function status( $id ) {
 		if ( ! preg_match( '/^[a-f0-9]{64}$/D', (string) $id ) ) return false;

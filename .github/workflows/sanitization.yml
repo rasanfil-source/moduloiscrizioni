@@ -92,6 +92,7 @@ jobs:
           php wordpress-plugin/tests/email-model-audit.php
           php wordpress-plugin/tests/email-access-audit.php
           php wordpress-plugin/tests/email-jobs-audit.php
+          php wordpress-plugin/tests/release-3299.php
           php wordpress-plugin/tests/email-recipients-audit.php
           php wordpress-plugin/tests/event-quick-update.php
           php wordpress-plugin/tests/operator-login-policy.php
