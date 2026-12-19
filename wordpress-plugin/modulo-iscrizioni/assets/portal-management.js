@@ -72,9 +72,12 @@
     }
     context.attendanceAvailable=enabled;
   }
-  function registrationSortMenu(current,onChange){
-    const menu=document.createElement('details');menu.className='mi-registration-sort';menu.dataset.orderMenu='';
-    menu.innerHTML='<summary>Ordina <span aria-hidden="true">▾</span></summary><div class="mi-registration-sort-options">'+registrationSortOptions.map(([key,label,hint])=>'<button type="button" data-order-choice="'+key+'" aria-pressed="false"><span>'+label+'</span><small>'+hint+'</small></button>').join('')+'</div>';
+  function registrationSortMenu(root, current, onChange) {
+    const menu = panelFragment(root, 'sort-menu').firstElementChild;
+    const choice = panelFragment(root, 'sort-choice').firstElementChild.outerHTML;
+    menu.querySelector('div').innerHTML = registrationSortOptions.map(([key,label,hint]) =>
+      fillPanel(choice, {key,label,hint})
+    ).join('');
     menu.sync=key=>{menu.querySelectorAll('[data-order-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.orderChoice===key)));menu.querySelector('summary').title='Ordina: '+(registrationSortOptions.find(option=>option[0]===key)?.[1]||'Personalizzato');};
     menu.sync(current);
     menu.addEventListener('click',e=>{const choice=e.target.closest('[data-order-choice]');if(!choice)return;menu.sync(choice.dataset.orderChoice);menu.open=false;menu.querySelector('summary').focus();onChange(choice.dataset.orderChoice);});
@@ -98,7 +101,8 @@
     const entries=compactReportPeople(people).map(person=>({last:clean(person.last_name),first:clean(person.first_name),full:clean(person.name)}));
     const counts=new Map();
     for(const entry of entries){entry.key=entry.last.toLocaleLowerCase('it');counts.set(entry.key,(counts.get(entry.key)||0)+1);}
-    entries.sort((a,b)=>a.last.localeCompare(b.last,'it',{sensitivity:'base'})||a.first.localeCompare(b.first,'it',{sensitivity:'base'}));
+    const collator = new Intl.Collator('it', {sensitivity:'base'});
+    entries.sort((a,b) => collator.compare(a.last,b.last) || collator.compare(a.first,b.first));
     return entries.map(entry=>entry.last?(counts.get(entry.key)>1?[entry.last,entry.first].filter(Boolean).join(' '):entry.last):entry.full||entry.first);
   }
   function compactReportGrid(labels,columns) {
@@ -199,8 +203,34 @@
     if (!euroFormatter) euroFormatter = new Intl.NumberFormat('it-IT', {style:'currency', currency:'EUR'});
     return euroFormatter.format(Number(n || 0) / 100);
   };
-  const emailContact = email => email ? '<a class="mi-contact-icon" href="mailto:'+esc(email)+'" title="Scrivi a '+esc(email)+'" aria-label="Scrivi a '+esc(email)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5h17v13h-17zM4 6l8 6 8-6"/></svg></a>' : '';
-  const phoneContact = phone => phone ? '<a class="mi-contact-icon" href="tel:'+esc(phone).replace(/[^+0-9]/g,'')+'" title="Chiama '+esc(phone)+'" aria-label="Chiama '+esc(phone)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5 4.7 5.8c-.7.7-.9 1.8-.5 2.7 2.1 5 5.9 8.8 10.9 10.9.9.4 2 .2 2.7-.5l2.3-2.3-3.5-3.5-2.2 1.5c-1.5-.8-2.8-2.1-3.6-3.6l1.5-2.2z"/></svg></a>' : '';
+  function participantTable(root, list, rooms, requestedRoomCode) {
+    const table = panelFragment(root, 'participant-list').firstElementChild;
+    const row = panelFragment(root, 'participant-row').firstElementChild;
+    if (!rooms) {
+      table.querySelector('.mi-participant-room-code').remove();
+      row.querySelector('.mi-participant-room-code').remove();
+    }
+    const phone = panelFragment(root, 'contact-phone').firstElementChild.outerHTML;
+    const email = panelFragment(root, 'contact-email').firstElementChild.outerHTML;
+    const [before, after] = row.outerHTML.split('{{contacts}}');
+    const rows = list.map((x, index) => {
+      const fields = {
+        code: x.code, number: x.number, ordinal: index + 1, name: x.name,
+        room: rooms ? (x.room||requestedRoomCode(x)||'—') : '',
+        missing: (x.missing || []).join(', ')
+      };
+      const call = x.phone ? fillPanel(phone, {label:x.phone, address:String(x.phone).replace(/[^+0-9]/g,'')}) : '';
+      const mail = x.email ? fillPanel(email, {label:x.email, address:x.email}) : '';
+      return fillPanel(before, fields) + call + mail + fillPanel(after, fields);
+    }).join('');
+    return table.outerHTML.replace('</tbody>', () => rows + '</tbody>');
+  }
+
+  function printTable(root, compact, fields, headings, rows) {
+    const template = root.querySelector(compact ? 'template[data-mi-panel="print-compact"]' : 'template[data-mi-panel="print-list"]');
+    const shell = fillPanel(template.innerHTML, fields);
+    return shell.replace('</tr>', () => headings + '</tr>').replace('</tbody>', () => rows + '</tbody>');
+  }
   const ask=(...args)=>window.MIDialog.confirm(...args);
   const presentDialog=(...args)=>window.MIDialog.present(...args);
   async function managementResponse(url,options) {
@@ -384,12 +414,26 @@
     async function allPeople(){
       const ticket=generation;currentPerson=null;returnEvent='';
       if(printButton)printButton.hidden=true;
-      content.innerHTML='<div class="mi-management-grid"><label>Cerca persona<input type="search" data-all-query placeholder="Nome, cognome, email, cellulare o codice iscrizione" value="'+esc(allQuery)+'"></label><label>Stato iscrizione<select data-all-status>'+[['','Tutti gli stati'],['CONFIRMED','Confermate'],['PENDING_PAYMENT','Da pagare'],['TRAVEL_PENDING','Prenotazioni in attesa di un passaggio'],['WAITLISTED','Lista d’attesa'],['WAITLIST_OFFERED','Posto proposto'],['CANCELLED','Annullate'],['EXPIRED','Scadute']].map(([value,label])=>'<option value="'+value+'" '+(allStatus===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label><label data-all-closed-label '+(allStatus?'hidden':'')+'><input type="checkbox" data-all-closed '+(allClosed?'checked':'')+'> Includi annullate e scadute</label></div><div data-all-results></div><button type="button" data-all-more hidden>Mostra altre 30</button>';
+      const archive = panelFragment(root, 'archive-search');
+      archive.querySelector('[data-all-query]').value = allQuery;
+      archive.querySelector('[data-all-status]').value = allStatus;
+      archive.querySelector('[data-all-closed-label]').hidden = !!allStatus;
+      archive.querySelector('[data-all-closed]').checked = allClosed;
+      content.replaceChildren(archive);
+      const resultCard = panelFragment(root, 'archive-person').firstElementChild.outerHTML;
       const host=content.querySelector('[data-all-results]'),more=content.querySelector('[data-all-more]');let offset=0,sequence=0,timer;
       const load=async(reset=true)=>{const seq=++sequence;if(reset){offset=0;host.replaceChildren();}more.hidden=true;say('Caricamento iscrizioni…', 'busy');
         try{const data=await request('all_people',{query:allQuery,period,offset,status:allStatus,sort:allSort,include_closed:allClosed?'1':'0'});if(ticket!==generation||seq!==sequence)return;
           const labels={CONFIRMED:'Confermata',PENDING_PAYMENT:'Da pagare',TRAVEL_PENDING: 'Prenotazione in attesa di un passaggio', WAITLISTED:'Lista d’attesa',WAITLIST_OFFERED:'Posto proposto',CANCELLED:'Annullata',EXPIRED:'Scaduta per mancato pagamento'};
-          for(const p of data.items){const state=['CANCELLED','EXPIRED'].includes(p.status)?p.status:p.booking_status,name=[p.last_name,p.first_name].join(' ');host.insertAdjacentHTML('beforeend','<article class="mi-all-person mi-all-person--openable" data-open="'+esc(p.order_code)+'" data-open-event="'+Number(p.event_id)+'" data-person-focus="'+Number(p.number)+'" tabindex="0" aria-label="Apri la scheda di '+esc(name)+' per '+esc(p.event_title)+'"><div><strong class="mi-participant-open-label">'+esc(name)+' <span class="mi-participant-chevron" aria-hidden="true">›</span></strong><p>'+esc(p.event_title)+'</p><small>Iscrizione del '+esc(String(p.created_at).slice(0,10).split('-').reverse().join('/'))+(labels[state]?' · '+esc(labels[state]):'')+'</small></div></article>');}
+          host.insertAdjacentHTML('beforeend', data.items.map(p => {
+            const state = ['CANCELLED','EXPIRED'].includes(p.status) ? p.status : p.booking_status;
+            return fillPanel(resultCard, {
+              code:p.order_code, event:Number(p.event_id), number:Number(p.number),
+              name:[p.last_name,p.first_name].join(' '), title:p.event_title,
+              date:String(p.created_at).slice(0,10).split('-').reverse().join('/'),
+              status:labels[state] ? ' · ' + labels[state] : ''
+            });
+          }).join(''));
           offset+=data.items.length;more.hidden=!data.more;say(offset?'Iscrizioni visualizzate: '+offset+'.':'Nessuna iscrizione trovata.');
         }catch(error){if(ticket===generation&&seq===sequence)say('Ricerca non disponibile. '+error.message, 'error');}
       };
@@ -398,7 +442,7 @@
       const filterButton=document.createElement('button');filterButton.type='button';filterButton.textContent='Filtri';filterButton.dataset.allFiltersToggle='';
       const syncAllFilterCount=()=>{const count=Number(!!allStatus)+Number(!allStatus&&allClosed);filterButton.textContent='Filtri'+(count?' ('+count+')':'');};syncAllFilterCount();
       allFilters.hidden=true;filterButton.setAttribute('aria-expanded','false');filterButton.onclick=()=>{allFilters.hidden=!allFilters.hidden;filterButton.setAttribute('aria-expanded',String(!allFilters.hidden));};
-      allFilters.before(searchBar);searchBar.append(content.querySelector('[data-all-query]').closest('label'),searchButton,filterButton,registrationSortMenu(allSort,key=>{allSort=key;saveRegistrationSort(key);clearTimeout(timer);load();}));
+      allFilters.before(searchBar);searchBar.append(content.querySelector('[data-all-query]').closest('label'),searchButton,filterButton,registrationSortMenu(root,allSort,key=>{allSort=key;saveRegistrationSort(key);clearTimeout(timer);load();}));
       content.querySelector('[data-all-query]').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);load();}};
       content.querySelector('[data-all-query]').oninput=e=>{allQuery=e.target.value;clearTimeout(timer);sequence++;timer=setTimeout(()=>{if(ticket===generation)load();},250);};
       content.querySelector('[data-all-status]').onchange=e=>{allStatus=e.target.value;content.querySelector('[data-all-closed-label]').hidden=!!allStatus;syncAllFilterCount();clearTimeout(timer);load();};
@@ -1013,7 +1057,7 @@
           const url=URL.createObjectURL(reportWorkbook(rows));const link=document.createElement('a');link.href=url;link.download='evento-'+event+'-'+(individual?'partecipanti':'iscrizioni')+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Esportati '+exportRows.length+' risultati filtrati.', 'success');
           }catch(error){say('Esportazione non completata. '+error.message, 'error');}
         };
-        const sortMenu=registrationSortMenu(listContext.sort,key=>{listContext.sort=key;saveRegistrationSort(key);listContext.direction=key==='created_at'?'desc':'asc';listContext.shown=30;draw();});searchBar.append(sortMenu);
+        const sortMenu=registrationSortMenu(root,listContext.sort,key=>{listContext.sort=key;saveRegistrationSort(key);listContext.direction=key==='created_at'?'desc':'asc';listContext.shown=30;draw();});searchBar.append(sortMenu);
         const draw=async(append=false,provided=null)=>{
           sortMenu.sync(listContext.sort);
           const revision=++listGeneration;
@@ -1039,9 +1083,28 @@
           const matches=p=>(p.name+' '+p.buyer+' '+p.code+' '+p.email+' '+p.phone).toLocaleLowerCase('it').includes(query);
           const open=p=>!['CANCELLED','EXPIRED'].includes(p.status);
           const depositMatch=x=>!listContext.deposit||((x.totals_known??x.economics_known??true)!==false&&['CONFIRMED','PENDING_PAYMENT'].includes(x.status)&&(listContext.deposit==='none'?x.paid<=0&&x.balance>0:listContext.deposit==='partial'?x.paid>0&&x.deposit_missing>0&&x.balance>0:listContext.deposit==='covered'?x.deposit_covered&&x.balance>0:listContext.deposit==='settled'?x.balance<=0:x.balance>0));
-          const people=(data.people||[]).filter(p=>(listContext.includeClosed||['CANCELLED','EXPIRED'].includes(listContext.state)||open(p))&&depositMatch(p)&&personLogistics(p)&&deadlineMatch(p)&&requestMatch(p)&&(!listContext.state||p.status===listContext.state)&&matches(p)&&(filter==='all'||(open(p)&&(filter==='balance'?p.collectible:filter==='missing'?(p.missing||[]).length>0:p.unassigned))));
-          const orders=data.items.filter(x=>(listContext.includeClosed||['CANCELLED','EXPIRED'].includes(listContext.state)||open(x))&&depositMatch(x)&&(!listContext.orderService||(x.order_options||[]).some(o=>(o.code||o.name)===listContext.orderService&&Number(o.quantity)>0))&&deadlineMatch(x)&&requestMatch(x)&&(!(listContext.room||listContext.service)||(data.people||[]).some(p=>p.code===x.code&&personLogistics(p)))&&(!listContext.state||x.status===listContext.state)&&(filter==='all'||(x.active&&x[filter]>0&&(filter!=='balance'||(x.collectible??['CONFIRMED','PENDING_PAYMENT'].includes(x.status)))))&&((x.name+' '+x.code).toLocaleLowerCase('it').includes(query)||(data.people||[]).some(p=>p.code===x.code&&matches(p))));
-          const individual=listContext.view==='people',all=data.server_paging?pageRows:(individual?people:orders).sort((a,b)=>listContext.sort==='created_at'?((listContext.direction==='asc'?1:-1)*(String(a.created_at||'').localeCompare(String(b.created_at||''))||(Number(a.registration_id||0)-Number(b.registration_id||0)))||(Number(a.id||0)-Number(b.id||0))):((Number(!open(a))-Number(!open(b)))||(listContext.direction==='desc'?-1:1)*String(a[listContext.sort]||'').localeCompare(String(b[listContext.sort]||''),'it',{numeric:true,sensitivity:'base'}))),list=data.server_paging?all:all.slice(0,listContext.shown),total=data.server_paging?pageTotal:all.length;
+          const individual = listContext.view === 'people';
+          let all = pageRows;
+          if (!data.server_paging) {
+            all = individual
+              ? (data.people||[]).filter(p=>(listContext.includeClosed||['CANCELLED','EXPIRED'].includes(listContext.state)||open(p))&&depositMatch(p)&&personLogistics(p)&&deadlineMatch(p)&&requestMatch(p)&&(!listContext.state||p.status===listContext.state)&&matches(p)&&(filter==='all'||(open(p)&&(filter==='balance'?p.collectible:filter==='missing'?(p.missing||[]).length>0:p.unassigned))))
+              : data.items.filter(x=>(listContext.includeClosed||['CANCELLED','EXPIRED'].includes(listContext.state)||open(x))&&depositMatch(x)&&(!listContext.orderService||(x.order_options||[]).some(o=>(o.code||o.name)===listContext.orderService&&Number(o.quantity)>0))&&deadlineMatch(x)&&requestMatch(x)&&(!(listContext.room||listContext.service)||(data.people||[]).some(p=>p.code===x.code&&personLogistics(p)))&&(!listContext.state||x.status===listContext.state)&&(filter==='all'||(x.active&&x[filter]>0&&(filter!=='balance'||(x.collectible??['CONFIRMED','PENDING_PAYMENT'].includes(x.status)))))&&((x.name+' '+x.code).toLocaleLowerCase('it').includes(query)||(data.people||[]).some(p=>p.code===x.code&&matches(p))));
+            if (listContext.sort === 'created_at') {
+              const direction = listContext.direction === 'asc' ? 1 : -1;
+              all.sort((a,b) => direction * (
+                String(a.created_at || '').localeCompare(String(b.created_at || '')) ||
+                Number(a.registration_id || 0) - Number(b.registration_id || 0)
+              ) || Number(a.id || 0) - Number(b.id || 0));
+            } else {
+              const collator = new Intl.Collator('it', {numeric:true, sensitivity:'base'});
+              const direction = listContext.direction === 'desc' ? -1 : 1;
+              const key = listContext.sort;
+              all.sort((a,b) => Number(!open(a)) - Number(!open(b)) ||
+                direction * collator.compare(String(a[key] || ''), String(b[key] || '')));
+            }
+          }
+          const list = data.server_paging ? all : all.slice(0, listContext.shown);
+          const total = data.server_paging ? pageTotal : all.length;
           exportRows=all;
           const titleParts=[];
           if(filter==='unassigned')titleParts.push('senza camera assegnata');
@@ -1060,14 +1123,28 @@
             return selected?data.room_types[selected.code].prefix+'-':'';
           };
           const showParticipantStatus=false;
-          content.querySelector('[data-list]').innerHTML='<table><thead><tr>'+(individual?'<th class="mi-progressive-number">N.</th>'+(features.rooms?'<th class="mi-participant-room-code">Stanza</th>':'')+'<th class="mi-participant-name">Partecipante</th>'+(showParticipantStatus?'<th class="mi-participant-status">Stato</th>':'')+'<th class="mi-participant-contacts-cell">Contatti</th><th class="mi-participant-missing">Dati mancanti</th>':'<th>Iscrizione</th><th>Persone nell’iscrizione</th><th>Stato</th><th>Versato</th><th>Residuo</th><th class="mi-participant-actions"></th>')+'</tr></thead><tbody>'+list.map((x,index)=>(individual?'<tr class="mi-participant-row" data-open="'+esc(x.code)+'" data-person-focus="'+x.number+'" tabindex="0" aria-label="Apri la scheda di '+esc(x.name)+'"><td class="mi-progressive-number">'+(index+1)+'</td>'+(features.rooms?'<td class="mi-participant-room-code">'+esc(x.room||requestedRoomCode(x)||'—')+'</td>':'')+'<td class="mi-participant-name"><span class="mi-participant-open-label">'+esc(x.name)+' <span class="mi-participant-chevron" aria-hidden="true">›</span></span></td>'+(showParticipantStatus?'<td class="mi-participant-status"><span class="mi-status-pill mi-status-pill--'+stateClass(x)+'">'+esc(stateLabel(x))+'</span></td>':'')+'<td class="mi-participant-contacts-cell">'+emailContact(x.email)+'<br>'+esc(x.phone)+'</td><td class="mi-participant-missing">'+(x.missing.length?'Mancano: '+esc(x.missing.join(', ')):'')+'</td></tr>':'<tr><td>'+esc(x.code)+'</td><td>'+esc(x.name)+(data.people||[]).filter(p=>p.code===x.code).map(p=>'<div>'+esc(p.name)+(p.status==='CANCELLED'?' (annullato)':p.status==='EXPIRED'?' (scaduto per mancato pagamento)':'')+'</div>').join('')+'</td><td><span class="mi-status-pill mi-status-pill--'+stateClass(x)+'">'+esc(stateLabel(x))+'</span></td><td>'+money(x.paid)+'</td><td>'+money(x.balance)+(x.deposit_plan?'<small>'+esc(depositText(x))+'</small>':'')+'</td><td class="mi-participant-actions"><button data-open="'+esc(x.code)+'">Gestisci</button></td></tr>')).join('')+'</tbody></table>'+(total>list.length?'<button data-more>Mostra altre 30</button>':'')+(all.length===0?'<p>Nessun risultato. Modifica la ricerca o i filtri.</p>':'');
-          const participantStatusIndex=features.rooms?3:2,participantContactsIndex=participantStatusIndex+(showParticipantStatus?1:0),participantMissingIndex=participantContactsIndex+1;
+          const listHost = content.querySelector('[data-list]');
+          if (individual) {
+            listHost.innerHTML = participantTable(root, list, features.rooms, requestedRoomCode);
+          } else {
+            const peopleByOrder = new Map();
+            for (const person of data.people || []) {
+              if (!peopleByOrder.has(person.code)) peopleByOrder.set(person.code, []);
+              peopleByOrder.get(person.code).push(person);
+            }
+            listHost.innerHTML = '<table><thead><tr><th>Iscrizione</th><th>Persone nell’iscrizione</th><th>Stato</th><th>Versato</th><th>Residuo</th><th class="mi-participant-actions"></th></tr></thead><tbody>' +
+              list.map(x => '<tr><td>'+esc(x.code)+'</td><td>'+esc(x.name)+(peopleByOrder.get(x.code)||[]).map(p=>'<div>'+esc(p.name)+(p.status==='CANCELLED'?' (annullato)':p.status==='EXPIRED'?' (scaduto per mancato pagamento)':'')+'</div>').join('')+'</td><td><span class="mi-status-pill mi-status-pill--'+stateClass(x)+'">'+esc(stateLabel(x))+'</span></td><td>'+money(x.paid)+'</td><td>'+money(x.balance)+(x.deposit_plan?'<small>'+esc(depositText(x))+'</small>':'')+'</td><td class="mi-participant-actions"><button data-open="'+esc(x.code)+'">Gestisci</button></td></tr>').join('') + '</tbody></table>';
+          }
+          if (total > list.length) listHost.append(panelFragment(root, 'list-more'));
+          if (!all.length) listHost.append(panelFragment(root, 'list-empty'));
+          const participantStatusIndex = features.rooms ? 3 : 2;
+          const participantMissingIndex = participantStatusIndex + 1;
           const showMissing=individual&&list.some(p=>(p.missing||[]).length);
           if(individual){
-            content.querySelectorAll('[data-list] tbody tr').forEach((row,index)=>row.classList.toggle('mi-closed-registration',!open(list[index])));
             const missingIndex=participantMissingIndex;content.querySelector('[data-list] th:nth-child('+(missingIndex+1)+')').hidden=!showMissing;
             content.querySelectorAll('[data-list] tbody tr').forEach((row,index)=>{
               const person=list[index],missing=[...(person.missing||[])];
+              row.classList.toggle('mi-closed-registration', !open(person));
               const label=stateLabel(person);
               if(label!=='Partecipante'){
                 const badge=document.createElement('span');
@@ -1076,21 +1153,15 @@
                 row.querySelector('.mi-participant-name').append(badge);
               }
               if(missing.length){const attention=document.createElement('small');attention.className='mi-row-attention';attention.textContent=missing.join(' · ');row.querySelector('.mi-participant-name').append(attention);}
-              row.cells[missingIndex].textContent=missing.join(', ');row.cells[missingIndex].hidden=!showMissing;
-            });
-          }
-          if(individual){
-            content.querySelector('[data-list] table').classList.add('mi-participant-table');
-            content.querySelectorAll('[data-list] tbody tr').forEach((row,index)=>{
-              row.cells[participantContactsIndex].innerHTML='<div class="mi-participant-contacts">'+phoneContact(list[index].phone)+emailContact(list[index].email)+'</div>';
+              row.cells[missingIndex].hidden=!showMissing;
             });
           }
           if(individual && data.attendance_availability?.available){
             const table=content.querySelector('[data-list] table');
-            const statusIndex=participantStatusIndex,headerRow=table.tHead.rows[0],statusHeading=showParticipantStatus?headerRow.cells[statusIndex]:null,statusAnchor=headerRow.cells[statusIndex];
-            const heading=document.createElement('th');heading.scope='col';heading.className='mi-attendance-cell';heading.textContent='Presente';headerRow.insertBefore(heading,statusAnchor);if(statusHeading)headerRow.append(statusHeading);
+            const statusIndex=participantStatusIndex,headerRow=table.tHead.rows[0],statusAnchor=headerRow.cells[statusIndex];
+            const heading=document.createElement('th');heading.scope='col';heading.className='mi-attendance-cell';heading.textContent='Presente';headerRow.insertBefore(heading,statusAnchor);
             [...table.tBodies[0].rows].forEach((row,index)=>{
-              const person=list[index],statusCell=showParticipantStatus?row.cells[statusIndex]:null,cell=row.insertCell(statusIndex);cell.className='mi-attendance-cell';if(statusCell)row.append(statusCell);
+              const person=list[index],cell=row.insertCell(statusIndex);cell.className='mi-attendance-cell';
               if(!['CONFIRMED','PENDING_PAYMENT'].includes(person.status))return;
               const input=document.createElement('input');input.type='checkbox';input.dataset.attendanceToggle=person.id;input.setAttribute('aria-label','Presente: '+person.name);
               input.checked=(person.attendance?.state||person.attendance)==='PRESENT';cell.append(input);
@@ -1108,10 +1179,11 @@
             const selected=listContext.sort===key,descending=selected&&listContext.direction==='desc';
             header.classList.add('mi-sortable-heading');
             header.setAttribute('aria-sort',selected?(descending?'descending':'ascending'):'none');
-            header.innerHTML='<button type="button" data-sort-column="'+key+'">'+label+' <span aria-hidden="true">'+(selected?(descending?'↓':'↑'):'↕')+'</span></button>';
+            const buttonTemplate = panelFragment(root, 'sort-column').firstElementChild.outerHTML;
+            header.innerHTML = fillPanel(buttonTemplate, {key,label,arrow:selected?(descending?'↓':'↑'):'↕'});
             header.querySelector('button').onclick=async()=>{listContext.direction=selected&&!descending?'desc':'asc';listContext.sort=key;listContext.shown=30;await draw();content.querySelector('[data-sort-column="'+key+'"]')?.focus();};
           }
-          if(all.length===0)content.querySelector('[data-list]>p:last-child')?.classList.add('mi-list-empty');
+
           listResize?.disconnect();
           if(list.length>10){
             const table=content.querySelector('[data-list] table'),shell=document.createElement('div'),viewport=document.createElement('div'),bottomHint=document.createElement('span'),sideHint=document.createElement('span');
@@ -1138,7 +1210,9 @@
             printHost=document.createElement('section');printHost.dataset.printList='1';printHost.className='mi-compact-report';
             const title=select.selectedOptions[0]?.textContent||'Evento',layout=createCompactReport(rows,title);
             printHost.style.setProperty('--mi-compact-font',layout.fontSize+'pt');printHost.style.setProperty('--mi-compact-padding',layout.padding+'pt');
-            printHost.innerHTML='<style>@media print{@page{size:A4 landscape;margin:10mm}}</style><table><thead><tr><th colspan="'+layout.columns+'" style="height:'+layout.titleHeight+'pt">'+esc(title)+'</th></tr></thead><tbody>'+layout.rows.map((row,index)=>'<tr style="height:'+layout.rowHeights[index]+'pt">'+row.map(label=>'<td>'+esc(label)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+            const body = layout.rows.map((row,index) => '<tr style="height:'+layout.rowHeights[index]+'pt">'+
+              row.map(label => '<td>'+esc(label)+'</td>').join('')+'</tr>').join('');
+            printHost.innerHTML = printTable(root, true, {columns:layout.columns,height:layout.titleHeight,title}, '', body);
             root.append(printHost);root.classList.add('mi-printing-list');document.body.classList.add('mi-management-printing');root.classList.add('mi-printing-compact');
             for(let ancestor=root;ancestor;ancestor=ancestor.parentElement){ancestor.classList.add('mi-compact-print-path');compactAncestors.push(ancestor);}
             window.addEventListener('afterprint',cleanup,{once:true});window.print();return;
@@ -1148,7 +1222,14 @@
           const rows=await readAll();printHost=document.createElement('section');printHost.dataset.printList='1';
           const value=(row,key,index)=>key==='ordinal'?index+1:key==='name'?row.name:key==='future_events'?(row.future_events||'Non rilevato'):key.startsWith('field:')?(row.fields?.[key.slice(6)]??''):key==='attendance'?({PRESENT:'Presente',ABSENT:'Assente',UNRECORDED:'Non rilevata'}[row.attendance?.state||row.attendance]||'Non rilevata'):key==='status'?stateLabel(row):key==='offer_expires_at'?deadlineLabel(row[key]):['paid','balance'].includes(key)?money(row[key]):Array.isArray(row[key])?row[key].join(', '):row[key];
           const filters=[listContext.query?'Ricerca: '+listContext.query:'',...['[data-deposit-filter]','[data-request-filter]','[data-deadline-filter]','[data-service-filter]'].map(selector=>{const input=content.querySelector(selector);return input.value?input.selectedOptions[0].textContent:'';}),listContext.filter!=='all'?criticalFilter.selectedOptions[0].textContent:'',listContext.orderService?orderServices.get(listContext.orderService)?.name:''].filter(Boolean);
-          printHost.innerHTML='<h2>'+esc(select.selectedOptions[0]?.textContent||'Evento')+'</h2><p>'+rows.length+' '+(individual?'persone':'iscrizioni')+' · '+esc(filters.join(' · ')||'Tutti i risultati')+'</p><table><thead><tr>'+selected.map(([key,label])=>'<th>'+esc(reportLabel(key,label))+'</th>').join('')+'</tr></thead><tbody>'+rows.map((row,index)=>'<tr>'+selected.map(([key])=>'<td>'+esc(value(row,key,index))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';root.append(printHost);root.classList.add('mi-printing-list');document.body.classList.add('mi-management-printing');window.addEventListener('afterprint',cleanup,{once:true});window.print();
+          const headings = selected.map(([key,label]) => '<th>'+esc(reportLabel(key,label))+'</th>').join('');
+          const body = rows.map((row,index) => '<tr>'+selected.map(([key]) =>
+            '<td>'+esc(value(row,key,index))+'</td>').join('')+'</tr>').join('');
+          printHost.innerHTML = printTable(root, false, {
+            title:select.selectedOptions[0]?.textContent || 'Evento', count:rows.length,
+            unit:individual?'persone':'iscrizioni', filters:filters.join(' · ') || 'Tutti i risultati'
+          }, headings, body);
+          root.append(printHost);root.classList.add('mi-printing-list');document.body.classList.add('mi-management-printing');window.addEventListener('afterprint',cleanup,{once:true});window.print();
         }catch(error){cleanup();say('Stampa non completata. '+error.message, 'error');}};say('Aggiornato: '+new Date(data.updated_at).toLocaleString('it-IT'), 'updated');updateSheetSyncVisibility(ticket,event);
       }catch(e){if(ticket===generation)say('Riepilogo non disponibile. '+e.message, 'error');}
     }

@@ -1513,7 +1513,7 @@ test('anche il portale apre la scheda prenotazione in sovrimpressione', async ()
   const portal = await read('includes/class-mi-portal.php');
   const script = await read('assets/portal.js');
   const css = await read('assets/portal.css');
-  assert.match(await read('assets/portal-management.js'), /data-open-event/);
+  assert.match(await read('templates/portal-management-panels.php'), /data-open-event/);
   assert.match(portal, /id="mi-portal-booking-detail"/);
   assert.match(script, /role="dialog" aria-modal="true"/);
   assert.match(script, /fetch\(href/);
@@ -2393,9 +2393,9 @@ test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () =>
   assert.match(script, /badge\.textContent=label/);
   assert.match(script, /if\(label!=='Partecipante'\)/);
   assert.doesNotMatch(script, /missing\.push\('Camera da assegnare'\)/);
-  assert.match(script, /<tr class="mi-participant-row" data-open=/);
-  assert.match(script, /tabindex="0" aria-label="Apri la scheda di/);
-  assert.match(script, /mi-participant-chevron" aria-hidden="true">›/);
+  assert.match(panels, /<tr class="mi-participant-row" data-open=/);
+  assert.match(panels, /tabindex="0" aria-label="Apri la scheda di/);
+  assert.match(panels, /mi-participant-chevron" aria-hidden="true">›/);
   assert.match(script, /b\.matches\('\.mi-participant-row,\.mi-all-person'\)&&e\.target\.closest\('a,button,input,select,textarea,label'\)/);
   assert.match(script, /\['Enter',' '\]\.includes\(e\.key\)/);
   assert.match(css, /\.mi-participant-row\{cursor:pointer/);
@@ -2406,7 +2406,7 @@ test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () =>
   assert.match(script, /viewport\.scrollHeight-viewport\.scrollTop-viewport\.clientHeight/);
   assert.match(css, /\.mi-scroll-hint--bottom\{[^}]*linear-gradient/);
   assert.match(css, /\.mi-scroll-hint\[hidden\]\{display:block!important;opacity:0\}/);
-  assert.match(script, /mi-all-person mi-all-person--openable/);
+  assert.match(panels, /mi-all-person mi-all-person--openable/);
   assert.match(script, /\.mi-all-person\[data-open\]/);
   assert.doesNotMatch(script, /mi-all-person[\s\S]{0,500}>Gestisci<\/button>/);
   assert.match(css, /\.mi-all-person--openable\{[^}]*cursor:pointer/);

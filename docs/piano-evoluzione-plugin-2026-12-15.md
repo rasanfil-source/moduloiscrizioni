@@ -206,3 +206,7 @@ Restano da esaminare, in ordine proposto
 1. Elenco e ricerca partecipanti, contatti, ordinamento e stampa in portal-management.js. Confrontare anche permessi, filtri e paginazione su archivi con più eventi.
 2. Finestra di dettaglio e stati di caricamento in portal.js, regole CSS residue e separazione progressiva dei gestori dalle query e dalle viste.
 3. Ritardo dei job email, tempi del cron e costo delle ricerche sotto traffico operativo. Le misure locali non giustificano da sole una migrazione di wp_options o nuovi indici.
+
+## Aggiornamento 3.29.27
+
+Consolidati elenco partecipanti, ricerca, contatti, ordinamento e stampe del punto 1. La paginazione del server resta autorevole. Le [note di rilascio](rilascio-3.29.27.md) riportano i confronti locali. Restano aperti i punti 2 e 3.
