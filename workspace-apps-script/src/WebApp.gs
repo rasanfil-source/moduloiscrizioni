@@ -5,35 +5,71 @@ function doGet(event) {
 function progettoAutonomo_() { return typeof MI_STANDALONE_MODE !== 'undefined' && MI_STANDALONE_MODE === true; }
 
 function doPost(event) {
+  let envelope = null;
   try {
     if (!event || !event.postData || !event.postData.contents) return creaRispostaJson_({ ok: false, error: 'EMPTY_PAYLOAD' });
-    const envelope = JSON.parse(event.postData.contents);
+    envelope = JSON.parse(event.postData.contents);
     const verified = verificaBusta_(envelope);
-    if (!verified.ok) return creaRispostaJson_(verified.error === 'WORKSPACE_BUSY' && envelope.action === 'PROIETTA_EVENTO' ? {ok:true,ready:false,busy:true,retry_after:3} : { ok: false, error: verified.error });
-    if (envelope.action === 'STATO_SCHEMA') return creaRispostaJson_({ ok: true, schema_version: MI_SCHEMA_VERSION, direct_projection: progettoAutonomo_(), standalone: progettoAutonomo_(), central_workbook: !progettoAutonomo_(), projection_pull: progettoAutonomo_(), mode: 'PREVIEW' });
-    if (['PROIETTA_EVENTO','ELIMINA_DATI_EVENTO','VERIFICA_FOGLIO_EVENTO','VERIFICA_FOGLI_EVENTO','ORGANIZZA_FOGLI_EVENTO','LEGGI_MODIFICHE_FOGLIO','CONFERMA_MODIFICHE_FOGLIO'].includes(envelope.action) && !progettoAutonomo_()) return creaRispostaJson_({ok:false,error:'USE_STANDALONE_PROJECT'});
-    if (envelope.action === 'ELIMINA_DATI_EVENTO') return creaRispostaJson_(envelope.payload.direct_projection === true ? eliminaDatiEventoDaWordPress_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'});
-    if (envelope.action === 'SYNC_GROUP_CONTACTS' && progettoAutonomo_()) return creaRispostaJson_(sincronizzaContattiGruppo_(envelope.payload));
-    if (envelope.action === 'PING') return creaRispostaJson_({ ok: true, service: 'modulo-iscrizioni-workspace', schema_version: MI_SCHEMA_VERSION, mode: 'PREVIEW' });
-	if (envelope.action === 'VERIFICA_FOGLIO_EVENTO') return creaRispostaJson_(envelope.payload.direct_projection === true ? verificaFoglioEventoDaWordPress_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'});
-	if (envelope.action === 'VERIFICA_FOGLI_EVENTO') return creaRispostaJson_(envelope.payload.direct_projection === true ? verificaFogliEventoDaWordPress_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'});
-	if (envelope.action === 'ORGANIZZA_FOGLI_EVENTO') return creaRispostaJson_(envelope.payload.direct_projection === true ? organizzaFogliEventoDaWordPress_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'});
-	if (envelope.action === 'INVIA_EMAIL_LOTTO') return creaRispostaJson_(inviaEmailLottoDaWordPress_(envelope.payload));
-	if (envelope.action === 'INVIA_EMAIL_PROVA') return creaRispostaJson_(inviaEmailProvaDaWordPress_(envelope.payload));
-	if (envelope.action === 'INVIA_EMAIL_CONFERMA') return creaRispostaJson_(inviaEmailConfermaDaWordPress_(envelope.payload));
-	if (envelope.action === 'INVIA_EMAIL_CONFERMA_MITTENTE') return creaRispostaJson_(envelope.payload && envelope.payload.indirizzo_mittente ? inviaEmailConfermaDaWordPress_(envelope.payload) : {ok:false,error:'INVALID_SENDER_EMAIL'});
-	if (envelope.action === 'STATO_CANALE_EMAIL') return creaRispostaJson_(statoCanaleEmail_(envelope.payload?.indirizzo_mittente));
-    if (envelope.action === 'PROIETTA_EVENTO') return creaRispostaJson_(proiettaEventoDaWordPress_(envelope.payload));
-    if (envelope.action === 'REGISTRA_PAGAMENTO_PORTALE') return creaRispostaJson_({ok:false,error:'USE_MYSQL_PAYMENT_LEDGER'});
-    if (envelope.action === 'LEGGI_MODIFICHE_FOGLIO') return creaRispostaJson_(envelope.payload.direct_projection === true ? leggiModificheEventoMysql_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'});
-    if (envelope.action === 'CONFERMA_MODIFICHE_FOGLIO') return creaRispostaJson_(envelope.payload.direct_projection === true ? confermaModificheFoglio_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'});
-    if (envelope.action === 'SCHEDA_GESTIONE_PORTALE') return creaRispostaJson_({ok:false,error:'USE_MYSQL_MANAGEMENT'});
-    if (envelope.action === 'AGGIORNA_GESTIONE_PORTALE') return creaRispostaJson_({ok:false,error:'USE_MYSQL_MANAGEMENT'});
-    return creaRispostaJson_({ ok: false, error: 'ACTION_NOT_ALLOWED' });
+    if (!verified.ok) {
+      const response = verified.error === 'WORKSPACE_BUSY' && envelope.action === 'PROIETTA_EVENTO' ? {ok:true,ready:false,busy:true,retry_after:3} : {ok:false,error:verified.error};
+      return creaRispostaJson_(verified.authenticated ? creaBustaRisposta_(response,envelope) : response);
+    }
+    let response;
+    try { response = eseguiAzioneWorkspace_(envelope); }
+    catch (error) {
+      console.error('WEBAPP_REQUEST_FAILED', error && error.stack ? error.stack : String(error));
+      response = {ok:false,error:'REQUEST_FAILED'};
+    }
+    return creaRispostaJson_(creaBustaRisposta_(response,envelope));
   } catch (error) {
-		console.error('WEBAPP_REQUEST_FAILED', error && error.stack ? error.stack : String(error));
+    console.error('WEBAPP_REQUEST_FAILED', error && error.stack ? error.stack : String(error));
     return creaRispostaJson_({ ok: false, error: 'REQUEST_FAILED' });
   }
+}
+
+function eseguiAzioneWorkspace_(envelope) {
+  if (envelope.action === 'STATO_SCHEMA') return {
+    ok: true,
+    schema_version: MI_SCHEMA_VERSION,
+    direct_projection: progettoAutonomo_(),
+    standalone: progettoAutonomo_(),
+    central_workbook: !progettoAutonomo_(),
+    projection_pull: progettoAutonomo_(),
+    response_signing: true,
+    response_protocol: 1,
+    mode: 'PREVIEW'
+  };
+  if (['PROIETTA_EVENTO','ELIMINA_DATI_EVENTO','VERIFICA_FOGLIO_EVENTO','VERIFICA_FOGLI_EVENTO','ORGANIZZA_FOGLI_EVENTO','LEGGI_MODIFICHE_FOGLIO','CONFERMA_MODIFICHE_FOGLIO'].includes(envelope.action) && !progettoAutonomo_()) return {ok:false,error:'USE_STANDALONE_PROJECT'};
+  if (envelope.action === 'ELIMINA_DATI_EVENTO') return envelope.payload.direct_projection === true ? eliminaDatiEventoDaWordPress_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'};
+  if (envelope.action === 'SYNC_GROUP_CONTACTS' && progettoAutonomo_()) return sincronizzaContattiGruppo_(envelope.payload);
+  if (envelope.action === 'PING') return {ok:true,service:'modulo-iscrizioni-workspace',schema_version:MI_SCHEMA_VERSION,response_signing:true,response_protocol:1,mode:'PREVIEW'};
+  if (envelope.action === 'VERIFICA_FOGLIO_EVENTO') return envelope.payload.direct_projection === true ? verificaFoglioEventoDaWordPress_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'};
+  if (envelope.action === 'VERIFICA_FOGLI_EVENTO') return envelope.payload.direct_projection === true ? verificaFogliEventoDaWordPress_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'};
+  if (envelope.action === 'ORGANIZZA_FOGLI_EVENTO') return envelope.payload.direct_projection === true ? organizzaFogliEventoDaWordPress_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'};
+  if (envelope.action === 'INVIA_EMAIL_LOTTO') return inviaEmailLottoDaWordPress_(envelope.payload);
+  if (envelope.action === 'INVIA_EMAIL_PROVA') return inviaEmailProvaDaWordPress_(envelope.payload);
+  if (envelope.action === 'INVIA_EMAIL_CONFERMA') return inviaEmailConfermaDaWordPress_(envelope.payload);
+  if (envelope.action === 'INVIA_EMAIL_CONFERMA_MITTENTE') return envelope.payload && envelope.payload.indirizzo_mittente ? inviaEmailConfermaDaWordPress_(envelope.payload) : {ok:false,error:'INVALID_SENDER_EMAIL'};
+  if (envelope.action === 'STATO_CANALE_EMAIL') return statoCanaleEmail_(envelope.payload?.indirizzo_mittente);
+  if (envelope.action === 'PROIETTA_EVENTO') return proiettaEventoDaWordPress_(envelope.payload);
+  if (envelope.action === 'REGISTRA_PAGAMENTO_PORTALE') return {ok:false,error:'USE_MYSQL_PAYMENT_LEDGER'};
+  if (envelope.action === 'LEGGI_MODIFICHE_FOGLIO') return envelope.payload.direct_projection === true ? leggiModificheEventoMysql_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'};
+  if (envelope.action === 'CONFERMA_MODIFICHE_FOGLIO') return envelope.payload.direct_projection === true ? confermaModificheFoglio_(envelope.payload) : {ok:false,error:'USE_DIRECT_PROJECTION'};
+  if (envelope.action === 'SCHEDA_GESTIONE_PORTALE') return {ok:false,error:'USE_MYSQL_MANAGEMENT'};
+  if (envelope.action === 'AGGIORNA_GESTIONE_PORTALE') return {ok:false,error:'USE_MYSQL_MANAGEMENT'};
+  return {ok:false,error:'ACTION_NOT_ALLOWED'};
+}
+
+function creaBustaRisposta_(payload,envelope) {
+  const timestamp=Date.now(), requestTimestamp=Number(envelope.timestamp||0), nonce=String(envelope.nonce||''), action=String(envelope.action||'');
+  const payloadJson=JSON.stringify(payload);
+  if (typeof payloadJson!=='string' || payloadJson.length>12000000) throw new Error('RESPONSE_TOO_LARGE');
+  const payloadHash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,payloadJson,Utilities.Charset.UTF_8).map(value=>('0'+(value&255).toString(16)).slice(-2)).join('');
+  const message='1\n'+timestamp+'\n'+requestTimestamp+'\n'+nonce+'\n'+action+'\n'+payloadHash;
+  const signature=Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(message,ottieniSegretoScript_())).replace(/=+$/,'');
+  const payloadBase64=Utilities.base64EncodeWebSafe(payloadJson,Utilities.Charset.UTF_8).replace(/=+$/,'');
+  if(payloadBase64.length>16500000)throw new Error('RESPONSE_TOO_LARGE');
+  return {_mi_workspace_response:{protocol:1,timestamp:timestamp,request_timestamp:requestTimestamp,nonce:nonce,action:action,payload_base64url:payloadBase64,payload_hash:payloadHash,signature:signature}};
 }
 
 function verificaBusta_(envelope) {
@@ -65,7 +101,7 @@ function verificaBusta_(envelope) {
   const expected = Utilities.base64EncodeWebSafe(digest).replace(/=+$/, '');
   if (!confrontaInTempoCostante_(expected, signature)) return { ok: false, error: 'INVALID_SIGNATURE' };
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(1000)) return {ok:false,error:'WORKSPACE_BUSY'};
+  if (!lock.tryLock(1000)) return {ok:false,error:'WORKSPACE_BUSY',authenticated:true};
   try {
     const cache = CacheService.getScriptCache();
 	const nonceKey = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, nonce)).replace(/=+$/, '');
@@ -76,10 +112,10 @@ function verificaBusta_(envelope) {
 	const durableNonces=JSON.parse(properties.getProperty(bucketKey)||'{}');
 	const legacy=JSON.parse(properties.getProperty('MI_USED_NONCES')||'{}');
 	Object.keys(durableNonces).forEach(key=>{if(Number(durableNonces[key])<Date.now())delete durableNonces[key];});
-	if(cache.get('nonce_'+nonce)||durableNonces[nonceKey]||Number(legacy[nonceKey])>Date.now()-250000)return {ok:false,error:'REPLAYED_REQUEST'};
+	if(cache.get('nonce_'+nonce)||durableNonces[nonceKey]||Number(legacy[nonceKey])>Date.now()-250000)return {ok:false,error:'REPLAYED_REQUEST',authenticated:true};
 	durableNonces[nonceKey]=timestamp+121000;
 	const encoded=JSON.stringify(durableNonces);
-	if(encoded.length>8000)return {ok:false,error:'WORKSPACE_BUSY'};
+	if(encoded.length>8000)return {ok:false,error:'WORKSPACE_BUSY',authenticated:true};
 	properties.setProperty(bucketKey,encoded);
 	cache.put('nonce_'+nonce,'1',250);
     // La pausa interattiva vale solo per una richiesta autenticata e nuova,
@@ -91,7 +127,7 @@ function verificaBusta_(envelope) {
   } finally {
     lock.releaseLock();
   }
-  return { ok: true };
+  return { ok: true, authenticated: true };
 }
 
 function confrontaInTempoCostante_(left, right) {

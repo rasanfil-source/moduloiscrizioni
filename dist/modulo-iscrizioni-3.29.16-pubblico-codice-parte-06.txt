@@ -1980,7 +1980,9 @@ final class MI_Payment_Ledger {
 	}
 	public static function save( $id, array $input ) {
 		if ( ! MI_Portal_Payments::allowed() ) return new WP_Error( 'mi_payment_forbidden', 'Accesso non consentito.' );
-		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $id ) ); if ( is_wp_error( $lease ) ) return $lease; }
+		// Mantiene il blocco contro eliminazioni/scritture concorrenti, ma i pagamenti
+		// non alterano il messaggio già acquisito da un invio massivo in corso.
+		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $id ), false, false, true ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		try { $payment = self::normalize( $input ); } catch ( InvalidArgumentException $e ) { return array( 'ok' => true, 'saved' => false, 'message' => $e->getMessage() ); }
 		$actor = 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name;
@@ -2282,11 +2284,13 @@ final class MI_Payment_People {
 			if ( $due < 1 ) throw new InvalidArgumentException( 'Una delle persone selezionate ha già versato questa quota. Aggiorna la selezione.' );
 			$plan[] = array( 'participant_id' => (int) $id, 'name' => $person['name'], 'amount_cents' => $due ); $total += $due;
 		}
-		if ( 1 === count( $plan ) && $amount > 0 && $amount < $total ) {
+		// Una singola persona può versare una quota parziale o lasciare un'eccedenza
+		// nel pagamento complessivo. La caparra resta entro la propria rata.
+		if ( 1 === count( $plan ) && $amount > 0 && ( $amount < $total || ( 'DEPOSIT' !== $installment && $amount > $total ) ) ) {
 			$plan[0]['amount_cents'] = $amount;
 			return $plan;
 		}
-		if ( $total !== $amount ) throw new InvalidArgumentException( 'Per un versamento parziale seleziona una sola persona e indica un importo entro il suo residuo. Per più persone occorre il totale delle quote selezionate.' );
+		if ( $total !== $amount ) throw new InvalidArgumentException( 'Per più persone occorre il totale esatto delle quote selezionate. Per registrare un’eccedenza sul pagamento complessivo, seleziona una sola persona a cui attribuire il credito.' );
 		return $plan;
 	}
 	public static function refund_plan( array $position, array $ids, $amount ) {
@@ -4502,7 +4506,10 @@ final class MI_Public_Balance {
 		if ( ! $surname ) throw new InvalidArgumentException( 'Inserisci il cognome.' );
 		$phone_enabled = self::phone_enabled( $event );
 		$contact_columns = $phone_enabled ? ',p.extra_json,r.buyer_phone' : '';
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY p.last_name,p.first_name,p.id", $event ), ARRAY_A ); self::check();
+		// La normalizzazione finale resta PHP (apostrofi, accenti e trattini); il filtro
+		// per iniziale riduce le righe lette senza escludere varianti equivalenti.
+		$prefix = $wpdb->esc_like( substr( $surname, 0, 1 ) ) . '%';
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') AND p.last_name LIKE %s ORDER BY p.last_name,p.first_name,p.id", $event, $prefix ), ARRAY_A ); self::check();
 		$matches = array_values( array_filter( $rows, static function ( $row ) use ( $surname ) { return self::normalize( $row['last_name'] ) === $surname; } ) );
 		if ( in_array( $data['action'] ?? '', array( 'lookupPersona', 'verifyPhone' ), true ) ) $matches = array_values( array_filter( $matches, static function ( $row ) use ( $name, $data ) { return self::normalize( $row['first_name'] ) === $name && ( empty( $data['candidate'] ) || (int) $row['id'] === (int) $data['candidate'] ); } ) );
 		if ( ! $matches ) return array( 'success' => false, 'error' => 'not_found' );
@@ -4895,36 +4902,403 @@ final class MI_Public_Balance {
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Rate_Window {
-	/** Reserve one request in the current fixed window. A database or cache error denies admission. */
-	public static function consume( $base, $seconds, $limit ) {
+	const LOCK_WAIT_SECONDS = 5;
+
+	/** Reserve one request in a rolling window. A database or cache error denies admission. */
+	public static function consume( $base, $seconds, $limit, $now_ms = null ) {
 		global $wpdb;
-		$key = self::key( $base, $seconds );
+		$seconds = absint( $seconds );
+		$limit = absint( $limit );
+		if ( ! $seconds || ! $limit ) return false;
+		$now_ms = null === $now_ms ? (int) floor( microtime( true ) * 1000 ) : (int) $now_ms;
+		$cutoff = $now_ms - $seconds * 1000;
+		$key = 'mi_rate_window_' . hash( 'sha256', (string) $base . '|' . $seconds );
 		$lock = 'mi_rate_' . md5( $wpdb->options . ':' . $key );
-		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) ) return false;
+		// The critical section contains only the counter read/write; a short burst
+		// of parallel public requests should wait instead of receiving an avoidable 503.
+		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, self::LOCK_WAIT_SECONDS ) ) ) return false;
 		try {
 			if ( wp_using_ext_object_cache() ) {
-				$count = (int) wp_cache_get( $key, 'transient', true );
-				return $count < $limit && wp_cache_set( $key, $count + 1, 'transient', $seconds );
+				$history = wp_cache_get( $key, 'transient', true );
+				if ( false !== $history && ! is_array( $history ) ) return false;
+				$history = self::recent( is_array( $history ) ? $history : array(), $cutoff, $now_ms );
+				if ( count( $history ) >= $limit ) return false;
+				$history[] = $now_ms;
+				return wp_cache_set( $key, $history, 'transient', $seconds );
 			}
 			// Read and write the transient rows directly: a waiting request may have stale option caches.
 			$name = '_transient_' . $key;
-			$count = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", $name ) );
-			if ( $wpdb->last_error || (int) $count >= $limit ) return false;
-			if ( null === $count ) {
-				$timeout = $wpdb->query( $wpdb->prepare(
-					"INSERT INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%d,'no')
-					ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)", '_transient_timeout_' . $key, time() + $seconds
-				) );
-				return false !== $timeout && 1 === $wpdb->insert( $wpdb->options, array( 'option_name' => $name, 'option_value' => 1, 'autoload' => 'no' ) );
-			}
-			return 1 === $wpdb->update( $wpdb->options, array( 'option_value' => (int) $count + 1 ), array( 'option_name' => $name ) );
+			$stored = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", $name ) );
+			if ( $wpdb->last_error ) return false;
+			$history = null === $stored ? array() : json_decode( (string) $stored, true );
+			if ( ! is_array( $history ) ) return false;
+			$history = self::recent( $history, $cutoff, $now_ms );
+			if ( count( $history ) >= $limit ) return false;
+			$history[] = $now_ms;
+			$encoded = wp_json_encode( $history );
+			if ( ! is_string( $encoded ) ) return false;
+			$write = $wpdb->query( $wpdb->prepare(
+				"INSERT INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%d,'no'),(%s,%s,'no')
+				ON DUPLICATE KEY UPDATE option_value=VALUES(option_value),autoload='no'",
+				'_transient_timeout_' . $key,
+				time() + $seconds,
+				$name,
+				$encoded
+			) );
+			return false !== $write;
 		} finally {
 			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 		}
 	}
 
+	private static function recent( array $history, $cutoff, $now_ms ) {
+		$history = array_filter( $history, static function ( $timestamp ) use ( $cutoff, $now_ms ) {
+			return ( is_int( $timestamp ) || ( is_string( $timestamp ) && ctype_digit( $timestamp ) ) ) && (int) $timestamp > $cutoff && (int) $timestamp <= $now_ms;
+		} );
+		return array_values( array_map( 'intval', $history ) );
+	}
+
 	public static function key( $base, $seconds, $timestamp = null ) {
 		return $base . '_' . intdiv( $timestamp ?? time(), $seconds );
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-registration-repository.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Letture delle iscrizioni. Il chiamante mantiene la transazione, controlla
+ * gli errori e decide quando confermare o annullare le modifiche.
+ */
+final class MI_Registration_Repository {
+	private $db;
+
+	public function __construct( $db ) {
+		$this->db = $db;
+	}
+
+	// Pubblicazione, disponibilità e consultazione.
+
+	public function accepted_offer( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='WAITLIST_ACCEPTED' LIMIT 1", $registration_id ) );
+	}
+
+	public function revision_by_hash( $event_id, $hash ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$wpdb->prefix}mi_event_revisions WHERE event_id = %d AND config_hash = %s", $event_id, $hash ), ARRAY_A );
+	}
+
+	public function next_revision_number( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(MAX(revision_number), 0) FROM {$wpdb->prefix}mi_event_revisions WHERE event_id = %d", $event_id ) );
+	}
+
+	public function revision_by_id( $revision_id, $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$wpdb->prefix}mi_event_revisions WHERE id = %d AND event_id = %d", $revision_id, $event_id ), ARRAY_A );
+	}
+
+	public function latest_revision( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$wpdb->prefix}mi_event_revisions WHERE event_id = %d ORDER BY revision_number DESC LIMIT 1", $event_id ), ARRAY_A );
+	}
+
+	public function event_counts( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id = %d", $event_id ), ARRAY_A );
+	}
+
+	public function ticket_counts( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_ticket_counters WHERE event_id = %d", $event_id ), ARRAY_A );
+	}
+
+	public function acquire_rate_lock( $lock_name ) {
+		$wpdb = $this->db;
+		// Rate counters have a bounded, lightweight critical section. Allow brief
+		// request bursts to queue before rejecting a legitimate registration.
+		return $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock_name ) );
+	}
+
+	public function release_rate_lock( $lock_name ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+	}
+
+	public function expiry_event( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT event_type FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND to_status='EXPIRED' ORDER BY id DESC LIMIT 1", $registration_id ) );
+	}
+
+	public function by_order_code( $order_code ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s LIMIT 1", $order_code ), ARRAY_A );
+	}
+
+	public function lock_registration( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id = %d FOR UPDATE", $registration_id ), ARRAY_A );
+	}
+
+	public function status_matches( $event_id, $first_name, $last_name ) {
+		$wpdb = $this->db;
+		$sql = "SELECT p.id,r.id registration_id,r.order_code,r.buyer_email FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.last_name=%s AND p.status='ACTIVE' AND r.status NOT IN ('CANCELLED','EXPIRED')";
+		$args = array( $event_id, $last_name );
+		if ( $first_name ) { $sql .= ' AND p.first_name=%s'; $args[] = $first_name; }
+		return $wpdb->get_results( $wpdb->prepare( $sql . ' LIMIT 2', $args ), ARRAY_A );
+	}
+
+	// Creazione e idempotenza.
+
+	public function replay_id( $event_id, $idempotency_key ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND idempotency_key=%s LIMIT 1", $event_id, $idempotency_key ) );
+	}
+
+	public function replay( $event_id, $idempotency_key ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
+	}
+
+	public function lock_event_counts( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	public function lock_replay( $event_id, $idempotency_key ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d AND idempotency_key = %s FOR UPDATE", $event_id, $idempotency_key ), ARRAY_A );
+	}
+
+	public function matching_participant( $event_id, $first, $last ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare(
+			"SELECT 1 FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id
+			 WHERE r.event_id = %d AND p.status = 'ACTIVE'
+			   AND r.status IN ('PENDING_PAYMENT','CONFIRMED','WAITLISTED','WAITLIST_OFFERED','TRAVEL_PENDING')
+			   AND p.first_name = %s AND p.last_name = %s LIMIT 1", $event_id, $first, $last ) );
+	}
+
+	public function lock_ticket_counts( $event_id, $ticket_code ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_ticket_counters WHERE event_id = %d AND ticket_type_code = %s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A );
+	}
+
+	public function lock_booking_code( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT prefix,sequence FROM {$wpdb->prefix}mi_booking_codes WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	// Proiezione e coda dei fogli evento.
+
+	public function registration( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ), ARRAY_A );
+	}
+
+	public function workspace_items( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, ticket_type_name, quantity, unit_price_cents, options_json FROM {$wpdb->prefix}mi_registration_items WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+	}
+
+	public function workspace_people( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, ticket_index, first_name, last_name, extra_json, room_code, options_json, status, cancelled_at, deposit_due_cents FROM {$wpdb->prefix}mi_participants WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+	}
+
+	public function workspace_payments( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id AS payment_id, transaction_kind, movement_kind, installment_kind, effective_at, amount_cents, payment_source, external_reference, operator_label, administrative_note, participant_allocations_json, origin_channel FROM {$wpdb->prefix}mi_payments WHERE registration_id = %d ORDER BY effective_at, id", $registration_id ), ARRAY_A );
+	}
+
+	public function attendance_events( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT detail_json FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_attendance' ORDER BY id", $registration_id ), ARRAY_A );
+	}
+
+	public function workspace_revision( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT workspace_revision FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) );
+	}
+
+	public function management_revision( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $event_id ) );
+	}
+
+	public function rooms( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT code,name,capacity FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d ORDER BY code", $event_id ), ARRAY_A );
+	}
+
+	public function pending_events_after( $now, $cursor ) {
+		$wpdb = $this->db;
+		return $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$wpdb->prefix}mi_registrations WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id > %d ORDER BY event_id LIMIT 10", $now, $cursor ) );
+	}
+
+	public function pending_events_through( $now, $cursor, $remaining ) {
+		$wpdb = $this->db;
+		return $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$wpdb->prefix}mi_registrations WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id <= %d ORDER BY event_id LIMIT %d", $now, $cursor, $remaining ) );
+	}
+
+	public function pending_registrations( $now ) {
+		$wpdb = $this->db;
+		return $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registrations WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) ORDER BY workspace_attempts,id LIMIT 10", $now ) );
+	}
+
+	public function workspace_status( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT workspace_status FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ) );
+	}
+
+	public function event_id( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) );
+	}
+
+	public function next_attempt( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT workspace_next_attempt_at FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ) );
+	}
+
+	// Scadenze, annullamenti e lista di attesa.
+
+	public function expired_registrations( $now ) {
+		$wpdb = $this->db;
+		return $wpdb->get_col(
+			$wpdb->prepare(
+			"SELECT id FROM {$wpdb->prefix}mi_registrations
+			 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s
+			 ORDER BY id LIMIT 50", $now ) );
+	}
+
+	public function cancellation_person( $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT p.id,p.registration_id,p.first_name,p.last_name,p.status,p.cancellation_token_hash,r.event_id,r.order_code,r.status registration_status FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d", $participant_id ), ARRAY_A );
+	}
+
+	public function valid_token( $participant_id, $token_hash ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_cancellation_tokens WHERE participant_id=%d AND token_hash=%s LIMIT 1", $participant_id, $token_hash ) );
+	}
+
+	public function active_names( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", $registration_id ), ARRAY_A );
+	}
+
+	public function lock_participant( $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id,registration_id,ticket_type_code,first_name,last_name,status,extra_json FROM {$wpdb->prefix}mi_participants WHERE id=%d FOR UPDATE", $participant_id ), ARRAY_A );
+	}
+
+	public function lock_travel( $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d FOR UPDATE", $participant_id ), ARRAY_A );
+	}
+
+	public function reference_person( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT MIN(id) FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d", $registration_id ) );
+	}
+
+	public function lock_event_counter( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_event_counters WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	public function lock_ticket_counter( $event_id, $ticket_code ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_ticket_counters WHERE event_id=%d AND ticket_type_code=%s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A );
+	}
+
+	public function remaining_people( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE'", $registration_id ) );
+	}
+
+	public function driver_name( $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT d.first_name,d.last_name FROM {$wpdb->prefix}mi_travel t LEFT JOIN {$wpdb->prefix}mi_participants d ON d.id=t.driver_id WHERE t.participant_id=%d AND t.mode='NEED' AND t.state='ASSIGNED' FOR UPDATE", $participant_id ), ARRAY_A );
+	}
+
+	public function lock_passengers( $event_id, $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT participant_id,state,companion_of FROM {$wpdb->prefix}mi_travel WHERE event_id=%d AND ((driver_id=%d AND state IN ('ASSIGNED','OFFERED')) OR companion_of=%d) FOR UPDATE", $event_id, $participant_id, $participant_id ), ARRAY_A );
+	}
+
+	public function displaced_passengers( $participant_id, array $passenger_ids ) {
+		$wpdb = $this->db;
+		if ( ! $passenger_ids ) return array();
+		$ids = implode( ',', array_map( 'intval', $passenger_ids ) );
+		return $wpdb->get_results( $wpdb->prepare( "SELECT t.participant_id,p.first_name,p.last_name,t.state,t.decision_deadline_at FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id WHERE t.participant_id IN ({$ids}) AND p.status='ACTIVE' AND (t.driver_id IS NULL OR t.driver_id<>%d) ORDER BY t.participant_id", $participant_id ), ARRAY_A );
+	}
+
+	public function other_people( $registration_id, $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND id<>%d", $registration_id, $participant_id ) );
+	}
+
+	public function active_quantities( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, COUNT(*) quantity FROM {$wpdb->prefix}mi_participants WHERE registration_id = %d AND status = 'ACTIVE' GROUP BY ticket_type_code ORDER BY ticket_type_code", $registration_id ), ARRAY_A );
+	}
+
+	public function lock_active_people( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $registration_id ), ARRAY_A );
+	}
+
+	public function offer( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,status,buyer_first_name,buyer_last_name,waitlist_partial_type,waitlist_offer_token_hash,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ), ARRAY_A );
+	}
+
+	public function eligible_people( $registration_id, $ticket_code ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' AND ticket_type_code=%s ORDER BY id", $registration_id, $ticket_code ), ARRAY_A );
+	}
+
+	public function selected_options( $participant_id, $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT options_json FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d AND status='ACTIVE'", $participant_id, $registration_id ) );
+	}
+
+	public function split_people( $parent_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
+	}
+
+	public function split_items( $parent_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registration_items WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
+	}
+
+	public function offers_after( $cursor ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,event_id,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE status='WAITLIST_OFFERED' AND id>%d ORDER BY id LIMIT 200", $cursor ), ARRAY_A );
+	}
+
+	public function waiting_count( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id=%d", $event_id ) );
+	}
+
+	public function lock_all_ticket_counts( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_ticket_counters WHERE event_id = %d ORDER BY ticket_type_code FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	public function lock_candidates( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id, total_qty, total_cents, buyer_first_name, buyer_last_name, buyer_email, order_code, waitlist_together FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d AND status = 'WAITLISTED' AND buyer_email <> '' AND capacity_released_at IS NULL ORDER BY created_at, id FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	public function candidate_people( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, options_json FROM {$wpdb->prefix}mi_participants WHERE registration_id = %d AND status = 'ACTIVE' ORDER BY id", $registration_id ), ARRAY_A );
 	}
 }
 
@@ -4938,6 +5312,7 @@ require_once __DIR__ . '/class-mi-rate-window.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
 
+require_once __DIR__ . '/class-mi-registration-repository.php';
 require_once __DIR__ . '/trait-mi-registration-creation.php';
 require_once __DIR__ . '/trait-mi-registration-lifecycle.php';
 
@@ -4947,6 +5322,12 @@ final class MI_Registration_Service {
 	use MI_Registration_Workspace;
 	use MI_Registration_Creation;
 	use MI_Registration_Lifecycle;
+
+	private static function repository() {
+		global $wpdb;
+		return new MI_Registration_Repository( $wpdb );
+	}
+
 	/**
 	 * Calcola una scadenza UTC quando una posizione torna in attesa di pagamento.
 	 * La rettifica non crea una scadenza individuale se l'evento non ne aveva una
@@ -4989,7 +5370,7 @@ final class MI_Registration_Service {
 		if ( self::trim_datetime_input( $event['payment_deadline_at'] ?? '' ) || absint( $event['reservation_minutes'] ?? 0 ) > 0 ) return true;
 		if ( empty( $registration['id'] ) ) return false;
 		global $wpdb;
-		$accepted = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='WAITLIST_ACCEPTED' LIMIT 1", (int) $registration['id'] ) );
+		$accepted = self::repository()->accepted_offer( (int) $registration['id'] );
 		return $wpdb->last_error ? null : (bool) $accepted;
 	}
 
@@ -5020,7 +5401,7 @@ final class MI_Registration_Service {
 		$config['schema_version'] = MI_VERSION;
 		$canonical = MI_Workspace_Client::stable_json( $config );
 		$hash = hash( 'sha256', $canonical );
-		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$table} WHERE event_id = %d AND config_hash = %s", $event_id, $hash ), ARRAY_A );
+		$existing = self::repository()->revision_by_hash( $event_id, $hash );
 		if ( $existing ) {
 			self::publish_capacity_revision( $event_id, $config, (int) $existing['id'] );
 			delete_post_meta( $event_id, '_mi_needs_republish' );
@@ -5032,11 +5413,11 @@ final class MI_Registration_Service {
 		$inserted = false;
 		$revision_number = 0;
 		for ( $attempt = 0; $attempt < 3 && false === $inserted; $attempt++ ) {
-			$revision_number = 1 + (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(MAX(revision_number), 0) FROM {$table} WHERE event_id = %d", $event_id ) );
+			$revision_number = 1 + (int) self::repository()->next_revision_number( $event_id );
 			$inserted = $wpdb->insert( $table, array( 'event_id' => $event_id, 'revision_number' => $revision_number, 'config_hash' => $hash, 'config_json' => $canonical, 'created_at' => current_time( 'mysql', true ) ), array( '%d', '%d', '%s', '%s', '%s' ) );
 			if ( false === $inserted ) {
 				// Un salvataggio concorrente può aver creato lo stesso hash o occupato il numero di revisione.
-				$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$table} WHERE event_id = %d AND config_hash = %s", $event_id, $hash ), ARRAY_A );
+				$existing = self::repository()->revision_by_hash( $event_id, $hash );
 				if ( $existing ) {
 					self::publish_capacity_revision( $event_id, $config, (int) $existing['id'] );
 					delete_post_meta( $event_id, '_mi_needs_republish' );
@@ -5071,16 +5452,14 @@ final class MI_Registration_Service {
 	}
 
 	private static function published_revision_row( $event_id ) {
-		global $wpdb;
-		$table = $wpdb->prefix . 'mi_event_revisions';
 		$revision_id = absint( get_post_meta( $event_id, '_mi_published_revision_id', true ) );
 		if ( $revision_id ) {
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$table} WHERE id = %d AND event_id = %d", $revision_id, $event_id ), ARRAY_A );
+			$row = self::repository()->revision_by_id( $revision_id, $event_id );
 			if ( $row ) {
 				return $row;
 			}
 		}
-		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$table} WHERE event_id = %d ORDER BY revision_number DESC LIMIT 1", $event_id ), ARRAY_A );
+		return self::repository()->latest_revision( $event_id );
 	}
 
 	public static function public_event( $event_id, $allow_unpublished = false, $include_availability = true ) {
@@ -5368,8 +5747,7 @@ final class MI_Registration_Service {
 		$confirmed = 0;
 		$waitlisted = 0;
 		if ( $event_id ) {
-			$table = $wpdb->prefix . 'mi_event_counters';
-			$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$table} WHERE event_id = %d", $event_id ), ARRAY_A );
+			$counter = self::repository()->event_counts( $event_id );
 			if ( $wpdb->last_error ) return self::availability_error();
 			$confirmed = max( 0, (int) ( $counter['confirmed_count'] ?? 0 ) );
 			$waitlisted = max( 0, (int) ( $counter['waitlisted_count'] ?? 0 ) );
@@ -5378,8 +5756,7 @@ final class MI_Registration_Service {
 		$ticket_availability = array();
 		$any_ticket_available = false;
 		if ( $event_id ) {
-			$ticket_table = $wpdb->prefix . 'mi_ticket_counters';
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, confirmed_count, waitlisted_count FROM {$ticket_table} WHERE event_id = %d", $event_id ), ARRAY_A );
+			$rows = self::repository()->ticket_counts( $event_id );
 			if ( $wpdb->last_error || ! is_array( $rows ) ) return self::availability_error();
 			$indexed = array();
 			foreach ( $rows as $row ) {
@@ -5457,7 +5834,6 @@ final class MI_Registration_Service {
 	}
 
 	private static function consume_registration_rate_limit( $event_id, $email ) {
-		global $wpdb;
 		$identities = array(
 			array( 'ip|' . self::client_ip(), 60 ),
 			array( 'email|' . strtolower( (string) $email ), 12 ),
@@ -5467,14 +5843,14 @@ final class MI_Registration_Service {
 			$transient_key = 'mi_rate_' . $hash;
 			$transient_key = MI_Rate_Window::key( $transient_key, HOUR_IN_SECONDS );
 			$lock_name = 'mi_rate_' . substr( $hash, 0, 48 );
-			$locked = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock_name ) );
+			$locked = (int) self::repository()->acquire_rate_lock( $lock_name );
 			if ( 1 !== $locked ) return new WP_Error( 'mi_rate_busy', 'Servizio momentaneamente occupato. Riprova.', array( 'status' => 503 ) );
 			try {
 				$attempts = absint( get_transient( $transient_key ) );
 				if ( $attempts >= (int) $identity[1] ) return new WP_Error( 'mi_rate_limited', 'Troppi tentativi. Riprova più tardi.', array( 'status' => 429 ) );
 				set_transient( $transient_key, $attempts + 1, HOUR_IN_SECONDS );
 			} finally {
-				$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+				self::repository()->release_rate_lock( $lock_name );
 			}
 		}
 		return true;
@@ -5519,10 +5895,7 @@ final class MI_Registration_Service {
 		$first_name = trim( sanitize_text_field( (string) $first_name ) );
 		$last_name = trim( sanitize_text_field( (string) $last_name ) );
 		if ( ! $event_id || 'publish' !== get_post_status( $event_id ) || ! $last_name ) return new WP_Error( 'mi_status_not_found', 'Indica il cognome nella pagina dell’evento.' );
-		$sql = "SELECT p.id,r.id registration_id,r.order_code,r.buyer_email FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.last_name=%s AND p.status='ACTIVE' AND r.status NOT IN ('CANCELLED','EXPIRED')";
-		$args = array( $event_id, $last_name );
-		if ( $first_name ) { $sql .= ' AND p.first_name=%s'; $args[] = $first_name; }
-		$matches = $wpdb->get_results( $wpdb->prepare( $sql . ' LIMIT 2', $args ), ARRAY_A );
+		$matches = self::repository()->status_matches( $event_id, $first_name, $last_name );
 		if ( $wpdb->last_error ) return new WP_Error( 'mi_status_unavailable', 'Consultazione momentaneamente non disponibile. Riprova più tardi.' );
 		if ( ! $matches ) return new WP_Error( 'mi_status_not_found', 'Nessuna iscrizione trovata per questo evento. Controlla cognome e nome.' );
 		if ( count( $matches ) > 1 ) return new WP_Error( 'mi_status_ambiguous', $first_name ? 'Sono presenti più persone con questo nome e cognome. Contatta la segreteria.' : 'Sono presenti più persone con questo cognome. Inserisci anche il nome.' );
@@ -5535,19 +5908,17 @@ final class MI_Registration_Service {
 	}
 
 	public static function expiry_label( $registration_id ) {
-		global $wpdb;
-		$type = $wpdb->get_var( $wpdb->prepare( "SELECT event_type FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND to_status='EXPIRED' ORDER BY id DESC LIMIT 1", $registration_id ) );
+		$type = self::repository()->expiry_event( $registration_id );
 		$labels = array( 'WAITLIST_OFFER_EXPIRED' => 'Offerta di posto scaduta', 'WAITLIST_EXPIRE' => 'Offerta di posto scaduta', 'EXPIRED' => 'Scaduta per mancato pagamento' );
 		return $labels[ strtoupper( (string) $type ) ] ?? 'Scaduta';
 	}
 
 	public static function public_status( $order_code, $email = '', $token = '', $event_id = 0 ) {
-		global $wpdb;
 		$order_code = strtoupper( substr( sanitize_text_field( (string) $order_code ), 0, 32 ) );
 		$email = strtolower( sanitize_email( (string) $email ) );
 		$token = strtolower( sanitize_text_field( (string) $token ) );
 		if ( ! $order_code || ( ! $email && ! preg_match( '/^[a-f0-9]{64}$/', $token ) ) ) return new WP_Error( 'mi_status_not_found', 'Non è stato possibile verificare la prenotazione.' );
-		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s LIMIT 1", $order_code ), ARRAY_A );
+		$registration = self::repository()->by_order_code( $order_code );
 		if ( ! $registration ) return new WP_Error( 'mi_status_not_found', 'Non è stato possibile verificare la prenotazione.' );
 		if ( $event_id && absint( $registration['event_id'] ) !== absint( $event_id ) ) return new WP_Error( 'mi_status_not_found', 'Non è stato possibile verificare la prenotazione per questo evento.' );
 		$valid = $email
@@ -5610,7 +5981,7 @@ final class MI_Registration_Service {
 		$registrations = $wpdb->prefix . 'mi_registrations';
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
-			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id = %d FOR UPDATE", $registration_id ), ARRAY_A );
+			$registration = self::repository()->lock_registration( $registration_id );
 			if ( ! $registration || ! in_array( $registration['status'], array( 'PENDING_PAYMENT', 'CONFIRMED' ), true ) ) { if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' ); return; }
 			$coverage = self::payment_coverage( $registration );
 			$paid = (int) $coverage['paid'];

@@ -17,7 +17,7 @@ test('produzione completa: collegamento univoco e hash disponibili senza sostitu
 });
 test('i lettori ritirati non consentono accessi e il vecchio pagamento resta bloccato',()=>{
  const c=vm.createContext({});vm.runInContext(production,c);
- c.verificaBusta_=()=>({ok:true});c.creaRispostaJson_=x=>x;
+ c.verificaBusta_=()=>({ok:true});c.creaRispostaJson_=x=>x;c.creaBustaRisposta_=x=>x;
  for(const action of ['SALDO_PAGAMENTO_PORTALE','RIEPILOGO_GESTIONE_EVENTO','ELENCA_PAGAMENTI'])assert.equal(c.doPost({postData:{contents:JSON.stringify({action,payload:{}})}}).error,'ACTION_NOT_ALLOWED');
  assert.equal(c.doPost({postData:{contents:'{"action":"REGISTRA_PAGAMENTO_PORTALE"}'}}).error,'USE_MYSQL_PAYMENT_LEDGER');
 });

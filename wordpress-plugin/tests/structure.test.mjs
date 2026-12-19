@@ -273,10 +273,11 @@ test('il client Workspace firma le richieste e non contiene configurazione priva
 test('il client Workspace riconosce un esito applicativo positivo anche dopo il ponte Google', async () => {
 	const source = await read('includes/class-mi-workspace-client.php');
 	const decodifica = source.indexOf("$decoded = json_decode");
-	const esitoPositivo = source.indexOf("! empty( $decoded['ok'] )", decodifica);
 	const controlloHttp = source.indexOf('200 !== $http_status', decodifica);
-	assert.ok(decodifica >= 0 && esitoPositivo > decodifica);
-	assert.ok(controlloHttp > esitoPositivo);
+	const verificaFirma = source.indexOf('self::verify_response', controlloHttp);
+	assert.ok(decodifica >= 0 && controlloHttp > decodifica);
+	assert.ok(verificaFirma > controlloHttp);
+	assert.match(source, /mi_workspace_response_signature_enforced/);
 });
 
 test('i fogli evento vengono verificati, ricreati, organizzati e ripuliti nella proiezione diretta', async () => {

@@ -41,6 +41,10 @@ jobs:
         run: npm ci --prefix tools/asset-build
       - name: Verify Workspace and WordPress behavior
         run: node --test workspace-apps-script/tests/*.test.mjs wordpress-plugin/tests/*.test.mjs
+      - name: Verify signed Workspace responses
+        run: |
+          php wordpress-plugin/tests/workspace-response-signature.php
+          php wordpress-plugin/tests/workspace-preflight-signature.php
       - name: Verify generated assets
         run: |
           node tools/asset-build/build.cjs --check

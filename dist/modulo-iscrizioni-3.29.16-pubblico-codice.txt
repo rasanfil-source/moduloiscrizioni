@@ -1308,8 +1308,8 @@ globalThis.MIMountCrews=function(panel,load,save,esc,isCurrent,act){panel.innerH
   },
   "portal-payments.js": {
     "file": "min/portal-payments.js",
-    "source": "1965d91a210b62cdddfd88f01b701350cd589ed69dc00bde08c4c23be3d4ba9c",
-    "hash": "d61ff03a99e642134ed208f161e10452c3ad9dee3933a5396f4539c5c923990e"
+    "source": "cfd8d29b14b24adbc97074dba9204c67a190e05b6ef8866058ae905a290532d7",
+    "hash": "553d51bb5ab86d7d76a38c778745c5cfb7d23da2281e361dbfd48653c9aa5190"
   },
   "portal-push-sw.js": {
     "file": "min/portal-push-sw.js",
@@ -1391,7 +1391,7 @@ globalThis.MIMountCrews=function(panel,load,save,esc,isCurrent,act){panel.innerH
 .mi-payments fieldset{border:0;padding:0;margin:0;min-width:0}.mi-payments label{display:block;font-weight:var(--fw-medium, 600)}.mi-payments input:not([type=checkbox]),.mi-payments select,.mi-payments textarea{display:block;width:100%;min-height:44px;margin-top:6px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--mi-ui-control,10px);background:#fff;color:var(--ink);font:inherit}.mi-payments input[type=checkbox]{min-width:20px;min-height:20px}.mi-payments textarea{resize:none;min-height:100px}.mi-payments :focus-visible{outline:3px solid var(--focus, #244fc2);outline-offset:3px}.mi-payment-search{display:flex;align-items:center;gap:12px}.mi-payment-search input{flex:1;min-width:0}.mi-payment-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:20px 0}.mi-payment-wide{grid-column:1/-1}.mi-payment-summary{margin-top:20px;padding:20px;border:1px solid var(--line);border-radius:var(--mi-ui-panel,14px);background:var(--bg, #f5f7fa)}.mi-payment-summary h3{margin:0;font-size:18px;line-height:1.35}.mi-payment-summary p{margin:6px 0}.mi-payment-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}.mi-payment-totals strong{display:block;font-size:clamp(20px,3vw,28px);font-variant-numeric:tabular-nums}.mi-payment-totals p:last-child strong{color:var(--warning, #765500)}.mi-payments input[name=importo]{font-size:22px;font-weight:var(--fw-medium, 600)}.mi-payment-choice{display:block;width:100%;text-align:left;padding:14px 16px;border:1px solid var(--line);border-radius:var(--mi-ui-control,10px);background:#fff;color:var(--ink);font:inherit;cursor:pointer}.mi-payment-choice small{display:block;margin-top:4px;overflow-wrap:anywhere}.mi-payment-choice:hover{background:var(--bg, #f5f7fa)}.mi-payment-choice:active{background:#e8edf7}.mi-payment-status,#mi-payment-search-status,#mi-payment-error{min-height:28px}.mi-payment-status{margin:18px 0}.mi-payment-actions{display:flex;gap:12px;flex-wrap:wrap}.mi-payment-actions button{min-width:240px;min-height:48px;cursor:pointer}.mi-payments button:disabled{opacity:.6;cursor:wait}.mi-payments [hidden]{display:none!important}#mi-payment-error{color:var(--danger, #9f1930)}.mi-payments [aria-invalid=true]{border-color:var(--danger, #9f1930)!important}@media(max-width:650px){.mi-payment-grid{grid-template-columns:1fr}.mi-payment-totals{grid-template-columns:1fr}.mi-payment-search{align-items:stretch;flex-direction:column}.mi-payment-actions button{width:100%;min-width:0}}.mi-payments .mi-payment-choice{padding-block:12px;box-shadow:none}.mi-payments .mi-payment-choice strong{font-weight:var(--fw-medium,600);color:var(--ink,#172033);font-size:1rem}.mi-payments .mi-payment-choice small{font-weight:var(--fw-regular,400);color:var(--muted,#657084);font-size:.875rem;line-height:1.5;margin-top:6px}.mi-payments .mi-payment-choice__status{display:block;margin-top:8px;color:#7a3a22;font-weight:650;font-size:.82rem}.mi-payments .mi-payment-choice__actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}.mi-payments .mi-payment-choice__action{display:inline-flex;align-items:center;padding:4px 8px;border:1px solid #d6e0ed;border-radius:999px;background:#f3f7fc;color:#243f69;font-size:.78rem;font-weight:700;line-height:1.3}.mi-payments .mi-payment-choice__action--rimborso,.mi-payments .mi-payment-choice__action--rimborso-verifica{border-color:#e4c5bd;background:#fff5f2;color:#8f3326}.mi-payments .mi-payment-choice__action--importo-verifica{border-color:#ead6a9;background:#fff9e9;color:#765500}.mi-payments [data-payment-event]{margin-bottom:16px}.mi-payments .mi-payment-summary{border-radius:var(--mi-ui-panel,14px);box-shadow:none}.mi-payments .mi-payment-totals p{color:var(--muted,#657084);font-size:.875rem}.mi-payments .mi-payment-totals strong{color:var(--ink,#172033);font-weight:var(--fw-medium,600);margin-top:4px}.mi-payments input.mi-amount-highlight{border-color:var(--focus,#244fc2);background:var(--info-light,#e8f0fe)}.mi-payments .mi-payment-history-scroll{max-width:100%;overflow-x:auto;margin:16px 0 24px;border:1px solid var(--line,#d7dde6);border-radius:var(--mi-ui-panel,12px);background:var(--surface,#fff)}.mi-payments .mi-payment-history-table{display:table;width:100%;min-width:760px;margin:0;border-collapse:collapse}.mi-payments .mi-payment-history-table :is(th,td){padding:12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line,#d7dde6);overflow-wrap:anywhere}.mi-payments .mi-payment-history-table th{background:var(--bg,#f5f7fa);color:var(--muted,#657084);font-size:.875rem;font-weight:600;line-height:1.4;white-space:nowrap}.mi-payments .mi-payment-history-table tbody tr:nth-child(even){background:var(--bg,#f5f7fa)}.mi-payments .mi-payment-history-table tbody tr:last-child td{border-bottom:0}.mi-payments .mi-payment-history-table td:nth-child(-n+4){white-space:nowrap}.mi-payments .mi-payment-history-table :is(th,td):nth-child(3){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.mi-payments .mi-payment-history-table :is(th,td):nth-child(5){min-width:10rem}.mi-payments .mi-payment-history-table :is(th,td):nth-child(6){min-width:9rem}.mi-payments .mi-payment-history-table :is(th,td):nth-child(7){min-width:12rem}@media print{.mi-payments .mi-payment-history-scroll{overflow:visible;border:0}.mi-payments .mi-payment-history-table{min-width:0}.mi-payments .mi-payment-history-table :is(th,td):nth-child(n+5){min-width:0}}.mi-payments .mi-payment-people{margin:24px 0;padding:0;border:0}.mi-payments .mi-payment-people legend{font-size:1rem;font-weight:600;margin-bottom:12px}.mi-payments .mi-payment-person{display:flex;align-items:center;gap:12px;padding:14px 16px;margin:8px 0;background:var(--surface,#fff);border:1px solid var(--line,#d7dde6);border-radius:var(--mi-ui-control,10px);cursor:pointer}.mi-payments .mi-payment-person input[type=checkbox]{width:20px;height:20px;flex:0 0 20px;margin:0;accent-color:var(--navy,#17224a)}.mi-payments .mi-payment-person span{min-width:0;overflow-wrap:anywhere}.mi-payments .mi-payment-person strong{font-weight:600;color:var(--ink,#172033)}.mi-payments .mi-payment-person small{display:block;font-size:.875rem;font-weight:400;color:var(--muted,#657084);margin-top:4px}.mi-payments .mi-payment-person:has(input:checked){border-color:var(--navy,#17224a);background:var(--bg,#f5f7fa)}.mi-payments [data-selection-total]{font-weight:600;font-variant-numeric:tabular-nums}.mi-payments input[readonly]{background:var(--bg,#f5f7fa)}@media screen{.mi-payments>h2{margin:0 0 20px}.mi-payments :is(input,select,textarea):where(:not([type=checkbox]):not([type=hidden])){border-color:var(--field-border)}.mi-payments input.mi-amount-highlight{border-color:var(--focus)}.mi-payments .mi-payment-summary{background:var(--work-filter,#f5f6f8);border-radius:var(--mi-ui-control,8px);padding:20px}.mi-payments .mi-payment-grid{gap:20px;padding-top:20px;border-top:1px solid var(--line)}.mi-payments .mi-payment-actions{padding-top:16px;margin-top:16px;border-top:1px solid var(--line)}.mi-payments .mi-payment-choice{border-radius:var(--mi-ui-control,8px)}.mi-payments .mi-payment-history-table th{color:var(--muted);background:var(--work-filter,#f5f6f8)}}@media screen and (max-width:760px){.mi-payments .mi-payment-summary{padding:14px}.mi-payments .mi-payment-grid{grid-template-columns:minmax(0,1fr);gap:16px}.mi-payments .mi-payment-actions button{min-width:0;width:100%}}.mi-portal[data-mi-portal-scope=reserved] .mi-payments{box-sizing:border-box;width:100%;max-width:100%}.mi-payments :is(input:not([type=checkbox]):not([type=hidden]),select,textarea){border-color:#66758b}.mi-payments .mi-payment-search{display:block;margin:0 0 8px}.mi-payment-search__control{display:flex;align-items:center;gap:8px;min-height:50px;padding:0 6px 0 12px;border:1px solid #66758b;border-radius:var(--mi-ui-control,10px);background:#fff}.mi-payment-search__control:focus-within{outline:3px solid var(--focus,#244fc2);outline-offset:2px}.mi-payment-search__control>svg{width:20px;height:20px;flex:0 0 20px;fill:none;stroke:#40516a;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.mi-payments .mi-payment-search__control input{flex:1;min-width:0;min-height:46px;margin:0;padding:9px 0;border:0!important;border-radius:0;background:transparent;box-shadow:none;outline:0!important}.mi-payment-search__control input::-webkit-search-cancel-button{-webkit-appearance:none}.mi-payment-search__control [data-clear]{display:grid;width:44px;height:44px;flex:0 0 44px;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:var(--ink,#172033);cursor:pointer}.mi-payment-search__control [data-clear]:hover{background:#edf1f7}.mi-payment-search__control [data-clear] svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}.mi-payment-event-help{margin:6px 0 20px;font-size:.875rem;line-height:1.45}.mi-payment-pending{margin:22px 0 24px;padding:16px 0 0;border-top:1px solid var(--line,#d7dde6)}.mi-payment-pending [data-pending-more]{margin:12px 0;min-height:var(--mi-ui-target,44px)}.mi-payment-pending [data-pending-more][hidden]{display:none}.mi-payment-pending h3{margin:0 0 4px;font-size:1.1rem}.mi-payment-pending__intro{margin:0 0 12px;color:#526176;font-size:.875rem}.mi-payment-pending [data-pending-status]{margin:8px 0;color:#526176;font-size:.875rem}.mi-payment-pending [data-pending-status]:empty,#mi-payment-search-status:empty{display:none}.mi-payment-choice__due{display:block;margin-top:8px;color:var(--mi-ui-ink,#172033);font-size:.9rem;font-weight:650;font-variant-numeric:tabular-nums}.mi-payment-tools{margin:24px 0 0;text-align:right;font-size:.875rem}.mi-payment-tools a{color:var(--navy,#17224a);text-underline-offset:3px}.mi-payment-tools a:hover{color:var(--focus,#244fc2)}
 
 ===== modulo-iscrizioni/assets/min/portal-payments.js =====
-(()=>{function init(root){if(root.dataset.ready)return;root.dataset.ready="1";const el=selector=>root.querySelector(selector);const search=el("#mi-payment-search"),results=el("[data-results]"),eventFilter=el("[data-payment-event]"),reportLink=el("[data-payment-report]");const status=el("[data-status]"),searchStatus=el("#mi-payment-search-status");const pendingSection=el("[data-pending-section]"),pendingList=el("[data-pending-list]"),pendingStatus=el("[data-pending-status]"),pendingMore=el("[data-pending-more]");const form=el("[data-payment-form]"),fields=el("[data-payment-fields]");const save=el("[data-save]"),next=el("[data-new]"),error=el("#mi-payment-error");const searchFields=el("[data-search-fields]"),retryDetail=el("[data-retry-detail]");const embedded=!!root.closest("[data-mi-management]");if(embedded){root.querySelectorAll(":scope > h2,:scope > p:not([data-status])").forEach(node=>node.remove());const heading=document.createElement("h3");heading.textContent="Inserisci un pagamento";fields.before(heading);const amount=form.elements.namedItem("importo");const highlight=()=>{amount.classList.remove("mi-amount-highlight");void amount.offsetWidth;amount.classList.add("mi-amount-highlight")};root.closest("details")?.addEventListener("toggle",e=>{if(e.target.open)highlight()});amount.classList.add("mi-amount-highlight")}const ids=new Map;root.querySelectorAll("[id]").forEach(element=>{const previous=element.id;const next2=previous+"-"+crypto.randomUUID();ids.set(previous,next2);element.id=next2});root.querySelectorAll("[for],[aria-describedby],[aria-labelledby]").forEach(element=>{for(const attribute of["for","aria-describedby","aria-labelledby"])if(element.hasAttribute(attribute))element.setAttribute(attribute,element.getAttribute(attribute).split(/\s+/).map(id=>ids.get(id)||id).join(" "))});let generation=0,timer,hintTimer,controller,pendingController,queueGeneration=0,pendingItems=[],pendingCursor="",pendingLoading=false,pendingError=false,selected=null,pending=null,busy=false,foundCount=0;const publishDraft=()=>{root.dataset.paymentDraft="1";searchFields.disabled=true;root.closest("[data-mi-management]")?.querySelectorAll("form").forEach(other=>{if(other!==form)other.querySelectorAll("input,select,textarea,button").forEach(control=>{if(!control.disabled){control.dataset.paymentLocked="1";control.disabled=true}})})};form.addEventListener("input",publishDraft);form.addEventListener("change",publishDraft);window.addEventListener("beforeunload",e=>{if(root.isConnected&&(pending||busy||root.dataset.paymentDraft==="1")){e.preventDefault();e.returnValue=""}});const field=name=>form.elements.namedItem(name);const reversal=field("reverses_payment_id");function showReversalSources(movements){if(!reversal)return;reversal.replaceChildren(new Option("Nessun collegamento",""));for(const m of movements){const id=/^mysql_([1-9][0-9]*)$/.exec(m.id||"")?.[1];if(!id||m.importo<=0)continue;const returned=movements.filter(row=>String(row.reverses_payment_id)===id&&row.importo<0).reduce((sum,row)=>sum-row.importo,0);const remaining=m.importo-returned;const option=new Option("#"+id+" · "+(m.data_locale||"")+" · "+money(m.importo)+" · "+m.metodo+" · Restituibile "+money(Math.max(0,remaining)),id);option.disabled=remaining<=0;reversal.add(option)}reversal.closest("label").hidden=field("tipo").value==="INCASSO"}const unlock=()=>{delete root.dataset.paymentDraft;searchFields.disabled=false;root.closest("[data-mi-management]")?.querySelectorAll("[data-payment-locked]").forEach(control=>{control.disabled=false;delete control.dataset.paymentLocked})};const discard=document.createElement("button");discard.type="button";discard.textContent="Svuota la bozza del pagamento";form.querySelector(".mi-payment-actions").append(discard);discard.onclick=()=>{if(busy||pending){say("Verifica l’esito della registrazione prima di svuotare il modulo.",true);return}form.reset();unlock();if(selected)choose(selected)};const money=cents=>(Number(cents)/100).toLocaleString("it-IT",{style:"currency",currency:"EUR"});const amountCents=value=>{let text=String(value||"0").trim();if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(text))text=text.replace(/\./g,"").replace(",",".");else if(!/^\d{1,3},\d{3}$/.test(text)&&/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(text))text=text.replace(/,/g,"");else text=text.replace(",",".");return Math.round(Number(text)*100)};let individual=null,matchedPeople=[];const peopleBox=document.createElement("fieldset");peopleBox.className="mi-payment-people";peopleBox.dataset.paymentPeople="1";fields.prepend(peopleBox);peopleBox.before(field("rata").closest("label"));function updatePeopleAmount(reset=false,keepAmount=false){if(!individual)return;const incoming=field("tipo").value==="INCASSO",requiresRefundPerson=!incoming&&individual.requires_refund_allocation;peopleBox.hidden=!incoming&&!requiresRefundPerson;field("rata").closest("label").hidden=!incoming||!individual.deposit_plan;field("importo").readOnly=incoming;if(!incoming){if(reset)field("importo").value="";const selected2=[...peopleBox.querySelectorAll("input:checked")],person=individual.people.find(item=>item.id===Number(selected2[0]?.value));const amount2=amountCents(field("importo").value);const validSelection=!requiresRefundPerson||selected2.length===1;const positiveAmount=Number.isFinite(amount2)&&amount2>=1;const validAmount=positiveAmount&&(!person||amount2<=person.paid);field("importo").setCustomValidity(!validSelection?"Seleziona una sola persona.":!positiveAmount?"Inserisci un importo positivo.":!validAmount?"Il rimborso supera quanto versato dalla persona selezionata.":"");if(person)field("importo").max=(person.paid/100).toFixed(2);else field("importo").removeAttribute("max");save.disabled=!validSelection||!validAmount;peopleBox.querySelector("[data-selection-total]").textContent=person?"Rimborso attribuito a "+person.name+" · massimo "+money(person.paid):"Seleziona la persona a cui attribuire il rimborso o storno.";return}field("importo").removeAttribute("max");const ids2=[...peopleBox.querySelectorAll("input:checked")].map(input=>Number(input.value));const people=individual.people.filter(person=>ids2.includes(person.id));const needsDeposit=people.some(person=>person.deposit_missing>0);const allNeedDeposit=people.length>0&&people.every(person=>person.deposit_missing>0);field("rata").querySelector("[value=DEPOSIT]").disabled=!individual.deposit_plan||!allNeedDeposit;field("rata").querySelector("[value=BALANCE]").disabled=!individual.deposit_plan||needsDeposit||!people.length;if(!individual.deposit_plan)field("rata").value="FULL";else if(reset||field("rata").selectedOptions[0]?.disabled)field("rata").value=allNeedDeposit?"DEPOSIT":needsDeposit?"FULL":"BALANCE";const total=people.reduce((sum,person)=>sum+(field("rata").value==="DEPOSIT"?person.deposit_missing:person.balance),0);field("importo").readOnly=people.length!==1;if(!keepAmount)field("importo").value=(total/100).toFixed(2).replace(".",",");const amount=amountCents(field("importo").value);const valid=individual.ready&&amount>0&&amount<=total&&(people.length===1||amount===total);field("importo").setCustomValidity(valid?"":individual.message||"Indica un importo positivo entro il residuo della persona selezionata.");save.disabled=!valid;peopleBox.querySelector("[data-selection-total]").textContent=people.length+" "+(people.length===1?"persona":"persone")+" · "+money(total)+(people.length===1?" · Puoi registrare anche un versamento parziale.":"")}function showPeople(position,matched=[]){individual=position;matchedPeople=matched;peopleBox.replaceChildren();if(!position){peopleBox.hidden=true;return}const incoming=field("tipo").value==="INCASSO";const legend=document.createElement("legend");legend.textContent=incoming?"Persone incluse nel versamento":"Persona a cui attribuire il rimborso o storno";peopleBox.append(legend);const people=[...position.people].sort((a,b)=>Number(matched.includes(b.id))-Number(matched.includes(a.id)));for(const person of people){const label=document.createElement("label"),check=document.createElement("input"),copy=document.createElement("span");label.className="mi-payment-person";check.type="checkbox";check.value=person.id;if(incoming){check.checked=person.active&&person.balance>0&&position.ready;check.disabled=!check.checked}else{check.checked=false;check.disabled=!position.payments_known||person.paid<1}const name=document.createElement("strong");name.textContent=person.name+" — "+money(person.total);copy.append(name);if(position.deposit_plan){const detail=document.createElement("small");detail.textContent="("+money(person.deposit)+" caparra + "+money(person.saldo)+" saldo)";copy.append(detail)}if(person.paid>0){const paid=document.createElement("small");paid.textContent=person.credit>0?"Credito da restituire "+money(person.credit):person.balance===0?"Saldato":"Versato "+money(person.paid);copy.append(paid)}label.append(check,copy);peopleBox.append(label);check.addEventListener("change",()=>{if(!incoming&&check.checked)peopleBox.querySelectorAll("input:checked").forEach(other=>{if(other!==check)other.checked=false});updatePeopleAmount()})}const total=document.createElement("p");total.dataset.selectionTotal="1";total.setAttribute("aria-live","polite");peopleBox.append(total);if(incoming&&!position.ready||!incoming&&!position.payments_known){const note=document.createElement("p");note.textContent=position.message;note.className="mi-portal-error";peopleBox.append(note)}updatePeopleAmount(true)}field("rata").addEventListener("change",()=>updatePeopleAmount());document.addEventListener("click",e=>{if(root.isConnected&&!root.closest("[data-mi-management]")&&(pending||busy||root.dataset.paymentDraft==="1")&&e.target.closest("a")){e.preventDefault();e.stopImmediatePropagation();say("Completa la registrazione oppure svuota la bozza prima di cambiare pagina.",true)}},true);const say=(text,failed=false)=>{status.textContent=text;status.className="mi-payment-status"+(failed?" mi-portal-error":"")};async function request(operation,data,signal){const own=new AbortController;const abort=()=>own.abort();if(signal)signal.addEventListener("abort",abort,{once:true});if(signal?.aborted)own.abort();const timeout=setTimeout(abort,6e4);try{const body=new URLSearchParams({action:"mi_portal_payment",nonce:root.dataset.nonce,operation,...data});const response=await fetch(root.dataset.endpoint,{method:"POST",credentials:"same-origin",cache:"no-store",body,signal:own.signal});const result=await response.json().catch(()=>null);const sessionExpired=globalThis.miPortalSession?.(response,result);if(!response.ok||!result?.success){const failure=new Error(result?.data?.message||"Risposta non disponibile. Verifica la connessione e riprova.");failure.rejected=(sessionExpired||[400,403].includes(response.status))&&result?.success===false&&!result.data?.uncertain;failure.sessionExpired=Boolean(sessionExpired);throw failure}if(operation==="save"&&typeof result.data?.saved!=="boolean")throw new Error("Esito non disponibile.");return result.data}catch(error2){if(error2.name==="TypeError")throw new Error("Connessione interrotta. Verifica la connessione.");throw error2}finally{clearTimeout(timeout);if(signal)signal.removeEventListener("abort",abort)}}function showDeposit(r){const{net_movements,inactive_paid}=r.individual||{};let settlement=el("[data-settlement]");if(!settlement){settlement=document.createElement("p");settlement.dataset.settlement="1";el("[data-balance]").closest(".mi-payment-summary").append(settlement)}settlement.hidden=!Number.isInteger(net_movements)||inactive_paid===0;if(!settlement.hidden){const allocation=inactive_paid===null?"Attribuzione dei versamenti da verificare con la segreteria.":"Versato per le persone attive "+money(r.versato)+" · Da restituire per partecipazioni annullate "+money(inactive_paid);settlement.textContent="Netto dei movimenti "+money(net_movements)+" · "+allocation}let deposit=el("[data-deposit-summary]");if(!deposit){deposit=document.createElement("p");deposit.dataset.depositSummary="1";el("[data-balance]").closest(".mi-payment-summary").append(deposit)}deposit.hidden=!r.deposit_plan;deposit.textContent=r.deposit_plan?r.deposit_due===null?"Caparre individuali da verificare":"Caparra prevista "+money(r.deposit_due)+" · Ancora da coprire "+money(r.deposit_missing)+(r.deposit_covered&&r.residuo>0?" · Caparra coperta, saldo da completare":r.deposit_due===0?" · Nessuna caparra richiesta":""):""}function showHistory(movements){const host=el("[data-payment-history]");host.replaceChildren();if(embedded){host.hidden=true;return}const title=document.createElement("h3");title.textContent="Pagamenti e rimborsi registrati";host.append(title);if(!movements.length){const p=document.createElement("p");p.textContent="Nessun pagamento o rimborso registrato.";host.append(p);return}const scroll=document.createElement("div");scroll.className="mi-payment-history-scroll";scroll.tabIndex=0;scroll.setAttribute("role","region");scroll.setAttribute("aria-label","Pagamenti e rimborsi registrati");const table=document.createElement("table");table.className="mi-payment-history-table";const head=table.createTHead().insertRow();for(const label of["Data","Tipo","Importo","Metodo","Riferimento","Operatore","Nota","Persone"]){const th=document.createElement("th");th.scope="col";th.textContent=label;head.append(th)}const body=table.createTBody();for(const m of movements){const row=body.insertRow();for(const value of[m.data_locale||"—",m.tipo,money(m.importo),m.metodo,m.riferimento,m.operatore,m.nota||"",m.persone||""])row.insertCell().textContent=value}scroll.append(table);host.append(scroll)}function invalidate(){clearTimeout(timer);clearTimeout(hintTimer);controller?.abort();generation++;selected=null;form.hidden=true;retryDetail.hidden=true;results.replaceChildren();if(root.dataset.initialOrder&&search.value.trim().length<2){root.dataset.initialOrder="";loadPending()}say("");error.textContent=""}function normalize(value){return String(value||"").toLocaleLowerCase("it-IT").normalize("NFD").replace(/[\u0300-\u036f]/g,"")}function appendChoice(p,host,queue=false){const button=document.createElement("button");button.type="button";button.className="mi-payment-choice";const name=document.createElement("strong"),detail=document.createElement("small");name.textContent=p.nome;detail.textContent=p.evento+" · Codice "+p.codice+(p.partecipanti?.length>1?" · "+p.partecipanti.length+" persone nell’iscrizione":"");button.append(name,detail);if(queue){const due=document.createElement("span");due.className="mi-payment-choice__due";due.textContent=p.importo_da_verificare?"Importo da verificare":"Da incassare: "+money(p.importo_da_incassare)+" · Scadenza: "+(p.scadenza||"non indicata");button.append(due)}if(p.stato_iscrizione){const state=document.createElement("span");state.className="mi-payment-choice__status";state.textContent=p.stato_iscrizione+(p.annullati?.length?": "+p.annullati.join(", "):"");button.append(state)}if(!queue&&p.azioni?.length){const actions=document.createElement("span");actions.className="mi-payment-choice__actions";for(const action of p.azioni){const badge=document.createElement("span");badge.className="mi-payment-choice__action mi-payment-choice__action--"+action.codice;badge.textContent=action.etichetta+(action.importo_centesimi==null?"":": "+money(action.importo_centesimi));actions.append(badge)}button.append(actions)}button.addEventListener("click",()=>choose(p));host.append(button)}function renderPending(query=""){if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder||selected)return;const normalized=normalize(query);if(normalized.length>=2){pendingSection.hidden=true;return}pendingSection.hidden=false;pendingList.replaceChildren();const shown=normalized?pendingItems.filter(p=>normalize([p.nome,p.evento,p.codice].join(" ")).includes(normalized)):pendingItems;shown.forEach(p=>appendChoice(p,pendingList,true));pendingMore.hidden=Boolean(normalized)||pendingLoading||pendingError==="session"||!pendingCursor&&!pendingError;pendingMore.textContent=pendingError?"Riprova":"Mostra altre iscrizioni";pendingStatus.classList.toggle("mi-portal-error",pendingError);if(pendingLoading)pendingStatus.textContent="Caricamento…";else if(pendingError==="session")pendingStatus.textContent="Sessione scaduta. Riapri il portale per consultare gli incassi.";else if(pendingError)pendingStatus.textContent="Elenco non disponibile. Riprova o usa la ricerca.";else if(!pendingItems.length)pendingStatus.textContent="Nessun pagamento da incassare per l’attività selezionata.";else if(normalized)pendingStatus.textContent=shown.length?"Risultati tra le iscrizioni già caricate.":"Nessuna corrispondenza tra le iscrizioni mostrate.";else pendingStatus.textContent=pendingCursor?"Iscrizioni mostrate: "+shown.length+". Altre iscrizioni disponibili.":"Iscrizioni da incassare: "+shown.length+"."}async function loadPending(append=false){if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder||selected)return;const ticket=++queueGeneration;pendingController?.abort();pendingController=new AbortController;if(!append){pendingItems=[];pendingCursor=""}const previousCount=pendingItems.length;pendingLoading=true;pendingError=false;renderPending(search.value.trim());try{const data=await request("pending",{event_id:root.dataset.event||0,cursor:pendingCursor},pendingController.signal);if(ticket!==queueGeneration)return;if(!Array.isArray(data.iscrizioni)||data.has_more&&!data.next_cursor)throw new Error;pendingItems=pendingItems.concat(data.iscrizioni);pendingCursor=data.has_more?data.next_cursor:""}catch(e){if(ticket!==queueGeneration)return;pendingError=e.sessionExpired?"session":true}pendingLoading=false;renderPending(search.value.trim());if(append&&!search.value.trim()&&!pendingSection.hidden&&document.activeElement===document.body){const target=pendingError?pendingMore:pendingList.children[previousCount]||pendingList.lastElementChild;target?.focus()}}pendingMore?.addEventListener("click",()=>loadPending(true));function updateSearch(){const query=search.value.trim(),length=query.length;clearTimeout(hintTimer);results.replaceChildren();if(length>=2){pendingSection&&(pendingSection.hidden=true);searchStatus.textContent="Ricerca…";timer=setTimeout(find,300);return}renderPending(query);searchStatus.textContent="";if(length===1)hintTimer=setTimeout(()=>{if(search.value.trim().length===1)searchStatus.textContent="Digita un altro carattere per cercare."},650)}async function find(offset=0){const query=search.value.trim();if(query.length<2){searchStatus.textContent="";return}const ticket=generation;controller=new AbortController;searchStatus.textContent="Ricerca in corso…";try{const data=await request("search",{query,offset,event_id:root.dataset.event||0},controller.signal);if(ticket!==generation)return;const items=data.iscrizioni||[];if(offset===0){results.replaceChildren();foundCount=0}else results.querySelector("[data-more-payments]")?.remove();items.forEach(p=>appendChoice(p,results));foundCount+=items.length;if(data.has_more){const more=document.createElement("button");more.type="button";more.dataset.morePayments="1";more.textContent="Mostra altre 30 iscrizioni";more.onclick=()=>{more.disabled=true;find(data.next_offset).finally(()=>{more.disabled=false})};results.append(more)}searchStatus.textContent=foundCount?foundCount+(foundCount===1?" iscrizione trovata.":" iscrizioni trovate."):"Nessun risultato: controlla il nome o prova con il telefono, l’email o il codice."}catch(e){if(ticket!==generation)return;searchStatus.textContent="Ricerca non riuscita. Premi Invio nel campo per riprovare. "+(e.name==="AbortError"?"Tempo di attesa esaurito.":e.message)}}eventFilter.addEventListener("change",()=>{root.dataset.event=eventFilter.value||"0";if(reportLink){const url=new URL(reportLink.href,window.location.href);url.searchParams.set("payment_event_id",root.dataset.event);url.searchParams.set("mi_portal_event",root.dataset.event);reportLink.href=url.href}invalidate();updateSearch();loadPending()});async function choose(p){controller?.abort();const ticket=++generation;controller=new AbortController;selected=p;form.hidden=true;retryDetail.hidden=true;results.replaceChildren();if(pendingSection)pendingSection.hidden=true;say("Caricamento del saldo aggiornato…");try{const data=await request("detail",{registration_id:p.id},controller.signal);if(ticket!==generation)return;const r=data.saldo;el("[data-person]").textContent=p.nome;el("[data-event]").textContent=r.evento;el("[data-order]").textContent="Iscrizione "+p.codice;el("[data-total]").textContent=money(r.totale);el("[data-paid]").textContent=money(r.versato);el("[data-balance]").textContent=money(r.residuo);showDeposit(r);form.reset();fields.disabled=false;field("data").value=data.data;field("rata").value="FULL";showHistory(r.movimenti||[]);showReversalSources(r.movimenti||[]);save.hidden=false;save.disabled=false;save.textContent="Registra pagamento";next.hidden=true;showPeople(r.individual,p.matched_participant_ids||[]);pending=null;error.textContent="";form.hidden=false;say(embedded?"":"Saldo aggiornato. Compila i dati del pagamento o del rimborso e controllali prima di registrare.");if(!root.dataset.registrationId)field("importo").focus()}catch(e){if(ticket!==generation)return;say("Saldo non disponibile. "+(e.name==="AbortError"?"Tempo di attesa esaurito.":e.message),true);retryDetail.hidden=false}}search.addEventListener("input",e=>{invalidate();el("[data-clear]").hidden=!search.value;if(!e.isComposing)updateSearch()});search.addEventListener("compositionend",()=>{invalidate();updateSearch()});search.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();invalidate();if(search.value.trim().length>=2)find()}});el("[data-clear]").addEventListener("click",()=>{search.value="";invalidate();el("[data-clear]").hidden=true;updateSearch();search.focus()});retryDetail.addEventListener("click",()=>{if(selected)choose(selected)});field("tipo").addEventListener("change",()=>{if(reversal){reversal.closest("label").hidden=field("tipo").value==="INCASSO";reversal.value=""}field("importo").setCustomValidity("");save.disabled=false;showPeople(individual,matchedPeople)});field("importo").addEventListener("input",()=>updatePeopleAmount(false,true));form.addEventListener("submit",async e=>{e.preventDefault();if(busy||!selected)return;if(!pending&&individual&&field("tipo").value==="INCASSO"&&(!individual.ready||!peopleBox.querySelector("input:checked"))){error.textContent=individual.message||"Seleziona almeno una persona.";return}if(!pending&&individual&&field("tipo").value!=="INCASSO"&&individual.requires_refund_allocation&&peopleBox.querySelectorAll("input:checked").length!==1){error.textContent="Seleziona una sola persona a cui attribuire il rimborso o storno.";return}const retrying=Boolean(pending);if(!pending){for(const input of form.querySelectorAll("[aria-invalid]"))input.removeAttribute("aria-invalid");const invalid=[...form.elements].find(input=>input.willValidate&&!input.validity.valid);if(invalid){invalid.setAttribute("aria-invalid","true");error.textContent=invalid.name==="conferma"?"Conferma di aver verificato i dati.":"Controlla importo e data: usa un importo positivo con al massimo due decimali.";invalid.focus();return}pending={registration_id:selected.id,request_id:crypto.randomUUID()};for(const name of["importo","data","tipo","rata","metodo","riferimento","nota"])pending[name]=field(name).value;if(reversal&&field("tipo").value!=="INCASSO"&&reversal.value)pending.reverses_payment_id=reversal.value;if(individual&&(field("tipo").value==="INCASSO"||individual.requires_refund_allocation))pending.participant_ids=JSON.stringify([...peopleBox.querySelectorAll("input:checked")].map(input=>Number(input.value)))}busy=true;fields.disabled=true;searchFields.disabled=true;save.disabled=true;form.setAttribute("aria-busy","true");error.textContent="";say("Salvataggio in corso…");try{const data=await request("save",pending);if(!data.saved){save.textContent="Registra pagamento";pending=null;fields.disabled=false;searchFields.disabled=true;error.textContent=data.message;say("Operazione non registrata. Correggi i dati oppure seleziona di nuovo l’iscrizione per aggiornare il saldo.",true);field("importo").focus();return}document.dispatchEvent(new Event("mi:operational-saved"));pending=null;unlock();say(data.message);save.hidden=true;try{const updated=await request("detail",{registration_id:selected.id});const r=updated.saldo;el("[data-total]").textContent=money(r.totale);el("[data-paid]").textContent=money(r.versato);el("[data-balance]").textContent=money(r.residuo);showHistory(r.movimenti||[]);showDeposit(r);root.dispatchEvent(new CustomEvent("mi:payment-updated",{bubbles:true,detail:r}))}catch(e2){say(data.message+" Saldo e storico richiedono un aggiornamento.");root.dispatchEvent(new CustomEvent("mi:payment-updated",{bubbles:true,detail:null}))}next.hidden=false;next.focus()}catch(e2){if(e2.rejected&&!retrying){pending=null;fields.disabled=false;say("Operazione non registrata. "+e2.message,true);return}if(e2.rejected){say(e2.message+" Verifica lo storico prima di inserire un nuovo movimento. Il primo tentativo resta senza conferma.",true);return}say("Non abbiamo ricevuto conferma. Lascia aperta la pagina e premi «Riprova registrazione»: verificheremo l’esito senza duplicare l’operazione."+(e2.name==="AbortError"?" La risposta sta tardando.":""),true);save.textContent="Riprova registrazione"}finally{busy=false;save.disabled=false;form.removeAttribute("aria-busy")}});if(root.dataset.registrationId){searchFields.hidden=true;choose({id:Number(root.dataset.registrationId),nome:root.dataset.buyer,codice:root.dataset.order})}else if(root.dataset.initialOrder){if(pendingSection)pendingSection.hidden=true;search.value=root.dataset.initialOrder;el("[data-clear]").hidden=false;find()}else{loadPending();search.focus({preventScroll:true})}next.addEventListener("click",()=>{if(root.dataset.registrationId){choose({id:Number(root.dataset.registrationId),nome:root.dataset.buyer,codice:root.dataset.order});return}searchFields.disabled=false;fields.disabled=false;search.value="";root.dataset.initialOrder="";el("[data-clear]").hidden=true;invalidate();form.reset();updateSearch();loadPending();search.focus({preventScroll:true})})}const scan=()=>document.querySelectorAll("[data-mi-payments]").forEach(init);document.addEventListener("DOMContentLoaded",()=>{scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true})})})();
+(()=>{function init(root){if(root.dataset.ready)return;root.dataset.ready="1";const el=selector=>root.querySelector(selector);const search=el("#mi-payment-search"),results=el("[data-results]"),eventFilter=el("[data-payment-event]"),reportLink=el("[data-payment-report]");const status=el("[data-status]"),searchStatus=el("#mi-payment-search-status");const pendingSection=el("[data-pending-section]"),pendingList=el("[data-pending-list]"),pendingStatus=el("[data-pending-status]"),pendingMore=el("[data-pending-more]");const form=el("[data-payment-form]"),fields=el("[data-payment-fields]");const save=el("[data-save]"),next=el("[data-new]"),error=el("#mi-payment-error");const searchFields=el("[data-search-fields]"),retryDetail=el("[data-retry-detail]");const embedded=!!root.closest("[data-mi-management]");if(embedded){root.querySelectorAll(":scope > h2,:scope > p:not([data-status])").forEach(node=>node.remove());const heading=document.createElement("h3");heading.textContent="Inserisci un pagamento";fields.before(heading);const amount=form.elements.namedItem("importo");const highlight=()=>{amount.classList.remove("mi-amount-highlight");void amount.offsetWidth;amount.classList.add("mi-amount-highlight")};root.closest("details")?.addEventListener("toggle",e=>{if(e.target.open)highlight()});amount.classList.add("mi-amount-highlight")}const ids=new Map;root.querySelectorAll("[id]").forEach(element=>{const previous=element.id;const next2=previous+"-"+crypto.randomUUID();ids.set(previous,next2);element.id=next2});root.querySelectorAll("[for],[aria-describedby],[aria-labelledby]").forEach(element=>{for(const attribute of["for","aria-describedby","aria-labelledby"])if(element.hasAttribute(attribute))element.setAttribute(attribute,element.getAttribute(attribute).split(/\s+/).map(id=>ids.get(id)||id).join(" "))});let generation=0,timer,hintTimer,controller,pendingController,queueGeneration=0,pendingItems=[],pendingCursor="",pendingLoading=false,pendingError=false,selected=null,pending=null,busy=false,foundCount=0;const publishDraft=()=>{root.dataset.paymentDraft="1";searchFields.disabled=true;root.closest("[data-mi-management]")?.querySelectorAll("form").forEach(other=>{if(other!==form)other.querySelectorAll("input,select,textarea,button").forEach(control=>{if(!control.disabled){control.dataset.paymentLocked="1";control.disabled=true}})})};form.addEventListener("input",publishDraft);form.addEventListener("change",publishDraft);window.addEventListener("beforeunload",e=>{if(root.isConnected&&(pending||busy||root.dataset.paymentDraft==="1")){e.preventDefault();e.returnValue=""}});const field=name=>form.elements.namedItem(name);const reversal=field("reverses_payment_id");function showReversalSources(movements){if(!reversal)return;reversal.replaceChildren(new Option("Nessun collegamento",""));for(const m of movements){const id=/^mysql_([1-9][0-9]*)$/.exec(m.id||"")?.[1];if(!id||m.importo<=0)continue;const returned=movements.filter(row=>String(row.reverses_payment_id)===id&&row.importo<0).reduce((sum,row)=>sum-row.importo,0);const remaining=m.importo-returned;const option=new Option("#"+id+" · "+(m.data_locale||"")+" · "+money(m.importo)+" · "+m.metodo+" · Restituibile "+money(Math.max(0,remaining)),id);option.disabled=remaining<=0;reversal.add(option)}reversal.closest("label").hidden=field("tipo").value==="INCASSO"}const unlock=()=>{delete root.dataset.paymentDraft;searchFields.disabled=false;root.closest("[data-mi-management]")?.querySelectorAll("[data-payment-locked]").forEach(control=>{control.disabled=false;delete control.dataset.paymentLocked})};const discard=document.createElement("button");discard.type="button";discard.textContent="Svuota la bozza del pagamento";form.querySelector(".mi-payment-actions").append(discard);discard.onclick=()=>{if(busy||pending){say("Verifica l’esito della registrazione prima di svuotare il modulo.",true);return}form.reset();unlock();if(selected)choose(selected)};const money=cents=>(Number(cents)/100).toLocaleString("it-IT",{style:"currency",currency:"EUR"});const amountCents=value=>{let text=String(value||"0").trim();if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(text))text=text.replace(/\./g,"").replace(",",".");else if(!/^\d{1,3},\d{3}$/.test(text)&&/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(text))text=text.replace(/,/g,"");else text=text.replace(",",".");return Math.round(Number(text)*100)};let individual=null,matchedPeople=[];const peopleBox=document.createElement("fieldset");peopleBox.className="mi-payment-people";peopleBox.dataset.paymentPeople="1";fields.prepend(peopleBox);peopleBox.before(field("rata").closest("label"));function updatePeopleAmount(reset=false,keepAmount=false){if(!individual)return;const incoming=field("tipo").value==="INCASSO",requiresRefundPerson=!incoming&&individual.requires_refund_allocation;peopleBox.hidden=!incoming&&!requiresRefundPerson;field("rata").closest("label").hidden=!incoming||!individual.deposit_plan;field("importo").readOnly=incoming;if(!incoming){if(reset)field("importo").value="";const selected2=[...peopleBox.querySelectorAll("input:checked")],person=individual.people.find(item=>item.id===Number(selected2[0]?.value));const amount2=amountCents(field("importo").value);const validSelection=!requiresRefundPerson||selected2.length===1;const positiveAmount=Number.isFinite(amount2)&&amount2>=1;const validAmount=positiveAmount&&(!person||amount2<=person.paid);field("importo").setCustomValidity(!validSelection?"Seleziona una sola persona.":!positiveAmount?"Inserisci un importo positivo.":!validAmount?"Il rimborso supera quanto versato dalla persona selezionata.":"");if(person)field("importo").max=(person.paid/100).toFixed(2);else field("importo").removeAttribute("max");save.disabled=!validSelection||!validAmount;peopleBox.querySelector("[data-selection-total]").textContent=person?"Rimborso attribuito a "+person.name+" · massimo "+money(person.paid):"Seleziona la persona a cui attribuire il rimborso o storno.";return}field("importo").removeAttribute("max");const ids2=[...peopleBox.querySelectorAll("input:checked")].map(input=>Number(input.value));const people=individual.people.filter(person=>ids2.includes(person.id));const needsDeposit=people.some(person=>person.deposit_missing>0);const allNeedDeposit=people.length>0&&people.every(person=>person.deposit_missing>0);field("rata").querySelector("[value=DEPOSIT]").disabled=!individual.deposit_plan||!allNeedDeposit;field("rata").querySelector("[value=BALANCE]").disabled=!individual.deposit_plan||needsDeposit||!people.length;if(!individual.deposit_plan)field("rata").value="FULL";else if(reset||field("rata").selectedOptions[0]?.disabled)field("rata").value=allNeedDeposit?"DEPOSIT":needsDeposit?"FULL":"BALANCE";const total=people.reduce((sum,person)=>sum+(field("rata").value==="DEPOSIT"?person.deposit_missing:person.balance),0);field("importo").readOnly=people.length!==1;if(!keepAmount)field("importo").value=(total/100).toFixed(2).replace(".",",");const amount=amountCents(field("importo").value);const overpaymentAllowed=people.length===1&&field("rata").value!=="DEPOSIT";const valid=individual.ready&&amount>0&&(amount<=total||overpaymentAllowed)&&(people.length===1||amount===total);field("importo").setCustomValidity(valid?"":individual.message||"Indica un importo positivo; per più persone serve il totale esatto delle quote selezionate.");save.disabled=!valid;const guidance=people.length!==1?"":field("rata").value==="DEPOSIT"?" · Puoi registrare anche un versamento parziale.":amount>total?" · Eccedenza attribuita come credito personale.":" · Puoi registrare un parziale o un’eccedenza come credito personale.";peopleBox.querySelector("[data-selection-total]").textContent=people.length+" "+(people.length===1?"persona":"persone")+" · "+money(total)+guidance}function showPeople(position,matched=[]){individual=position;matchedPeople=matched;peopleBox.replaceChildren();if(!position){peopleBox.hidden=true;return}const incoming=field("tipo").value==="INCASSO";const legend=document.createElement("legend");legend.textContent=incoming?"Persone incluse nel versamento":"Persona a cui attribuire il rimborso o storno";peopleBox.append(legend);const people=[...position.people].sort((a,b)=>Number(matched.includes(b.id))-Number(matched.includes(a.id)));for(const person of people){const label=document.createElement("label"),check=document.createElement("input"),copy=document.createElement("span");label.className="mi-payment-person";check.type="checkbox";check.value=person.id;if(incoming){check.checked=person.active&&person.balance>0&&position.ready;check.disabled=!check.checked}else{check.checked=false;check.disabled=!position.payments_known||person.paid<1}const name=document.createElement("strong");name.textContent=person.name+" — "+money(person.total);copy.append(name);if(position.deposit_plan){const detail=document.createElement("small");detail.textContent="("+money(person.deposit)+" caparra + "+money(person.saldo)+" saldo)";copy.append(detail)}if(person.paid>0){const paid=document.createElement("small");paid.textContent=person.credit>0?"Credito da restituire "+money(person.credit):person.balance===0?"Saldato":"Versato "+money(person.paid);copy.append(paid)}label.append(check,copy);peopleBox.append(label);check.addEventListener("change",()=>{if(!incoming&&check.checked)peopleBox.querySelectorAll("input:checked").forEach(other=>{if(other!==check)other.checked=false});updatePeopleAmount()})}const total=document.createElement("p");total.dataset.selectionTotal="1";total.setAttribute("aria-live","polite");peopleBox.append(total);if(incoming&&!position.ready||!incoming&&!position.payments_known){const note=document.createElement("p");note.textContent=position.message;note.className="mi-portal-error";peopleBox.append(note)}updatePeopleAmount(true)}field("rata").addEventListener("change",()=>updatePeopleAmount());document.addEventListener("click",e=>{if(root.isConnected&&!root.closest("[data-mi-management]")&&(pending||busy||root.dataset.paymentDraft==="1")&&e.target.closest("a")){e.preventDefault();e.stopImmediatePropagation();say("Completa la registrazione oppure svuota la bozza prima di cambiare pagina.",true)}},true);const say=(text,failed=false)=>{status.textContent=text;status.className="mi-payment-status"+(failed?" mi-portal-error":"")};async function request(operation,data,signal){const own=new AbortController;const abort=()=>own.abort();if(signal)signal.addEventListener("abort",abort,{once:true});if(signal?.aborted)own.abort();const timeout=setTimeout(abort,6e4);try{const body=new URLSearchParams({action:"mi_portal_payment",nonce:root.dataset.nonce,operation,...data});const response=await fetch(root.dataset.endpoint,{method:"POST",credentials:"same-origin",cache:"no-store",body,signal:own.signal});const result=await response.json().catch(()=>null);const sessionExpired=globalThis.miPortalSession?.(response,result);if(!response.ok||!result?.success){const failure=new Error(result?.data?.message||"Risposta non disponibile. Verifica la connessione e riprova.");failure.rejected=(sessionExpired||[400,403].includes(response.status))&&result?.success===false&&!result.data?.uncertain;failure.sessionExpired=Boolean(sessionExpired);throw failure}if(operation==="save"&&typeof result.data?.saved!=="boolean")throw new Error("Esito non disponibile.");return result.data}catch(error2){if(error2.name==="TypeError")throw new Error("Connessione interrotta. Verifica la connessione.");throw error2}finally{clearTimeout(timeout);if(signal)signal.removeEventListener("abort",abort)}}function showDeposit(r){const{net_movements,inactive_paid}=r.individual||{};let settlement=el("[data-settlement]");if(!settlement){settlement=document.createElement("p");settlement.dataset.settlement="1";el("[data-balance]").closest(".mi-payment-summary").append(settlement)}settlement.hidden=!Number.isInteger(net_movements)||inactive_paid===0;if(!settlement.hidden){const allocation=inactive_paid===null?"Attribuzione dei versamenti da verificare con la segreteria.":"Versato per le persone attive "+money(r.versato)+" · Da restituire per partecipazioni annullate "+money(inactive_paid);settlement.textContent="Netto dei movimenti "+money(net_movements)+" · "+allocation}let deposit=el("[data-deposit-summary]");if(!deposit){deposit=document.createElement("p");deposit.dataset.depositSummary="1";el("[data-balance]").closest(".mi-payment-summary").append(deposit)}deposit.hidden=!r.deposit_plan;deposit.textContent=r.deposit_plan?r.deposit_due===null?"Caparre individuali da verificare":"Caparra prevista "+money(r.deposit_due)+" · Ancora da coprire "+money(r.deposit_missing)+(r.deposit_covered&&r.residuo>0?" · Caparra coperta, saldo da completare":r.deposit_due===0?" · Nessuna caparra richiesta":""):""}function showHistory(movements){const host=el("[data-payment-history]");host.replaceChildren();if(embedded){host.hidden=true;return}const title=document.createElement("h3");title.textContent="Pagamenti e rimborsi registrati";host.append(title);if(!movements.length){const p=document.createElement("p");p.textContent="Nessun pagamento o rimborso registrato.";host.append(p);return}const scroll=document.createElement("div");scroll.className="mi-payment-history-scroll";scroll.tabIndex=0;scroll.setAttribute("role","region");scroll.setAttribute("aria-label","Pagamenti e rimborsi registrati");const table=document.createElement("table");table.className="mi-payment-history-table";const head=table.createTHead().insertRow();for(const label of["Data","Tipo","Importo","Metodo","Riferimento","Operatore","Nota","Persone"]){const th=document.createElement("th");th.scope="col";th.textContent=label;head.append(th)}const body=table.createTBody();for(const m of movements){const row=body.insertRow();for(const value of[m.data_locale||"—",m.tipo,money(m.importo),m.metodo,m.riferimento,m.operatore,m.nota||"",m.persone||""])row.insertCell().textContent=value}scroll.append(table);host.append(scroll)}function invalidate(){clearTimeout(timer);clearTimeout(hintTimer);controller?.abort();generation++;selected=null;form.hidden=true;retryDetail.hidden=true;results.replaceChildren();if(root.dataset.initialOrder&&search.value.trim().length<2){root.dataset.initialOrder="";loadPending()}say("");error.textContent=""}function normalize(value){return String(value||"").toLocaleLowerCase("it-IT").normalize("NFD").replace(/[\u0300-\u036f]/g,"")}function appendChoice(p,host,queue=false){const button=document.createElement("button");button.type="button";button.className="mi-payment-choice";const name=document.createElement("strong"),detail=document.createElement("small");name.textContent=p.nome;detail.textContent=p.evento+" · Codice "+p.codice+(p.partecipanti?.length>1?" · "+p.partecipanti.length+" persone nell’iscrizione":"");button.append(name,detail);if(queue){const due=document.createElement("span");due.className="mi-payment-choice__due";due.textContent=p.importo_da_verificare?"Importo da verificare":"Da incassare: "+money(p.importo_da_incassare)+" · Scadenza: "+(p.scadenza||"non indicata");button.append(due)}if(p.stato_iscrizione){const state=document.createElement("span");state.className="mi-payment-choice__status";state.textContent=p.stato_iscrizione+(p.annullati?.length?": "+p.annullati.join(", "):"");button.append(state)}if(!queue&&p.azioni?.length){const actions=document.createElement("span");actions.className="mi-payment-choice__actions";for(const action of p.azioni){const badge=document.createElement("span");badge.className="mi-payment-choice__action mi-payment-choice__action--"+action.codice;badge.textContent=action.etichetta+(action.importo_centesimi==null?"":": "+money(action.importo_centesimi));actions.append(badge)}button.append(actions)}button.addEventListener("click",()=>choose(p));host.append(button)}function renderPending(query=""){if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder||selected)return;const normalized=normalize(query);if(normalized.length>=2){pendingSection.hidden=true;return}pendingSection.hidden=false;pendingList.replaceChildren();const shown=normalized?pendingItems.filter(p=>normalize([p.nome,p.evento,p.codice].join(" ")).includes(normalized)):pendingItems;shown.forEach(p=>appendChoice(p,pendingList,true));pendingMore.hidden=Boolean(normalized)||pendingLoading||pendingError==="session"||!pendingCursor&&!pendingError;pendingMore.textContent=pendingError?"Riprova":"Mostra altre iscrizioni";pendingStatus.classList.toggle("mi-portal-error",pendingError);if(pendingLoading)pendingStatus.textContent="Caricamento…";else if(pendingError==="session")pendingStatus.textContent="Sessione scaduta. Riapri il portale per consultare gli incassi.";else if(pendingError)pendingStatus.textContent="Elenco non disponibile. Riprova o usa la ricerca.";else if(!pendingItems.length)pendingStatus.textContent="Nessun pagamento da incassare per l’attività selezionata.";else if(normalized)pendingStatus.textContent=shown.length?"Risultati tra le iscrizioni già caricate.":"Nessuna corrispondenza tra le iscrizioni mostrate.";else pendingStatus.textContent=pendingCursor?"Iscrizioni mostrate: "+shown.length+". Altre iscrizioni disponibili.":"Iscrizioni da incassare: "+shown.length+"."}async function loadPending(append=false){if(!pendingSection||root.dataset.registrationId||root.dataset.initialOrder||selected)return;const ticket=++queueGeneration;pendingController?.abort();pendingController=new AbortController;if(!append){pendingItems=[];pendingCursor=""}const previousCount=pendingItems.length;pendingLoading=true;pendingError=false;renderPending(search.value.trim());try{const data=await request("pending",{event_id:root.dataset.event||0,cursor:pendingCursor},pendingController.signal);if(ticket!==queueGeneration)return;if(!Array.isArray(data.iscrizioni)||data.has_more&&!data.next_cursor)throw new Error;pendingItems=pendingItems.concat(data.iscrizioni);pendingCursor=data.has_more?data.next_cursor:""}catch(e){if(ticket!==queueGeneration)return;pendingError=e.sessionExpired?"session":true}pendingLoading=false;renderPending(search.value.trim());if(append&&!search.value.trim()&&!pendingSection.hidden&&document.activeElement===document.body){const target=pendingError?pendingMore:pendingList.children[previousCount]||pendingList.lastElementChild;target?.focus()}}pendingMore?.addEventListener("click",()=>loadPending(true));function updateSearch(){const query=search.value.trim(),length=query.length;clearTimeout(hintTimer);results.replaceChildren();if(length>=2){pendingSection&&(pendingSection.hidden=true);searchStatus.textContent="Ricerca…";timer=setTimeout(find,300);return}renderPending(query);searchStatus.textContent="";if(length===1)hintTimer=setTimeout(()=>{if(search.value.trim().length===1)searchStatus.textContent="Digita un altro carattere per cercare."},650)}async function find(offset=0){const query=search.value.trim();if(query.length<2){searchStatus.textContent="";return}const ticket=generation;controller=new AbortController;searchStatus.textContent="Ricerca in corso…";try{const data=await request("search",{query,offset,event_id:root.dataset.event||0},controller.signal);if(ticket!==generation)return;const items=data.iscrizioni||[];if(offset===0){results.replaceChildren();foundCount=0}else results.querySelector("[data-more-payments]")?.remove();items.forEach(p=>appendChoice(p,results));foundCount+=items.length;if(data.has_more){const more=document.createElement("button");more.type="button";more.dataset.morePayments="1";more.textContent="Mostra altre 30 iscrizioni";more.onclick=()=>{more.disabled=true;find(data.next_offset).finally(()=>{more.disabled=false})};results.append(more)}searchStatus.textContent=foundCount?foundCount+(foundCount===1?" iscrizione trovata.":" iscrizioni trovate."):"Nessun risultato: controlla il nome o prova con il telefono, l’email o il codice."}catch(e){if(ticket!==generation)return;searchStatus.textContent="Ricerca non riuscita. Premi Invio nel campo per riprovare. "+(e.name==="AbortError"?"Tempo di attesa esaurito.":e.message)}}eventFilter.addEventListener("change",()=>{root.dataset.event=eventFilter.value||"0";if(reportLink){const url=new URL(reportLink.href,window.location.href);url.searchParams.set("payment_event_id",root.dataset.event);url.searchParams.set("mi_portal_event",root.dataset.event);reportLink.href=url.href}invalidate();updateSearch();loadPending()});async function choose(p){controller?.abort();const ticket=++generation;controller=new AbortController;selected=p;form.hidden=true;retryDetail.hidden=true;results.replaceChildren();if(pendingSection)pendingSection.hidden=true;say("Caricamento del saldo aggiornato…");try{const data=await request("detail",{registration_id:p.id},controller.signal);if(ticket!==generation)return;const r=data.saldo;el("[data-person]").textContent=p.nome;el("[data-event]").textContent=r.evento;el("[data-order]").textContent="Iscrizione "+p.codice;el("[data-total]").textContent=money(r.totale);el("[data-paid]").textContent=money(r.versato);el("[data-balance]").textContent=money(r.residuo);showDeposit(r);form.reset();fields.disabled=false;field("data").value=data.data;field("rata").value="FULL";showHistory(r.movimenti||[]);showReversalSources(r.movimenti||[]);save.hidden=false;save.disabled=false;save.textContent="Registra pagamento";next.hidden=true;showPeople(r.individual,p.matched_participant_ids||[]);pending=null;error.textContent="";form.hidden=false;say(embedded?"":"Saldo aggiornato. Compila i dati del pagamento o del rimborso e controllali prima di registrare.");if(!root.dataset.registrationId)field("importo").focus()}catch(e){if(ticket!==generation)return;say("Saldo non disponibile. "+(e.name==="AbortError"?"Tempo di attesa esaurito.":e.message),true);retryDetail.hidden=false}}search.addEventListener("input",e=>{invalidate();el("[data-clear]").hidden=!search.value;if(!e.isComposing)updateSearch()});search.addEventListener("compositionend",()=>{invalidate();updateSearch()});search.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();invalidate();if(search.value.trim().length>=2)find()}});el("[data-clear]").addEventListener("click",()=>{search.value="";invalidate();el("[data-clear]").hidden=true;updateSearch();search.focus()});retryDetail.addEventListener("click",()=>{if(selected)choose(selected)});field("tipo").addEventListener("change",()=>{if(reversal){reversal.closest("label").hidden=field("tipo").value==="INCASSO";reversal.value=""}field("importo").setCustomValidity("");save.disabled=false;showPeople(individual,matchedPeople)});field("importo").addEventListener("input",()=>updatePeopleAmount(false,true));form.addEventListener("submit",async e=>{e.preventDefault();if(busy||!selected)return;if(!pending&&individual&&field("tipo").value==="INCASSO"&&(!individual.ready||!peopleBox.querySelector("input:checked"))){error.textContent=individual.message||"Seleziona almeno una persona.";return}if(!pending&&individual&&field("tipo").value!=="INCASSO"&&individual.requires_refund_allocation&&peopleBox.querySelectorAll("input:checked").length!==1){error.textContent="Seleziona una sola persona a cui attribuire il rimborso o storno.";return}const retrying=Boolean(pending);if(!pending){for(const input of form.querySelectorAll("[aria-invalid]"))input.removeAttribute("aria-invalid");const invalid=[...form.elements].find(input=>input.willValidate&&!input.validity.valid);if(invalid){invalid.setAttribute("aria-invalid","true");error.textContent=invalid.name==="conferma"?"Conferma di aver verificato i dati.":"Controlla importo e data: usa un importo positivo con al massimo due decimali.";invalid.focus();return}pending={registration_id:selected.id,request_id:crypto.randomUUID()};for(const name of["importo","data","tipo","rata","metodo","riferimento","nota"])pending[name]=field(name).value;if(reversal&&field("tipo").value!=="INCASSO"&&reversal.value)pending.reverses_payment_id=reversal.value;if(individual&&(field("tipo").value==="INCASSO"||individual.requires_refund_allocation))pending.participant_ids=JSON.stringify([...peopleBox.querySelectorAll("input:checked")].map(input=>Number(input.value)))}busy=true;fields.disabled=true;searchFields.disabled=true;save.disabled=true;form.setAttribute("aria-busy","true");error.textContent="";say("Salvataggio in corso…");try{const data=await request("save",pending);if(!data.saved){save.textContent="Registra pagamento";pending=null;fields.disabled=false;searchFields.disabled=true;error.textContent=data.message;say("Operazione non registrata. Correggi i dati oppure seleziona di nuovo l’iscrizione per aggiornare il saldo.",true);field("importo").focus();return}document.dispatchEvent(new Event("mi:operational-saved"));pending=null;unlock();say(data.message);save.hidden=true;try{const updated=await request("detail",{registration_id:selected.id});const r=updated.saldo;el("[data-total]").textContent=money(r.totale);el("[data-paid]").textContent=money(r.versato);el("[data-balance]").textContent=money(r.residuo);showHistory(r.movimenti||[]);showDeposit(r);root.dispatchEvent(new CustomEvent("mi:payment-updated",{bubbles:true,detail:r}))}catch(e2){say(data.message+" Saldo e storico richiedono un aggiornamento.");root.dispatchEvent(new CustomEvent("mi:payment-updated",{bubbles:true,detail:null}))}next.hidden=false;next.focus()}catch(e2){if(e2.rejected&&!retrying){pending=null;fields.disabled=false;say("Operazione non registrata. "+e2.message,true);return}if(e2.rejected){say(e2.message+" Verifica lo storico prima di inserire un nuovo movimento. Il primo tentativo resta senza conferma.",true);return}say("Non abbiamo ricevuto conferma. Lascia aperta la pagina e premi «Riprova registrazione»: verificheremo l’esito senza duplicare l’operazione."+(e2.name==="AbortError"?" La risposta sta tardando.":""),true);save.textContent="Riprova registrazione"}finally{busy=false;save.disabled=false;form.removeAttribute("aria-busy")}});if(root.dataset.registrationId){searchFields.hidden=true;choose({id:Number(root.dataset.registrationId),nome:root.dataset.buyer,codice:root.dataset.order})}else if(root.dataset.initialOrder){if(pendingSection)pendingSection.hidden=true;search.value=root.dataset.initialOrder;el("[data-clear]").hidden=false;find()}else{loadPending();search.focus({preventScroll:true})}next.addEventListener("click",()=>{if(root.dataset.registrationId){choose({id:Number(root.dataset.registrationId),nome:root.dataset.buyer,codice:root.dataset.order});return}searchFields.disabled=false;fields.disabled=false;search.value="";root.dataset.initialOrder="";el("[data-clear]").hidden=true;invalidate();form.reset();updateSearch();loadPending();search.focus({preventScroll:true})})}const scan=()=>document.querySelectorAll("[data-mi-payments]").forEach(init);document.addEventListener("DOMContentLoaded",()=>{scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true})})})();
 
 ===== modulo-iscrizioni/assets/min/portal-push-sw.js =====
 "use strict";self.addEventListener("pushsubscriptionchange",event=>{event.waitUntil((async()=>{const subscription=event.newSubscription||(event.oldSubscription?.options?await self.registration.pushManager.subscribe(event.oldSubscription.options):null);if(!subscription)return;try{const response=await fetch(MI_PUSH_AJAX+"?action=mi_web_push_context",{credentials:"same-origin",cache:"no-store"});const context=await response.json();if(!response.ok||!context.success||!context.data?.nonce)return;const saved=await fetch(MI_PUSH_AJAX,{method:"POST",credentials:"same-origin",body:new URLSearchParams({action:"mi_web_push_subscription",nonce:context.data.nonce,operation:"subscribe",subscription:JSON.stringify(subscription.toJSON())})});if(!saved.ok)return}catch(_){}})())});self.addEventListener("install",event=>{event.waitUntil(self.skipWaiting())});self.addEventListener("activate",event=>{event.waitUntil(self.clients.claim())});self.addEventListener("push",event=>{let message={};try{message=event.data?event.data.json():{}}catch(_){}const title=String(message.title||"Nuova iscrizione");const options={body:String(message.body||"È stata registrata una nuova iscrizione."),icon:String(message.icon||""),badge:String(message.badge||""),tag:String(message.tag||"mi-new-registration"),renotify:false,data:{url:String(message.url||"/")}};event.waitUntil(self.registration.showNotification(title,options))});self.addEventListener("notificationclick",event=>{event.notification.close();event.waitUntil((async()=>{let target;try{target=new URL(event.notification.data?.url||"/",self.location.origin)}catch(_){target=new URL("/",self.location.origin)}if(target.origin!==self.location.origin)target=new URL("/",self.location.origin);const clientsList=await self.clients.matchAll({type:"window",includeUncontrolled:true});for(const client of clientsList){if(new URL(client.url).origin!==self.location.origin)continue;if(client.url!==target.href&&client.navigate)await client.navigate(target.href);return client.focus()}return self.clients.openWindow(target.href)})())});
@@ -3668,10 +3668,12 @@ function init(root) {
     field('importo').readOnly=people.length!==1;
     if(!keepAmount)field('importo').value=(total/100).toFixed(2).replace('.',',');
     const amount=amountCents(field('importo').value);
-    const valid=individual.ready&&amount>0&&amount<=total&&(people.length===1||amount===total);
-    field('importo').setCustomValidity(valid?'':individual.message||'Indica un importo positivo entro il residuo della persona selezionata.');
+    const overpaymentAllowed=people.length===1&&field('rata').value!=='DEPOSIT';
+    const valid=individual.ready&&amount>0&&(amount<=total||overpaymentAllowed)&&(people.length===1||amount===total);
+    field('importo').setCustomValidity(valid?'':individual.message||'Indica un importo positivo; per più persone serve il totale esatto delle quote selezionate.');
     save.disabled=!valid;
-    peopleBox.querySelector('[data-selection-total]').textContent=people.length+' '+(people.length===1?'persona':'persone')+' · '+money(total)+(people.length===1?' · Puoi registrare anche un versamento parziale.':'');
+    const guidance=people.length!==1?'':field('rata').value==='DEPOSIT'?' · Puoi registrare anche un versamento parziale.':amount>total?' · Eccedenza attribuita come credito personale.':' · Puoi registrare un parziale o un’eccedenza come credito personale.';
+    peopleBox.querySelector('[data-selection-total]').textContent=people.length+' '+(people.length===1?'persona':'persone')+' · '+money(total)+guidance;
   }
   function showPeople(position, matched=[]) {
     individual=position;matchedPeople=matched;peopleBox.replaceChildren();if(!position){peopleBox.hidden=true;return;}
@@ -16919,7 +16921,7 @@ final class MI_Event_Deletion {
 		$name = 'mi_delivery_' . md5( $wpdb->prefix . ':' . absint( $id ) );
 		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 	}
-	public static function enter( $id, $deleting = false, $new_registration = false ) {
+	public static function enter( $id, $deleting = false, $new_registration = false, $allow_during_delivery = false ) {
 		global $wpdb;
 		$id = absint( $id );
 		if ( ! $id ) return new WP_Error( 'mi_event_missing', 'Evento non disponibile.' );
@@ -16928,7 +16930,7 @@ final class MI_Event_Deletion {
 			if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $name ) ) ) return new WP_Error( 'mi_event_busy', 'È in corso un’altra operazione sull’evento. Riprova tra poco.', array( 'status' => 409 ) );
 			// L'invio può terminare mentre si ammettono nuovi iscritti. Le operazioni
 			// che possono cambiare un messaggio già preparato attendono il prossimo tentativo.
-			if ( ! $new_registration ) {
+			if ( ! $new_registration && ! $allow_during_delivery ) {
 				if ( ! self::delivery_lock( $id ) ) {
 					$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
 					return new WP_Error( 'mi_event_busy', 'Invio email in corso. Riprova tra poco.', array( 'status' => 409 ) );
@@ -22949,7 +22951,9 @@ final class MI_Payment_Ledger {
 	}
 	public static function save( $id, array $input ) {
 		if ( ! MI_Portal_Payments::allowed() ) return new WP_Error( 'mi_payment_forbidden', 'Accesso non consentito.' );
-		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $id ) ); if ( is_wp_error( $lease ) ) return $lease; }
+		// Mantiene il blocco contro eliminazioni/scritture concorrenti, ma i pagamenti
+		// non alterano il messaggio già acquisito da un invio massivo in corso.
+		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $id ), false, false, true ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		try { $payment = self::normalize( $input ); } catch ( InvalidArgumentException $e ) { return array( 'ok' => true, 'saved' => false, 'message' => $e->getMessage() ); }
 		$actor = 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name;
@@ -23251,11 +23255,13 @@ final class MI_Payment_People {
 			if ( $due < 1 ) throw new InvalidArgumentException( 'Una delle persone selezionate ha già versato questa quota. Aggiorna la selezione.' );
 			$plan[] = array( 'participant_id' => (int) $id, 'name' => $person['name'], 'amount_cents' => $due ); $total += $due;
 		}
-		if ( 1 === count( $plan ) && $amount > 0 && $amount < $total ) {
+		// Una singola persona può versare una quota parziale o lasciare un'eccedenza
+		// nel pagamento complessivo. La caparra resta entro la propria rata.
+		if ( 1 === count( $plan ) && $amount > 0 && ( $amount < $total || ( 'DEPOSIT' !== $installment && $amount > $total ) ) ) {
 			$plan[0]['amount_cents'] = $amount;
 			return $plan;
 		}
-		if ( $total !== $amount ) throw new InvalidArgumentException( 'Per un versamento parziale seleziona una sola persona e indica un importo entro il suo residuo. Per più persone occorre il totale delle quote selezionate.' );
+		if ( $total !== $amount ) throw new InvalidArgumentException( 'Per più persone occorre il totale esatto delle quote selezionate. Per registrare un’eccedenza sul pagamento complessivo, seleziona una sola persona a cui attribuire il credito.' );
 		return $plan;
 	}
 	public static function refund_plan( array $position, array $ids, $amount ) {
@@ -25471,7 +25477,10 @@ final class MI_Public_Balance {
 		if ( ! $surname ) throw new InvalidArgumentException( 'Inserisci il cognome.' );
 		$phone_enabled = self::phone_enabled( $event );
 		$contact_columns = $phone_enabled ? ',p.extra_json,r.buyer_phone' : '';
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY p.last_name,p.first_name,p.id", $event ), ARRAY_A ); self::check();
+		// La normalizzazione finale resta PHP (apostrofi, accenti e trattini); il filtro
+		// per iniziale riduce le righe lette senza escludere varianti equivalenti.
+		$prefix = $wpdb->esc_like( substr( $surname, 0, 1 ) ) . '%';
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.first_name,p.last_name,p.room_code{$contact_columns} FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.status='ACTIVE' AND r.status IN ('CONFIRMED','PENDING_PAYMENT') AND p.last_name LIKE %s ORDER BY p.last_name,p.first_name,p.id", $event, $prefix ), ARRAY_A ); self::check();
 		$matches = array_values( array_filter( $rows, static function ( $row ) use ( $surname ) { return self::normalize( $row['last_name'] ) === $surname; } ) );
 		if ( in_array( $data['action'] ?? '', array( 'lookupPersona', 'verifyPhone' ), true ) ) $matches = array_values( array_filter( $matches, static function ( $row ) use ( $name, $data ) { return self::normalize( $row['first_name'] ) === $name && ( empty( $data['candidate'] ) || (int) $row['id'] === (int) $data['candidate'] ); } ) );
 		if ( ! $matches ) return array( 'success' => false, 'error' => 'not_found' );
@@ -25864,36 +25873,403 @@ final class MI_Public_Balance {
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Rate_Window {
-	/** Reserve one request in the current fixed window. A database or cache error denies admission. */
-	public static function consume( $base, $seconds, $limit ) {
+	const LOCK_WAIT_SECONDS = 5;
+
+	/** Reserve one request in a rolling window. A database or cache error denies admission. */
+	public static function consume( $base, $seconds, $limit, $now_ms = null ) {
 		global $wpdb;
-		$key = self::key( $base, $seconds );
+		$seconds = absint( $seconds );
+		$limit = absint( $limit );
+		if ( ! $seconds || ! $limit ) return false;
+		$now_ms = null === $now_ms ? (int) floor( microtime( true ) * 1000 ) : (int) $now_ms;
+		$cutoff = $now_ms - $seconds * 1000;
+		$key = 'mi_rate_window_' . hash( 'sha256', (string) $base . '|' . $seconds );
 		$lock = 'mi_rate_' . md5( $wpdb->options . ':' . $key );
-		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) ) return false;
+		// The critical section contains only the counter read/write; a short burst
+		// of parallel public requests should wait instead of receiving an avoidable 503.
+		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, self::LOCK_WAIT_SECONDS ) ) ) return false;
 		try {
 			if ( wp_using_ext_object_cache() ) {
-				$count = (int) wp_cache_get( $key, 'transient', true );
-				return $count < $limit && wp_cache_set( $key, $count + 1, 'transient', $seconds );
+				$history = wp_cache_get( $key, 'transient', true );
+				if ( false !== $history && ! is_array( $history ) ) return false;
+				$history = self::recent( is_array( $history ) ? $history : array(), $cutoff, $now_ms );
+				if ( count( $history ) >= $limit ) return false;
+				$history[] = $now_ms;
+				return wp_cache_set( $key, $history, 'transient', $seconds );
 			}
 			// Read and write the transient rows directly: a waiting request may have stale option caches.
 			$name = '_transient_' . $key;
-			$count = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", $name ) );
-			if ( $wpdb->last_error || (int) $count >= $limit ) return false;
-			if ( null === $count ) {
-				$timeout = $wpdb->query( $wpdb->prepare(
-					"INSERT INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%d,'no')
-					ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)", '_transient_timeout_' . $key, time() + $seconds
-				) );
-				return false !== $timeout && 1 === $wpdb->insert( $wpdb->options, array( 'option_name' => $name, 'option_value' => 1, 'autoload' => 'no' ) );
-			}
-			return 1 === $wpdb->update( $wpdb->options, array( 'option_value' => (int) $count + 1 ), array( 'option_name' => $name ) );
+			$stored = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", $name ) );
+			if ( $wpdb->last_error ) return false;
+			$history = null === $stored ? array() : json_decode( (string) $stored, true );
+			if ( ! is_array( $history ) ) return false;
+			$history = self::recent( $history, $cutoff, $now_ms );
+			if ( count( $history ) >= $limit ) return false;
+			$history[] = $now_ms;
+			$encoded = wp_json_encode( $history );
+			if ( ! is_string( $encoded ) ) return false;
+			$write = $wpdb->query( $wpdb->prepare(
+				"INSERT INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%d,'no'),(%s,%s,'no')
+				ON DUPLICATE KEY UPDATE option_value=VALUES(option_value),autoload='no'",
+				'_transient_timeout_' . $key,
+				time() + $seconds,
+				$name,
+				$encoded
+			) );
+			return false !== $write;
 		} finally {
 			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 		}
 	}
 
+	private static function recent( array $history, $cutoff, $now_ms ) {
+		$history = array_filter( $history, static function ( $timestamp ) use ( $cutoff, $now_ms ) {
+			return ( is_int( $timestamp ) || ( is_string( $timestamp ) && ctype_digit( $timestamp ) ) ) && (int) $timestamp > $cutoff && (int) $timestamp <= $now_ms;
+		} );
+		return array_values( array_map( 'intval', $history ) );
+	}
+
 	public static function key( $base, $seconds, $timestamp = null ) {
 		return $base . '_' . intdiv( $timestamp ?? time(), $seconds );
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-registration-repository.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Letture delle iscrizioni. Il chiamante mantiene la transazione, controlla
+ * gli errori e decide quando confermare o annullare le modifiche.
+ */
+final class MI_Registration_Repository {
+	private $db;
+
+	public function __construct( $db ) {
+		$this->db = $db;
+	}
+
+	// Pubblicazione, disponibilità e consultazione.
+
+	public function accepted_offer( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='WAITLIST_ACCEPTED' LIMIT 1", $registration_id ) );
+	}
+
+	public function revision_by_hash( $event_id, $hash ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$wpdb->prefix}mi_event_revisions WHERE event_id = %d AND config_hash = %s", $event_id, $hash ), ARRAY_A );
+	}
+
+	public function next_revision_number( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(MAX(revision_number), 0) FROM {$wpdb->prefix}mi_event_revisions WHERE event_id = %d", $event_id ) );
+	}
+
+	public function revision_by_id( $revision_id, $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$wpdb->prefix}mi_event_revisions WHERE id = %d AND event_id = %d", $revision_id, $event_id ), ARRAY_A );
+	}
+
+	public function latest_revision( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$wpdb->prefix}mi_event_revisions WHERE event_id = %d ORDER BY revision_number DESC LIMIT 1", $event_id ), ARRAY_A );
+	}
+
+	public function event_counts( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id = %d", $event_id ), ARRAY_A );
+	}
+
+	public function ticket_counts( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_ticket_counters WHERE event_id = %d", $event_id ), ARRAY_A );
+	}
+
+	public function acquire_rate_lock( $lock_name ) {
+		$wpdb = $this->db;
+		// Rate counters have a bounded, lightweight critical section. Allow brief
+		// request bursts to queue before rejecting a legitimate registration.
+		return $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock_name ) );
+	}
+
+	public function release_rate_lock( $lock_name ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+	}
+
+	public function expiry_event( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT event_type FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND to_status='EXPIRED' ORDER BY id DESC LIMIT 1", $registration_id ) );
+	}
+
+	public function by_order_code( $order_code ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s LIMIT 1", $order_code ), ARRAY_A );
+	}
+
+	public function lock_registration( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id = %d FOR UPDATE", $registration_id ), ARRAY_A );
+	}
+
+	public function status_matches( $event_id, $first_name, $last_name ) {
+		$wpdb = $this->db;
+		$sql = "SELECT p.id,r.id registration_id,r.order_code,r.buyer_email FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.last_name=%s AND p.status='ACTIVE' AND r.status NOT IN ('CANCELLED','EXPIRED')";
+		$args = array( $event_id, $last_name );
+		if ( $first_name ) { $sql .= ' AND p.first_name=%s'; $args[] = $first_name; }
+		return $wpdb->get_results( $wpdb->prepare( $sql . ' LIMIT 2', $args ), ARRAY_A );
+	}
+
+	// Creazione e idempotenza.
+
+	public function replay_id( $event_id, $idempotency_key ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND idempotency_key=%s LIMIT 1", $event_id, $idempotency_key ) );
+	}
+
+	public function replay( $event_id, $idempotency_key ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
+	}
+
+	public function lock_event_counts( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	public function lock_replay( $event_id, $idempotency_key ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d AND idempotency_key = %s FOR UPDATE", $event_id, $idempotency_key ), ARRAY_A );
+	}
+
+	public function matching_participant( $event_id, $first, $last ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare(
+			"SELECT 1 FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id
+			 WHERE r.event_id = %d AND p.status = 'ACTIVE'
+			   AND r.status IN ('PENDING_PAYMENT','CONFIRMED','WAITLISTED','WAITLIST_OFFERED','TRAVEL_PENDING')
+			   AND p.first_name = %s AND p.last_name = %s LIMIT 1", $event_id, $first, $last ) );
+	}
+
+	public function lock_ticket_counts( $event_id, $ticket_code ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_ticket_counters WHERE event_id = %d AND ticket_type_code = %s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A );
+	}
+
+	public function lock_booking_code( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT prefix,sequence FROM {$wpdb->prefix}mi_booking_codes WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	// Proiezione e coda dei fogli evento.
+
+	public function registration( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ), ARRAY_A );
+	}
+
+	public function workspace_items( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, ticket_type_name, quantity, unit_price_cents, options_json FROM {$wpdb->prefix}mi_registration_items WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+	}
+
+	public function workspace_people( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, ticket_index, first_name, last_name, extra_json, room_code, options_json, status, cancelled_at, deposit_due_cents FROM {$wpdb->prefix}mi_participants WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+	}
+
+	public function workspace_payments( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id AS payment_id, transaction_kind, movement_kind, installment_kind, effective_at, amount_cents, payment_source, external_reference, operator_label, administrative_note, participant_allocations_json, origin_channel FROM {$wpdb->prefix}mi_payments WHERE registration_id = %d ORDER BY effective_at, id", $registration_id ), ARRAY_A );
+	}
+
+	public function attendance_events( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT detail_json FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_attendance' ORDER BY id", $registration_id ), ARRAY_A );
+	}
+
+	public function workspace_revision( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT workspace_revision FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) );
+	}
+
+	public function management_revision( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $event_id ) );
+	}
+
+	public function rooms( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT code,name,capacity FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d ORDER BY code", $event_id ), ARRAY_A );
+	}
+
+	public function pending_events_after( $now, $cursor ) {
+		$wpdb = $this->db;
+		return $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$wpdb->prefix}mi_registrations WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id > %d ORDER BY event_id LIMIT 10", $now, $cursor ) );
+	}
+
+	public function pending_events_through( $now, $cursor, $remaining ) {
+		$wpdb = $this->db;
+		return $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$wpdb->prefix}mi_registrations WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id <= %d ORDER BY event_id LIMIT %d", $now, $cursor, $remaining ) );
+	}
+
+	public function pending_registrations( $now ) {
+		$wpdb = $this->db;
+		return $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registrations WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) ORDER BY workspace_attempts,id LIMIT 10", $now ) );
+	}
+
+	public function workspace_status( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT workspace_status FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ) );
+	}
+
+	public function event_id( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) );
+	}
+
+	public function next_attempt( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT workspace_next_attempt_at FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ) );
+	}
+
+	// Scadenze, annullamenti e lista di attesa.
+
+	public function expired_registrations( $now ) {
+		$wpdb = $this->db;
+		return $wpdb->get_col(
+			$wpdb->prepare(
+			"SELECT id FROM {$wpdb->prefix}mi_registrations
+			 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s
+			 ORDER BY id LIMIT 50", $now ) );
+	}
+
+	public function cancellation_person( $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT p.id,p.registration_id,p.first_name,p.last_name,p.status,p.cancellation_token_hash,r.event_id,r.order_code,r.status registration_status FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d", $participant_id ), ARRAY_A );
+	}
+
+	public function valid_token( $participant_id, $token_hash ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_cancellation_tokens WHERE participant_id=%d AND token_hash=%s LIMIT 1", $participant_id, $token_hash ) );
+	}
+
+	public function active_names( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", $registration_id ), ARRAY_A );
+	}
+
+	public function lock_participant( $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id,registration_id,ticket_type_code,first_name,last_name,status,extra_json FROM {$wpdb->prefix}mi_participants WHERE id=%d FOR UPDATE", $participant_id ), ARRAY_A );
+	}
+
+	public function lock_travel( $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d FOR UPDATE", $participant_id ), ARRAY_A );
+	}
+
+	public function reference_person( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT MIN(id) FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d", $registration_id ) );
+	}
+
+	public function lock_event_counter( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_event_counters WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	public function lock_ticket_counter( $event_id, $ticket_code ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_ticket_counters WHERE event_id=%d AND ticket_type_code=%s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A );
+	}
+
+	public function remaining_people( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE'", $registration_id ) );
+	}
+
+	public function driver_name( $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT d.first_name,d.last_name FROM {$wpdb->prefix}mi_travel t LEFT JOIN {$wpdb->prefix}mi_participants d ON d.id=t.driver_id WHERE t.participant_id=%d AND t.mode='NEED' AND t.state='ASSIGNED' FOR UPDATE", $participant_id ), ARRAY_A );
+	}
+
+	public function lock_passengers( $event_id, $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT participant_id,state,companion_of FROM {$wpdb->prefix}mi_travel WHERE event_id=%d AND ((driver_id=%d AND state IN ('ASSIGNED','OFFERED')) OR companion_of=%d) FOR UPDATE", $event_id, $participant_id, $participant_id ), ARRAY_A );
+	}
+
+	public function displaced_passengers( $participant_id, array $passenger_ids ) {
+		$wpdb = $this->db;
+		if ( ! $passenger_ids ) return array();
+		$ids = implode( ',', array_map( 'intval', $passenger_ids ) );
+		return $wpdb->get_results( $wpdb->prepare( "SELECT t.participant_id,p.first_name,p.last_name,t.state,t.decision_deadline_at FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id WHERE t.participant_id IN ({$ids}) AND p.status='ACTIVE' AND (t.driver_id IS NULL OR t.driver_id<>%d) ORDER BY t.participant_id", $participant_id ), ARRAY_A );
+	}
+
+	public function other_people( $registration_id, $participant_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND id<>%d", $registration_id, $participant_id ) );
+	}
+
+	public function active_quantities( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, COUNT(*) quantity FROM {$wpdb->prefix}mi_participants WHERE registration_id = %d AND status = 'ACTIVE' GROUP BY ticket_type_code ORDER BY ticket_type_code", $registration_id ), ARRAY_A );
+	}
+
+	public function lock_active_people( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $registration_id ), ARRAY_A );
+	}
+
+	public function offer( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,status,buyer_first_name,buyer_last_name,waitlist_partial_type,waitlist_offer_token_hash,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ), ARRAY_A );
+	}
+
+	public function eligible_people( $registration_id, $ticket_code ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' AND ticket_type_code=%s ORDER BY id", $registration_id, $ticket_code ), ARRAY_A );
+	}
+
+	public function selected_options( $participant_id, $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT options_json FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d AND status='ACTIVE'", $participant_id, $registration_id ) );
+	}
+
+	public function split_people( $parent_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
+	}
+
+	public function split_items( $parent_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registration_items WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
+	}
+
+	public function offers_after( $cursor ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,event_id,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE status='WAITLIST_OFFERED' AND id>%d ORDER BY id LIMIT 200", $cursor ), ARRAY_A );
+	}
+
+	public function waiting_count( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id=%d", $event_id ) );
+	}
+
+	public function lock_all_ticket_counts( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, confirmed_count, waitlisted_count FROM {$wpdb->prefix}mi_ticket_counters WHERE event_id = %d ORDER BY ticket_type_code FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	public function lock_candidates( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id, total_qty, total_cents, buyer_first_name, buyer_last_name, buyer_email, order_code, waitlist_together FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d AND status = 'WAITLISTED' AND buyer_email <> '' AND capacity_released_at IS NULL ORDER BY created_at, id FOR UPDATE", $event_id ), ARRAY_A );
+	}
+
+	public function candidate_people( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, options_json FROM {$wpdb->prefix}mi_participants WHERE registration_id = %d AND status = 'ACTIVE' ORDER BY id", $registration_id ), ARRAY_A );
 	}
 }
 
@@ -25907,6 +26283,7 @@ require_once __DIR__ . '/class-mi-rate-window.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
 
+require_once __DIR__ . '/class-mi-registration-repository.php';
 require_once __DIR__ . '/trait-mi-registration-creation.php';
 require_once __DIR__ . '/trait-mi-registration-lifecycle.php';
 
@@ -25916,6 +26293,12 @@ final class MI_Registration_Service {
 	use MI_Registration_Workspace;
 	use MI_Registration_Creation;
 	use MI_Registration_Lifecycle;
+
+	private static function repository() {
+		global $wpdb;
+		return new MI_Registration_Repository( $wpdb );
+	}
+
 	/**
 	 * Calcola una scadenza UTC quando una posizione torna in attesa di pagamento.
 	 * La rettifica non crea una scadenza individuale se l'evento non ne aveva una
@@ -25958,7 +26341,7 @@ final class MI_Registration_Service {
 		if ( self::trim_datetime_input( $event['payment_deadline_at'] ?? '' ) || absint( $event['reservation_minutes'] ?? 0 ) > 0 ) return true;
 		if ( empty( $registration['id'] ) ) return false;
 		global $wpdb;
-		$accepted = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='WAITLIST_ACCEPTED' LIMIT 1", (int) $registration['id'] ) );
+		$accepted = self::repository()->accepted_offer( (int) $registration['id'] );
 		return $wpdb->last_error ? null : (bool) $accepted;
 	}
 
@@ -25989,7 +26372,7 @@ final class MI_Registration_Service {
 		$config['schema_version'] = MI_VERSION;
 		$canonical = MI_Workspace_Client::stable_json( $config );
 		$hash = hash( 'sha256', $canonical );
-		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$table} WHERE event_id = %d AND config_hash = %s", $event_id, $hash ), ARRAY_A );
+		$existing = self::repository()->revision_by_hash( $event_id, $hash );
 		if ( $existing ) {
 			self::publish_capacity_revision( $event_id, $config, (int) $existing['id'] );
 			delete_post_meta( $event_id, '_mi_needs_republish' );
@@ -26001,11 +26384,11 @@ final class MI_Registration_Service {
 		$inserted = false;
 		$revision_number = 0;
 		for ( $attempt = 0; $attempt < 3 && false === $inserted; $attempt++ ) {
-			$revision_number = 1 + (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(MAX(revision_number), 0) FROM {$table} WHERE event_id = %d", $event_id ) );
+			$revision_number = 1 + (int) self::repository()->next_revision_number( $event_id );
 			$inserted = $wpdb->insert( $table, array( 'event_id' => $event_id, 'revision_number' => $revision_number, 'config_hash' => $hash, 'config_json' => $canonical, 'created_at' => current_time( 'mysql', true ) ), array( '%d', '%d', '%s', '%s', '%s' ) );
 			if ( false === $inserted ) {
 				// Un salvataggio concorrente può aver creato lo stesso hash o occupato il numero di revisione.
-				$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$table} WHERE event_id = %d AND config_hash = %s", $event_id, $hash ), ARRAY_A );
+				$existing = self::repository()->revision_by_hash( $event_id, $hash );
 				if ( $existing ) {
 					self::publish_capacity_revision( $event_id, $config, (int) $existing['id'] );
 					delete_post_meta( $event_id, '_mi_needs_republish' );
@@ -26040,16 +26423,14 @@ final class MI_Registration_Service {
 	}
 
 	private static function published_revision_row( $event_id ) {
-		global $wpdb;
-		$table = $wpdb->prefix . 'mi_event_revisions';
 		$revision_id = absint( get_post_meta( $event_id, '_mi_published_revision_id', true ) );
 		if ( $revision_id ) {
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$table} WHERE id = %d AND event_id = %d", $revision_id, $event_id ), ARRAY_A );
+			$row = self::repository()->revision_by_id( $revision_id, $event_id );
 			if ( $row ) {
 				return $row;
 			}
 		}
-		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$table} WHERE event_id = %d ORDER BY revision_number DESC LIMIT 1", $event_id ), ARRAY_A );
+		return self::repository()->latest_revision( $event_id );
 	}
 
 	public static function public_event( $event_id, $allow_unpublished = false, $include_availability = true ) {
@@ -26337,8 +26718,7 @@ final class MI_Registration_Service {
 		$confirmed = 0;
 		$waitlisted = 0;
 		if ( $event_id ) {
-			$table = $wpdb->prefix . 'mi_event_counters';
-			$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$table} WHERE event_id = %d", $event_id ), ARRAY_A );
+			$counter = self::repository()->event_counts( $event_id );
 			if ( $wpdb->last_error ) return self::availability_error();
 			$confirmed = max( 0, (int) ( $counter['confirmed_count'] ?? 0 ) );
 			$waitlisted = max( 0, (int) ( $counter['waitlisted_count'] ?? 0 ) );
@@ -26347,8 +26727,7 @@ final class MI_Registration_Service {
 		$ticket_availability = array();
 		$any_ticket_available = false;
 		if ( $event_id ) {
-			$ticket_table = $wpdb->prefix . 'mi_ticket_counters';
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, confirmed_count, waitlisted_count FROM {$ticket_table} WHERE event_id = %d", $event_id ), ARRAY_A );
+			$rows = self::repository()->ticket_counts( $event_id );
 			if ( $wpdb->last_error || ! is_array( $rows ) ) return self::availability_error();
 			$indexed = array();
 			foreach ( $rows as $row ) {
@@ -26426,7 +26805,6 @@ final class MI_Registration_Service {
 	}
 
 	private static function consume_registration_rate_limit( $event_id, $email ) {
-		global $wpdb;
 		$identities = array(
 			array( 'ip|' . self::client_ip(), 60 ),
 			array( 'email|' . strtolower( (string) $email ), 12 ),
@@ -26436,14 +26814,14 @@ final class MI_Registration_Service {
 			$transient_key = 'mi_rate_' . $hash;
 			$transient_key = MI_Rate_Window::key( $transient_key, HOUR_IN_SECONDS );
 			$lock_name = 'mi_rate_' . substr( $hash, 0, 48 );
-			$locked = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock_name ) );
+			$locked = (int) self::repository()->acquire_rate_lock( $lock_name );
 			if ( 1 !== $locked ) return new WP_Error( 'mi_rate_busy', 'Servizio momentaneamente occupato. Riprova.', array( 'status' => 503 ) );
 			try {
 				$attempts = absint( get_transient( $transient_key ) );
 				if ( $attempts >= (int) $identity[1] ) return new WP_Error( 'mi_rate_limited', 'Troppi tentativi. Riprova più tardi.', array( 'status' => 429 ) );
 				set_transient( $transient_key, $attempts + 1, HOUR_IN_SECONDS );
 			} finally {
-				$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+				self::repository()->release_rate_lock( $lock_name );
 			}
 		}
 		return true;
@@ -26488,10 +26866,7 @@ final class MI_Registration_Service {
 		$first_name = trim( sanitize_text_field( (string) $first_name ) );
 		$last_name = trim( sanitize_text_field( (string) $last_name ) );
 		if ( ! $event_id || 'publish' !== get_post_status( $event_id ) || ! $last_name ) return new WP_Error( 'mi_status_not_found', 'Indica il cognome nella pagina dell’evento.' );
-		$sql = "SELECT p.id,r.id registration_id,r.order_code,r.buyer_email FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND p.last_name=%s AND p.status='ACTIVE' AND r.status NOT IN ('CANCELLED','EXPIRED')";
-		$args = array( $event_id, $last_name );
-		if ( $first_name ) { $sql .= ' AND p.first_name=%s'; $args[] = $first_name; }
-		$matches = $wpdb->get_results( $wpdb->prepare( $sql . ' LIMIT 2', $args ), ARRAY_A );
+		$matches = self::repository()->status_matches( $event_id, $first_name, $last_name );
 		if ( $wpdb->last_error ) return new WP_Error( 'mi_status_unavailable', 'Consultazione momentaneamente non disponibile. Riprova più tardi.' );
 		if ( ! $matches ) return new WP_Error( 'mi_status_not_found', 'Nessuna iscrizione trovata per questo evento. Controlla cognome e nome.' );
 		if ( count( $matches ) > 1 ) return new WP_Error( 'mi_status_ambiguous', $first_name ? 'Sono presenti più persone con questo nome e cognome. Contatta la segreteria.' : 'Sono presenti più persone con questo cognome. Inserisci anche il nome.' );
@@ -26504,19 +26879,17 @@ final class MI_Registration_Service {
 	}
 
 	public static function expiry_label( $registration_id ) {
-		global $wpdb;
-		$type = $wpdb->get_var( $wpdb->prepare( "SELECT event_type FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND to_status='EXPIRED' ORDER BY id DESC LIMIT 1", $registration_id ) );
+		$type = self::repository()->expiry_event( $registration_id );
 		$labels = array( 'WAITLIST_OFFER_EXPIRED' => 'Offerta di posto scaduta', 'WAITLIST_EXPIRE' => 'Offerta di posto scaduta', 'EXPIRED' => 'Scaduta per mancato pagamento' );
 		return $labels[ strtoupper( (string) $type ) ] ?? 'Scaduta';
 	}
 
 	public static function public_status( $order_code, $email = '', $token = '', $event_id = 0 ) {
-		global $wpdb;
 		$order_code = strtoupper( substr( sanitize_text_field( (string) $order_code ), 0, 32 ) );
 		$email = strtolower( sanitize_email( (string) $email ) );
 		$token = strtolower( sanitize_text_field( (string) $token ) );
 		if ( ! $order_code || ( ! $email && ! preg_match( '/^[a-f0-9]{64}$/', $token ) ) ) return new WP_Error( 'mi_status_not_found', 'Non è stato possibile verificare la prenotazione.' );
-		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s LIMIT 1", $order_code ), ARRAY_A );
+		$registration = self::repository()->by_order_code( $order_code );
 		if ( ! $registration ) return new WP_Error( 'mi_status_not_found', 'Non è stato possibile verificare la prenotazione.' );
 		if ( $event_id && absint( $registration['event_id'] ) !== absint( $event_id ) ) return new WP_Error( 'mi_status_not_found', 'Non è stato possibile verificare la prenotazione per questo evento.' );
 		$valid = $email
@@ -26579,7 +26952,7 @@ final class MI_Registration_Service {
 		$registrations = $wpdb->prefix . 'mi_registrations';
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
-			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id = %d FOR UPDATE", $registration_id ), ARRAY_A );
+			$registration = self::repository()->lock_registration( $registration_id );
 			if ( ! $registration || ! in_array( $registration['status'], array( 'PENDING_PAYMENT', 'CONFIRMED' ), true ) ) { if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' ); return; }
 			$coverage = self::payment_coverage( $registration );
 			$paid = (int) $coverage['paid'];
@@ -30542,7 +30915,9 @@ class MI_Travel {
 		global $wpdb;
 		$key = 'mi_travel_rate_' . hash_hmac( 'sha256', MI_Registration_Service::client_ip(), wp_salt( 'nonce' ) );
 		$lock = substr( $key, 0, 64 );
-		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) ) return new WP_Error( 'mi_travel_busy', 'Disponibilità momentaneamente occupata. Riprovi.', array( 'status' => 503 ) );
+		// Availability rate accounting is a brief critical section; tolerate a
+		// short burst before returning a retryable service-busy response.
+		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock ) ) ) return new WP_Error( 'mi_travel_busy', 'Disponibilità momentaneamente occupata. Riprovi.', array( 'status' => 503 ) );
 		try {
 			$now = time(); $window = get_transient( $key );
 			if ( ! is_array( $window ) || (int) ( $window['until'] ?? 0 ) <= $now ) $window = array( 'until' => $now + 60, 'count' => 0 );
@@ -31239,12 +31614,10 @@ final class MI_Workspace_Client {
 			$http_status = (int) wp_remote_retrieve_response_code( $response );
 		}
 		$body = wp_remote_retrieve_body( $response );
-		$decoded = json_decode( $body, true );
-		// Il contenuto applicativo firmato è autorevole anche quando il ponte Google
-		// restituisce un codice HTTP diverso da quello canonico per una risposta JSON.
-		if ( is_array( $decoded ) && ! empty( $decoded['ok'] ) ) {
-			return $decoded;
+		if ( ! is_string( $body ) || strlen( $body ) > 17000000 ) {
+			return new WP_Error( 'mi_workspace_invalid_response', 'Workspace ha restituito una risposta oltre la dimensione massima consentita.' );
 		}
+		$decoded = json_decode( $body, true );
 		// Un collegamento temporaneo di ContentService può eccezionalmente scadere
 		// con 404. La preparazione è idempotente: un solo nuovo tentativo, con una
 		// busta e un nonce nuovi, recupera il risultato senza duplicare il foglio.
@@ -31256,6 +31629,14 @@ final class MI_Workspace_Client {
 		}
 		if ( ! is_array( $decoded ) ) {
 			return new WP_Error( 'mi_workspace_invalid_response', 'Apps Script ha restituito una pagina HTML o una risposta non JSON. Verifica l’indirizzo e la distribuzione della Web App.' );
+		}
+		$verified = self::verify_response( $decoded, $timestamp, $nonce, $action );
+		if ( is_wp_error( $verified ) ) return $verified;
+		$decoded = $verified['payload'];
+		if ( ! empty( $verified['signed'] ) ) {
+			// Transizione TOFU: le vecchie distribuzioni restano compatibili finché
+			// non arriva una risposta firmata; da quel momento non accettiamo downgrade.
+			update_option( 'mi_workspace_response_signature_enforced', '1', false );
 		}
 		if ( empty( $decoded['ok'] ) ) {
 			$remote_code = is_array( $decoded ) ? strtoupper( sanitize_key( (string) ( $decoded['error'] ?? '' ) ) ) : '';
@@ -31295,6 +31676,66 @@ final class MI_Workspace_Client {
 			return new WP_Error( 'mi_workspace_rejected', 'Workspace ha rifiutato la richiesta: ' . $detail . '.', array( 'remote_code' => $remote_code, 'diagnostic' => current_user_can( 'manage_options' ) ? sanitize_text_field( (string) ( $decoded['diagnostic'] ?? '' ) ) : '' ) );
 		}
 		return $decoded;
+	}
+
+	private static function verify_response( array $response, $request_timestamp, $request_nonce, $request_action ) {
+		$has_envelope = array_key_exists( '_mi_workspace_response', $response );
+		if ( ! $has_envelope ) {
+			if ( '1' === (string) get_option( 'mi_workspace_response_signature_enforced', '0' ) ) {
+				return new WP_Error( 'mi_workspace_response_unsigned', 'Workspace ha restituito una risposta non firmata dopo l’attivazione della verifica. Aggiorna la Web App MODULI AUTONOMO.' );
+			}
+			return array( 'payload' => $response, 'signed' => false );
+		}
+		if ( 1 !== count( $response ) || ! is_array( $response['_mi_workspace_response'] ) ) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'Workspace ha restituito una busta di risposta non valida.' );
+		}
+
+		$envelope = $response['_mi_workspace_response'];
+		$timestamp = $envelope['timestamp'] ?? null;
+		$correlated_timestamp = $envelope['request_timestamp'] ?? null;
+		$nonce = $envelope['nonce'] ?? null;
+		$action = $envelope['action'] ?? null;
+		$payload_base64 = $envelope['payload_base64url'] ?? '';
+		$payload_hash = strtolower( (string) ( $envelope['payload_hash'] ?? '' ) );
+		$signature = (string) ( $envelope['signature'] ?? '' );
+		$now = (int) floor( microtime( true ) * 1000 );
+		$payload_base64 = (string) $payload_base64;
+		if (
+			1 !== (int) ( $envelope['protocol'] ?? 0 ) ||
+			! is_int( $timestamp ) ||
+			(int) $timestamp < $now - 600000 ||
+			(int) $timestamp > $now + 120000 ||
+			! is_int( $correlated_timestamp ) ||
+			(int) $correlated_timestamp !== (int) $request_timestamp ||
+			(string) $nonce !== (string) $request_nonce ||
+			(string) $action !== (string) $request_action ||
+			strlen( $payload_base64 ) > 16500000 ||
+			! preg_match( '/^[A-Za-z0-9_-]+$/D', $payload_base64 ) ||
+			! preg_match( '/^[a-f0-9]{64}$/D', $payload_hash ) ||
+			! preg_match( '/^[A-Za-z0-9_-]{40,100}$/D', $signature )
+		) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'Workspace ha restituito una busta di risposta non valida o non correlata alla richiesta.' );
+		}
+
+		$encoded = strtr( (string) $payload_base64, '-_', '+/' );
+		$padding = strlen( $encoded ) % 4;
+		if ( $padding ) $encoded .= str_repeat( '=', 4 - $padding );
+		$payload_json = base64_decode( $encoded, true );
+		if ( false === $payload_json || strlen( $payload_json ) > 12000000 || ! hash_equals( $payload_hash, hash( 'sha256', $payload_json ) ) ) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'Il contenuto della risposta Workspace non supera il controllo di integrità.' );
+		}
+
+		$message = "1\n" . (int) $timestamp . "\n" . (int) $request_timestamp . "\n" . $request_nonce . "\n" . $request_action . "\n" . $payload_hash;
+		$expected = rtrim( strtr( base64_encode( hash_hmac( 'sha256', $message, self::shared_secret(), true ) ), '+/', '-_' ), '=' );
+		if ( ! hash_equals( $expected, $signature ) ) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'La firma della risposta Workspace non coincide.' );
+		}
+
+		$payload = json_decode( $payload_json, true );
+		if ( ! is_array( $payload ) || JSON_ERROR_NONE !== json_last_error() ) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'Il contenuto firmato da Workspace non è JSON valido.' );
+		}
+		return array( 'payload' => $payload, 'signed' => true );
 	}
 
 	private static function webapp_url() {
@@ -33707,7 +34148,7 @@ trait MI_Registration_Creation {
 			return new WP_Error( 'mi_idempotency', 'Identificativo richiesta non valido.', array( 'status' => 400 ) );
 		}
 		$registrations_table = $wpdb->prefix . 'mi_registrations';
-		$replay_preflight = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$registrations_table} WHERE event_id=%d AND idempotency_key=%s LIMIT 1", $event_id, $idempotency_key ) );
+		$replay_preflight = self::repository()->replay_id( $event_id, $idempotency_key );
 		if ( ! $replay_preflight ) {
 			if ( ! $trusted_operator && ! empty( $payload['website'] ) ) return new WP_Error( 'mi_spam', 'Richiesta non valida.', array( 'status' => 400 ) );
 			$buyer = self::validate_buyer( $payload['buyer'] ?? array() );
@@ -33729,7 +34170,7 @@ trait MI_Registration_Creation {
 		}
 		$transaction_started = false;
 		try {
-			$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
+			$existing = self::repository()->replay( $event_id, $idempotency_key );
 			if ( $existing ) {
 				$replay_error = self::check_replay_payload( $existing, $payload );
 				if ( $replay_error ) {
@@ -33792,7 +34233,6 @@ trait MI_Registration_Creation {
 			$ticket_counters_table = $wpdb->prefix . 'mi_ticket_counters';
 			$items_table = $wpdb->prefix . 'mi_registration_items';
 			$participants_table = $wpdb->prefix . 'mi_participants';
-			$payments_table = $wpdb->prefix . 'mi_payments';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
 			$now = current_time( 'mysql', true );
 			$order_code = '';
@@ -33806,14 +34246,14 @@ trait MI_Registration_Creation {
 			$transaction_started = true;
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $event_id );
 			if ( false === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$counters_table} (event_id, confirmed_count, waitlisted_count, updated_at) VALUES (%d, 0, 0, %s)", $event_id, $now ) ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-			$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$counters_table} WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A );
+			$counter = self::repository()->lock_event_counts( $event_id );
 			if ( ! $counter ) {
 				throw new RuntimeException( 'Contatore non disponibile.' );
 			}
 			$now = current_time( 'mysql', true );
 			// Un'altra richiesta con la stessa chiave può essersi conclusa durante l'attesa del lock evento.
 			// Una lettura bloccante la rileva anche con REPEATABLE READ prima di verificare capienza e date.
-			$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s FOR UPDATE", $event_id, $idempotency_key ), ARRAY_A );
+			$existing = self::repository()->lock_replay( $event_id, $idempotency_key );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica richiesta non disponibile.' );
 			if ( $existing ) {
 				$wpdb->query( 'ROLLBACK' );
@@ -33835,13 +34275,7 @@ trait MI_Registration_Creation {
 					$key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $first . '|' . $last, 'UTF-8' ) : strtolower( $first . '|' . $last );
 					$duplicate = isset( $seen[ $key ] );
 					if ( ! $duplicate ) {
-						$duplicate = (bool) $wpdb->get_var( $wpdb->prepare(
-							"SELECT 1 FROM {$participants_table} p JOIN {$registrations_table} r ON r.id = p.registration_id
-							 WHERE r.event_id = %d AND p.status = 'ACTIVE'
-							   AND r.status IN ('PENDING_PAYMENT','CONFIRMED','WAITLISTED','WAITLIST_OFFERED','TRAVEL_PENDING')
-							   AND p.first_name = %s AND p.last_name = %s LIMIT 1",
-							$event_id, $first, $last
-						) );
+						$duplicate = (bool) self::repository()->matching_participant( $event_id, $first, $last );
 						if ( $wpdb->last_error ) throw new RuntimeException( 'Controllo duplicati non riuscito.' );
 					}
 					$seen[ $key ] = true;
@@ -33858,7 +34292,7 @@ trait MI_Registration_Creation {
 			$ticket_codes = array_column( $selection['items'], 'code' );
 			sort( $ticket_codes, SORT_STRING );
 			foreach ( $ticket_codes as $ticket_code ) {
-				$ticket_counts[ $ticket_code ] = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$ticket_counters_table} WHERE event_id = %d AND ticket_type_code = %s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A );
+				$ticket_counts[ $ticket_code ] = self::repository()->lock_ticket_counts( $event_id, $ticket_code );
 				if ( $wpdb->last_error || ! $ticket_counts[ $ticket_code ] ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			}
 			$remaining = max( 0, (int) $event['capacity'] - (int) $counter['confirmed_count'] );
@@ -34010,7 +34444,7 @@ trait MI_Registration_Creation {
 			);
 			if ( ! $inserted ) {
 				$wpdb->query( 'ROLLBACK' );
-				$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
+				$existing = self::repository()->replay( $event_id, $idempotency_key );
 				if ( $existing ) {
 					$replay_error = self::check_replay_payload( $existing, $payload );
 					if ( $replay_error ) return $replay_error;
@@ -34374,7 +34808,7 @@ trait MI_Registration_Creation {
 		global $wpdb;
 		$table = $wpdb->prefix . 'mi_booking_codes';
 		// Viene chiamata nella transazione di iscrizione dopo aver acquisito il lock dell'evento.
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT prefix,sequence FROM {$table} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A );
+		$row = self::repository()->lock_booking_code( $event_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Codice prenotazione non disponibile.' );
 		if ( ! $row ) {
 			$words = preg_split( '/[^A-Z]+/', strtoupper( remove_accents( wp_strip_all_tags( $title ) ) ), -1, PREG_SPLIT_NO_EMPTY );
@@ -34404,20 +34838,11 @@ defined( 'ABSPATH' ) || exit;
 /** Methods retain the scope of the hosting class. */
 trait MI_Registration_Lifecycle {
 	public static function expire_due_registrations() {
-		global $wpdb;
-		$registrations = $wpdb->prefix . 'mi_registrations';
 		$now = current_time( 'mysql', true );
 		// La riconciliazione migliora la coerenza con Workspace, ma un endpoint GAS
 		// temporaneamente non aggiornato non deve sospendere le scadenze WordPress.
 		// I pagamenti autorevoli sono locali: Google non interviene nelle scadenze.
-		$ids = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT id FROM {$registrations}
-				 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s
-				 ORDER BY id LIMIT 50",
-				$now
-			)
-		);
+		$ids = self::repository()->expired_registrations( $now );
 		foreach ( $ids as $registration_id ) {
 			try { self::transition_registration_status( (int) $registration_id, 'EXPIRED', 'SYSTEM_CRON' ); }
 			finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( MI_Event_Deletion::registration_event( $registration_id ) ); }
@@ -34446,16 +34871,14 @@ trait MI_Registration_Lifecycle {
 	}
 
 	public static function participant_from_token( $participant_id, $token ) {
-		global $wpdb;
 		$participant_id = absint( $participant_id );
 		$token = (string) $token;
 		if ( ! $participant_id || ! preg_match( '/^[a-f0-9]{64}$/', $token ) ) return new WP_Error( 'mi_cancel_token_invalid', 'Collegamento non valido.' );
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT p.id,p.registration_id,p.first_name,p.last_name,p.status,p.cancellation_token_hash,r.event_id,r.order_code,r.status registration_status FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d", $participant_id ), ARRAY_A );
+		$row = self::repository()->cancellation_person( $participant_id );
 		$token_hash = hash( 'sha256', $token );
 		$valid = $row && ! empty( $row['cancellation_token_hash'] ) && hash_equals( (string) $row['cancellation_token_hash'], $token_hash );
 		if ( $row && ! $valid ) {
-			$token_table = $wpdb->prefix . 'mi_cancellation_tokens';
-			$valid = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$token_table} WHERE participant_id=%d AND token_hash=%s LIMIT 1", $participant_id, $token_hash ) );
+			$valid = (bool) self::repository()->valid_token( $participant_id, $token_hash );
 		}
 		if ( ! $valid ) return new WP_Error( 'mi_cancel_token_invalid', 'Collegamento non valido o non più utilizzabile.' );
 		if ( in_array( $row['registration_status'], array( 'CANCELLED', 'EXPIRED' ), true ) ) return new WP_Error( 'mi_booking_closed', 'Questa prenotazione è già chiusa. Nessuna altra operazione è necessaria.' );
@@ -34466,9 +34889,8 @@ trait MI_Registration_Lifecycle {
 	/** Crea credenziali aggiuntive senza invalidare i collegamenti già inviati. */
 	public static function create_participant_cancellation_links( $registration_id ) {
 		global $wpdb;
-		$participants = $wpdb->prefix . 'mi_participants';
 		$token_table = $wpdb->prefix . 'mi_cancellation_tokens';
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", absint( $registration_id ) ), ARRAY_A );
+		$rows = self::repository()->active_names( absint( $registration_id ) );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Collegamenti per i partecipanti non disponibili.' );
 		$links = array();
 		foreach ( $rows as $row ) {
@@ -34498,10 +34920,10 @@ trait MI_Registration_Lifecycle {
 		$participant_email_status = '';
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
-			$participant = $wpdb->get_row( $wpdb->prepare( "SELECT id,registration_id,ticket_type_code,first_name,last_name,status,extra_json FROM {$participants} WHERE id=%d FOR UPDATE", $participant_id ), ARRAY_A );
+			$participant = self::repository()->lock_participant( $participant_id );
 			if ( ! $participant ) throw new RuntimeException( 'Partecipante non trovato.' );
 			if ( 'CANCELLED' === $participant['status'] ) { if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' ); return 'CANCELLED'; }
-			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id=%d FOR UPDATE", $participant['registration_id'] ), ARRAY_A );
+			$registration = self::repository()->lock_registration( $participant['registration_id'] );
 			if ( ! $registration || ! in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) || $registration['capacity_released_at'] ) throw new RuntimeException( 'Partecipazione non annullabile.' );
 			$event_id = (int) $registration['event_id'];
 			$expired_after_start = false;
@@ -34513,7 +34935,7 @@ trait MI_Registration_Lifecycle {
 				}
 			}
 			if ( 'TRAVEL_DEADLINE' === $actor_label ) {
-				$travel = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d FOR UPDATE", $participant_id ), ARRAY_A );
+				$travel = self::repository()->lock_travel( $participant_id );
 				if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passaggio non disponibile.' );
 				if ( 'OFFERED' === ( $travel['state'] ?? '' ) && ! empty( $travel['offer_expires_at'] ) && strtotime( $travel['offer_expires_at'] . ' UTC' ) > time() ) { $wpdb->query( 'ROLLBACK' ); return 'SKIPPED'; }
 				$config = MI_Travel::config( $event_id );
@@ -34525,7 +34947,7 @@ trait MI_Registration_Lifecycle {
 			}
 			// Riconcilia i passaggi prima che l'annullamento azzeri la scadenza del conducente.
 			if ( 'PENDING_PAYMENT' === $registration['status'] && ! empty( $registration['expires_at'] ) && $registration['expires_at'] <= current_time( 'mysql', true ) && class_exists( 'MI_Travel' ) ) MI_Travel::maintain_locked( $event_id );
-			$reference_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MIN(id) FROM {$participants} WHERE registration_id=%d", $registration['id'] ) );
+			$reference_id = (int) self::repository()->reference_person( $registration['id'] );
 			if ( ! $reference_id ) throw new RuntimeException( 'Referente della prenotazione non disponibile.' );
 			$seat_driver = 0;
 			if ( $reference_id !== $participant_id && class_exists( 'MI_Travel' ) && MI_Travel::config( $event_id )['enabled'] ) {
@@ -34534,8 +34956,8 @@ trait MI_Registration_Lifecycle {
 			$status_before_cancellation = $registration['status'];
 			if ( ! empty( $registration['waitlist_partial_type'] ) ) self::release_partial_before_cancellation( $registration );
 			$counter_field = in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLIST_OFFERED' ), true ) ? 'confirmed_count' : 'waitlisted_count';
-			if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$counters} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-			if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$ticket_counters} WHERE event_id=%d AND ticket_type_code=%s FOR UPDATE", $event_id, $participant['ticket_type_code'] ), ARRAY_A ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
+			if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
+			if ( ! self::repository()->lock_ticket_counter( $event_id, $participant['ticket_type_code'] ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			$now = current_time( 'mysql', true );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET {$counter_field}=GREATEST(0,{$counter_field}-1),updated_at=%s WHERE event_id=%d", $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET {$counter_field}=GREATEST(0,{$counter_field}-1),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $now, $event_id, $participant['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore quota non aggiornato.' );
@@ -34544,7 +34966,7 @@ trait MI_Registration_Lifecycle {
 			if ( 1 !== $participant_updated ) throw new RuntimeException( 'Partecipante non aggiornato.' );
 			$token_table = $wpdb->prefix . 'mi_cancellation_tokens';
 			if ( false === $wpdb->delete( $token_table, array( 'participant_id' => $participant_id ), array( '%d' ) ) ) throw new RuntimeException( 'Collegamenti di annullamento non aggiornati.' );
-			$remaining = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$participants} WHERE registration_id=%d AND status='ACTIVE'", $registration['id'] ) );
+			$remaining = (int) self::repository()->remaining_people( $registration['id'] );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Conteggio partecipanti non disponibile.' );
 			// total_qty rappresenta le persone ancora attive; le righe annullate restano
 			// nello storico dei partecipanti e nella replica Workspace.
@@ -34584,19 +35006,18 @@ trait MI_Registration_Lifecycle {
 				$driver_name = '';
 				$lost_passengers = array();
 				if ( class_exists( 'MI_Travel' ) ) {
-					$ride = $wpdb->get_row( $wpdb->prepare( "SELECT d.first_name,d.last_name FROM {$wpdb->prefix}mi_travel t LEFT JOIN {$participants} d ON d.id=t.driver_id WHERE t.participant_id=%d AND t.mode='NEED' AND t.state='ASSIGNED' FOR UPDATE", $participant_id ), ARRAY_A );
+					$ride = self::repository()->driver_name( $participant_id );
 					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passaggio non disponibile.' );
 					$assigned_ride = (bool) $ride;
 					$driver_name = trim( ( $ride['first_name'] ?? '' ) . ' ' . ( $ride['last_name'] ?? '' ) );
-					$previous_travel = $wpdb->get_results( $wpdb->prepare( "SELECT participant_id,state,companion_of FROM {$wpdb->prefix}mi_travel WHERE event_id=%d AND ((driver_id=%d AND state IN ('ASSIGNED','OFFERED')) OR companion_of=%d) FOR UPDATE", $event_id, $participant_id, $participant_id ), ARRAY_A );
+					$previous_travel = self::repository()->lock_passengers( $event_id, $participant_id );
 					$previous_travel = array_column( (array) $previous_travel, null, 'participant_id' );
 					$passenger_ids = array_keys( $previous_travel );
 					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passeggeri non disponibile.' );
 					if ( $expired_after_start ) MI_Travel::close_elapsed_decision_locked( $travel );
 					else MI_Travel::maintain_locked( $event_id, 0, 0, false, 0, $participant_id );
 					if ( $passenger_ids ) {
-						$ids = implode( ',', array_map( 'intval', $passenger_ids ) );
-						$lost_passengers = $wpdb->get_results( $wpdb->prepare( "SELECT t.participant_id,p.first_name,p.last_name,t.state,t.decision_deadline_at FROM {$wpdb->prefix}mi_travel t JOIN {$participants} p ON p.id=t.participant_id WHERE t.participant_id IN ({$ids}) AND p.status='ACTIVE' AND (t.driver_id IS NULL OR t.driver_id<>%d) ORDER BY t.participant_id", $participant_id ), ARRAY_A );
+						$lost_passengers = self::repository()->displaced_passengers( $participant_id, $passenger_ids );
 						foreach ( (array) $lost_passengers as $index => $person ) {
 							$before = $previous_travel[$person['participant_id']];
 							$lost_passengers[$index]['previous'] = $before['companion_of'] ? 'COMPANION' : $before['state'];
@@ -34623,7 +35044,7 @@ trait MI_Registration_Lifecycle {
 			if ( $personal_email && strcasecmp( $personal_email, $participant_recipient ) !== 0 ) $destinations['personal'] = $personal_email;
 			foreach ( $destinations as $role => $recipient ) {
 				// Le righe storiche distinguono anche l’ultima cancellazione di una prenotazione multipla.
-				$other_participants = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$participants} WHERE registration_id=%d AND id<>%d", $registration['id'], $participant_id ) );
+				$other_participants = (int) self::repository()->other_people( $registration['id'], $participant_id );
 				if ( $wpdb->last_error ) throw new RuntimeException( 'Composizione della prenotazione non disponibile.' );
 				$name = trim( $participant['first_name'] . ' ' . $participant['last_name'] );
 				$addressee = 'personal' === $role ? $name : trim( ( $registration['buyer_first_name'] ?? '' ) . ' ' . ( $registration['buyer_last_name'] ?? '' ) );
@@ -34662,7 +35083,6 @@ trait MI_Registration_Lifecycle {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $registration_id ) ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		$registrations = $wpdb->prefix . 'mi_registrations';
-		$items_table = $wpdb->prefix . 'mi_registration_items';
 		$participants = $wpdb->prefix . 'mi_participants';
 		$counters = $wpdb->prefix . 'mi_event_counters';
 		$ticket_counters = $wpdb->prefix . 'mi_ticket_counters';
@@ -34672,7 +35092,7 @@ trait MI_Registration_Lifecycle {
 		}
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
-			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id = %d FOR UPDATE", $registration_id ), ARRAY_A );
+			$registration = self::repository()->lock_registration( $registration_id );
 			if ( ! $registration ) {
 				throw new RuntimeException( 'Iscrizione non trovata.' );
 			}
@@ -34727,12 +35147,12 @@ trait MI_Registration_Lifecycle {
 			$status_before_cancellation = $registration['status'];
 			if ( ! empty( $registration['waitlist_partial_type'] ) ) self::release_partial_before_cancellation( $registration );
 			$counter_field = in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLIST_OFFERED' ), true ) ? 'confirmed_count' : 'waitlisted_count';
-			if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$counters} WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-			$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, COUNT(*) quantity FROM {$participants} WHERE registration_id = %d AND status = 'ACTIVE' GROUP BY ticket_type_code ORDER BY ticket_type_code", $registration_id ), ARRAY_A );
+			if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
+			$items = self::repository()->active_quantities( $registration_id );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti non disponibili.' );
 			$remaining_qty = array_sum( array_map( 'intval', wp_list_pluck( $items, 'quantity' ) ) );
 			foreach ( $items as $item ) {
-				if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$ticket_counters} WHERE event_id = %d AND ticket_type_code = %s FOR UPDATE", $event_id, $item['ticket_type_code'] ), ARRAY_A ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
+				if ( ! self::repository()->lock_ticket_counter( $event_id, $item['ticket_type_code'] ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			}
 			$now = current_time( 'mysql', true );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET {$counter_field} = GREATEST(0, {$counter_field} - %d), updated_at = %s WHERE event_id = %d", $remaining_qty, $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
@@ -34800,7 +35220,7 @@ trait MI_Registration_Lifecycle {
 		}
 
 		$participants_table = $wpdb->prefix . 'mi_participants';
-		$active_rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code FROM {$participants_table} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $registration_id ), ARRAY_A );
+		$active_rows = self::repository()->lock_active_people( $registration_id );
 		if ( $wpdb->last_error || count( $active_rows ) !== count( array_filter( (array) $position['people'], static function ( $person ) { return ! empty( $person['active'] ); } ) ) ) throw new RuntimeException( 'Partecipanti cambiati durante la scadenza.' );
 		$active_ids = array_map( 'intval', wp_list_pluck( $active_rows, 'id' ) );
 		if ( array_diff( array_keys( $unpaid ), $active_ids ) ) throw new RuntimeException( 'Stato dei partecipanti cambiato durante la scadenza.' );
@@ -34811,8 +35231,8 @@ trait MI_Registration_Lifecycle {
 
 		$counters = $wpdb->prefix . 'mi_event_counters';
 		$ticket_counters = $wpdb->prefix . 'mi_ticket_counters';
-		if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$counters} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-		foreach ( array_keys( $expired_by_ticket ) as $ticket_code ) if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$ticket_counters} WHERE event_id=%d AND ticket_type_code=%s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
+		if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
+		foreach ( array_keys( $expired_by_ticket ) as $ticket_code ) if ( ! self::repository()->lock_ticket_counter( $event_id, $ticket_code ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 
 		$now = current_time( 'mysql', true );
 		foreach ( array_keys( $unpaid ) as $participant_id ) {
@@ -34918,7 +35338,7 @@ trait MI_Registration_Lifecycle {
 		$registration_id = absint( $registration_id );
 		$token = (string) $token;
 		if ( ! $registration_id || ! preg_match( '/^[a-f0-9]{64}$/', $token ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido.' );
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,status,buyer_first_name,buyer_last_name,waitlist_partial_type,waitlist_offer_token_hash,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ), ARRAY_A );
+		$row = self::repository()->offer( $registration_id );
 		if ( $wpdb->last_error ) return new WP_Error( 'mi_waitlist_read', 'Impossibile leggere la proposta.' );
 		if ( ! $row || empty( $row['waitlist_offer_token_hash'] ) || ! hash_equals( (string) $row['waitlist_offer_token_hash'], hash( 'sha256', $token ) ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido o non più utilizzabile.' );
 		if ( 'WAITLIST_OFFERED' !== $row['status'] ) return new WP_Error( 'mi_waitlist_offer_closed', 'Questa proposta è già stata conclusa.' );
@@ -34931,7 +35351,7 @@ trait MI_Registration_Lifecycle {
 		if ( ! $expires || $expires <= time() ) return new WP_Error( 'mi_waitlist_offer_expired', 'Il tempo per rispondere è scaduto.' );
 		unset( $row['waitlist_offer_token_hash'] );
 		if ( ! empty( $row['waitlist_partial_type'] ) ) {
-			$row['eligible_people'] = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' AND ticket_type_code=%s ORDER BY id", $registration_id, $row['waitlist_partial_type'] ), ARRAY_A );
+			$row['eligible_people'] = self::repository()->eligible_people( $registration_id, $row['waitlist_partial_type'] );
 			if ( $wpdb->last_error ) return new WP_Error( 'mi_waitlist_read', 'Impossibile leggere i partecipanti.' );
 			if ( class_exists( 'MI_Room_Availability' ) ) {
 				$offer_detail = MI_Room_Availability::partial_offer_details( array( $registration_id ) )[ $registration_id ] ?? array();
@@ -34962,11 +35382,11 @@ trait MI_Registration_Lifecycle {
 		$registration_id = absint( $registration_id );
 		$decision = strtoupper( sanitize_key( $decision ) );
 		if ( ! in_array( $decision, array( 'ACCEPT', 'DECLINE', 'EXPIRE', 'TOGETHER' ), true ) ) return new WP_Error( 'mi_waitlist_decision_invalid', 'Scelta non valida.' );
-		$room_event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$registrations} WHERE id=%d", $registration_id ) );
+		$room_event_id = (int) self::repository()->event_id( $registration_id );
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $room_event_id );
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id=%d FOR UPDATE", $registration_id ), ARRAY_A );
+			$row = self::repository()->lock_registration( $registration_id );
 			if ( ! $row || 'WAITLIST_OFFERED' !== $row['status'] ) throw new RuntimeException( 'Proposta non disponibile.' );
 			if ( get_post_meta( (int) $row['event_id'], '_mi_event_cancellation_job', true ) ) throw new RuntimeException( 'Annullamento evento in corso.' );
 			if ( ! $system_expiry && ( ! preg_match( '/^[a-f0-9]{64}$/', (string) $token ) || ! hash_equals( (string) $row['waitlist_offer_token_hash'], hash( 'sha256', (string) $token ) ) ) ) throw new RuntimeException( 'Collegamento non valido.' );
@@ -34980,7 +35400,7 @@ trait MI_Registration_Lifecycle {
 			if ( 'EXPIRE' === $decision && $expires_at && $expires_at > time() && ! $system_expiry ) throw new RuntimeException( 'Proposta non ancora scaduta.' );
 			if ( ! $expires_at || $expires_at <= time() || $system_expiry ) $decision = 'EXPIRE';
 			$now = current_time( 'mysql', true );
-			$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code,COUNT(*) quantity FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' GROUP BY ticket_type_code ORDER BY ticket_type_code", $registration_id ), ARRAY_A );
+			$items = self::repository()->active_quantities( $registration_id );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti non disponibili.' );
 			$active_qty = array_sum( array_map( 'intval', wp_list_pluck( $items, 'quantity' ) ) );
 			$partial_type = $row['waitlist_partial_type'] ?? null;
@@ -34995,7 +35415,7 @@ trait MI_Registration_Lifecycle {
 							return new WP_Error( 'mi_waitlist_room_ineligible', 'La persona selezionata non è compresa in questa proposta.' );
 						}
 					}
-					$chosen_opt_json = $wpdb->get_var( $wpdb->prepare( "SELECT options_json FROM {$participants} WHERE id=%d AND registration_id=%d AND status='ACTIVE'", $participant_id, $registration_id ) );
+					$chosen_opt_json = self::repository()->selected_options( $participant_id, $registration_id );
 					$chosen_opt = MI_Room_Availability::extract_accommodation_code( $chosen_opt_json ?: '[]' );
 					if ( array_key_exists( 'partial_reserved_option', $offer_detail ) && sanitize_key( (string) $offer_detail['partial_reserved_option'] ) !== $chosen_opt ) {
 						$wpdb->query( 'ROLLBACK' );
@@ -35080,8 +35500,8 @@ trait MI_Registration_Lifecycle {
 				self::queue_waitlist_acceptance_email_locked( $row, $event, $economic, $target, $items, $outbox, $participants, $now );
 				$promoted = array();
 			} else {
-				if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$counters} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-				foreach ( $items as $item ) if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$ticket_counters} WHERE event_id=%d AND ticket_type_code=%s FOR UPDATE", $event_id, $item['ticket_type_code'] ), ARRAY_A ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
+				if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
+				foreach ( $items as $item ) if ( ! self::repository()->lock_ticket_counter( $event_id, $item['ticket_type_code'] ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d", $active_qty, $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
 				foreach ( $items as $item ) if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $item['quantity'], $now, $event_id, $item['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
 				$target = 'DECLINE' === $decision ? 'CANCELLED' : 'EXPIRED';
@@ -35122,11 +35542,11 @@ trait MI_Registration_Lifecycle {
 		$participants = $wpdb->prefix . 'mi_participants';
 		$items_table = $wpdb->prefix . 'mi_registration_items';
 		$parent_id = (int) $row['id'];
-		$people = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$participants} WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
+		$people = self::repository()->split_people( $parent_id );
 		$active = array_values( array_filter( $people, static function ( $person ) { return 'ACTIVE' === $person['status']; } ) );
 		$by_id = array_column( $active, null, 'id' );
 		if ( 2 !== count( $active ) || ! isset( $by_id[$participant_id] ) || $by_id[$participant_id]['ticket_type_code'] !== $row['waitlist_partial_type'] ) throw new RuntimeException( 'Partecipante non compatibile con la proposta.' );
-		$items = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$items_table} WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
+		$items = self::repository()->split_items( $parent_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Quote della coppia non disponibili.' );
 		$by_type = array_column( $items, null, 'ticket_type_code' );
 		$ticket = $by_type[$row['waitlist_partial_type']] ?? null;
@@ -35191,7 +35611,7 @@ trait MI_Registration_Lifecycle {
 		foreach ( $items as $item ) foreach ( $event['ticket_types'] as $ticket ) if ( $ticket['code'] === $item['ticket_type_code'] ) { $email_items[] = array( 'name' => $ticket['name'], 'quantity' => $item['quantity'] ); break; }
 		$values = MI_Modello_Email::valori_ordine( $event, $row['order_code'], 'PENDING_PAYMENT' === $target ? 'Da pagare' : ( 'TRAVEL_PENDING' === $target ? 'In attesa di passaggio' : 'Confermata' ), array_sum( array_map( 'intval', wp_list_pluck( $items, 'quantity' ) ) ), trim( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ), $economic, $email_items, $row['buyer_first_name'] );
 		$management = array();
-		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", $row['id'] ), ARRAY_A ) as $participant ) {
+		foreach ( self::repository()->active_names( $row['id'] ) as $participant ) {
 			$cancel_token = bin2hex( random_bytes( 32 ) );
 			if ( false === $wpdb->update( $participants, array( 'cancellation_token_hash' => hash( 'sha256', $cancel_token ) ), array( 'id' => (int) $participant['id'] ), array( '%s' ), array( '%d' ) ) ) throw new RuntimeException( 'Gestione partecipante non preparata.' );
 			$management[] = array( 'participant_id' => (int) $participant['id'], 'name' => trim( $participant['first_name'] . ' ' . $participant['last_name'] ), 'url' => MI_Portal::participant_cancel_url( (int) $participant['id'], $cancel_token ) );
@@ -35216,7 +35636,7 @@ trait MI_Registration_Lifecycle {
 		$now_timestamp = strtotime( $now . ' UTC' );
 		// La scadenza comune può anticipare quella individuale: visita anche le pagine successive.
 		$cursor = absint( get_option( 'mi_waitlist_expiry_cursor', 0 ) );
-		$offers = $wpdb->get_results( $wpdb->prepare( "SELECT id,event_id,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE status='WAITLIST_OFFERED' AND id>%d ORDER BY id LIMIT 200", $cursor ), ARRAY_A );
+		$offers = self::repository()->offers_after( $cursor );
 		if ( $wpdb->last_error ) return;
 		foreach ( $offers as $offer ) {
 			$offer_expires = ! empty( $offer['waitlist_offer_expires_at'] ) ? strtotime( $offer['waitlist_offer_expires_at'] . ' UTC' ) : false;
@@ -35236,7 +35656,7 @@ trait MI_Registration_Lifecycle {
 
 	public static function promote_available_places( $event_id, $allow_partial = true ) {
 		global $wpdb;
-		$waiting = $wpdb->get_var( $wpdb->prepare( "SELECT waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id=%d", $event_id ) );
+		$waiting = self::repository()->waiting_count( $event_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Lista di attesa non disponibile.' );
 		if ( ! $waiting ) return;
 		if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
@@ -35261,7 +35681,6 @@ trait MI_Registration_Lifecycle {
 		if ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return array();
 		global $wpdb;
 		$registrations = $wpdb->prefix . 'mi_registrations';
-		$participants = $wpdb->prefix . 'mi_participants';
 		$counters = $wpdb->prefix . 'mi_event_counters';
 		$ticket_counters = $wpdb->prefix . 'mi_ticket_counters';
 		$outbox = $wpdb->prefix . 'mi_email_outbox';
@@ -35273,19 +35692,19 @@ trait MI_Registration_Lifecycle {
 		if ( false === $common_deadline_timestamp ) throw new RuntimeException( 'Scadenza comune del pagamento non valida.' );
 		$now_timestamp = strtotime( $now . ' UTC' );
 		if ( null !== $common_deadline_timestamp && ( false === $now_timestamp || $common_deadline_timestamp <= $now_timestamp ) ) return array();
-		$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$counters} WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A );
+		$counter = self::repository()->lock_event_counts( $event_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Contatore evento non disponibile.' );
 		if ( ! $counter ) return array();
 		$type_limits = array();
 		foreach ( $event['ticket_types'] as $ticket ) $type_limits[ $ticket['code'] ] = absint( $ticket['capacity'] ?? 0 );
 		$type_counts = array();
-		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, confirmed_count, waitlisted_count FROM {$ticket_counters} WHERE event_id = %d ORDER BY ticket_type_code FOR UPDATE", $event_id ), ARRAY_A ) as $row ) $type_counts[ $row['ticket_type_code'] ] = $row;
+		foreach ( self::repository()->lock_all_ticket_counts( $event_id ) as $row ) $type_counts[ $row['ticket_type_code'] ] = $row;
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Contatori tipologia non disponibili.' );
-		$candidates = $wpdb->get_results( $wpdb->prepare( "SELECT id, total_qty, total_cents, buyer_first_name, buyer_last_name, buyer_email, order_code, waitlist_together FROM {$registrations} WHERE event_id = %d AND status = 'WAITLISTED' AND buyer_email <> '' AND capacity_released_at IS NULL ORDER BY created_at, id FOR UPDATE", $event_id ), ARRAY_A );
+		$candidates = self::repository()->lock_candidates( $event_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Lista d’attesa non disponibile.' );
 		$promoted = array();
 		foreach ( $candidates as $candidate ) {
-			$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, COUNT(*) quantity FROM {$participants} WHERE registration_id = %d AND status = 'ACTIVE' GROUP BY ticket_type_code ORDER BY ticket_type_code", $candidate['id'] ), ARRAY_A );
+			$items = self::repository()->active_quantities( $candidate['id'] );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti in attesa non disponibili.' );
 			$active_qty = array_sum( array_map( 'intval', wp_list_pluck( $items, 'quantity' ) ) );
 			$remaining = (int) $event['capacity'] - (int) $counter['confirmed_count'];
@@ -35308,7 +35727,7 @@ trait MI_Registration_Lifecycle {
 			}
 			$partial_offer_meta = array();
 			if ( class_exists( 'MI_Room_Availability' ) ) {
-				$cand_rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, options_json FROM {$participants} WHERE registration_id = %d AND status = 'ACTIVE' ORDER BY id", $candidate['id'] ), ARRAY_A );
+				$cand_rows = self::repository()->candidate_people( $candidate['id'] );
 				$room_snap = MI_Room_Availability::snapshot( $event_id, true );
 				if ( $partial_type ) {
 					$eligible_by_opt = array();
@@ -35417,10 +35836,7 @@ trait MI_Registration_Workspace {
 		global $wpdb;
 		$registration_id = absint( $registration_id );
 		$registrations_table = $wpdb->prefix . 'mi_registrations';
-		$items_table = $wpdb->prefix . 'mi_registration_items';
-		$participants_table = $wpdb->prefix . 'mi_participants';
-		$payments_table = $wpdb->prefix . 'mi_payments';
-		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations_table} WHERE id = %d", $registration_id ), ARRAY_A );
+		$registration = self::repository()->registration( $registration_id );
 		if ( ! $registration ) {
 			return 'UNAVAILABLE';
 		}
@@ -35434,11 +35850,11 @@ trait MI_Registration_Workspace {
 			return 'PENDING';
 		}
 		// Inviare il payload completo include tutti i movimenti registrati nella proiezione.
-		$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, ticket_type_name, quantity, unit_price_cents, options_json FROM {$items_table} WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+		$items = self::repository()->workspace_items( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, ticket_index, first_name, last_name, extra_json, room_code, options_json, status, cancelled_at, deposit_due_cents FROM {$participants_table} WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+		$rows = self::repository()->workspace_people( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$all_payments = $wpdb->get_results( $wpdb->prepare( "SELECT id AS payment_id, transaction_kind, movement_kind, installment_kind, effective_at, amount_cents, payment_source, external_reference, operator_label, administrative_note, participant_allocations_json, origin_channel FROM {$payments_table} WHERE registration_id = %d ORDER BY effective_at, id", $registration_id ), ARRAY_A );
+		$all_payments = self::repository()->workspace_payments( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
 		// I pagamenti locali alimentano il riepilogo; i movimenti già registrati in Workspace non vengono duplicati.
 		$payments = array_values( array_map( static function ( $payment ) { unset( $payment['origin_channel'] ); return $payment; }, array_filter( $all_payments, static function ( $payment ) { return 'WORKSPACE' !== ( $payment['origin_channel'] ?? '' ); } ) ) );
@@ -35451,17 +35867,17 @@ trait MI_Registration_Workspace {
 			return 'PENDING';
 		}
 		$attendance = array();
-		$attendance_rows = $wpdb->get_results( $wpdb->prepare( "SELECT detail_json FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_attendance' ORDER BY id", $registration_id ), ARRAY_A );
+		$attendance_rows = self::repository()->attendance_events( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
 		foreach ( $attendance_rows as $entry ) { $detail = json_decode( $entry['detail_json'], true ); if ( isset( $detail['participant_id'], $detail['attendance'] ) ) $attendance[(int) $detail['participant_id']] = $detail['attendance']; }
 		// Una modifica durante la lettura combinerebbe revisioni diverse nello stesso contenuto.
-		$read_revision = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_revision FROM {$registrations_table} WHERE id=%d", $registration_id ) );
+		$read_revision = self::repository()->workspace_revision( $registration_id );
 		if ( null === $read_revision || (string) $read_revision !== (string) $registration['workspace_revision'] ) return 'PENDING';
-		$event_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $registration['event_id'] ) );
+		$event_revision = self::repository()->management_revision( $registration['event_id'] );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$rooms = $wpdb->get_results( $wpdb->prepare( "SELECT code,name,capacity FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d ORDER BY code", $registration['event_id'] ), ARRAY_A );
+		$rooms = self::repository()->rooms( $registration['event_id'] );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$current_event_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $registration['event_id'] ) );
+		$current_event_revision = self::repository()->management_revision( $registration['event_id'] );
 		if ( $wpdb->last_error || (string) $current_event_revision !== (string) $event_revision ) return 'PENDING';
 		$participants = array_map(
 			static function ( $row ) use ( $individual_by_id, $individual_summary, $attendance, $registration, &$travel_rows ) {
@@ -35591,23 +36007,21 @@ trait MI_Registration_Workspace {
 	}
 
 	public static function sync_pending_workspace() {
-		global $wpdb;
-		$table = $wpdb->prefix . 'mi_registrations';
 		$now = current_time( 'mysql', true );
 		if ( class_exists( 'MI_Event_Projection' ) && class_exists( 'MI_Sheet_Open' ) ) {
 		// L'aggiornamento dell'evento comprende tutte le iscrizioni e le relative operazioni pendenti.
 			$cursor = absint( get_option( 'mi_workspace_pending_event_cursor', 0 ) );
-			$events = (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$table} WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id > %d ORDER BY event_id LIMIT 10", $now, $cursor ) );
+			$events = (array) self::repository()->pending_events_after( $now, $cursor );
 			if ( count( $events ) < 10 ) {
 				$remaining = 10 - count( $events );
-				$events = array_merge( $events, (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$table} WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id <= %d ORDER BY event_id LIMIT %d", $now, $cursor, $remaining ) ) );
+				$events = array_merge( $events, (array) self::repository()->pending_events_through( $now, $cursor, $remaining ) );
 			}
 			foreach ( $events as $event_id ) MI_Sheet_Open::enqueue( (int) $event_id );
 			// Ruota tra gli eventi pendenti: un gruppo bloccato non occupa sempre i primi posti.
 			if ( $events ) update_option( 'mi_workspace_pending_event_cursor', (int) end( $events ), false );
 			return;
 		}
-		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) ORDER BY workspace_attempts,id LIMIT 10", $now ) );
+		$ids = self::repository()->pending_registrations( $now );
 		$started = microtime( true );
 		foreach ( $ids as $registration_id ) {
 			if ( microtime( true ) - $started > 20 ) break;
@@ -35622,10 +36036,8 @@ trait MI_Registration_Workspace {
 
 	public static function accoda_iscrizione_workspace( $registration_id ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $registration_id ) ); if ( is_wp_error( $lease ) ) return $lease; }
-		global $wpdb;
 		$registration_id = absint( $registration_id );
-		$table = $wpdb->prefix . 'mi_registrations';
-		$current_status = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_status FROM {$table} WHERE id = %d", $registration_id ) );
+		$current_status = self::repository()->workspace_status( $registration_id );
 		if ( ! $current_status ) {
 			return 'UNAVAILABLE';
 		}
@@ -35648,13 +36060,13 @@ trait MI_Registration_Workspace {
 		$registration_id = absint( $registration_id );
 		if ( class_exists( 'MI_Event_Projection' ) && class_exists( 'MI_Sheet_Open' ) ) {
 			global $wpdb;
-			MI_Sheet_Open::enqueue( (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) ) );
+			MI_Sheet_Open::enqueue( (int) self::repository()->event_id( $registration_id ) );
 			return 'PENDING';
 		}
 		if ( $registration_id ) self::schedule_workspace_registration( $registration_id, time() );
 		if ( class_exists( 'MI_Sheet_Open' ) ) {
 			global $wpdb;
-			MI_Sheet_Open::enqueue( (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) ) );
+			MI_Sheet_Open::enqueue( (int) self::repository()->event_id( $registration_id ) );
 		}
 		} catch ( Throwable $error ) { /* The registration remains PENDING for periodic recovery. */ }
 		return 'PENDING';
@@ -35689,8 +36101,7 @@ trait MI_Registration_Workspace {
 			$result = 'PENDING';
 		}
 		if ( 'PENDING' === $result ) {
-			global $wpdb;
-			$next_attempt = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_next_attempt_at FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ) );
+				$next_attempt = self::repository()->next_attempt( $registration_id );
 			$delay = $next_attempt ? max( 1, strtotime( $next_attempt . ' UTC' ) - time() ) : 30;
 			self::schedule_workspace_registration( $registration_id, time() + $delay );
 		}
@@ -37241,7 +37652,7 @@ trait MI_Travel_Presentation {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.29.11
+ * Version: 3.29.16
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -37250,7 +37661,7 @@ trait MI_Travel_Presentation {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.29.11' );
+define( 'MI_VERSION', '3.29.16' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -37345,7 +37756,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-La versione 3.27.83 elimina la casella «Desidero essere avvisato quando si trova un passaggio»: scegliere «Cerco un passaggio in auto» attiva automaticamente la richiesta di attesa, anche senza selezionare posti disponibili. Nelle prenotazioni multiple chi non ha un posto selezionato resta in attesa. Rimuove anche i paragrafi esplicativi sul ritiro dei posti e sulle 24 ore delle proposte, mantenendo le scelte operative.
+Versione corrente: **3.29.16**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.

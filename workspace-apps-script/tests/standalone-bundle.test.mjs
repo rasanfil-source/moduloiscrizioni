@@ -17,6 +17,7 @@ test('schema capability is advertised only by the autonomous project',()=>{
   vm.runInContext(`${standalone?'const MI_STANDALONE_MODE=true;':''}\n${config}\n${webApp}`,context);
   context.verificaBusta_=()=>({ok:true});
   context.creaRispostaJson_=value=>value;
+  context.creaBustaRisposta_=value=>value;
   const send=action=>context.doPost({postData:{contents:JSON.stringify({action,payload:{}})}});
   const state=send('STATO_SCHEMA');
   assert.equal(state.direct_projection,standalone);
@@ -35,7 +36,7 @@ test('the generated standalone source keeps operational entry points and removes
  const context=vm.createContext({});vm.runInContext(bundle,context);
  for(const name of entryPoints)assert.equal(typeof context[name],'function',name);
  for(const name of ['sincronizzaGruppiConWordPress','configuraCartellaDiLavoro','registraIscrizioneCentrale_','apriConfigurazioneElencoOperativo','inviaCodaEmailDiTest'])assert.equal(context[name],undefined,name);
- context.creaRispostaJson_=value=>value;context.verificaBusta_=()=>({ok:true});
+ context.creaRispostaJson_=value=>value;context.verificaBusta_=()=>({ok:true});context.creaBustaRisposta_=value=>value;
  assert.equal(context.doGet({}).standalone,true);
  const state=context.doPost({postData:{contents:JSON.stringify({action:'STATO_SCHEMA',payload:{}})}});
  assert.equal(state.direct_projection,true);assert.equal(state.central_workbook,false);

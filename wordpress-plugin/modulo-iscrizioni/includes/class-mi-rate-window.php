@@ -3,6 +3,8 @@
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Rate_Window {
+	const LOCK_WAIT_SECONDS = 5;
+
 	/** Reserve one request in a rolling window. A database or cache error denies admission. */
 	public static function consume( $base, $seconds, $limit, $now_ms = null ) {
 		global $wpdb;
@@ -13,7 +15,9 @@ final class MI_Rate_Window {
 		$cutoff = $now_ms - $seconds * 1000;
 		$key = 'mi_rate_window_' . hash( 'sha256', (string) $base . '|' . $seconds );
 		$lock = 'mi_rate_' . md5( $wpdb->options . ':' . $key );
-		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) ) return false;
+		// The critical section contains only the counter read/write; a short burst
+		// of parallel public requests should wait instead of receiving an avoidable 503.
+		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, self::LOCK_WAIT_SECONDS ) ) ) return false;
 		try {
 			if ( wp_using_ext_object_cache() ) {
 				$history = wp_cache_get( $key, 'transient', true );

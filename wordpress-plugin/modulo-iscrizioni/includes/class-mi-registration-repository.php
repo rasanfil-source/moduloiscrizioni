@@ -51,7 +51,9 @@ final class MI_Registration_Repository {
 
 	public function acquire_rate_lock( $lock_name ) {
 		$wpdb = $this->db;
-		return $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock_name ) );
+		// Rate counters have a bounded, lightweight critical section. Allow brief
+		// request bursts to queue before rejecting a legitimate registration.
+		return $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock_name ) );
 	}
 
 	public function release_rate_lock( $lock_name ) {

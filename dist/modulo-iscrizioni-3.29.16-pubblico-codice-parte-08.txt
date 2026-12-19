@@ -389,7 +389,7 @@ trait MI_Registration_Creation {
 			return new WP_Error( 'mi_idempotency', 'Identificativo richiesta non valido.', array( 'status' => 400 ) );
 		}
 		$registrations_table = $wpdb->prefix . 'mi_registrations';
-		$replay_preflight = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$registrations_table} WHERE event_id=%d AND idempotency_key=%s LIMIT 1", $event_id, $idempotency_key ) );
+		$replay_preflight = self::repository()->replay_id( $event_id, $idempotency_key );
 		if ( ! $replay_preflight ) {
 			if ( ! $trusted_operator && ! empty( $payload['website'] ) ) return new WP_Error( 'mi_spam', 'Richiesta non valida.', array( 'status' => 400 ) );
 			$buyer = self::validate_buyer( $payload['buyer'] ?? array() );
@@ -411,7 +411,7 @@ trait MI_Registration_Creation {
 		}
 		$transaction_started = false;
 		try {
-			$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
+			$existing = self::repository()->replay( $event_id, $idempotency_key );
 			if ( $existing ) {
 				$replay_error = self::check_replay_payload( $existing, $payload );
 				if ( $replay_error ) {
@@ -474,7 +474,6 @@ trait MI_Registration_Creation {
 			$ticket_counters_table = $wpdb->prefix . 'mi_ticket_counters';
 			$items_table = $wpdb->prefix . 'mi_registration_items';
 			$participants_table = $wpdb->prefix . 'mi_participants';
-			$payments_table = $wpdb->prefix . 'mi_payments';
 			$outbox_table = $wpdb->prefix . 'mi_email_outbox';
 			$now = current_time( 'mysql', true );
 			$order_code = '';
@@ -488,14 +487,14 @@ trait MI_Registration_Creation {
 			$transaction_started = true;
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $event_id );
 			if ( false === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$counters_table} (event_id, confirmed_count, waitlisted_count, updated_at) VALUES (%d, 0, 0, %s)", $event_id, $now ) ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-			$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$counters_table} WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A );
+			$counter = self::repository()->lock_event_counts( $event_id );
 			if ( ! $counter ) {
 				throw new RuntimeException( 'Contatore non disponibile.' );
 			}
 			$now = current_time( 'mysql', true );
 			// Un'altra richiesta con la stessa chiave può essersi conclusa durante l'attesa del lock evento.
 			// Una lettura bloccante la rileva anche con REPEATABLE READ prima di verificare capienza e date.
-			$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s FOR UPDATE", $event_id, $idempotency_key ), ARRAY_A );
+			$existing = self::repository()->lock_replay( $event_id, $idempotency_key );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica richiesta non disponibile.' );
 			if ( $existing ) {
 				$wpdb->query( 'ROLLBACK' );
@@ -517,13 +516,7 @@ trait MI_Registration_Creation {
 					$key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $first . '|' . $last, 'UTF-8' ) : strtolower( $first . '|' . $last );
 					$duplicate = isset( $seen[ $key ] );
 					if ( ! $duplicate ) {
-						$duplicate = (bool) $wpdb->get_var( $wpdb->prepare(
-							"SELECT 1 FROM {$participants_table} p JOIN {$registrations_table} r ON r.id = p.registration_id
-							 WHERE r.event_id = %d AND p.status = 'ACTIVE'
-							   AND r.status IN ('PENDING_PAYMENT','CONFIRMED','WAITLISTED','WAITLIST_OFFERED','TRAVEL_PENDING')
-							   AND p.first_name = %s AND p.last_name = %s LIMIT 1",
-							$event_id, $first, $last
-						) );
+						$duplicate = (bool) self::repository()->matching_participant( $event_id, $first, $last );
 						if ( $wpdb->last_error ) throw new RuntimeException( 'Controllo duplicati non riuscito.' );
 					}
 					$seen[ $key ] = true;
@@ -540,7 +533,7 @@ trait MI_Registration_Creation {
 			$ticket_codes = array_column( $selection['items'], 'code' );
 			sort( $ticket_codes, SORT_STRING );
 			foreach ( $ticket_codes as $ticket_code ) {
-				$ticket_counts[ $ticket_code ] = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$ticket_counters_table} WHERE event_id = %d AND ticket_type_code = %s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A );
+				$ticket_counts[ $ticket_code ] = self::repository()->lock_ticket_counts( $event_id, $ticket_code );
 				if ( $wpdb->last_error || ! $ticket_counts[ $ticket_code ] ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			}
 			$remaining = max( 0, (int) $event['capacity'] - (int) $counter['confirmed_count'] );
@@ -692,7 +685,7 @@ trait MI_Registration_Creation {
 			);
 			if ( ! $inserted ) {
 				$wpdb->query( 'ROLLBACK' );
-				$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, order_code, status, workspace_status, economic_mode, total_cents, initial_due_cents, balance_cents, payment_methods_json, snapshot_json FROM {$registrations_table} WHERE event_id = %d AND idempotency_key = %s", $event_id, $idempotency_key ), ARRAY_A );
+				$existing = self::repository()->replay( $event_id, $idempotency_key );
 				if ( $existing ) {
 					$replay_error = self::check_replay_payload( $existing, $payload );
 					if ( $replay_error ) return $replay_error;
@@ -1056,7 +1049,7 @@ trait MI_Registration_Creation {
 		global $wpdb;
 		$table = $wpdb->prefix . 'mi_booking_codes';
 		// Viene chiamata nella transazione di iscrizione dopo aver acquisito il lock dell'evento.
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT prefix,sequence FROM {$table} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A );
+		$row = self::repository()->lock_booking_code( $event_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Codice prenotazione non disponibile.' );
 		if ( ! $row ) {
 			$words = preg_split( '/[^A-Z]+/', strtoupper( remove_accents( wp_strip_all_tags( $title ) ) ), -1, PREG_SPLIT_NO_EMPTY );
@@ -1086,20 +1079,11 @@ defined( 'ABSPATH' ) || exit;
 /** Methods retain the scope of the hosting class. */
 trait MI_Registration_Lifecycle {
 	public static function expire_due_registrations() {
-		global $wpdb;
-		$registrations = $wpdb->prefix . 'mi_registrations';
 		$now = current_time( 'mysql', true );
 		// La riconciliazione migliora la coerenza con Workspace, ma un endpoint GAS
 		// temporaneamente non aggiornato non deve sospendere le scadenze WordPress.
 		// I pagamenti autorevoli sono locali: Google non interviene nelle scadenze.
-		$ids = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT id FROM {$registrations}
-				 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s
-				 ORDER BY id LIMIT 50",
-				$now
-			)
-		);
+		$ids = self::repository()->expired_registrations( $now );
 		foreach ( $ids as $registration_id ) {
 			try { self::transition_registration_status( (int) $registration_id, 'EXPIRED', 'SYSTEM_CRON' ); }
 			finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( MI_Event_Deletion::registration_event( $registration_id ) ); }
@@ -1128,16 +1112,14 @@ trait MI_Registration_Lifecycle {
 	}
 
 	public static function participant_from_token( $participant_id, $token ) {
-		global $wpdb;
 		$participant_id = absint( $participant_id );
 		$token = (string) $token;
 		if ( ! $participant_id || ! preg_match( '/^[a-f0-9]{64}$/', $token ) ) return new WP_Error( 'mi_cancel_token_invalid', 'Collegamento non valido.' );
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT p.id,p.registration_id,p.first_name,p.last_name,p.status,p.cancellation_token_hash,r.event_id,r.order_code,r.status registration_status FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d", $participant_id ), ARRAY_A );
+		$row = self::repository()->cancellation_person( $participant_id );
 		$token_hash = hash( 'sha256', $token );
 		$valid = $row && ! empty( $row['cancellation_token_hash'] ) && hash_equals( (string) $row['cancellation_token_hash'], $token_hash );
 		if ( $row && ! $valid ) {
-			$token_table = $wpdb->prefix . 'mi_cancellation_tokens';
-			$valid = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$token_table} WHERE participant_id=%d AND token_hash=%s LIMIT 1", $participant_id, $token_hash ) );
+			$valid = (bool) self::repository()->valid_token( $participant_id, $token_hash );
 		}
 		if ( ! $valid ) return new WP_Error( 'mi_cancel_token_invalid', 'Collegamento non valido o non più utilizzabile.' );
 		if ( in_array( $row['registration_status'], array( 'CANCELLED', 'EXPIRED' ), true ) ) return new WP_Error( 'mi_booking_closed', 'Questa prenotazione è già chiusa. Nessuna altra operazione è necessaria.' );
@@ -1148,9 +1130,8 @@ trait MI_Registration_Lifecycle {
 	/** Crea credenziali aggiuntive senza invalidare i collegamenti già inviati. */
 	public static function create_participant_cancellation_links( $registration_id ) {
 		global $wpdb;
-		$participants = $wpdb->prefix . 'mi_participants';
 		$token_table = $wpdb->prefix . 'mi_cancellation_tokens';
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", absint( $registration_id ) ), ARRAY_A );
+		$rows = self::repository()->active_names( absint( $registration_id ) );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Collegamenti per i partecipanti non disponibili.' );
 		$links = array();
 		foreach ( $rows as $row ) {
@@ -1180,10 +1161,10 @@ trait MI_Registration_Lifecycle {
 		$participant_email_status = '';
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
-			$participant = $wpdb->get_row( $wpdb->prepare( "SELECT id,registration_id,ticket_type_code,first_name,last_name,status,extra_json FROM {$participants} WHERE id=%d FOR UPDATE", $participant_id ), ARRAY_A );
+			$participant = self::repository()->lock_participant( $participant_id );
 			if ( ! $participant ) throw new RuntimeException( 'Partecipante non trovato.' );
 			if ( 'CANCELLED' === $participant['status'] ) { if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' ); return 'CANCELLED'; }
-			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id=%d FOR UPDATE", $participant['registration_id'] ), ARRAY_A );
+			$registration = self::repository()->lock_registration( $participant['registration_id'] );
 			if ( ! $registration || ! in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED' ), true ) || $registration['capacity_released_at'] ) throw new RuntimeException( 'Partecipazione non annullabile.' );
 			$event_id = (int) $registration['event_id'];
 			$expired_after_start = false;
@@ -1195,7 +1176,7 @@ trait MI_Registration_Lifecycle {
 				}
 			}
 			if ( 'TRAVEL_DEADLINE' === $actor_label ) {
-				$travel = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d FOR UPDATE", $participant_id ), ARRAY_A );
+				$travel = self::repository()->lock_travel( $participant_id );
 				if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passaggio non disponibile.' );
 				if ( 'OFFERED' === ( $travel['state'] ?? '' ) && ! empty( $travel['offer_expires_at'] ) && strtotime( $travel['offer_expires_at'] . ' UTC' ) > time() ) { $wpdb->query( 'ROLLBACK' ); return 'SKIPPED'; }
 				$config = MI_Travel::config( $event_id );
@@ -1207,7 +1188,7 @@ trait MI_Registration_Lifecycle {
 			}
 			// Riconcilia i passaggi prima che l'annullamento azzeri la scadenza del conducente.
 			if ( 'PENDING_PAYMENT' === $registration['status'] && ! empty( $registration['expires_at'] ) && $registration['expires_at'] <= current_time( 'mysql', true ) && class_exists( 'MI_Travel' ) ) MI_Travel::maintain_locked( $event_id );
-			$reference_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MIN(id) FROM {$participants} WHERE registration_id=%d", $registration['id'] ) );
+			$reference_id = (int) self::repository()->reference_person( $registration['id'] );
 			if ( ! $reference_id ) throw new RuntimeException( 'Referente della prenotazione non disponibile.' );
 			$seat_driver = 0;
 			if ( $reference_id !== $participant_id && class_exists( 'MI_Travel' ) && MI_Travel::config( $event_id )['enabled'] ) {
@@ -1216,8 +1197,8 @@ trait MI_Registration_Lifecycle {
 			$status_before_cancellation = $registration['status'];
 			if ( ! empty( $registration['waitlist_partial_type'] ) ) self::release_partial_before_cancellation( $registration );
 			$counter_field = in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLIST_OFFERED' ), true ) ? 'confirmed_count' : 'waitlisted_count';
-			if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$counters} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-			if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$ticket_counters} WHERE event_id=%d AND ticket_type_code=%s FOR UPDATE", $event_id, $participant['ticket_type_code'] ), ARRAY_A ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
+			if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
+			if ( ! self::repository()->lock_ticket_counter( $event_id, $participant['ticket_type_code'] ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			$now = current_time( 'mysql', true );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET {$counter_field}=GREATEST(0,{$counter_field}-1),updated_at=%s WHERE event_id=%d", $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET {$counter_field}=GREATEST(0,{$counter_field}-1),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $now, $event_id, $participant['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore quota non aggiornato.' );
@@ -1226,7 +1207,7 @@ trait MI_Registration_Lifecycle {
 			if ( 1 !== $participant_updated ) throw new RuntimeException( 'Partecipante non aggiornato.' );
 			$token_table = $wpdb->prefix . 'mi_cancellation_tokens';
 			if ( false === $wpdb->delete( $token_table, array( 'participant_id' => $participant_id ), array( '%d' ) ) ) throw new RuntimeException( 'Collegamenti di annullamento non aggiornati.' );
-			$remaining = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$participants} WHERE registration_id=%d AND status='ACTIVE'", $registration['id'] ) );
+			$remaining = (int) self::repository()->remaining_people( $registration['id'] );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Conteggio partecipanti non disponibile.' );
 			// total_qty rappresenta le persone ancora attive; le righe annullate restano
 			// nello storico dei partecipanti e nella replica Workspace.
@@ -1266,19 +1247,18 @@ trait MI_Registration_Lifecycle {
 				$driver_name = '';
 				$lost_passengers = array();
 				if ( class_exists( 'MI_Travel' ) ) {
-					$ride = $wpdb->get_row( $wpdb->prepare( "SELECT d.first_name,d.last_name FROM {$wpdb->prefix}mi_travel t LEFT JOIN {$participants} d ON d.id=t.driver_id WHERE t.participant_id=%d AND t.mode='NEED' AND t.state='ASSIGNED' FOR UPDATE", $participant_id ), ARRAY_A );
+					$ride = self::repository()->driver_name( $participant_id );
 					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passaggio non disponibile.' );
 					$assigned_ride = (bool) $ride;
 					$driver_name = trim( ( $ride['first_name'] ?? '' ) . ' ' . ( $ride['last_name'] ?? '' ) );
-					$previous_travel = $wpdb->get_results( $wpdb->prepare( "SELECT participant_id,state,companion_of FROM {$wpdb->prefix}mi_travel WHERE event_id=%d AND ((driver_id=%d AND state IN ('ASSIGNED','OFFERED')) OR companion_of=%d) FOR UPDATE", $event_id, $participant_id, $participant_id ), ARRAY_A );
+					$previous_travel = self::repository()->lock_passengers( $event_id, $participant_id );
 					$previous_travel = array_column( (array) $previous_travel, null, 'participant_id' );
 					$passenger_ids = array_keys( $previous_travel );
 					if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica passeggeri non disponibile.' );
 					if ( $expired_after_start ) MI_Travel::close_elapsed_decision_locked( $travel );
 					else MI_Travel::maintain_locked( $event_id, 0, 0, false, 0, $participant_id );
 					if ( $passenger_ids ) {
-						$ids = implode( ',', array_map( 'intval', $passenger_ids ) );
-						$lost_passengers = $wpdb->get_results( $wpdb->prepare( "SELECT t.participant_id,p.first_name,p.last_name,t.state,t.decision_deadline_at FROM {$wpdb->prefix}mi_travel t JOIN {$participants} p ON p.id=t.participant_id WHERE t.participant_id IN ({$ids}) AND p.status='ACTIVE' AND (t.driver_id IS NULL OR t.driver_id<>%d) ORDER BY t.participant_id", $participant_id ), ARRAY_A );
+						$lost_passengers = self::repository()->displaced_passengers( $participant_id, $passenger_ids );
 						foreach ( (array) $lost_passengers as $index => $person ) {
 							$before = $previous_travel[$person['participant_id']];
 							$lost_passengers[$index]['previous'] = $before['companion_of'] ? 'COMPANION' : $before['state'];
@@ -1305,7 +1285,7 @@ trait MI_Registration_Lifecycle {
 			if ( $personal_email && strcasecmp( $personal_email, $participant_recipient ) !== 0 ) $destinations['personal'] = $personal_email;
 			foreach ( $destinations as $role => $recipient ) {
 				// Le righe storiche distinguono anche l’ultima cancellazione di una prenotazione multipla.
-				$other_participants = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$participants} WHERE registration_id=%d AND id<>%d", $registration['id'], $participant_id ) );
+				$other_participants = (int) self::repository()->other_people( $registration['id'], $participant_id );
 				if ( $wpdb->last_error ) throw new RuntimeException( 'Composizione della prenotazione non disponibile.' );
 				$name = trim( $participant['first_name'] . ' ' . $participant['last_name'] );
 				$addressee = 'personal' === $role ? $name : trim( ( $registration['buyer_first_name'] ?? '' ) . ' ' . ( $registration['buyer_last_name'] ?? '' ) );
@@ -1344,7 +1324,6 @@ trait MI_Registration_Lifecycle {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $registration_id ) ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		$registrations = $wpdb->prefix . 'mi_registrations';
-		$items_table = $wpdb->prefix . 'mi_registration_items';
 		$participants = $wpdb->prefix . 'mi_participants';
 		$counters = $wpdb->prefix . 'mi_event_counters';
 		$ticket_counters = $wpdb->prefix . 'mi_ticket_counters';
@@ -1354,7 +1333,7 @@ trait MI_Registration_Lifecycle {
 		}
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
-			$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id = %d FOR UPDATE", $registration_id ), ARRAY_A );
+			$registration = self::repository()->lock_registration( $registration_id );
 			if ( ! $registration ) {
 				throw new RuntimeException( 'Iscrizione non trovata.' );
 			}
@@ -1409,12 +1388,12 @@ trait MI_Registration_Lifecycle {
 			$status_before_cancellation = $registration['status'];
 			if ( ! empty( $registration['waitlist_partial_type'] ) ) self::release_partial_before_cancellation( $registration );
 			$counter_field = in_array( $registration['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLIST_OFFERED' ), true ) ? 'confirmed_count' : 'waitlisted_count';
-			if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$counters} WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-			$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, COUNT(*) quantity FROM {$participants} WHERE registration_id = %d AND status = 'ACTIVE' GROUP BY ticket_type_code ORDER BY ticket_type_code", $registration_id ), ARRAY_A );
+			if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
+			$items = self::repository()->active_quantities( $registration_id );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti non disponibili.' );
 			$remaining_qty = array_sum( array_map( 'intval', wp_list_pluck( $items, 'quantity' ) ) );
 			foreach ( $items as $item ) {
-				if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$ticket_counters} WHERE event_id = %d AND ticket_type_code = %s FOR UPDATE", $event_id, $item['ticket_type_code'] ), ARRAY_A ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
+				if ( ! self::repository()->lock_ticket_counter( $event_id, $item['ticket_type_code'] ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			}
 			$now = current_time( 'mysql', true );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET {$counter_field} = GREATEST(0, {$counter_field} - %d), updated_at = %s WHERE event_id = %d", $remaining_qty, $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
@@ -1482,7 +1461,7 @@ trait MI_Registration_Lifecycle {
 		}
 
 		$participants_table = $wpdb->prefix . 'mi_participants';
-		$active_rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code FROM {$participants_table} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id FOR UPDATE", $registration_id ), ARRAY_A );
+		$active_rows = self::repository()->lock_active_people( $registration_id );
 		if ( $wpdb->last_error || count( $active_rows ) !== count( array_filter( (array) $position['people'], static function ( $person ) { return ! empty( $person['active'] ); } ) ) ) throw new RuntimeException( 'Partecipanti cambiati durante la scadenza.' );
 		$active_ids = array_map( 'intval', wp_list_pluck( $active_rows, 'id' ) );
 		if ( array_diff( array_keys( $unpaid ), $active_ids ) ) throw new RuntimeException( 'Stato dei partecipanti cambiato durante la scadenza.' );
@@ -1493,8 +1472,8 @@ trait MI_Registration_Lifecycle {
 
 		$counters = $wpdb->prefix . 'mi_event_counters';
 		$ticket_counters = $wpdb->prefix . 'mi_ticket_counters';
-		if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$counters} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-		foreach ( array_keys( $expired_by_ticket ) as $ticket_code ) if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$ticket_counters} WHERE event_id=%d AND ticket_type_code=%s FOR UPDATE", $event_id, $ticket_code ), ARRAY_A ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
+		if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
+		foreach ( array_keys( $expired_by_ticket ) as $ticket_code ) if ( ! self::repository()->lock_ticket_counter( $event_id, $ticket_code ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 
 		$now = current_time( 'mysql', true );
 		foreach ( array_keys( $unpaid ) as $participant_id ) {
@@ -1600,7 +1579,7 @@ trait MI_Registration_Lifecycle {
 		$registration_id = absint( $registration_id );
 		$token = (string) $token;
 		if ( ! $registration_id || ! preg_match( '/^[a-f0-9]{64}$/', $token ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido.' );
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,status,buyer_first_name,buyer_last_name,waitlist_partial_type,waitlist_offer_token_hash,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ), ARRAY_A );
+		$row = self::repository()->offer( $registration_id );
 		if ( $wpdb->last_error ) return new WP_Error( 'mi_waitlist_read', 'Impossibile leggere la proposta.' );
 		if ( ! $row || empty( $row['waitlist_offer_token_hash'] ) || ! hash_equals( (string) $row['waitlist_offer_token_hash'], hash( 'sha256', $token ) ) ) return new WP_Error( 'mi_waitlist_offer_invalid', 'Collegamento non valido o non più utilizzabile.' );
 		if ( 'WAITLIST_OFFERED' !== $row['status'] ) return new WP_Error( 'mi_waitlist_offer_closed', 'Questa proposta è già stata conclusa.' );
@@ -1613,7 +1592,7 @@ trait MI_Registration_Lifecycle {
 		if ( ! $expires || $expires <= time() ) return new WP_Error( 'mi_waitlist_offer_expired', 'Il tempo per rispondere è scaduto.' );
 		unset( $row['waitlist_offer_token_hash'] );
 		if ( ! empty( $row['waitlist_partial_type'] ) ) {
-			$row['eligible_people'] = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' AND ticket_type_code=%s ORDER BY id", $registration_id, $row['waitlist_partial_type'] ), ARRAY_A );
+			$row['eligible_people'] = self::repository()->eligible_people( $registration_id, $row['waitlist_partial_type'] );
 			if ( $wpdb->last_error ) return new WP_Error( 'mi_waitlist_read', 'Impossibile leggere i partecipanti.' );
 			if ( class_exists( 'MI_Room_Availability' ) ) {
 				$offer_detail = MI_Room_Availability::partial_offer_details( array( $registration_id ) )[ $registration_id ] ?? array();
@@ -1644,11 +1623,11 @@ trait MI_Registration_Lifecycle {
 		$registration_id = absint( $registration_id );
 		$decision = strtoupper( sanitize_key( $decision ) );
 		if ( ! in_array( $decision, array( 'ACCEPT', 'DECLINE', 'EXPIRE', 'TOGETHER' ), true ) ) return new WP_Error( 'mi_waitlist_decision_invalid', 'Scelta non valida.' );
-		$room_event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$registrations} WHERE id=%d", $registration_id ) );
+		$room_event_id = (int) self::repository()->event_id( $registration_id );
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $room_event_id );
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations} WHERE id=%d FOR UPDATE", $registration_id ), ARRAY_A );
+			$row = self::repository()->lock_registration( $registration_id );
 			if ( ! $row || 'WAITLIST_OFFERED' !== $row['status'] ) throw new RuntimeException( 'Proposta non disponibile.' );
 			if ( get_post_meta( (int) $row['event_id'], '_mi_event_cancellation_job', true ) ) throw new RuntimeException( 'Annullamento evento in corso.' );
 			if ( ! $system_expiry && ( ! preg_match( '/^[a-f0-9]{64}$/', (string) $token ) || ! hash_equals( (string) $row['waitlist_offer_token_hash'], hash( 'sha256', (string) $token ) ) ) ) throw new RuntimeException( 'Collegamento non valido.' );
@@ -1662,7 +1641,7 @@ trait MI_Registration_Lifecycle {
 			if ( 'EXPIRE' === $decision && $expires_at && $expires_at > time() && ! $system_expiry ) throw new RuntimeException( 'Proposta non ancora scaduta.' );
 			if ( ! $expires_at || $expires_at <= time() || $system_expiry ) $decision = 'EXPIRE';
 			$now = current_time( 'mysql', true );
-			$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code,COUNT(*) quantity FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' GROUP BY ticket_type_code ORDER BY ticket_type_code", $registration_id ), ARRAY_A );
+			$items = self::repository()->active_quantities( $registration_id );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti non disponibili.' );
 			$active_qty = array_sum( array_map( 'intval', wp_list_pluck( $items, 'quantity' ) ) );
 			$partial_type = $row['waitlist_partial_type'] ?? null;
@@ -1677,7 +1656,7 @@ trait MI_Registration_Lifecycle {
 							return new WP_Error( 'mi_waitlist_room_ineligible', 'La persona selezionata non è compresa in questa proposta.' );
 						}
 					}
-					$chosen_opt_json = $wpdb->get_var( $wpdb->prepare( "SELECT options_json FROM {$participants} WHERE id=%d AND registration_id=%d AND status='ACTIVE'", $participant_id, $registration_id ) );
+					$chosen_opt_json = self::repository()->selected_options( $participant_id, $registration_id );
 					$chosen_opt = MI_Room_Availability::extract_accommodation_code( $chosen_opt_json ?: '[]' );
 					if ( array_key_exists( 'partial_reserved_option', $offer_detail ) && sanitize_key( (string) $offer_detail['partial_reserved_option'] ) !== $chosen_opt ) {
 						$wpdb->query( 'ROLLBACK' );
@@ -1762,8 +1741,8 @@ trait MI_Registration_Lifecycle {
 				self::queue_waitlist_acceptance_email_locked( $row, $event, $economic, $target, $items, $outbox, $participants, $now );
 				$promoted = array();
 			} else {
-				if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$counters} WHERE event_id=%d FOR UPDATE", $event_id ), ARRAY_A ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
-				foreach ( $items as $item ) if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT event_id FROM {$ticket_counters} WHERE event_id=%d AND ticket_type_code=%s FOR UPDATE", $event_id, $item['ticket_type_code'] ), ARRAY_A ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
+				if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
+				foreach ( $items as $item ) if ( ! self::repository()->lock_ticket_counter( $event_id, $item['ticket_type_code'] ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d", $active_qty, $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
 				foreach ( $items as $item ) if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $item['quantity'], $now, $event_id, $item['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
 				$target = 'DECLINE' === $decision ? 'CANCELLED' : 'EXPIRED';
@@ -1804,11 +1783,11 @@ trait MI_Registration_Lifecycle {
 		$participants = $wpdb->prefix . 'mi_participants';
 		$items_table = $wpdb->prefix . 'mi_registration_items';
 		$parent_id = (int) $row['id'];
-		$people = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$participants} WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
+		$people = self::repository()->split_people( $parent_id );
 		$active = array_values( array_filter( $people, static function ( $person ) { return 'ACTIVE' === $person['status']; } ) );
 		$by_id = array_column( $active, null, 'id' );
 		if ( 2 !== count( $active ) || ! isset( $by_id[$participant_id] ) || $by_id[$participant_id]['ticket_type_code'] !== $row['waitlist_partial_type'] ) throw new RuntimeException( 'Partecipante non compatibile con la proposta.' );
-		$items = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$items_table} WHERE registration_id=%d ORDER BY id FOR UPDATE", $parent_id ), ARRAY_A );
+		$items = self::repository()->split_items( $parent_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Quote della coppia non disponibili.' );
 		$by_type = array_column( $items, null, 'ticket_type_code' );
 		$ticket = $by_type[$row['waitlist_partial_type']] ?? null;
@@ -1873,7 +1852,7 @@ trait MI_Registration_Lifecycle {
 		foreach ( $items as $item ) foreach ( $event['ticket_types'] as $ticket ) if ( $ticket['code'] === $item['ticket_type_code'] ) { $email_items[] = array( 'name' => $ticket['name'], 'quantity' => $item['quantity'] ); break; }
 		$values = MI_Modello_Email::valori_ordine( $event, $row['order_code'], 'PENDING_PAYMENT' === $target ? 'Da pagare' : ( 'TRAVEL_PENDING' === $target ? 'In attesa di passaggio' : 'Confermata' ), array_sum( array_map( 'intval', wp_list_pluck( $items, 'quantity' ) ) ), trim( $row['buyer_first_name'] . ' ' . $row['buyer_last_name'] ), $economic, $email_items, $row['buyer_first_name'] );
 		$management = array();
-		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$participants} WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", $row['id'] ), ARRAY_A ) as $participant ) {
+		foreach ( self::repository()->active_names( $row['id'] ) as $participant ) {
 			$cancel_token = bin2hex( random_bytes( 32 ) );
 			if ( false === $wpdb->update( $participants, array( 'cancellation_token_hash' => hash( 'sha256', $cancel_token ) ), array( 'id' => (int) $participant['id'] ), array( '%s' ), array( '%d' ) ) ) throw new RuntimeException( 'Gestione partecipante non preparata.' );
 			$management[] = array( 'participant_id' => (int) $participant['id'], 'name' => trim( $participant['first_name'] . ' ' . $participant['last_name'] ), 'url' => MI_Portal::participant_cancel_url( (int) $participant['id'], $cancel_token ) );
@@ -1898,7 +1877,7 @@ trait MI_Registration_Lifecycle {
 		$now_timestamp = strtotime( $now . ' UTC' );
 		// La scadenza comune può anticipare quella individuale: visita anche le pagine successive.
 		$cursor = absint( get_option( 'mi_waitlist_expiry_cursor', 0 ) );
-		$offers = $wpdb->get_results( $wpdb->prepare( "SELECT id,event_id,waitlist_offer_expires_at FROM {$wpdb->prefix}mi_registrations WHERE status='WAITLIST_OFFERED' AND id>%d ORDER BY id LIMIT 200", $cursor ), ARRAY_A );
+		$offers = self::repository()->offers_after( $cursor );
 		if ( $wpdb->last_error ) return;
 		foreach ( $offers as $offer ) {
 			$offer_expires = ! empty( $offer['waitlist_offer_expires_at'] ) ? strtotime( $offer['waitlist_offer_expires_at'] . ' UTC' ) : false;
@@ -1918,7 +1897,7 @@ trait MI_Registration_Lifecycle {
 
 	public static function promote_available_places( $event_id, $allow_partial = true ) {
 		global $wpdb;
-		$waiting = $wpdb->get_var( $wpdb->prepare( "SELECT waitlisted_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id=%d", $event_id ) );
+		$waiting = self::repository()->waiting_count( $event_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Lista di attesa non disponibile.' );
 		if ( ! $waiting ) return;
 		if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
@@ -1943,7 +1922,6 @@ trait MI_Registration_Lifecycle {
 		if ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return array();
 		global $wpdb;
 		$registrations = $wpdb->prefix . 'mi_registrations';
-		$participants = $wpdb->prefix . 'mi_participants';
 		$counters = $wpdb->prefix . 'mi_event_counters';
 		$ticket_counters = $wpdb->prefix . 'mi_ticket_counters';
 		$outbox = $wpdb->prefix . 'mi_email_outbox';
@@ -1955,19 +1933,19 @@ trait MI_Registration_Lifecycle {
 		if ( false === $common_deadline_timestamp ) throw new RuntimeException( 'Scadenza comune del pagamento non valida.' );
 		$now_timestamp = strtotime( $now . ' UTC' );
 		if ( null !== $common_deadline_timestamp && ( false === $now_timestamp || $common_deadline_timestamp <= $now_timestamp ) ) return array();
-		$counter = $wpdb->get_row( $wpdb->prepare( "SELECT confirmed_count, waitlisted_count FROM {$counters} WHERE event_id = %d FOR UPDATE", $event_id ), ARRAY_A );
+		$counter = self::repository()->lock_event_counts( $event_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Contatore evento non disponibile.' );
 		if ( ! $counter ) return array();
 		$type_limits = array();
 		foreach ( $event['ticket_types'] as $ticket ) $type_limits[ $ticket['code'] ] = absint( $ticket['capacity'] ?? 0 );
 		$type_counts = array();
-		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, confirmed_count, waitlisted_count FROM {$ticket_counters} WHERE event_id = %d ORDER BY ticket_type_code FOR UPDATE", $event_id ), ARRAY_A ) as $row ) $type_counts[ $row['ticket_type_code'] ] = $row;
+		foreach ( self::repository()->lock_all_ticket_counts( $event_id ) as $row ) $type_counts[ $row['ticket_type_code'] ] = $row;
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Contatori tipologia non disponibili.' );
-		$candidates = $wpdb->get_results( $wpdb->prepare( "SELECT id, total_qty, total_cents, buyer_first_name, buyer_last_name, buyer_email, order_code, waitlist_together FROM {$registrations} WHERE event_id = %d AND status = 'WAITLISTED' AND buyer_email <> '' AND capacity_released_at IS NULL ORDER BY created_at, id FOR UPDATE", $event_id ), ARRAY_A );
+		$candidates = self::repository()->lock_candidates( $event_id );
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Lista d’attesa non disponibile.' );
 		$promoted = array();
 		foreach ( $candidates as $candidate ) {
-			$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, COUNT(*) quantity FROM {$participants} WHERE registration_id = %d AND status = 'ACTIVE' GROUP BY ticket_type_code ORDER BY ticket_type_code", $candidate['id'] ), ARRAY_A );
+			$items = self::repository()->active_quantities( $candidate['id'] );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti in attesa non disponibili.' );
 			$active_qty = array_sum( array_map( 'intval', wp_list_pluck( $items, 'quantity' ) ) );
 			$remaining = (int) $event['capacity'] - (int) $counter['confirmed_count'];
@@ -1990,7 +1968,7 @@ trait MI_Registration_Lifecycle {
 			}
 			$partial_offer_meta = array();
 			if ( class_exists( 'MI_Room_Availability' ) ) {
-				$cand_rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, options_json FROM {$participants} WHERE registration_id = %d AND status = 'ACTIVE' ORDER BY id", $candidate['id'] ), ARRAY_A );
+				$cand_rows = self::repository()->candidate_people( $candidate['id'] );
 				$room_snap = MI_Room_Availability::snapshot( $event_id, true );
 				if ( $partial_type ) {
 					$eligible_by_opt = array();
@@ -2099,10 +2077,7 @@ trait MI_Registration_Workspace {
 		global $wpdb;
 		$registration_id = absint( $registration_id );
 		$registrations_table = $wpdb->prefix . 'mi_registrations';
-		$items_table = $wpdb->prefix . 'mi_registration_items';
-		$participants_table = $wpdb->prefix . 'mi_participants';
-		$payments_table = $wpdb->prefix . 'mi_payments';
-		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$registrations_table} WHERE id = %d", $registration_id ), ARRAY_A );
+		$registration = self::repository()->registration( $registration_id );
 		if ( ! $registration ) {
 			return 'UNAVAILABLE';
 		}
@@ -2116,11 +2091,11 @@ trait MI_Registration_Workspace {
 			return 'PENDING';
 		}
 		// Inviare il payload completo include tutti i movimenti registrati nella proiezione.
-		$items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, ticket_type_name, quantity, unit_price_cents, options_json FROM {$items_table} WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+		$items = self::repository()->workspace_items( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, ticket_index, first_name, last_name, extra_json, room_code, options_json, status, cancelled_at, deposit_due_cents FROM {$participants_table} WHERE registration_id = %d ORDER BY id", $registration_id ), ARRAY_A );
+		$rows = self::repository()->workspace_people( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$all_payments = $wpdb->get_results( $wpdb->prepare( "SELECT id AS payment_id, transaction_kind, movement_kind, installment_kind, effective_at, amount_cents, payment_source, external_reference, operator_label, administrative_note, participant_allocations_json, origin_channel FROM {$payments_table} WHERE registration_id = %d ORDER BY effective_at, id", $registration_id ), ARRAY_A );
+		$all_payments = self::repository()->workspace_payments( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
 		// I pagamenti locali alimentano il riepilogo; i movimenti già registrati in Workspace non vengono duplicati.
 		$payments = array_values( array_map( static function ( $payment ) { unset( $payment['origin_channel'] ); return $payment; }, array_filter( $all_payments, static function ( $payment ) { return 'WORKSPACE' !== ( $payment['origin_channel'] ?? '' ); } ) ) );
@@ -2133,17 +2108,17 @@ trait MI_Registration_Workspace {
 			return 'PENDING';
 		}
 		$attendance = array();
-		$attendance_rows = $wpdb->get_results( $wpdb->prepare( "SELECT detail_json FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_attendance' ORDER BY id", $registration_id ), ARRAY_A );
+		$attendance_rows = self::repository()->attendance_events( $registration_id );
 		if ( $wpdb->last_error ) return 'PENDING';
 		foreach ( $attendance_rows as $entry ) { $detail = json_decode( $entry['detail_json'], true ); if ( isset( $detail['participant_id'], $detail['attendance'] ) ) $attendance[(int) $detail['participant_id']] = $detail['attendance']; }
 		// Una modifica durante la lettura combinerebbe revisioni diverse nello stesso contenuto.
-		$read_revision = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_revision FROM {$registrations_table} WHERE id=%d", $registration_id ) );
+		$read_revision = self::repository()->workspace_revision( $registration_id );
 		if ( null === $read_revision || (string) $read_revision !== (string) $registration['workspace_revision'] ) return 'PENDING';
-		$event_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $registration['event_id'] ) );
+		$event_revision = self::repository()->management_revision( $registration['event_id'] );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$rooms = $wpdb->get_results( $wpdb->prepare( "SELECT code,name,capacity FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d ORDER BY code", $registration['event_id'] ), ARRAY_A );
+		$rooms = self::repository()->rooms( $registration['event_id'] );
 		if ( $wpdb->last_error ) return 'PENDING';
-		$current_event_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $registration['event_id'] ) );
+		$current_event_revision = self::repository()->management_revision( $registration['event_id'] );
 		if ( $wpdb->last_error || (string) $current_event_revision !== (string) $event_revision ) return 'PENDING';
 		$participants = array_map(
 			static function ( $row ) use ( $individual_by_id, $individual_summary, $attendance, $registration, &$travel_rows ) {
@@ -2273,23 +2248,21 @@ trait MI_Registration_Workspace {
 	}
 
 	public static function sync_pending_workspace() {
-		global $wpdb;
-		$table = $wpdb->prefix . 'mi_registrations';
 		$now = current_time( 'mysql', true );
 		if ( class_exists( 'MI_Event_Projection' ) && class_exists( 'MI_Sheet_Open' ) ) {
 		// L'aggiornamento dell'evento comprende tutte le iscrizioni e le relative operazioni pendenti.
 			$cursor = absint( get_option( 'mi_workspace_pending_event_cursor', 0 ) );
-			$events = (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$table} WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id > %d ORDER BY event_id LIMIT 10", $now, $cursor ) );
+			$events = (array) self::repository()->pending_events_after( $now, $cursor );
 			if ( count( $events ) < 10 ) {
 				$remaining = 10 - count( $events );
-				$events = array_merge( $events, (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT event_id FROM {$table} WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) AND event_id <= %d ORDER BY event_id LIMIT %d", $now, $cursor, $remaining ) ) );
+				$events = array_merge( $events, (array) self::repository()->pending_events_through( $now, $cursor, $remaining ) );
 			}
 			foreach ( $events as $event_id ) MI_Sheet_Open::enqueue( (int) $event_id );
 			// Ruota tra gli eventi pendenti: un gruppo bloccato non occupa sempre i primi posti.
 			if ( $events ) update_option( 'mi_workspace_pending_event_cursor', (int) end( $events ), false );
 			return;
 		}
-		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE workspace_status = 'PENDING' AND (workspace_next_attempt_at IS NULL OR workspace_next_attempt_at <= %s) ORDER BY workspace_attempts,id LIMIT 10", $now ) );
+		$ids = self::repository()->pending_registrations( $now );
 		$started = microtime( true );
 		foreach ( $ids as $registration_id ) {
 			if ( microtime( true ) - $started > 20 ) break;
@@ -2304,10 +2277,8 @@ trait MI_Registration_Workspace {
 
 	public static function accoda_iscrizione_workspace( $registration_id ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $registration_id ) ); if ( is_wp_error( $lease ) ) return $lease; }
-		global $wpdb;
 		$registration_id = absint( $registration_id );
-		$table = $wpdb->prefix . 'mi_registrations';
-		$current_status = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_status FROM {$table} WHERE id = %d", $registration_id ) );
+		$current_status = self::repository()->workspace_status( $registration_id );
 		if ( ! $current_status ) {
 			return 'UNAVAILABLE';
 		}
@@ -2330,13 +2301,13 @@ trait MI_Registration_Workspace {
 		$registration_id = absint( $registration_id );
 		if ( class_exists( 'MI_Event_Projection' ) && class_exists( 'MI_Sheet_Open' ) ) {
 			global $wpdb;
-			MI_Sheet_Open::enqueue( (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) ) );
+			MI_Sheet_Open::enqueue( (int) self::repository()->event_id( $registration_id ) );
 			return 'PENDING';
 		}
 		if ( $registration_id ) self::schedule_workspace_registration( $registration_id, time() );
 		if ( class_exists( 'MI_Sheet_Open' ) ) {
 			global $wpdb;
-			MI_Sheet_Open::enqueue( (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) ) );
+			MI_Sheet_Open::enqueue( (int) self::repository()->event_id( $registration_id ) );
 		}
 		} catch ( Throwable $error ) { /* The registration remains PENDING for periodic recovery. */ }
 		return 'PENDING';
@@ -2371,8 +2342,7 @@ trait MI_Registration_Workspace {
 			$result = 'PENDING';
 		}
 		if ( 'PENDING' === $result ) {
-			global $wpdb;
-			$next_attempt = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_next_attempt_at FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ) );
+				$next_attempt = self::repository()->next_attempt( $registration_id );
 			$delay = $next_attempt ? max( 1, strtotime( $next_attempt . ' UTC' ) - time() ) : 30;
 			self::schedule_workspace_registration( $registration_id, time() + $delay );
 		}
@@ -3923,7 +3893,7 @@ trait MI_Travel_Presentation {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.29.11
+ * Version: 3.29.16
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -3932,7 +3902,7 @@ trait MI_Travel_Presentation {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.29.11' );
+define( 'MI_VERSION', '3.29.16' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -4027,7 +3997,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-La versione 3.27.83 elimina la casella «Desidero essere avvisato quando si trova un passaggio»: scegliere «Cerco un passaggio in auto» attiva automaticamente la richiesta di attesa, anche senza selezionare posti disponibili. Nelle prenotazioni multiple chi non ha un posto selezionato resta in attesa. Rimuove anche i paragrafi esplicativi sul ritiro dei posti e sulle 24 ore delle proposte, mantenendo le scelte operative.
+Versione corrente: **3.29.16**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.

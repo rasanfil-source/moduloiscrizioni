@@ -55,4 +55,9 @@ assert_rate_window( MI_Rate_Window::consume( 'cached', 300, 2, $start ), 'Prima 
 assert_rate_window( MI_Rate_Window::consume( 'cached', 300, 2, $start + 1 ), 'Seconda richiesta cache ammessa.' );
 assert_rate_window( ! MI_Rate_Window::consume( 'cached', 300, 2, $start + 2 ), 'Il percorso cache non applica il limite.' );
 
+$repository_source = file_get_contents( __DIR__ . '/../modulo-iscrizioni/includes/class-mi-registration-repository.php' );
+$travel_source = file_get_contents( __DIR__ . '/../modulo-iscrizioni/includes/class-mi-travel.php' );
+assert_rate_window( false !== strpos( $repository_source, "SELECT GET_LOCK(%s, 5)" ), 'Le richieste di iscrizione devono attendere il lock rate limit fino a cinque secondi.' );
+assert_rate_window( false !== strpos( $travel_source, "SELECT GET_LOCK(%s, 5)" ), 'Le richieste disponibilità devono attendere il lock rate limit fino a cinque secondi.' );
+
 echo "PASS: soglie mobili, bordo temporale, archivio opzioni e cache esterna.\n";

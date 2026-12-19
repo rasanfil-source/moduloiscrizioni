@@ -85,7 +85,8 @@ test('il rimborso che scende sotto la caparra riapre la posizione con una nuova 
 
 test('il rate limit mantiene la soglia ma usa una finestra mobile atomica', () => {
   assert.match(rateWindow, /function consume\( \$base, \$seconds, \$limit, \$now_ms = null \)/);
-  assert.match(rateWindow, /GET_LOCK\(%s, 2\)/);
+  assert.match(rateWindow, /GET_LOCK\(%s, %d\)/);
+  assert.match(rateWindow, /const LOCK_WAIT_SECONDS = 5/);
   assert.match(rateWindow, /\$cutoff = \$now_ms - \$seconds \* 1000/);
   assert.match(rateWindow, /\$history\[\] = \$now_ms/);
   assert.match(rateWindow, /function key\( \$base, \$seconds, \$timestamp = null \)/);

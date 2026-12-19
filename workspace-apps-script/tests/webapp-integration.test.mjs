@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
-import {createHash} from 'node:crypto';
+import {createHash, createHmac} from 'node:crypto';
 
 const sourceDir = new URL('../src/', import.meta.url);
 const source = (await Promise.all(['Config.gs', 'Core.gs', 'WebApp.gs', 'SincronizzazioneManuale.gs'].map((name) => readFile(new URL(name, sourceDir), 'utf8')))).join('\n');
@@ -49,7 +49,7 @@ function environment() {
     SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet },
     LockService: { getScriptLock: () => ({ tryLock() {return true;}, waitLock() {}, releaseLock() {} }) },
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>properties.get(k)||null,setProperty:(k,v)=>properties.set(k,v),deleteProperty:k=>properties.delete(k)})},
-    Utilities: { DigestAlgorithm:{SHA_256:'sha256'},computeDigest:(alg,text)=>Array.from(createHash(alg).update(text).digest()),base64EncodeWebSafe:v=>Buffer.from(v).toString('base64url'), getUuid: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, '0')}` },
+    Utilities: { DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'UTF-8'},computeDigest:(alg,text)=>Array.from(createHash(alg).update(text).digest()),computeHmacSha256Signature:(text,key)=>Array.from(createHmac('sha256',key).update(text).digest()),base64EncodeWebSafe:v=>Buffer.from(v).toString('base64url'), getUuid: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, '0')}` },
     ContentService: { MimeType: { JSON: 'JSON' }, createTextOutput: () => ({ setMimeType() { return this; } }) }
   };
   vm.createContext(context);
@@ -72,11 +72,39 @@ test('identical room snapshot skips writes but repairs partial data at the same 
 
 test('removed central commands cannot mutate sheets even with an authenticated envelope',()=>{
  const {context,sheets}=environment(),before=JSON.stringify(sheets);
- context.verificaBusta_=()=>({ok:true});context.creaRispostaJson_=v=>v;
+ context.verificaBusta_=()=>({ok:true});context.creaRispostaJson_=v=>v;context.creaBustaRisposta_=v=>v;
  for(const action of ['APPEND_REGISTRATION','REGISTRATION_STATUS']){
   const response=context.doPost({postData:{contents:JSON.stringify({action,payload:{event_id:'42'}})}});
   assert.equal(response.error,'ACTION_NOT_ALLOWED');
  }
  assert.equal(JSON.stringify(sheets),before);
  for(const name of ['statoReplicaIscrizione_','aggiungiIscrizione_','registraIscrizioneCentrale_','sincronizzaPagamenti_'])assert.equal(context[name],undefined);
+});
+
+test('authenticated Workspace responses are signed and bound to the request',()=>{
+ const {context:c}=environment(),secret='workspace-test-secret-0123456789-0123456789';
+ c.creaRispostaJson_=value=>value;c.ottieniSegretoScript_=()=>secret;c.verificaBusta_=()=>({ok:true});
+ const payload={ok:true,service:'modulo-iscrizioni-workspace',message:'firma verificata'};
+ c.eseguiAzioneWorkspace_=()=>payload;
+ const request={timestamp:Date.now(),nonce:'nonce-test-0123456789abcdef',action:'PING',payload:{}};
+ const result=c.doPost({postData:{contents:JSON.stringify(request)}}),envelope=result._mi_workspace_response;
+ assert.equal(envelope.protocol,1);assert.equal(envelope.request_timestamp,request.timestamp);assert.equal(envelope.nonce,request.nonce);assert.equal(envelope.action,request.action);
+ const responseJson=Buffer.from(envelope.payload_base64url,'base64url').toString('utf8');
+ assert.deepEqual(JSON.parse(responseJson),payload);
+ assert.equal(envelope.payload_hash,createHash('sha256').update(responseJson).digest('hex'));
+ const message=`1\n${envelope.timestamp}\n${request.timestamp}\n${request.nonce}\n${request.action}\n${envelope.payload_hash}`;
+ assert.equal(envelope.signature,createHmac('sha256',secret).update(message).digest('base64url'));
+ const {context:capabilityContext}=environment();
+ const status=capabilityContext.eseguiAzioneWorkspace_({action:'STATO_SCHEMA',payload:{}});
+ assert.equal(status.response_signing,true);assert.equal(status.response_protocol,1);
+});
+
+test('an authenticated Workspace busy reply is signed while unauthenticated errors are not',()=>{
+ const {context:c}=environment();c.creaRispostaJson_=value=>value;c.ottieniSegretoScript_=()=> 'workspace-test-secret-0123456789-0123456789';
+ const request={timestamp:Date.now(),nonce:'nonce-test-0123456789abcdef',action:'PROIETTA_EVENTO',payload:{}};
+ c.verificaBusta_=()=>({ok:false,error:'WORKSPACE_BUSY',authenticated:true});
+ assert.ok(c.doPost({postData:{contents:JSON.stringify(request)}})._mi_workspace_response);
+ c.verificaBusta_=()=>({ok:false,error:'INVALID_SIGNATURE'});
+ const rejected=c.doPost({postData:{contents:JSON.stringify(request)}});
+ assert.equal(rejected.ok,false);assert.equal(rejected.error,'INVALID_SIGNATURE');
 });

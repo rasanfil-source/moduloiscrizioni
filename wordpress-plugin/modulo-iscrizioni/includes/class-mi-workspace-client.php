@@ -100,13 +100,10 @@ final class MI_Workspace_Client {
 			$http_status = (int) wp_remote_retrieve_response_code( $response );
 		}
 		$body = wp_remote_retrieve_body( $response );
-		$decoded = json_decode( $body, true );
-		// La richiesta è firmata; l’endpoint corrente non firma ancora la risposta.
-		// Non dichiarare autenticato il contenuto remoto: HTTPS e URL configurato
-		// restano le protezioni effettive fino alla distribuzione del protocollo risposta.
-		if ( is_array( $decoded ) && ! empty( $decoded['ok'] ) ) {
-			return $decoded;
+		if ( ! is_string( $body ) || strlen( $body ) > 17000000 ) {
+			return new WP_Error( 'mi_workspace_invalid_response', 'Workspace ha restituito una risposta oltre la dimensione massima consentita.' );
 		}
+		$decoded = json_decode( $body, true );
 		// Un collegamento temporaneo di ContentService può eccezionalmente scadere
 		// con 404. La preparazione è idempotente: un solo nuovo tentativo, con una
 		// busta e un nonce nuovi, recupera il risultato senza duplicare il foglio.
@@ -118,6 +115,14 @@ final class MI_Workspace_Client {
 		}
 		if ( ! is_array( $decoded ) ) {
 			return new WP_Error( 'mi_workspace_invalid_response', 'Apps Script ha restituito una pagina HTML o una risposta non JSON. Verifica l’indirizzo e la distribuzione della Web App.' );
+		}
+		$verified = self::verify_response( $decoded, $timestamp, $nonce, $action );
+		if ( is_wp_error( $verified ) ) return $verified;
+		$decoded = $verified['payload'];
+		if ( ! empty( $verified['signed'] ) ) {
+			// Transizione TOFU: le vecchie distribuzioni restano compatibili finché
+			// non arriva una risposta firmata; da quel momento non accettiamo downgrade.
+			update_option( 'mi_workspace_response_signature_enforced', '1', false );
 		}
 		if ( empty( $decoded['ok'] ) ) {
 			$remote_code = is_array( $decoded ) ? strtoupper( sanitize_key( (string) ( $decoded['error'] ?? '' ) ) ) : '';
@@ -157,6 +162,66 @@ final class MI_Workspace_Client {
 			return new WP_Error( 'mi_workspace_rejected', 'Workspace ha rifiutato la richiesta: ' . $detail . '.', array( 'remote_code' => $remote_code, 'diagnostic' => current_user_can( 'manage_options' ) ? sanitize_text_field( (string) ( $decoded['diagnostic'] ?? '' ) ) : '' ) );
 		}
 		return $decoded;
+	}
+
+	private static function verify_response( array $response, $request_timestamp, $request_nonce, $request_action ) {
+		$has_envelope = array_key_exists( '_mi_workspace_response', $response );
+		if ( ! $has_envelope ) {
+			if ( '1' === (string) get_option( 'mi_workspace_response_signature_enforced', '0' ) ) {
+				return new WP_Error( 'mi_workspace_response_unsigned', 'Workspace ha restituito una risposta non firmata dopo l’attivazione della verifica. Aggiorna la Web App MODULI AUTONOMO.' );
+			}
+			return array( 'payload' => $response, 'signed' => false );
+		}
+		if ( 1 !== count( $response ) || ! is_array( $response['_mi_workspace_response'] ) ) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'Workspace ha restituito una busta di risposta non valida.' );
+		}
+
+		$envelope = $response['_mi_workspace_response'];
+		$timestamp = $envelope['timestamp'] ?? null;
+		$correlated_timestamp = $envelope['request_timestamp'] ?? null;
+		$nonce = $envelope['nonce'] ?? null;
+		$action = $envelope['action'] ?? null;
+		$payload_base64 = $envelope['payload_base64url'] ?? '';
+		$payload_hash = strtolower( (string) ( $envelope['payload_hash'] ?? '' ) );
+		$signature = (string) ( $envelope['signature'] ?? '' );
+		$now = (int) floor( microtime( true ) * 1000 );
+		$payload_base64 = (string) $payload_base64;
+		if (
+			1 !== (int) ( $envelope['protocol'] ?? 0 ) ||
+			! is_int( $timestamp ) ||
+			(int) $timestamp < $now - 600000 ||
+			(int) $timestamp > $now + 120000 ||
+			! is_int( $correlated_timestamp ) ||
+			(int) $correlated_timestamp !== (int) $request_timestamp ||
+			(string) $nonce !== (string) $request_nonce ||
+			(string) $action !== (string) $request_action ||
+			strlen( $payload_base64 ) > 16500000 ||
+			! preg_match( '/^[A-Za-z0-9_-]+$/D', $payload_base64 ) ||
+			! preg_match( '/^[a-f0-9]{64}$/D', $payload_hash ) ||
+			! preg_match( '/^[A-Za-z0-9_-]{40,100}$/D', $signature )
+		) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'Workspace ha restituito una busta di risposta non valida o non correlata alla richiesta.' );
+		}
+
+		$encoded = strtr( (string) $payload_base64, '-_', '+/' );
+		$padding = strlen( $encoded ) % 4;
+		if ( $padding ) $encoded .= str_repeat( '=', 4 - $padding );
+		$payload_json = base64_decode( $encoded, true );
+		if ( false === $payload_json || strlen( $payload_json ) > 12000000 || ! hash_equals( $payload_hash, hash( 'sha256', $payload_json ) ) ) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'Il contenuto della risposta Workspace non supera il controllo di integrità.' );
+		}
+
+		$message = "1\n" . (int) $timestamp . "\n" . (int) $request_timestamp . "\n" . $request_nonce . "\n" . $request_action . "\n" . $payload_hash;
+		$expected = rtrim( strtr( base64_encode( hash_hmac( 'sha256', $message, self::shared_secret(), true ) ), '+/', '-_' ), '=' );
+		if ( ! hash_equals( $expected, $signature ) ) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'La firma della risposta Workspace non coincide.' );
+		}
+
+		$payload = json_decode( $payload_json, true );
+		if ( ! is_array( $payload ) || JSON_ERROR_NONE !== json_last_error() ) {
+			return new WP_Error( 'mi_workspace_response_invalid_signature', 'Il contenuto firmato da Workspace non è JSON valido.' );
+		}
+		return array( 'payload' => $payload, 'signed' => true );
 	}
 
 	private static function webapp_url() {
