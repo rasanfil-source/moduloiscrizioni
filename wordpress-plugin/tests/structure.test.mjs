@@ -2259,12 +2259,39 @@ test('le presenze si registrano in blocco soltanto per i gruppi con rapporto ann
   const portal = await read('includes/class-mi-portal-management.php');
   const service = await read('includes/class-mi-management-service.php');
   assert.match(script, /data-group-attendance/);
-  assert.match(script, /Seleziona tutti/);
-  assert.match(script, /Deseleziona tutti/);
+  const panels = await read('templates/portal-management-panels.php');
+  assert.match(portal, /templates\/portal-management-panels\.php/);
+  assert.match(panels, /data-attendance-select-all>Seleziona tutti/);
+  assert.match(panels, /data-attendance-clear-all>Deseleziona tutti/);
+  assert.match(script, /attendanceForm\(root, result\.people, esc\)/);
+  assert.match(panels, /<template data-mi-panel="attendance-row">\s*<tr>[^]*?data-attendance-state/);
+  assert.match(script, /const name = esc\(person\.name\)/);
+  assert.doesNotMatch(script, /attendancePanel\.innerHTML/);
+  for (const [, key] of script.matchAll(/panelFragment\(root, '([a-z-]+)'\)/g)) {
+    assert.equal(panels.split('data-mi-panel="' + key + '"').length, 2, key);
+  }
   assert.match(script, /attendance_bulk/);
   assert.match(portal, /'attendance_bulk' === \$operation/);
   assert.match(service, /function save_attendance_bulk/);
   assert.match(service, /_mi_annual_attendance_report/);
+});
+
+test('presenze: i nomi restano testo anche con virgolette e segnaposto', async () => {
+  const script = await read('assets/portal-management.js');
+  const panels = await read('templates/portal-management-panels.php');
+  const row = panels.match(/data-mi-panel="attendance-row">\s*(<tr>.*?<\/tr>)/)[1];
+  const body = {};
+  const fragment = (_, key) => key === 'attendance-form' ? {querySelector: () => body} : {
+    firstElementChild: {outerHTML: row, querySelector: () => ({options: [{value: 'UNRECORDED'}]})}
+  };
+  const render = Function('panelFragment', script.match(/const esc = v => .*;/)[0] +
+    script.slice(script.indexOf('  function attendanceForm'), script.indexOf('  const crewScript')) +
+    'return people => attendanceForm(null, people, esc)')(fragment);
+  render([{id: 42, name: 'A & "B" <C> {{id}} $&'}]);
+  assert.equal(body.innerHTML.split('A &amp; &quot;B&quot; &lt;C&gt; {{id}} $&amp;').length, 4);
+  assert.match(body.innerHTML, /data-attendance-person="42"/);
+  render([]);
+  assert.equal(body.innerHTML, '');
 });
 
 test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () => {

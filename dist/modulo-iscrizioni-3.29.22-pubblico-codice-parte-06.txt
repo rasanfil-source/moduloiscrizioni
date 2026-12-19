@@ -4,6 +4,8 @@ require_once __DIR__ . '/class-mi-email-copy.php';
 
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-organization.php';
+require_once __DIR__ . '/class-mi-email-style.php';
+require_once __DIR__ . '/class-mi-email-template-compatibility.php';
 
 require_once __DIR__ . '/class-mi-payment-reference.php';
 
@@ -79,24 +81,21 @@ final class MI_Modello_Email {
 			if ( ! isset( $group[$color] ) && $fallback ) $group[$color] = $fallback;
 		}
 		$event = $event_id ? self::sanitizza_stile( get_post_meta( $event_id, '_mi_email_style', true ) ) : array();
-		// L’indirizzo per gli iscritti appartiene al gruppo e non può essere sostituito dal gestore del singolo evento.
-		unset( $event['contact_email'], $event['sender_email'] );
-		$style = array_merge( self::stile_default(), $group, $event );
-		// Contatti e Reply-To seguono la stessa regola delle notifiche agli organizzatori.
-		$style['contact_email'] = MI_Spedizione_Email::destinatario_evento( $event_id );
+		$organization = self::stile_default();
+		$contact = MI_Spedizione_Email::destinatario_evento( $event_id );
 		$group_logo_id = $group_id ? get_post_thumbnail_id( $group_id ) : 0;
 		$group_cover_id = $group_id ? absint( get_post_meta( $group_id, '_mi_group_cover_image_id', true ) ) : 0;
 		$event_image = $event_id ? (string) get_the_post_thumbnail_url( $event_id, 'medium_large' ) : '';
 		$group_banner = $group_cover_id ? (string) wp_get_attachment_image_url( $group_cover_id, 'medium_large' ) : (string) get_post_meta( $group_id, '_mi_group_cover_image_url', true );
 		$group_logo = $group_logo_id ? (string) wp_get_attachment_image_url( $group_logo_id, 'medium' ) : (string) get_post_meta( $group_id, '_mi_group_logo_url', true );
-		if ( empty( $event['logo_url'] ) && empty( $group['logo_url'] ) && $group_logo ) $style['logo_url'] = esc_url_raw( $group_logo, array( 'https' ) );
-		if ( $group_logo && ! array_key_exists( 'logo_enabled', $event ) && ! array_key_exists( 'logo_enabled', $group ) ) $style['logo_enabled'] = true;
-		if ( empty( $style['logo_enabled'] ) ) $style['logo_url'] = '';
-		// Un override esplicito resta possibile; altrimenti l'immagine evento è automatica.
-		if ( empty( $event['banner_url'] ) ) $style['banner_url'] = $event_image ?: ( ! empty( $group['banner_url'] ) ? $group['banner_url'] : ( $group_banner ?: $style['banner_url'] ) );
+		$media = array(
+			'event_image'    => $event_image,
+			'group_banner'   => $group_banner,
+			'has_group_logo' => (bool) $group_logo,
+			'group_logo'     => $group_logo ? esc_url_raw( $group_logo, array( 'https' ) ) : '',
+		);
+		$style = MI_Email_Style::resolve( $organization, $group, $event, $media, $contact, $group_id );
 		$style['banner_url'] = self::optimized_banner_url( $style['banner_url'] ?? '', true );
-		$style['source'] = ( $event || $event_image ) ? 'event' : ( ( $group || $group_logo || $group_banner ) ? 'group' : 'default' );
-		$style['group_id'] = $group_id;
 		return $style;
 	}
 	/** Crea una copia per email senza modificare l'immagine originale. */
@@ -254,21 +253,25 @@ final class MI_Modello_Email {
 			if ( isset( $saved['text'] ) && $legacy_text === $saved['text'] ) { $saved['text'] = $defaults['text']; $uses_standard = true; }
 			if ( $uses_standard && empty( $saved['footer'] ) ) $saved['footer'] = $defaults['footer'];
 		}
-		$default_text = self::uniforma_testo_comunicazione( $defaults['text'] );
-		$saved_text = (string) ( $saved['text'] ?? $default_text );
-		$standard_text = self::rimuovi_frase_riferimenti( $default_text );
-		$saved_html = (string) ( $saved['html'] ?? '' );
-		$expected_html = array( '', $defaults['html'], self::uniforma_grafica_corpo( self::testo_email_in_html( (string) ( $saved['text'] ?? '' ) ) ), self::uniforma_grafica_corpo( self::rimuovi_frase_riferimenti( self::uniforma_testo_comunicazione( $defaults['html'], true ), true ) ) );
-		$custom = ! in_array( $saved_text, array( $defaults['text'], $default_text, $standard_text, self::rimuovi_riferimenti_pagamento_gratuito( $standard_text ) ), true )
-			|| ! in_array( $saved_html, $expected_html, true )
-			|| ( ! empty( $saved['subject'] ) && $saved['subject'] !== $defaults['subject'] );
+		// Il confronto con i testi storici serve solo in assenza di una scelta esplicita.
+		$mode = $saved['confirmation_mode'] ?? '';
+		if ( in_array( $mode, array( 'standard', 'custom' ), true ) ) {
+			$custom = 'custom' === $mode;
+		} else {
+			$default_text = self::uniforma_testo_comunicazione( $defaults['text'] );
+			$saved_text = (string) ( $saved['text'] ?? $default_text );
+			$standard_text = self::rimuovi_frase_riferimenti( $default_text );
+			$saved_html = (string) ( $saved['html'] ?? '' );
+			$expected_html = array( '', $defaults['html'], self::uniforma_grafica_corpo( self::testo_email_in_html( (string) ( $saved['text'] ?? '' ) ) ), self::uniforma_grafica_corpo( self::rimuovi_frase_riferimenti( self::uniforma_testo_comunicazione( $defaults['html'], true ), true ) ) );
+			$custom = ! in_array( $saved_text, array( $defaults['text'], $default_text, $standard_text, self::rimuovi_riferimenti_pagamento_gratuito( $standard_text ) ), true )
+				|| ! in_array( $saved_html, $expected_html, true )
+				|| ( ! empty( $saved['subject'] ) && $saved['subject'] !== $defaults['subject'] );
+		}
 		$settings = self::aggiorna_segnaposto( array_merge( $defaults, is_array( $saved ) ? $saved : array() ) );
 		if ( empty( $settings['sender_name'] ) ) $settings['sender_name'] = MI_Organization::value( 'secretariat' );
 		if ( empty( $settings['reply_to'] ) || 'wordpress@parrocchiasanteugenio.it' === strtolower( $settings['reply_to'] ) ) $settings['reply_to'] = MI_Organization::value( 'email' );
 		$settings = self::ripara_modello_testuale( $settings );
 		$settings['html'] = self::uniforma_grafica_corpo( $settings['html'] );
-		// Il confronto con i vecchi modelli serve solo prima del primo salvataggio esplicito.
-		if ( in_array( $saved['confirmation_mode'] ?? '', array( 'standard', 'custom' ), true ) ) $custom = 'custom' === $saved['confirmation_mode'];
 		if ( ! $custom && empty( $saved['confirmation_mode'] ) ) {
 			foreach ( array( 'html', 'text' ) as $format ) {
 				$settings[$format] = str_replace( array( 'la sua iscrizione al ', 'Paga con carta su Banca Profilo', 'Visita la pagina dell’evento' ), array( 'la sua iscrizione all’evento ', 'Pagare con carta', 'Visitare la pagina dell’evento' ), $settings[$format] );
@@ -281,106 +284,21 @@ final class MI_Modello_Email {
 
 	/** Elimina solo la vecchia frase standard, conservando eventuali riferimenti personalizzati. */
 	private static function rimuovi_frase_riferimenti( $text, $html = false ) {
-		$is_standard = static function ( $line ) {
-			$line = trim( preg_replace( '/\s+/u', ' ', html_entity_decode( strip_tags( $line ), ENT_QUOTES, 'UTF-8' ) ) );
-			return in_array( $line, array(
-				'Riferimenti dell’iscrizione: questa email contiene i riferimenti utili per l’iscrizione.',
-				'Riferimenti dell’iscrizione: contiene i riferimenti utili per l’iscrizione.',
-				'Conserva questa email: contiene i riferimenti utili per la tua iscrizione.',
-				'Conserva questa email: contiene i riferimenti utili per l’iscrizione.',
-			), true );
-		};
-		if ( $html ) return preg_replace_callback( '#<p\b[^>]*>.*?</p>#is', static function ( $match ) use ( $is_standard ) { return $is_standard( $match[0] ) ? '' : $match[0]; }, $text );
-		return trim( implode( "\n", array_filter( explode( "\n", $text ), static function ( $line ) use ( $is_standard ) { return ! $is_standard( $line ); } ) ) );
+		return MI_Email_Template_Compatibility::remove_standard_reference( $text, $html );
 	}
-
-	/** Uniforma la grafica dei modelli senza modificare il testo personalizzato. */
 
 	/** Aggiorna soltanto formulazioni standard note, lasciando intatti markup e URL personalizzati. */
 	public static function uniforma_testo_comunicazione( $text, $html = false ) {
-		$replace = static function ( $part ) {
-			$part = strtr( $part, array(
-				'Ti ricordiamo che per la tua iscrizione' => 'Per l’iscrizione',
-				'Se i tuoi programmi sono cambiati, puoi aggiornare la tua partecipazione.' => 'In caso di variazioni è possibile aggiornare la partecipazione.',
-				'Conserva questa email:' => 'Riferimenti dell’iscrizione:',
-				'i posti disponibili per l’iniziativa stanno per esaurirsi.' => 'I posti disponibili per l’iniziativa stanno per esaurirsi.',
-				'chiediamo cortesemente di **annullare la relativa iscrizione**' => 'si chiede cortesemente di **annullare la relativa iscrizione**',
-				'Potremo così offrire il posto a chi è in lista d’attesa.' => 'Sarà così possibile offrire il posto a chi è in lista d’attesa.',
-			) );
-			$part = strtr( $part, array(
-				'La tua iscrizione' => 'L’iscrizione',
-				'la tua iscrizione' => 'l’iscrizione',
-				'la tua richiesta' => 'la richiesta',
-				'la tua prenotazione' => 'la prenotazione',
-				'alla tua prenotazione' => 'alla prenotazione',
-				'la tua partecipazione' => 'la partecipazione',
-				'per la tua partecipazione' => 'per la partecipazione',
-				'con la tua richiesta' => 'con la richiesta',
-				'Qui trovi il riepilogo' => 'Di seguito il riepilogo',
-				'per la tua iscrizione' => 'per l’iscrizione',
-				'Conserva questa email: contiene' => 'Riferimenti dell’iscrizione: questa email contiene',
-				'Per ora non devi pagare né fare altro.' => 'Al momento non sono richiesti pagamenti né altre azioni.',
-				'Per ora non devi fare altro.' => 'Al momento non sono richieste altre azioni.',
-				'Per ora non devi fare nulla.' => 'Al momento non sono richieste azioni.',
-				'riceverai un’altra email' => 'sarà inviata un’altra email',
-				'Li abbiamo riservati per te fino a ' => 'Li abbiamo riservati fino alla seguente data: ',
-				'Apri il collegamento e scegli' => 'Basta aprire il collegamento e scegliere',
-				'Se non rispondi entro il termine' => 'Se non si risponde entro il termine',
-				'Non effettuare pagamenti prima di aver accettato.' => 'Il pagamento potrà essere effettuato soltanto dopo l’accettazione.',
-				'Accetta o rinuncia entro ' => 'Accettazione o rinuncia entro ',
-				'Rispondere alla proposta' => 'Rispondere alla proposta',
-				'Scegli chi partecipa oppure attendi due posti insieme entro ' => 'Scelta del partecipante o attesa di due posti insieme entro ',
-				'si è liberato 1 dei 2 posti che hai richiesto.' => 'si è liberato 1 dei 2 posti richiesti.',
-				'Se vuoi accettare il posto, scegli chi parteciperà.' => 'Per accettare il posto è necessario scegliere chi parteciperà.',
-				'Se preferite partecipare insieme, scegli di attendere due posti. Entrambi resterete in lista' => 'Se preferisce partecipare insieme, può attendere due posti. Entrambe le persone resteranno in lista',
-				'Accetta 1 posto e scegli chi partecipa' => 'Scegliere chi partecipa (1 posto)',
-				'Attendi 2 posti insieme' => 'Attendere due posti insieme',
-				'Ti ricordiamo che l’evento si avvicina. Leggi con attenzione le indicazioni aggiornate qui sotto e contatta l’organizzazione se hai domande.' => 'L’evento si avvicina. Si raccomanda di leggere con attenzione le indicazioni aggiornate riportate di seguito. Per chiarimenti è possibile contattare l’organizzazione.',
-				'Ti ricordiamo che per l’iscrizione' => 'Per l’iscrizione',
-				'Ti chiediamo di effettuare il pagamento' => 'Il pagamento deve essere effettuato',
-				'usa il collegamento personale qui sotto' => 'è possibile utilizzare il collegamento personale riportato di seguito',
-				'Se i tuoi programmi sono cambiati, puoi aggiornare la partecipazione.' => 'In caso di variazioni è possibile aggiornare la partecipazione.',
-				'ti informiamo che ' => 'Le comunichiamo che ',
-				'Ti informiamo che ' => 'Le comunichiamo che ',
-				'Ti confermiamo che ' => 'Si conferma che ',
-				'La segreteria ti contatterà separatamente se sono necessari rimborsi o altri adempimenti.' => 'Se saranno necessari rimborsi o altri adempimenti, seguirà una comunicazione separata della segreteria.',
-				'Per maggiori ragguagli, scrivi a' => 'Per maggiori informazioni, scrivere a',
-				'Se desideri chiarimenti, puoi contattare la segreteria scrivendo a' => 'Per chiarimenti è possibile contattare la segreteria scrivendo a',
-				'Controlla l’importo e la scadenza.' => 'Importo e scadenza del pagamento.',
-				'Congratulazioni! Il tuo evento è stato pubblicato.' => 'L’evento è stato pubblicato.',
-				'Apri prenotazione' => 'Dettagli della prenotazione',
-				'Apri elenco iscritti' => 'Elenco iscritti',
-				'Apri l’evento' => 'Pagina dell’evento',
-				'Gestisci iscrizioni' => 'Gestione iscrizioni',
-				'Contatta l’organizzazione' => 'Da verificare con l’organizzazione',
-				'Per domande o variazioni, rispondi direttamente a questa email.' => 'È possibile rispondere direttamente a questa email.',
-				'Annulla la tua iscrizione' => 'Annullamento dell’iscrizione',
-				'Annulla l’iscrizione di ' => 'Annullare la partecipazione di ',
-				'puoi provare la conferma di cancellazione.' => 'è possibile provare la conferma di cancellazione.',
-				'Controlla stato e saldo' => 'Stato e saldo',
-				'Se il pulsante non funziona, apri:' => 'Se il pulsante non funziona, è possibile utilizzare questo collegamento:',
-				'Ciao {{sottoscrittore.nome_completo}},' => 'Buongiorno {{sottoscrittore.nome_completo}}.',
-				'Gentile {{sottoscrittore.nome_completo}},' => 'Buongiorno {{sottoscrittore.nome_completo}}.',
-				'Ciao {{sottoscrittore.nome}},' => 'Buongiorno {{sottoscrittore.nome_completo}}.',
-				'Gentile {{sottoscrittore.nome}},' => 'Buongiorno {{sottoscrittore.nome_completo}}.',
-			) );
-			return $part;
-		};
-		if ( ! $html ) return $replace( (string) $text );
-		$parts = preg_split( '/(<[^>]*>)/s', (string) $text, -1, PREG_SPLIT_DELIM_CAPTURE );
-		foreach ( $parts as $index => $part ) if ( 0 === $index % 2 ) $parts[$index] = $replace( $part );
-		return implode( '', $parts );
+		return MI_Email_Template_Compatibility::normalize_wording( $text, $html );
 	}
 
+	/** Uniforma la grafica dei modelli senza modificare il testo personalizzato. */
 	private static function uniforma_grafica_corpo( $html ) {
 		return MI_Email_Text_Renderer::normalize_body_graphics( $html );
 	}
 
 	private static function aggiorna_segnaposto( $settings ) {
-		foreach ( $settings as $key => $value ) {
-			if ( is_string( $value ) ) $settings[ $key ] = str_replace( array( '{{referente.nome_completo}}', '{{iscrivente.nome_completo}}' ), '{{sottoscrittore.nome_completo}}', $value );
-		}
-		return $settings;
+		return MI_Email_Template_Compatibility::upgrade_placeholders( $settings );
 	}
 
 	public static function scelta_modello( $settings ) {
@@ -3037,6 +2955,7 @@ final class MI_Portal_Management {
 		<label>Evento<select data-event-select aria-label="Evento"><option value="">Tutti gli eventi</option><?php foreach ( $events as $event ) : ?><option data-period="<?php echo esc_attr( $periods[$event->ID] ); ?>" value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $event_id, $event->ID ); ?>><?php echo esc_html( $event->post_title ); ?></option><?php endforeach; ?></select></label></div>
 		<div data-event-actions data-sheet-auto="<?php echo empty( $_GET['mi_sheet_sync'] ) ? '0' : '1'; ?>" hidden><div class="mi-booking-detail__actions mi-event-toolbar"><button type="button" data-refresh aria-label="Aggiorna riepilogo"><span class="mi-refresh-icon" aria-hidden="true">↻</span><span class="mi-refresh-label">Aggiorna riepilogo</span></button><button type="button" data-print>Stampa riepilogo iscritti</button><details class="mi-sheet-menu" data-sheet-menu hidden><summary class="mi-sheet-button"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false"><path d="M6 2h8l5 5v15H6zM14 2v6h5"/><path d="M9 11h7v8H9zM9 15h7M12.5 11v8"/></svg><span>Foglio</span><span class="mi-sheet-chevron" aria-hidden="true">▾</span></summary><div class="mi-sheet-menu__panel"><a class="mi-sheet-button" data-open-sheet hidden target="_blank" rel="noopener"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false"><path d="M6 2h8l5 5v15H6zM14 2v6h5"/><path d="M9 11h7v8H9zM9 15h7M12.5 11v8"/></svg><span>Apri foglio</span><span aria-hidden="true">↗</span></a><button type="button" data-sheet-sync hidden>Importa modifiche dal foglio</button></div></details></div>
 		<p data-management-status role="status" aria-live="polite"></p></div><div data-management-content></div>
+		<?php require dirname( __DIR__ ) . '/templates/portal-management-panels.php'; ?>
 		</section>
 		<?php
 	}
