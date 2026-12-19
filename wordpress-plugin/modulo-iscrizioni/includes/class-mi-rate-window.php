@@ -11,14 +11,15 @@ final class MI_Rate_Window {
 		$seconds = absint( $seconds );
 		$limit = absint( $limit );
 		if ( ! $seconds || ! $limit ) return false;
-		$now_ms = null === $now_ms ? (int) floor( microtime( true ) * 1000 ) : (int) $now_ms;
-		$cutoff = $now_ms - $seconds * 1000;
 		$key = 'mi_rate_window_' . hash( 'sha256', (string) $base . '|' . $seconds );
 		$lock = 'mi_rate_' . md5( $wpdb->options . ':' . $key );
 		// The critical section contains only the counter read/write; a short burst
 		// of parallel public requests should wait instead of receiving an avoidable 503.
 		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, self::LOCK_WAIT_SECONDS ) ) ) return false;
 		try {
+			// Use admission time: a later arrival may have acquired the lock first.
+			$now_ms = null === $now_ms ? (int) floor( microtime( true ) * 1000 ) : (int) $now_ms;
+			$cutoff = $now_ms - $seconds * 1000;
 			if ( wp_using_ext_object_cache() ) {
 				$history = wp_cache_get( $key, 'transient', true );
 				if ( false !== $history && ! is_array( $history ) ) return false;

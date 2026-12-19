@@ -11,6 +11,7 @@ function wp_cache_get( $key, $group = '', $force = false ) { return $GLOBALS['ra
 function wp_cache_set( $key, $value, $group = '', $expire = 0 ) { $GLOBALS['rate_window_cache'][$group][$key] = $value; return true; }
 
 class RateWindowDatabase {
+	public $before_lock;
 	public $options = 'wp_options';
 	public $last_error = '';
 	public $rows = array();
@@ -18,6 +19,11 @@ class RateWindowDatabase {
 	public function prepare( $query, ...$args ) { return array( $query, $args ); }
 	public function get_var( $prepared ) {
 		list( $query, $args ) = $prepared;
+		if ( false !== strpos( $query, 'GET_LOCK' ) && $this->before_lock ) {
+			$callback = $this->before_lock;
+			$this->before_lock = null;
+			$callback();
+		}
 		if ( false !== strpos( $query, 'GET_LOCK' ) || false !== strpos( $query, 'RELEASE_LOCK' ) ) return 1;
 		if ( false !== strpos( $query, 'SELECT option_value' ) ) return $this->rows[$args[0]] ?? null;
 		throw new RuntimeException( 'Query di lettura non prevista.' );
@@ -60,4 +66,14 @@ $travel_source = file_get_contents( __DIR__ . '/../modulo-iscrizioni/includes/cl
 assert_rate_window( false !== strpos( $repository_source, "SELECT GET_LOCK(%s, 5)" ), 'Le richieste di iscrizione devono attendere il lock rate limit fino a cinque secondi.' );
 assert_rate_window( false !== strpos( $travel_source, "SELECT GET_LOCK(%s, 5)" ), 'Le richieste disponibilità devono attendere il lock rate limit fino a cinque secondi.' );
 
-echo "PASS: soglie mobili, bordo temporale, archivio opzioni e cache esterna.\n";
+// A starts first, but B acquires the same lock and commits before A enters.
+foreach ( array( false, true ) as $use_cache ) {
+	$GLOBALS['rate_window_use_cache'] = $use_cache;
+	$base = $use_cache ? 'inversion-cache' : 'inversion-db';
+	$wpdb->before_lock = static function () use ( $base ) {
+		usleep( 20000 );
+		assert_rate_window( MI_Rate_Window::consume( $base, 60, 1 ), 'B deve entrare per prima.' );
+	};
+	assert_rate_window( ! MI_Rate_Window::consume( $base, 60, 1 ), 'A ha perso la registrazione di B: ' . $base );
+}
+echo "PASS: soglie mobili, bordo temporale, inversione, archivio opzioni e cache esterna.\n";

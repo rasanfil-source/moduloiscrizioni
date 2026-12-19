@@ -90,6 +90,7 @@ if ( ! file_exists( $ready_file ) ) {
 }
 $started = microtime( true );
 usleep( 2500000 );
+$release_ms = (int) floor( microtime( true ) * 1000 );
 $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $wait_lock ) );
 $wait_output = stream_get_contents( $pipes[1] );
 $wait_error = stream_get_contents( $pipes[2] );
@@ -101,6 +102,7 @@ if ( file_exists( $ready_file ) ) unlink( $ready_file );
 if ( 0 !== $wait_exit || '1' !== trim( $wait_output ) || $wait_seconds < 2.4 || $wait_seconds >= 7 ) throw new RuntimeException( 'La richiesta non ha atteso il lock breve: ' . trim( $wait_error ) );
 $wait_stored = json_decode( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM wp_options WHERE option_name=%s', $wait_name ) ), true );
 if ( ! is_array( $wait_stored ) || 1 !== count( $wait_stored ) ) throw new RuntimeException( 'La richiesta in attesa non ha aggiornato il contatore.' );
+if ( $wait_stored[0] < $release_ms ) throw new RuntimeException( 'Richiesta datata prima del rilascio del lock.' );
 $wpdb->query( $wpdb->prepare( 'DELETE FROM wp_options WHERE option_name IN (%s,%s)', $wait_name, $wait_timeout ) );
 echo "PASS MariaDB/InnoDB: 12 richieste concorrenti ammettono esattamente cinque ingressi.\n";
 echo "PASS MariaDB/InnoDB: un contatore attende oltre due secondi e completa senza rifiutare la richiesta.\n";
