@@ -121,6 +121,38 @@ Priorità ridotta. Prima di introdurre un meccanismo di prosecuzione automatica,
 
 La separazione dei sorgenti delle quattro classi indicate è completata per i principali blocchi operativi. I punti di ingresso e lo stato condiviso restano nelle classi originali tramite trait. Il lavoro non introduce servizi con dipendenze iniettate. Il [rapporto di verifica](verifica-scomposizione-3.29.8.md) documenta confronto dei metodi, test e misure locali.
 
+## Verifica successiva alla 3.29.8
+
+Il caricamento differito delle iscrizioni resta escluso per [benefici incerti](verifica-caricamento-iscrizioni-3.29.8.md).
+Lo strumento CSS ora conserva ordine, dichiarazioni ripetute e priorità.
+Dopo l'installazione delle dipendenze in tools/asset-build, eseguire
+`node tools/css-consolidate.mjs --dry-run` per la sola analisi.
+Non restano fusioni consecutive nei quattro fogli esaminati. I selettori
+distanti richiedono un controllo della cascata per singolo componente.
+
+Con `node tools/compare-portal-css.cjs .tmp/lazy3299` e Playwright WebKit
+ho confrontato i frammenti locali create-base.html, events-base.html e
+card-base.html prodotti da WordPress 3.29.8 (versione del plugin).
+Le sei coppie di screenshot sono identiche senza overflow orizzontale.
+Mediane in ms su 20 alternanze dopo due riscaldamenti, sorgente / minificato.
+
+| Larghezza | Wizard | Elenco | Scheda |
+|---|---|---|---|
+| 390 | 9 / 8 | 21 / 21 | 25 / 24 |
+| 1366 | 7 / 7 | 15 / 15 | 19 / 19 |
+
+La misura riguarda applicazione di ui-tokens e portal e calcolo del layout.
+Sono esclusi tema, script, rete e tempi server. I frammenti sintetici restano
+locali. Le differenze di 1 ms non dimostrano un miglioramento.
+
+Prossimi interventi in ordine di verifica
+
+1. Isolare la lettura delle disponibilità di viaggio dietro una dipendenza
+   sostituibile, con confronto sui dati di camere e iscrizioni esistenti.
+2. Separare le query delle iscrizioni dalle regole mantenendo invariati
+   transazioni, registro pagamenti e sincronizzazione dei fogli.
+3. Riesaminare ricerca e code soltanto su evidenza di ritardi misurati.
+
 ## Condizioni di rilascio
 
 Ogni rilascio deve superare la suite di riferimento e i nuovi casi interessati, senza differenze funzionali inspiegate. Conservare la consultazione pubblica per cognome, il recapito email scelto dal richiedente, la verifica telefonica opzionale e i link di consultazione senza login. Verificare la compatibilità con PHP 7.4 dichiarata dal plugin. Per ogni variazione distribuita usare una nuova versione e nuovi ZIP secondo le regole del progetto. Questo documento non modifica il plugin.
