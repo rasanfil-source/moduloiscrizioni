@@ -14,12 +14,12 @@ final class MI_Admin {
 		add_action( 'admin_post_mi_archive_event', array( __CLASS__, 'archive_event' ) );
 		add_action( 'admin_post_mi_export_registrations', array( __CLASS__, 'export_registrations' ) );
 		add_action( 'admin_post_mi_retry_workspace', array( __CLASS__, 'riaccoda_workspace' ) );
-		add_action( 'admin_post_mi_add_payment', array( __CLASS__, 'add_payment' ) );
 		add_action( 'admin_post_mi_export_payments', array( __CLASS__, 'export_payments' ) );
 		add_action( 'admin_post_mi_cancel_registration', array( __CLASS__, 'cancel_registration' ) );
 		add_action( 'admin_post_mi_seed_demo_registrations', array( __CLASS__, 'seed_demo_registrations' ) );
 		add_action( 'admin_post_mi_cancel_demo_registrations', array( __CLASS__, 'cancel_demo_registrations' ) );
-		add_action( 'admin_post_mi_save_payment_settings', array( __CLASS__, 'save_payment_settings' ) );
+		add_action( 'admin_post_mi_save_organization', array( __CLASS__, 'save_organization' ) );
+        add_action( 'admin_post_mi_save_payment_settings', array( __CLASS__, 'save_payment_settings' ) );
 		add_filter( 'post_row_actions', array( __CLASS__, 'event_row_actions' ), 10, 2 );
 		add_filter( 'wp_insert_post_data', array( __CLASS__, 'guard_publication' ), 20, 2 );
 		add_action( 'admin_notices', array( __CLASS__, 'publication_notice' ) );
@@ -75,10 +75,24 @@ final class MI_Admin {
 		$config = MI_Public_Balance::payment_config( 0 );
 		$saved = ! empty( $_GET['mi_payment_settings_saved'] );
 		$error = sanitize_text_field( wp_unslash( $_GET['mi_payment_settings_error'] ?? '' ) );
-		?><div class="wrap"><h1>Dati per i pagamenti</h1><p>Questi dati vengono salvati nel database e utilizzati come impostazioni generali per gli eventi a pagamento. Non vengono richiesti né conservati dati delle carte.</p>
-		<?php if ( $saved ) : ?><div class="notice notice-success is-dismissible"><p>Impostazioni di pagamento salvate.</p></div><?php endif; ?>
+		?><div class="wrap"><h1>Organizzazione e pagamenti</h1><p>Questi dati vengono salvati nel database e utilizzati come impostazioni generali per gli eventi a pagamento. Non vengono richiesti né conservati dati delle carte.</p>
+		<?php if ( $saved ) : ?><div class="notice notice-success is-dismissible"><p>Impostazioni salvate.</p></div><?php endif; ?>
 		<?php if ( $error ) : ?><div class="notice notice-error"><p><?php echo esc_html( $error ); ?></p></div><?php endif; ?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="mi_save_payment_settings"><?php wp_nonce_field( 'mi_save_payment_settings' ); ?>
+		<h2>Dati dell’organizzazione</h2>
+        <p>Lascia vuoto per usare il valore indicato come esempio. Restano valide le personalizzazioni di gruppo, evento e modello. L’email di segreteria già impostata in Workspace ha precedenza sul contatto generale. Usa come mittente solo un indirizzo autorizzato in Workspace.</p>
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+            <input type="hidden" name="action" value="mi_save_organization">
+            <?php wp_nonce_field( 'mi_save_organization' ); $org = MI_Organization::settings(); ?>
+            <table class="form-table" role="presentation">
+            <?php foreach ( MI_Organization::fields() as $key => $field ) : ?>
+                <tr><th><label for="mi_org_<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $field[0] ); ?></label></th>
+                <td><input class="regular-text" id="mi_org_<?php echo esc_attr( $key ); ?>" name="organization[<?php echo esc_attr( $key ); ?>]" type="<?php echo in_array( $key, array( 'email','sender' ), true ) ? 'email' : 'text'; ?>" maxlength="250" placeholder="<?php echo esc_attr( $field[1] ); ?>" value="<?php echo esc_attr( $org[$key] ?? '' ); ?>"></td></tr>
+            <?php endforeach; ?>
+            </table>
+            <?php submit_button( 'Salva dati organizzazione' ); ?>
+        </form>
+        <h2>Conto e pagamenti</h2>
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="mi_save_payment_settings"><?php wp_nonce_field( 'mi_save_payment_settings' ); ?>
 		<table class="form-table" role="presentation"><tr><th><label for="mi_payment_holder">Intestatario del conto</label></th><td><input class="regular-text" id="mi_payment_holder" name="holder" maxlength="160" value="<?php echo esc_attr( $config['holder'] ); ?>" required></td></tr>
 		<tr><th><label for="mi_org_cash_place">Luogo predefinito per i contanti</label></th><td><input class="regular-text" id="mi_org_cash_place" name="organization_cash_place" maxlength="180" value="<?php echo esc_attr( MI_Organization::cash_place() ); ?>"><p class="description">Usato quando evento e gruppo non indicano un luogo.</p></td></tr>
         <tr><th><label for="mi_payment_iban">IBAN</label></th><td><input class="regular-text code" id="mi_payment_iban" name="iban" maxlength="34" value="<?php echo esc_attr( $config['iban'] ); ?>" autocomplete="off" required><p class="description">L’IBAN italiano viene salvato senza spazi e in lettere maiuscole.</p></td></tr>
@@ -93,7 +107,23 @@ final class MI_Admin {
 	private static function payment_installment_label( $kind ) {
 		return array( 'DEPOSIT' => 'Caparra', 'BALANCE' => 'Saldo', 'FULL' => 'Quota intera', 'OTHER' => 'Altro' )[$kind] ?? $kind;
 	}
-	public static function save_payment_settings() {
+	public static function save_organization() {
+        if ( ! current_user_can( 'manage_options' ) ) wp_die( 'Accesso non consentito.' );
+        check_admin_referer( 'mi_save_organization' );
+        $clean = MI_Organization::sanitize( wp_unslash( $_POST['organization'] ?? null ) );
+        $url = admin_url( 'edit.php?post_type=' . MI_Event_Post_Type::EVENT_TYPE . '&page=mi-payment-settings' );
+        if ( is_wp_error( $clean ) ) {
+            $url = add_query_arg( 'mi_payment_settings_error', $clean->get_error_message(), $url );
+        } elseif ( $clean !== MI_Organization::settings() && ! update_option( 'mi_organization', $clean, false ) ) {
+            $url = add_query_arg( 'mi_payment_settings_error', 'Salvataggio non riuscito.', $url );
+        } else {
+            $url = add_query_arg( 'mi_payment_settings_saved', '1', $url );
+        }
+        wp_safe_redirect( $url );
+        exit;
+    }
+
+    public static function save_payment_settings() {
 		if ( ! current_user_can( 'manage_options' ) ) wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
 		check_admin_referer( 'mi_save_payment_settings' );
 		$holder = sanitize_text_field( wp_unslash( $_POST['holder'] ?? '' ) );
@@ -252,15 +282,6 @@ final class MI_Admin {
 		return $result;
 	}
 
-	public static function add_payment() {
-		if ( ! MI_Portal_Payments::allowed() ) wp_die( 'Accesso non consentito.' );
-		$registration_id = absint( $_POST['registration_id'] ?? 0 );
-		check_admin_referer( 'mi_add_payment_' . $registration_id );
-		$row = MI_Portal_Payments::registration( $registration_id );
-		if ( ! $row ) wp_die( 'Iscrizione non accessibile.' );
-		wp_die( 'Questo modulo è stato ritirato. Nessun movimento è stato registrato. Apri la sezione Pagamenti del portale per registrarlo.' );
-	}
-
 	public static function cancel_registration() {
 		if ( ! current_user_can( 'mi_manage_events' ) ) { wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) ); }
 		$registration_id = absint( $_POST['registration_id'] ?? 0 );
@@ -283,7 +304,10 @@ final class MI_Admin {
 		$filter_transaction = strtoupper( sanitize_key( wp_unslash( $_GET['transaction_kind'] ?? '' ) ) );
 		$filter_from = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $_GET['payment_from'] ?? '' ) ) ? sanitize_text_field( wp_unslash( $_GET['payment_from'] ) ) : '';
 		$filter_to = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $_GET['payment_to'] ?? '' ) ) ? sanitize_text_field( wp_unslash( $_GET['payment_to'] ) ) : '';
-		if ( $filter_from && $filter_to && $filter_from > $filter_to ) { $filter_from = ''; $filter_to = ''; }
+		if ( $filter_from && $filter_to && $filter_from > $filter_to ) {
+			echo '<p role="alert">La data iniziale deve precedere o coincidere con quella finale.</p>';
+			return;
+		}
 		list( $payment_where, $payment_parameters ) = self::payment_where( $filter_event, $filter_source, $filter_transaction, $filter_from, $filter_to );
 		$page = max( 1, absint( $_GET['paged'] ?? 1 ) );
 		$per_page = 100;
@@ -410,7 +434,9 @@ final class MI_Admin {
 		$filter_transaction = strtoupper( sanitize_key( wp_unslash( $_GET['transaction_kind'] ?? '' ) ) );
 		$filter_from = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $_GET['payment_from'] ?? '' ) ) ? sanitize_text_field( wp_unslash( $_GET['payment_from'] ) ) : '';
 		$filter_to = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $_GET['payment_to'] ?? '' ) ) ? sanitize_text_field( wp_unslash( $_GET['payment_to'] ) ) : '';
-		if ( $filter_from && $filter_to && $filter_from > $filter_to ) { $filter_from = ''; $filter_to = ''; }
+		if ( $filter_from && $filter_to && $filter_from > $filter_to ) {
+			wp_die( 'La data iniziale deve precedere o coincidere con quella finale.', '', array( 'response' => 400 ) );
+		}
 		list( $payment_where, $payment_parameters ) = self::payment_where( $filter_event, $filter_source, $filter_transaction, $filter_from, $filter_to );
 		$labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contante' );
 		self::download_csv( 'pagamenti', static function ( $output ) use ( $payment_where, $payment_parameters, $labels ) {
@@ -2044,6 +2070,7 @@ final class MI_Email_Jobs {
 			if ( ! $recipients || count( $recipients ) > 1000 ) return new WP_Error( 'mi_email_recipients', 'Numero di destinatari non valido.' );
 			$payload['recipients'] = $recipients;
 			$job = array( 'owner' => get_current_user_id(), 'event_id' => absint( $payload['event_id'] ), 'test_only' => ! empty( $payload['test_only'] ), 'state' => 'pending', 'mode' => $mode, 'payload' => $payload, 'offset' => 0, 'total' => count( $recipients ), 'origin_keys' => array(), 'excluded' => 0, 'error' => '', 'created_at' => time() );
+			$job['legacy_invite_offset'] = -1;
 			if ( 'OPERATIVO' === $mode && ! empty( $payload['start_at'] ) ) $job['start_at'] = (int) $payload['start_at'];
 			if ( ! add_option( $key, $job, '', false ) && ! is_array( get_option( $key ) ) ) return new WP_Error( 'mi_email_storage', 'Richiesta non salvata: riprova.' );
 			$job = get_option( $key );
@@ -2155,9 +2182,11 @@ final class MI_Email_Jobs {
 				delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
 			}
 			$chunk = array_slice( $payload['recipients'], $job['offset'], 10 );
+			// Una campagna ripresa dopo l'aggiornamento può avere chiavi per lotto.
+			if ( ! isset( $job['legacy_invite_offset'] ) ) $job['legacy_invite_offset'] = $job['offset'];
 			$payload['recipients'] = $chunk;
 			$payload['communication_id'] = 'job-' . $id . '-' . $job['offset'];
-			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload ); }
+			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload, 'job-' . $id, $job['legacy_invite_offset'] ); }
 			catch ( Throwable $error ) { $result = new WP_Error( 'mi_email_job_failed', 'Preparazione interrotta: verifica il registro prima di ripetere la richiesta.' ); }
 			finally { MI_Event_Deletion::release( $job['event_id'] ); }
 			if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_operational_email_busy' ), true ) ) {
@@ -2278,6 +2307,210 @@ final class MI_Email_Jobs {
 		$state = self::status( $id );
 		if ( ! $state || ( $state['done'] && 0 === $state['dismiss_after'] ) ) return;
 		echo '<p role="status" aria-live="polite" data-mi-email-progress data-job="' . esc_attr( $id ) . '" data-url="' . esc_url( admin_url( 'admin-ajax.php' ) ) . '" data-nonce="' . esc_attr( wp_create_nonce( 'mi_email_progress' ) ) . '">Preparazione e invio in background. Verifica dell’avanzamento…</p>';
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-email-text-renderer.php =====
+<?php
+
+defined( 'ABSPATH' ) || exit;
+
+/** Text, Markdown and email-body formatting helpers for email snapshots. */
+final class MI_Email_Text_Renderer {
+	public static function format_message( $text ) {
+		$lines = explode( "\n", str_replace( "\r", '', (string) $text ) );
+		$html = '';
+		$list = false;
+		foreach ( $lines as $line ) {
+			$is_item = 0 === strpos( $line, '- ' );
+			if ( $is_item && ! $list ) {
+				$html .= '<ul>';
+				$list = true;
+			}
+			if ( ! $is_item && $list ) {
+				$html .= '</ul>';
+				$list = false;
+			}
+			$safe = esc_html( $is_item ? substr( $line, 2 ) : $line );
+			$safe = self::format_inline( $safe );
+			$html .= $is_item ? '<li>' . $safe . '</li>' : $safe . '<br>';
+		}
+		return $html . ( $list ? '</ul>' : '' );
+	}
+
+	/** Input is escaped; generated links and emphasis markup stay outside escaping. */
+	public static function format_inline( $text, $links = true ) {
+		$tokens = array();
+		if ( $links ) {
+			$text = preg_replace_callback( '/\[([^\]\r\n]+)\]\((https?:\/\/[^\s)]+)\)/u', static function ( $match ) use ( &$tokens ) {
+				$url = esc_url( html_entity_decode( $match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+				if ( ! $url ) {
+					return $match[1];
+				}
+				$key = "\x1A" . count( $tokens ) . "\x1A";
+				$tokens[ $key ] = '<a href="' . $url . '">' . self::format_inline( $match[1], false ) . '</a>';
+				return $key;
+			}, $text );
+		}
+		$text = preg_replace( '/(?<!\*)\*\*\*(?=\S)([^\r\n]+?)\*\*\*(?!\*)/u', '<strong><em>$1</em></strong>', $text );
+		$text = preg_replace( '/(?<!\*)\*\*(?!\*)(?=\S)([^\r\n]+?)\*\*(?!\*)/u', '<strong>$1</strong>', $text );
+		$text = preg_replace( '/(?<![\w*])\*(?=\S)([^*\r\n]*?\S|\S)\*(?![\w*])/u', '<em>$1</em>', $text );
+		return $tokens ? strtr( $text, $tokens ) : $text;
+	}
+
+	public static function normalize_body_graphics( $html ) {
+		$html = (string) $html;
+		$labels = 'Quando:|Dove:|Codice iscrizione:|Stato:|Partecipazione:';
+		$html = (string) preg_replace( '#(?<!<strong>)(' . $labels . ')(?!</strong>)#u', '<strong>$1</strong>', $html );
+		return (string) preg_replace_callback( '#<p\b([^>]*)>(.*?)</p>#is', static function ( $match ) {
+			$attributes = $match[1];
+			$margin = false !== stripos( $match[2], 'Riferimenti dell’iscrizione:' ) || false !== stripos( $match[2], 'Conserva questa email:' ) ? '24px 0 0' : '0 0 16px';
+			if ( preg_match( '/\bstyle=([\'"])(.*?)\1/is', $attributes ) ) {
+				$attributes = (string) preg_replace_callback( '/\bstyle=([\'"])(.*?)\1/is', static function ( $style ) use ( $margin ) {
+					$declarations = preg_match( '/(?:^|;)\s*margin\s*:/i', $style[2] )
+						? preg_replace( '/(?:^|;)\s*margin\s*:[^;]*/i', ';margin:' . $margin, $style[2], 1 )
+						: rtrim( $style[2], '; ' ) . ';margin:' . $margin . ';';
+					return 'style=' . $style[1] . ltrim( $declarations, '; ' ) . $style[1];
+				}, $attributes, 1 );
+			} else {
+				$attributes .= ' style="margin:' . $margin . ';"';
+			}
+			return '<p' . $attributes . '>' . $match[2] . '</p>';
+		}, $html );
+	}
+
+	public static function repair_snapshot( $snapshot ) {
+		$snapshot = is_array( $snapshot ) ? $snapshot : array();
+		foreach ( array( 'html', 'footer' ) as $field ) {
+			$snapshot[ $field ] = self::normalize_line_breaks( $snapshot[ $field ] ?? '' );
+		}
+		$original = (string) ( $snapshot['testo'] ?? '' );
+		$text = self::repair_plain_text( $original );
+		$has_markup = false !== strpos( $text, '**' ) || preg_match( '/\[[^\]]+\]\(https?:\/\/[^)]+\)/u', $text );
+		$original_html = (string) ( $snapshot['html'] ?? '' );
+		$corrupt_html = false !== strpos( $original_html, '**' );
+		$rich_html = (bool) preg_match( '/<\s*[a-z][^>]*>/i', $original_html );
+		if ( ! $rich_html && ( $corrupt_html || $has_markup || $text !== $original ) ) {
+			$snapshot['html'] = self::plain_text_to_html( $text );
+		} else {
+			// Un marcatore spaiato non invalida il resto dell'HTML personalizzato.
+			$html = MI_Modello_Email::sanitizza_html_email( $original_html );
+			if ( $corrupt_html || false !== strpos( $html, '[' ) || false !== strpos( $html, '*' ) ) {
+				$html = self::repair_html_markdown( $html );
+			}
+			$snapshot['html'] = self::normalize_body_graphics( $html );
+		}
+		$snapshot['testo'] = self::remove_markdown( $text );
+		// Rimuove solo la riga che contiene esattamente il codice ordine interno.
+		$order_code = trim( (string) ( $snapshot['identificativo']['codice'] ?? '' ) );
+		if ( empty( $snapshot['preserve_free_code'] ) && '' !== $order_code ) {
+			$plain_code = preg_quote( $order_code, '/' );
+			$snapshot['testo'] = (string) preg_replace( '/^Codice(?: iscrizione)?:[\t ]*' . $plain_code . '[\t ]*(?:\r?\n)?/imu', '', $snapshot['testo'] );
+			$html_code = preg_quote( esc_html( $order_code ), '#' );
+			$snapshot['html'] = (string) preg_replace( '#(?:<br\s*/?>)?\s*(?:<strong>)?Codice(?: iscrizione)?:(?:</strong>)?\s*' . $html_code . '\s*(?=<br\s*/?>|</p>)#iu', '', $snapshot['html'] );
+		}
+		// Vecchie istantanee possono non avere identificativi: rimuove solo l'etichetta non ambigua.
+		if ( empty( $snapshot['preserve_free_code'] ) ) {
+			$snapshot['testo'] = (string) preg_replace( '/^Codice iscrizione:[\t ]*[^\r\n]*(?:\r?\n)?/imu', '', $snapshot['testo'] );
+			$snapshot['html'] = (string) preg_replace( '#(?:<br\s*/?>)?\s*(?:<strong>)?Codice iscrizione:(?:</strong>)?[^<]*(?=<br\s*/?>|</p>)#iu', '', $snapshot['html'] );
+		}
+		return $snapshot;
+	}
+
+	public static function repair_template( $settings ) {
+		foreach ( array( 'html', 'text', 'footer' ) as $field ) {
+			$settings[ $field ] = self::normalize_line_breaks( $settings[ $field ] ?? '' );
+		}
+		$original = (string) ( $settings['text'] ?? '' );
+		$text = self::repair_plain_text( $original );
+		$has_markup = false !== strpos( $text, '**' ) || preg_match( '/\[[^\]]+\]\(https?:\/\/[^)]+\)/u', $text );
+		$html = (string) ( $settings['html'] ?? '' );
+		$rich_html = (bool) preg_match( '/<\s*[a-z][^>]*>/i', $html );
+		$corrupt_html = false !== strpos( $html, '**' );
+		if ( ! $rich_html && ( $corrupt_html || $has_markup || $text !== $original ) ) {
+			$settings['html'] = self::plain_text_to_html( $text );
+		} elseif ( $corrupt_html ) {
+			$settings['html'] = self::repair_html_markdown( MI_Modello_Email::sanitizza_html_email( $html ) );
+		}
+		$settings['text'] = $text;
+		return $settings;
+	}
+
+	public static function normalize_line_breaks( $text ) {
+		$text = str_replace( array( "\r\n", "\r", "\\r\\n", "\\n", "\\r" ), "\n", (string) $text );
+		return str_replace( "\\\n", "\n", $text );
+	}
+
+	public static function repair_plain_text( $text ) {
+		$text = html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$text = self::normalize_line_breaks( $text );
+		$text = str_replace( array( "\xC2\xA0", "\xE2\x80\x8B" ), array( ' ', '' ), $text );
+		return trim( $text );
+	}
+
+	public static function plain_text_to_html( $text ) {
+		$html = self::format_inline( esc_html( (string) $text ) );
+		return MI_Modello_Email::sanitizza_html_email( wpautop( $html ) );
+	}
+
+	public static function remove_markdown( $text ) {
+		$text = (string) preg_replace( '/(?<!\*)\*\*\*(?=\S)([^\r\n]+?)\*\*\*(?!\*)/u', '$1', (string) $text );
+		$text = (string) preg_replace( '/(?<!\*)\*\*(?!\*)(?=\S)([^\r\n]+?)\*\*(?!\*)/u', '$1', $text );
+		$text = (string) preg_replace( '/(?<![\w*])\*(?=\S)([^*\r\n]*?\S|\S)\*(?![\w*])/u', '$1', $text );
+		return (string) preg_replace( '/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/u', '$1: $2', $text );
+	}
+
+	public static function repair_html_markdown( $html ) {
+		$parts = preg_split( '/(<(?:"[^"]*"|\'[^\']*\'|[^\'">])*>)/u', (string) $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		if ( false === $parts ) {
+			return (string) $html;
+		}
+		$anchor = false;
+		foreach ( $parts as &$part ) {
+			if ( '' === $part ) {
+				continue;
+			}
+			if ( '<' === $part[0] ) {
+				if ( preg_match( '#^</?a\b#i', $part ) ) {
+					$anchor = 0 !== strpos( $part, '</' );
+				}
+				continue;
+			}
+			$part = self::format_inline( $part, ! $anchor );
+		}
+		unset( $part );
+		return implode( '', $parts );
+	}
+
+	public static function emphasize_event_title( $html, $title ) {
+		$title = self::repair_plain_text( (string) $title );
+		if ( '' === $title ) {
+			return (string) $html;
+		}
+		$parts = preg_split( '/(<[^>]+>)/u', (string) $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		$bold_depth = 0;
+		foreach ( $parts as &$part ) {
+			if ( isset( $part[0] ) && '<' === $part[0] ) {
+				if ( preg_match( '/^<(strong|b)(?:\s|>)/i', $part ) ) {
+					++$bold_depth;
+				}
+				if ( preg_match( '/^<\/(strong|b)\s*>/i', $part ) ) {
+					$bold_depth = max( 0, $bold_depth - 1 );
+				}
+				continue;
+			}
+			if ( $bold_depth ) {
+				continue;
+			}
+			$text = html_entity_decode( $part, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$text = str_replace( array( "\xC2\xA0", "\xE2\x80\x8B" ), array( ' ', '' ), $text );
+			if ( false === strpos( $text, $title ) ) {
+				continue;
+			}
+			$part = implode( '<strong style="font-weight:700;">' . esc_html( $title ) . '</strong>', array_map( 'esc_html', explode( $title, $text ) ) );
+		}
+		unset( $part );
+		return implode( '', $parts );
 	}
 }
 
@@ -3646,6 +3879,7 @@ final class MI_Event_Post_Type {
 	}
 
 	public static function publish_revision( $post_id, $post ) {
+		if ( class_exists( 'MI_Portal' ) && MI_Portal::is_saving_event() ) return;
 		if ( ! empty( self::$rejected_saves[(int) $post_id] ) ) return;
 		if ( 'publish' !== $post->post_status || wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
 			return;
@@ -4030,6 +4264,182 @@ final class MI_Event_Read_Cache {
 		// Include base64, serializzazione e margine per escaping SQL e nome opzione.
 		$limit = min( 524288, max( 0, (int) ( ( $packet - 8192 ) / 2 ) ) );
 		if ( strlen( serialize( $cached ) ) <= $limit ) set_transient( 'mi_read_267_' . absint( $event_id ), $cached, 300 );
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-event-workspace-sync.php =====
+<?php
+
+defined( 'ABSPATH' ) || exit;
+
+/** Workspace event projection and retry lifecycle, kept outside the portal router. */
+final class MI_Event_Workspace_Sync {
+	public static function queue( $event_id ) {
+		$event_id = absint( $event_id );
+		update_post_meta( $event_id, '_mi_workspace_event_pending', wp_generate_uuid4() );
+		update_post_meta( $event_id, '_mi_workspace_event_attempts', 0 );
+		delete_post_meta( $event_id, '_mi_workspace_event_error' );
+		self::schedule( $event_id, 30 );
+	}
+
+	public static function schedule( $event_id, $delay ) {
+		$args = array( absint( $event_id ) );
+		if ( ! wp_next_scheduled( 'mi_sync_workspace_event', $args ) ) {
+			wp_schedule_single_event( time() + $delay, 'mi_sync_workspace_event', $args );
+		}
+	}
+
+	public static function sync_queued( $event_id ) {
+		$event_id = absint( $event_id );
+		$token = (string) get_post_meta( $event_id, '_mi_workspace_event_pending', true );
+		if ( ! $token || 'publish' !== get_post_status( $event_id ) ) {
+			return;
+		}
+
+		// Legge la configurazione corrente, accorpando i salvataggi ravvicinati.
+		$result = self::prepare( $event_id, 'PUBBLICATO' );
+		if ( $token !== (string) get_post_meta( $event_id, '_mi_workspace_event_pending', true ) ) {
+			self::schedule( $event_id, 30 );
+			return;
+		}
+		if ( ! is_wp_error( $result ) ) {
+			delete_post_meta( $event_id, '_mi_workspace_event_pending', $token );
+			delete_post_meta( $event_id, '_mi_workspace_event_error' );
+			delete_post_meta( $event_id, '_mi_workspace_event_attempts' );
+			MI_Sheet_Open::enqueue( $event_id );
+			return;
+		}
+
+		$attempts = 1 + absint( get_post_meta( $event_id, '_mi_workspace_event_attempts', true ) );
+		update_post_meta( $event_id, '_mi_workspace_event_attempts', $attempts );
+		update_post_meta( $event_id, '_mi_workspace_event_error', sanitize_text_field( $result->get_error_message() ) );
+		self::schedule( $event_id, min( 3600, 30 * ( 2 ** min( $attempts, 7 ) ) ) );
+	}
+
+	public static function prepare( $event_id, $state ) {
+		$event_id = absint( $event_id );
+		if ( class_exists( 'MI_Event_Deletion' ) ) {
+			$lease = MI_Event_Deletion::enter( $event_id );
+			if ( is_wp_error( $lease ) ) {
+				return $lease;
+			}
+		}
+
+		$event = get_post( $event_id );
+		if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type ) {
+			return new WP_Error( 'mi_evento_non_valido', 'Evento non valido.' );
+		}
+		$manager = self::resolve_manager( $event_id, false );
+		$registration_url = MI_Shortcode::url_iscrizione( $event_id );
+		$has_balance = 'DEPOSIT_BALANCE' === get_post_meta( $event_id, '_mi_economic_mode', true );
+		$balance_url = $has_balance ? add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) : '';
+
+		// La preparazione del payload è protetta dal tombstone, senza mantenere
+		// il blocco mentre si attende la risposta remota di Google.
+		try {
+			$request = MI_Event_Projection::request_payload( $event_id );
+		} catch ( Throwable $error ) {
+			return new WP_Error( 'mi_proiezione_evento', $error->getMessage() );
+		} finally {
+			if ( class_exists( 'MI_Event_Deletion' ) ) {
+				MI_Event_Deletion::release( $event_id );
+			}
+		}
+
+		$result = MI_Workspace_Client::request( 'PROIETTA_EVENTO', $request['payload'] );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		$sheet_id = sanitize_text_field( (string) ( $result['id_foglio'] ?? '' ) );
+		if ( class_exists( 'MI_Event_Deletion' ) ) {
+			$lease = MI_Event_Deletion::enter( $event_id );
+			if ( is_wp_error( $lease ) ) {
+				return $lease;
+			}
+		}
+		try {
+			$after = MI_Event_Projection::snapshot( $event_id );
+		} catch ( Throwable $error ) {
+			return new WP_Error( 'mi_proiezione_evento', $error->getMessage() );
+		}
+		if ( $after['generation'] !== $request['snapshot']['generation'] || $after['fingerprint'] !== $request['snapshot']['fingerprint'] || (string) get_post_meta( $event_id, '_mi_operational_sheet_id', true ) !== $request['payload']['sheet_id'] ) {
+			return new WP_Error( 'mi_projection_changed', 'Evento o foglio modificato durante la preparazione. Riprova.' );
+		}
+
+		$sheet_url = esc_url_raw( (string) ( $result['url_foglio'] ?? '' ) );
+		if ( ! preg_match( '~^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/|$)~D', $sheet_url, $sheet_match ) || ! hash_equals( $sheet_id, $sheet_match[1] ) ) {
+			return new WP_Error( 'mi_foglio_non_valido', 'Workspace non ha restituito un collegamento al foglio valido.' );
+		}
+		if ( '' !== $request['payload']['sheet_id'] && $request['payload']['sheet_id'] !== $sheet_id ) {
+			return new WP_Error( 'mi_foglio_non_valido', 'Workspace ha risposto per un altro foglio.' );
+		}
+
+		update_post_meta( $event_id, '_mi_operational_sheet_id', $sheet_id );
+		update_post_meta( $event_id, '_mi_operational_sheet_url', $sheet_url );
+		update_post_meta( $event_id, '_mi_registration_url', esc_url_raw( $registration_url ) );
+		if ( $balance_url ) {
+			update_post_meta( $event_id, '_mi_balance_url', esc_url_raw( $balance_url ) );
+		} else {
+			delete_post_meta( $event_id, '_mi_balance_url' );
+		}
+		update_post_meta( $event_id, '_mi_outputs_prepared_at', current_time( 'mysql', true ) );
+		delete_post_meta( $event_id, '_mi_sheet_missing' );
+		delete_post_meta( $event_id, '_mi_sheet_unavailable' );
+		if ( $manager ) {
+			update_post_meta( $event_id, '_mi_manager_user_id', $manager->ID );
+		} else {
+			delete_post_meta( $event_id, '_mi_manager_user_id' );
+		}
+		// Certifica la proiezione anche a zero iscrizioni, prima del primo Apri.
+		MI_Sheet_Open::enqueue( $event_id );
+		return $result;
+	}
+
+	/** Individua un solo gestore responsabile senza ampliare l'accesso ai dati. */
+	public static function resolve_manager( $event_id, $required ) {
+		$event_id = absint( $event_id );
+		$stored_id = absint( get_post_meta( $event_id, '_mi_manager_user_id', true ) );
+		$candidates = array();
+		if ( $stored_id ) {
+			$candidates[] = $stored_id;
+		}
+		$author_id = absint( get_post_field( 'post_author', $event_id ) );
+		if ( $author_id ) {
+			$candidates[] = $author_id;
+		}
+		$manager_roles = array( 'mi_group_manager', 'mi_assigned_event_manager' );
+		$users = get_users( array( 'role__in' => $manager_roles, 'fields' => array( 'ID', 'user_email', 'roles' ) ) );
+		foreach ( $users as $user ) {
+			if ( ! MI_Access::is_suspended( $user->ID ) && MI_Access::can_access_event( $event_id, $user->ID ) ) {
+				$candidates[] = $user->ID;
+			}
+		}
+		$candidates = array_values( array_unique( array_filter( array_map( 'absint', $candidates ) ) ) );
+		$valid = array();
+		foreach ( $candidates as $user_id ) {
+			$user = get_user_by( 'id', $user_id );
+			if ( ! $user || ! is_email( $user->user_email ) || MI_Access::is_suspended( $user_id ) || ! MI_Access::can_access_event( $event_id, $user_id ) ) {
+				continue;
+			}
+			if ( ! array_intersect( $manager_roles, (array) $user->roles ) ) {
+				continue;
+			}
+			$valid[ $user_id ] = $user;
+		}
+		if ( $stored_id && isset( $valid[ $stored_id ] ) ) {
+			return $valid[ $stored_id ];
+		}
+		if ( $author_id && isset( $valid[ $author_id ] ) ) {
+			return $valid[ $author_id ];
+		}
+		if ( 1 === count( $valid ) ) {
+			return reset( $valid );
+		}
+		if ( ! $required ) {
+			return null;
+		}
+		return new WP_Error( 'mi_gestore_evento_ambiguo', $valid ? 'Al gruppo risultano assegnati più gestori. Indica un solo responsabile prima di pubblicare.' : 'Assegna al gruppo un gestore con un indirizzo email valido prima di pubblicare.' );
 	}
 }
 
@@ -5032,7 +5442,13 @@ final class MI_Management_List {
 		if ( 'attendance' === $panel ) return array( 'people' => array_values( array_map( static function ( $person ) { return array_intersect_key( $person, array_flip( array( 'id', 'name', 'attendance' ) ) ); }, array_filter( $summary['people'], static function ( $person ) { return in_array( $person['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ); } ) ) ) );
 		if ( 'rooms' !== $panel ) throw new InvalidArgumentException( 'Pannello non disponibile.' );
 		$people = array_values( array_filter( $summary['people'], static function ( $person ) { return ! in_array( $person['status'], array( 'CANCELLED', 'EXPIRED' ), true ); } ) );
-		return array( 'people' => array_map( static function ( $person ) { return array_intersect_key( $person, array_flip( array( 'id', 'number', 'code', 'name', 'status', 'room', 'options' ) ) ); }, $people ), 'rooms' => $summary['rooms'] ?? array(), 'room_types' => $summary['room_types'] ?? array(), 'rooms_version' => hash( 'sha256', wp_json_encode( $summary['rooms'] ?? array() ) ) );
+		return array(
+			'people'        => array_map( static function ( $person ) { return array_intersect_key( $person, array_flip( array( 'id', 'number', 'code', 'name', 'status', 'room', 'options' ) ) ); }, $people ),
+			'rooms'         => $summary['rooms'] ?? array(),
+			'room_types'    => $summary['room_types'] ?? array(),
+			'room_summary'  => $summary['room_summary'] ?? null,
+			'rooms_version' => hash( 'sha256', wp_json_encode( $summary['rooms'] ?? array() ) ),
+		);
 	}
 
 	/** Mantiene solo nomi e assegnazioni necessari per l'inventario e i conteggi dei servizi. */
@@ -5139,10 +5555,12 @@ final class MI_Management_Service {
 		$counts = $wpdb->get_results( $wpdb->prepare( "SELECT p.room_code,COUNT(*) AS occupied FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND r.status NOT IN ('CANCELLED','EXPIRED') AND p.status='ACTIVE' AND p.room_code<>'' GROUP BY p.room_code", $event_id ), ARRAY_A );
 		self::check_database();
 		$occupied = array_column( $counts, 'occupied', 'room_code' );
+		$double_configs = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::double_configs( $event_id ) : array();
 		foreach ( $rows as &$row ) {
 			$row['capacity'] = (int) $row['capacity'];
 			$row['occupied'] = (int) ( $occupied[$row['code']] ?? 0 );
 			$row['available'] = max( 0, $row['capacity'] - $row['occupied'] );
+			if ( class_exists( 'MI_Room_Availability' ) ) $row['config'] = MI_Room_Availability::room_config( $event_id, $row['code'], $double_configs );
 		}
 		return $rows;
 	}
@@ -5455,6 +5873,9 @@ final class MI_Management_Service {
 				unset( $item );
 			}
 			$result = array( 'ok' => true, 'features' => $features, 'room_types' => $room_types, 'option_definitions' => array_values( $unique_options ), 'items' => $items, 'people' => $individuals, 'field_labels' => $field_labels, 'rooms' => $event_rooms, 'updated_at' => gmdate( 'c' ), 'registration_url' => MI_Shortcode::url_iscrizione( $event_id ) );
+			if ( class_exists( 'MI_Room_Availability' ) ) {
+				$result['room_summary'] = MI_Room_Availability::admin_summary( $event_id );
+			}
 			$result['payment_counts'] = self::payment_counts( $individuals );
 			if ( $cache_state ) {
 				if ( MI_Event_Read_Cache::state( $event_id )['token'] !== $cache_state['token'] ) return new WP_Error( 'mi_management_changed', 'I dati sono cambiati durante la lettura. Riprova.' );
@@ -5513,6 +5934,11 @@ final class MI_Management_Service {
 		$prefix = (string) ( $type['prefix'] ?? '' );
 		$code = (string) ( $room['code'] ?? '' );
 		$capacity = (int) ( $room['capacity'] ?? 0 );
+		if ( ! $prefix ) return false;
+		if ( in_array( $prefix, array( 'DM', 'DS' ), true ) && preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $code ) ) {
+			$cfg = (string) ( $room['config'] ?? ( preg_match( '/^(DM|DS)[1-9][0-9]*$/D', $code, $m ) ? $m[1] : '' ) );
+			return 2 === $capacity && $cfg === $prefix;
+		}
 		if ( ! $prefix || ! preg_match( '/^' . preg_quote( $prefix, '/' ) . '[1-9][0-9]*$/D', $code ) ) return false;
 		if ( ! empty( $type['individual'] ) ) return $capacity >= 1 && $capacity <= 1000;
 		return $capacity === (int) ( $type['capacity'] ?? 0 );
@@ -5538,6 +5964,30 @@ final class MI_Management_Service {
 		$automatic_index = 0;
 		$plan = array( 'reason' => sanitize_textarea_field( $data['reason'] ?? '' ), 'people' => array(), 'orders' => array(), 'new_rooms' => array() );
 		$fingerprint = array( $data, $rooms ); $occupancy = array_column( $rooms, 'occupied', 'code' );
+		$room_config = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::config( $event_id ) : array( 'enforced' => false );
+		$enforced_inv = ! empty( $room_config['enforced'] );
+		$planned_configs = array();
+		$auto_shared_room = '';
+		if ( '' === $number && $enforced_inv && count( $data['people'] ) > 1 && $type['capacity'] > 1 ) {
+			$need = count( $data['people'] );
+			// Per una coppia in tripla o doppia cerca prima una camera esistente compatibile (in tripla anche 1/3 -> 3/3).
+			foreach ( $rooms as $cand ) {
+				$free = (int) $cand['capacity'] - (int) ( $occupancy[ $cand['code'] ] ?? 0 );
+				if ( ! self::room_compatible_with_type( $type, $cand ) || $free < $need ) continue;
+				if ( 'DM' === $type['prefix'] && (int) ( $occupancy[ $cand['code'] ] ?? 0 ) > 0 ) continue;
+				if ( 'T' === $type['prefix'] && 2 === $need && 1 === (int) ( $occupancy[ $cand['code'] ] ?? 0 ) ) { $auto_shared_room = $cand['code']; break; }
+				if ( '' === $auto_shared_room && 0 === (int) ( $occupancy[ $cand['code'] ] ?? 0 ) ) $auto_shared_room = $cand['code'];
+			}
+			if ( '' === $auto_shared_room && in_array( $type['prefix'], array( 'DM', 'DS' ), true ) ) {
+				foreach ( $rooms as $cand ) {
+					if ( 0 === (int) ( $occupancy[ $cand['code'] ] ?? 0 ) && 2 === (int) $cand['capacity'] && preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $cand['code'] ) ) {
+						$auto_shared_room = $cand['code'];
+						$planned_configs[ $cand['code'] ] = $type['prefix'];
+						break;
+					}
+				}
+			}
+		}
 		foreach ( $grouped as $code => $numbers ) {
 			sort( $numbers );
 			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s" . ( $lock ? ' FOR UPDATE' : '' ), $event_id, $code ), ARRAY_A ); self::check_database();
@@ -5568,10 +6018,42 @@ final class MI_Management_Service {
 				$pricing = $snapshot['event']['pricing_mode'] ?? '';
 				if ( ! in_array( $pricing, array( 'FIXED', 'CALCULATED', 'ZERO', 'NONE' ), true ) ) throw new InvalidArgumentException( 'Modalità tariffaria non disponibile per ' . $code . '. Verifica l’iscrizione prima del cambio.' );
 				$change = 'ZERO' === $pricing ? 0 : (int) $target['price_cents'] - (int) $old[0]['unit_price_cents']; $delta += $change;
-				$new_room = '' === $number ? $type['prefix'] . ( $next + intdiv( $automatic_index++, $type['capacity'] ) ) : $shared;
-				if ( ! preg_match( '/^' . $type['prefix'] . '[1-9][0-9]{0,5}$/', $new_room ) ) throw new InvalidArgumentException( 'Numerazione esaurita.' );
-				if ( isset( $inventory[$new_room] ) && ! self::room_compatible_with_type( $type, $inventory[$new_room] ) ) throw new InvalidArgumentException( 'Capienza incompatibile per ' . $new_room );
-				if ( ! isset( $inventory[$new_room] ) ) $plan['new_rooms'][$new_room] = array( 'code' => $new_room, 'name' => $new_room, 'capacity' => $type['capacity'] );
+				if ( '' !== $number ) {
+                    $new_room = $enforced_inv && in_array( $type['prefix'], array( 'DM','DS' ), true ) && isset( $inventory['D'.$number] ) ? 'D'.$number : $shared;
+				} elseif ( '' !== $auto_shared_room ) {
+					$new_room = $auto_shared_room;
+				} elseif ( $enforced_inv && empty( $type['individual'] ) ) {
+					$new_room = '';
+					foreach ( $rooms as $cand ) {
+						$cur_occ = (int) ( $occupancy[ $cand['code'] ] ?? 0 );
+						$free    = (int) $cand['capacity'] - $cur_occ;
+						$cand_eff = $cand;
+						if ( isset( $planned_configs[ $cand['code'] ] ) ) $cand_eff['config'] = $planned_configs[ $cand['code'] ];
+						if ( self::room_compatible_with_type( $type, $cand_eff ) && $free >= 1 && ( 'DM' !== $type['prefix'] || 0 === $cur_occ ) ) {
+							$new_room = $cand['code'];
+							break;
+						}
+					}
+					if ( '' === $new_room && in_array( $type['prefix'], array( 'DM', 'DS' ), true ) ) {
+						foreach ( $rooms as $cand ) {
+							if ( 0 === (int) ( $occupancy[ $cand['code'] ] ?? 0 ) && 2 === (int) $cand['capacity'] && preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $cand['code'] ) ) {
+								$new_room = $cand['code'];
+								$planned_configs[ $cand['code'] ] = $type['prefix'];
+								break;
+							}
+						}
+					}
+					if ( '' === $new_room ) throw new InvalidArgumentException( 'Nessuna camera disponibile nell’inventario per la sistemazione scelta.' );
+				} else {
+					$new_room = $type['prefix'] . ( $next + intdiv( $automatic_index++, $type['capacity'] ) );
+				}
+				$valid_new_pattern = in_array( $type['prefix'], array( 'DM', 'DS' ), true ) ? '/^(?:D|DM|DS)[1-9][0-9]{0,5}$/' : '/^' . $type['prefix'] . '[1-9][0-9]{0,5}$/';
+				if ( ! preg_match( $valid_new_pattern, $new_room ) ) throw new InvalidArgumentException( 'Numerazione esaurita.' );
+				$inv_check_room = $inventory[ $new_room ] ?? null;
+				if ( $inv_check_room && isset( $planned_configs[ $new_room ] ) ) $inv_check_room['config'] = $planned_configs[ $new_room ];
+				if ( $inv_check_room && ! self::room_compatible_with_type( $type, $inv_check_room ) ) throw new InvalidArgumentException( 'Capienza o configurazione incompatibile per ' . $new_room );
+				if ( $enforced_inv && ! isset( $inventory[$new_room] ) ) throw new InvalidArgumentException( 'Camera non prenotata.' );
+                if ( ! isset( $inventory[$new_room] ) ) $plan['new_rooms'][$new_room] = array( 'code' => $new_room, 'name' => $new_room, 'capacity' => $type['capacity'] );
 				if ( $person['room'] ) $occupancy[$person['room']] = ( $occupancy[$person['room']] ?? 0 ) - 1;
 				$occupancy[$new_room] = ( $occupancy[$new_room] ?? 0 ) + 1;
 				$plan['people'][] = array( 'id' => $person['id'], 'registration_id' => (int) $row['id'], 'code' => $code, 'number' => $n, 'name' => trim( $person['last_name'] . ' ' . $person['first_name'] ), 'before_type' => $old[0]['name'] ?? $old[0]['code'], 'after_type' => $type['name'], 'before_room' => $person['room'], 'after_room' => $new_room, 'before_options' => $person['options'], 'after_options' => $options, 'delta' => $change );
@@ -5603,6 +6085,16 @@ final class MI_Management_Service {
 			$plan['orders'][] = array( 'id' => (int) $row['id'], 'code' => $code, 'before_total' => (int) $row['total_cents'], 'after_total' => $total, 'delta' => $delta, 'paid' => $paid, 'due' => $managed ? ( $individual_known ? $due : null ) : 0, 'refund' => $managed ? ( $individual_known ? $refund : null ) : 0, 'individual_known' => $individual_known, 'changes' => $changes, 'deposits' => null !== $deposits ? $deposits : array() );
 		}
 		foreach ( $occupancy as $code => $count ) if ( $count > ( $inventory[$code]['capacity'] ?? $plan['new_rooms'][$code]['capacity'] ?? 0 ) ) throw new InvalidArgumentException( 'Capienza superata per ' . $code . '. Scegli un’altra camera.' );
+		$plan['room_configs'] = $planned_configs;
+		if ( class_exists( 'MI_Room_Availability' ) ) {
+			$moved_ids = array_map( 'intval', array_column( $plan['people'], 'id' ) );
+			$snapshot  = MI_Room_Availability::snapshot( $event_id, $lock, 0, $moved_ids );
+			if ( ! empty( $snapshot['config']['enforced'] ) ) {
+				$new_requests = array_fill( 0, count( $plan['people'] ), sanitize_key( $data['type'] ) );
+				$check = MI_Room_Availability::validate_request( $snapshot, $new_requests, true );
+				if ( is_wp_error( $check ) ) throw new InvalidArgumentException( $check->get_error_message() );
+			}
+		}
 		$stable_plan = $plan;
 		foreach ( $stable_plan['orders'] as &$order_plan ) { unset( $order_plan['changes']['expires_at'], $order_plan['changes']['payment_deadline_at'] ); } unset( $order_plan );
 		$plan['version'] = hash( 'sha256', wp_json_encode( array( $fingerprint, $stable_plan ) ) );
@@ -5629,7 +6121,9 @@ final class MI_Management_Service {
 			$plan = self::accommodation_plan( $event_id, $data, $save );
 			if ( ! $save ) { $wpdb->query( 'ROLLBACK' ); return $plan; }
 			if ( ! is_string( $version ) || ! hash_equals( $plan['version'], $version ) ) throw new InvalidArgumentException( 'I dati o i versamenti sono cambiati. Ricalcola l’anteprima prima di confermare.' );
+            $room_before = self::room_demand( $event_id );
 			foreach ( $plan['new_rooms'] as $room ) self::save_room( array( 'event_id' => $event_id, 'accommodations' => self::rooms( $event_id ) ), 'room_save', $room );
+			foreach ( (array) ( $plan['room_configs'] ?? array() ) as $rc_code => $rc_cfg ) MI_Room_Availability::set_room_config( $event_id, $rc_code, $rc_cfg );
 			foreach ( $plan['people'] as $person ) if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'options_json' => wp_json_encode( $person['after_options'] ), 'room_code' => $person['after_room'] ), array( 'id' => $person['id'] ) ) ) throw new RuntimeException();
 			foreach ( $plan['orders'] as $order ) {
 				if ( false === $wpdb->update( $wpdb->prefix . 'mi_registrations', $order['changes'], array( 'id' => $order['id'] ) ) ) throw new RuntimeException();
@@ -5639,6 +6133,7 @@ final class MI_Management_Service {
 				if ( ! MI_Registration_Service::append_registration_event( $order['id'], 'CHANGE_ACCOMMODATION', '', '', 'WP#' . get_current_user_id(), $audit ) ) throw new RuntimeException();
 			}
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) || false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException();
+            self::verify_room_change( $event_id, $room_before );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException();
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
@@ -5650,7 +6145,26 @@ final class MI_Management_Service {
 		return array( 'saved' => true, 'message' => 'Sistemazione, camera e dovuto aggiornati. Eventuali rimborsi vanno registrati separatamente.', 'orders' => $plan['orders'] );
 	}
 	/** Primo lock nelle transazioni di iscrizione e assegnazione delle camere. */
-	public static function lock_room_event( $event_id ) {
+	private static function room_demand( $event_id ) {
+        if ( ! class_exists( 'MI_Room_Availability' ) ) return array();
+        wp_cache_delete( $event_id, 'post_meta' );
+        $config = MI_Room_Availability::config( $event_id );
+        if ( ! $config['enforced'] ) return array();
+        return MI_Room_Availability::required_by_group( MI_Room_Availability::snapshot( $event_id, true ) );
+    }
+
+    private static function verify_room_change( $event_id, $before ) {
+        if ( ! $before ) return;
+        $after = self::room_demand( $event_id );
+        $qty = MI_Room_Availability::config( $event_id )['quantities'];
+        foreach ( array( 'SINGOLA', 'DOPPIA', 'TRIPLA', 'MULTIPLA_BEDS' ) as $key ) {
+            if ( $after[$key] > max( $before[$key], $qty[$key] ?? 0 ) ) {
+                throw new InvalidArgumentException( 'La modifica non lascia spazio per tutte le richieste già ammesse.' );
+            }
+        }
+    }
+
+    public static function lock_room_event( $event_id ) {
 		global $wpdb;
 		if ( $event_id < 1 || false === $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}mi_management_state (event_id) VALUES (%d) ON DUPLICATE KEY UPDATE event_id=%d", $event_id, $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile per le assegnazioni.' );
 	}
@@ -5660,29 +6174,62 @@ final class MI_Management_Service {
 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $registration_id ), ARRAY_A ); self::check_database();
 		if ( ! $row || ! in_array( $row['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) ) return;
 		$event_id = (int) $row['event_id']; $booking = self::booking( $row ); $all = $booking['participants']; $rooms = self::rooms( $event_id ); $next = array(); $assignments = array();
+		$room_config = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::config( $event_id ) : array( 'enforced' => false );
+		if ( ! empty( $room_config['deferred'] ) ) return;
+        $enforced    = ! empty( $room_config['enforced'] );
 		foreach ( self::room_types() as $code => $type ) {
 			$selected = array_values( array_filter( $all, static function ( $person ) use ( $code ) {
 				return 'ACTIVE' === $person['status'] && ! $person['room'] && array_filter( $person['options'], static function ( $option ) use ( $code ) { return ( $option['code'] ?? '' ) === $code && (int) ( $option['quantity'] ?? 0 ) > 0; } );
 			} ) );
 			if ( ! $selected ) continue;
 			$capacity = (int) $type['capacity'];
+			$groups   = array();
 			if ( 1 === $capacity ) {
 				$groups = array_map( static function ( $person ) { return array( $person ); }, $selected );
+			} elseif ( $enforced && 3 === $capacity && in_array( count( $selected ), array( 2, 3 ), true ) ) {
+				$groups = array( $selected );
 			} else {
 				if ( count( $selected ) !== $capacity ) continue;
 				$groups = array( $selected );
 			}
 			foreach ( $groups as $persons ) {
 				$group_size = count( $persons );
-				$empty_room = '';
-				if ( $capacity > 1 ) foreach ( $rooms as $room ) {
-					if ( ! preg_match( '/^' . $type['prefix'] . '[1-9][0-9]*$/', $room['code'] ) || (int) $room['capacity'] !== $capacity || $room['available'] < 1 ) continue;
-					// Non si uniscono prenotazioni diverse nella stessa camera. Un gruppo
-					// può riutilizzare soltanto una camera vuota con posti sufficienti.
-					if ( 0 === (int) $room['occupied'] && $room['available'] >= $group_size ) { $empty_room = $room['code']; break; }
+				$room_code  = '';
+				// Coerenza 1+2 in tripla: per una coppia in tripla cerca prima una tripla con 1 occupante (2 posti liberi), poi una tripla vuota.
+				if ( $enforced && 3 === $capacity && 2 === $group_size ) {
+					foreach ( $rooms as $room ) {
+						if ( self::room_compatible_with_type( $type, $room ) && 1 === (int) $room['occupied'] && $room['available'] >= 2 ) {
+							$room_code = $room['code'];
+							break;
+						}
+					}
 				}
-				$room_code = $empty_room;
+				if ( ! $room_code && ( $capacity > 1 || $enforced ) ) {
+					foreach ( $rooms as $room ) {
+						if ( ! self::room_compatible_with_type( $type, $room ) || $room['available'] < $group_size ) continue;
+						if ( 0 === (int) $room['occupied'] ) {
+							$room_code = $room['code'];
+							break;
+						}
+					}
+				}
+				if ( ! $room_code && $enforced && in_array( $type['prefix'], array( 'DM', 'DS' ), true ) ) {
+					foreach ( array( '', 'DM' === $type['prefix'] ? 'DS' : 'DM' ) as $candidate_cfg ) {
+						foreach ( $rooms as &$cand ) {
+							if ( 0 === (int) $cand['occupied'] && 2 === (int) $cand['capacity'] && preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $cand['code'] ) && (string) ( $cand['config'] ?? '' ) === $candidate_cfg ) {
+								MI_Room_Availability::set_room_config( $event_id, $cand['code'], $type['prefix'] );
+								$cand['config'] = $type['prefix'];
+								$room_code = $cand['code'];
+								break 2;
+							}
+						}
+						unset( $cand );
+					}
+				}
 				if ( ! $room_code ) {
+					if ( $enforced ) {
+						continue;
+					}
 					$prefix = $type['prefix'];
 					if ( ! isset( $next[$prefix] ) ) {
 						$next[$prefix] = 1;
@@ -5724,7 +6271,17 @@ final class MI_Management_Service {
 			} else {
 				$rooms = self::rooms( $event_id );
 				if ( ! hash_equals( hash( 'sha256', wp_json_encode( $rooms ) ), (string) $version ) ) throw new InvalidArgumentException( 'Le camere sono cambiate. Aggiorna il riepilogo prima di salvare.' );
-				self::save_room( array( 'event_id' => $event_id, 'accommodations' => $rooms ), $operation, $data );
+				if ( isset( $data['inventory'] ) && 'room_save' === $operation ) {
+                    $cfg = MI_Room_Availability::config( $event_id );
+                    if ( ! $cfg['enforced'] && ! $cfg['deferred'] ) throw new InvalidArgumentException( 'Inventario non attivo.' );
+                    $qty = MI_Room_Availability::sanitize_quantities( (array) $data['inventory'] );
+                    $keys = MI_Room_Availability::inventory_keys( $event_id );
+                    if ( ! $keys || array_diff( $keys, array_keys( $qty ) ) || array_diff( array_keys( $qty ), $keys ) ) throw new InvalidArgumentException( 'Controlla le quantità.' );
+                    $saved = MI_Room_Availability::apply_inventory_change( $event_id, '1', 'PREBOOKED', 'KNOWN', $qty );
+                    if ( is_wp_error( $saved ) ) throw new InvalidArgumentException( $saved->get_error_message() );
+                } else {
+                    self::save_room( array( 'event_id' => $event_id, 'accommodations' => $rooms ), $operation, $data );
+                }
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException();
 				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_registrations SET workspace_revision=workspace_revision+1,workspace_status='PENDING',workspace_attempts=0,workspace_next_attempt_at=NULL WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException();
 				if ( false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException();
@@ -5858,7 +6415,8 @@ final class MI_Management_Service {
 		$type = $types[$type_code] ?? null;
 		if ( '' !== $type_code && ( ! $type || ! isset( $definitions[$type_code] ) || 'TICKET' !== ( $definitions[$type_code]['scope'] ?? '' ) ) ) throw new InvalidArgumentException( 'Sistemazione non disponibile per questa iscrizione.' );
 		$changed_type = ( $old[0]['code'] ?? '' ) !== $type_code;
-		if ( $changed_type ) {
+		if ( $changed_type && ! $type && class_exists( 'MI_Room_Availability' ) && MI_Room_Availability::config( $booking['event_id'] )['required'] ) throw new InvalidArgumentException( 'Alloggio obbligatorio.' );
+        if ( $changed_type ) {
 			$options = array_values( array_filter( $options, static function ( $o ) use ( $types ) { return ! isset( $types[$o['code']] ); } ) );
 			if ( $type ) {
 			$target = $definitions[$type_code];
@@ -5928,6 +6486,7 @@ final class MI_Management_Service {
 				if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
 				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'message' => 'Modifica già registrata.' );
 			}
+            $room_before = self::room_demand( $event_id );
 			$booking = self::booking( $locked );
 			if ( ! hash_equals( $booking['version'], (string) $version ) ) throw new InvalidArgumentException( 'I dati sono cambiati: ricarica la scheda prima di salvare.' );
 			if ( 'request_review' === $operation ) {
@@ -5998,6 +6557,7 @@ final class MI_Management_Service {
 			if ( 'identity_link' === $operation ) $audit += array( 'participant_id' => (int) $person['id'], 'target_id' => $target_id );
 			if ( 'change_options' === $operation ) $audit += $option_change;
 			if ( ! MI_Registration_Service::append_registration_event( $id, 'MANAGEMENT_' . $operation, '', '', 'WP#' . get_current_user_id(), $audit ) ) throw new RuntimeException( 'Operazione non registrata.' );
+            self::verify_room_change( $event_id, $room_before );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma del salvataggio non disponibile.' );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
@@ -6036,6 +6596,7 @@ final class MI_Management_Service {
 				if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
 				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'confirmations' => 'SHEET_SYNC' === $source ? self::sheet_confirmations( $event_id, $changes ) : array(), 'message' => 'Modifiche già sincronizzate.' );
 			}
+            $room_before = self::room_demand( $event_id );
 			foreach ( $grouped as $code => $patches ) {
 				$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s FOR UPDATE", $event_id, $code ), ARRAY_A );
 				self::check_database();
@@ -6050,11 +6611,18 @@ final class MI_Management_Service {
 						$requested = array_filter( $p['options'], static function ( $option ) use ( $patch ) { return ( $option['code'] ?? '' ) === ( $patch['type'] ?? '' ) && (int) ( $option['quantity'] ?? 0 ) > 0; } );
 						if ( ! $type || ! $requested ) throw new InvalidArgumentException( 'La sistemazione richiesta è cambiata. Aggiorna il riepilogo.' );
 						if ( '' !== $patch['after'] ) {
-							if ( ! preg_match( '/^' . $type['prefix'] . '[1-9][0-9]{0,5}$/', $patch['after'] ) ) throw new InvalidArgumentException( 'Numero o sigla camera non validi per la sistemazione richiesta.' );
+							$valid_pattern = in_array( $type['prefix'], array( 'DM', 'DS' ), true )
+								? '/^(?:D|DM|DS)[1-9][0-9]{0,5}$/'
+								: '/^' . $type['prefix'] . '[1-9][0-9]{0,5}$/';
+							if ( ! preg_match( $valid_pattern, $patch['after'] ) ) throw new InvalidArgumentException( 'Numero o sigla camera non validi per la sistemazione richiesta.' );
 							$existing = array_column( self::rooms( $event_id ), null, 'code' )[$patch['after']] ?? null;
 							$capacity = ! empty( $type['individual'] ) ? ( $existing['capacity'] ?? ( $patch['capacity'] ?? (int) $type['capacity'] ) ) : (int) $type['capacity'];
 							if ( ! is_int( $capacity ) || $capacity < 1 || $capacity > 1000 ) throw new InvalidArgumentException( 'Indica il numero di posti per la camera multipla.' );
-							if ( $existing && ! self::room_compatible_with_type( $type, $existing ) ) throw new InvalidArgumentException( 'La capienza della camera non corrisponde al tipo richiesto. Verifica l’inventario.' );
+							if ( $existing && ! $existing['occupied'] && preg_match( '/^D[1-9][0-9]*$/', $patch['after'] ) && in_array( $type['prefix'], array( 'DS','DM' ), true ) ) {
+                                MI_Room_Availability::set_room_config( $event_id, $patch['after'], $type['prefix'] );
+                                $existing['config'] = $type['prefix'];
+                            }
+                            if ( $existing && ! self::room_compatible_with_type( $type, $existing ) ) throw new InvalidArgumentException( 'La capienza della camera non corrisponde al tipo richiesto. Verifica l’inventario.' );
 							if ( ! $existing ) self::save_room( array( 'event_id' => $event_id, 'accommodations' => self::rooms( $event_id ) ), 'room_save', array( 'code' => $patch['after'], 'name' => $patch['after'], 'capacity' => $capacity ) );
 							$booking['accommodations'] = self::rooms( $event_id );
 						}
@@ -6082,7 +6650,8 @@ final class MI_Management_Service {
 				MI_Registration_Service::mark_workspace_changed_locked( (int) $row['id'] );
 				if ( ! MI_Registration_Service::append_registration_event( (int) $row['id'], $source, '', '', 'WP#' . get_current_user_id(), array( 'request_id' => $request_id, 'cells' => count( $patches ), 'assignments' => in_array( $source, array( 'ROOM_ASSIGN', 'ROOM_SWAP' ), true ) ? $patches : array() ) ) ) throw new RuntimeException( 'Registro operazioni non aggiornato.' );
 			}
-			foreach ( self::rooms( $event_id ) as $room ) if ( $room['occupied'] > $room['capacity'] ) throw new InvalidArgumentException( 'Capienza superata per la camera ' . $room['code'] . '. Nessuna modifica applicata.' );
+			self::verify_room_change( $event_id, $room_before );
+            foreach ( self::rooms( $event_id ) as $room ) if ( $room['occupied'] > $room['capacity'] ) throw new InvalidArgumentException( 'Capienza superata per la camera ' . $room['code'] . '. Nessuna modifica applicata.' );
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException( 'Versione evento non aggiornata.' );
 			if ( false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException( 'Richiesta non registrata.' );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
@@ -6203,14 +6772,32 @@ final class MI_Management_Service {
 		if ( ! is_string( $code ) || ! preg_match( '/^[A-Za-z0-9_-]{1,80}$/', $code ) ) throw new InvalidArgumentException( 'Usa un codice camera con lettere, numeri o trattini.' );
 		$rooms = array_column( $booking['accommodations'], null, 'code' );
 		$occupied = $rooms[$code]['occupied'] ?? 0;
+        if ( class_exists( 'MI_Room_Availability' ) && MI_Room_Availability::config( $booking['event_id'] )['enforced'] &&
+            ( 'room_delete' === $operation || ! isset( $rooms[$code] ) || (int) $rooms[$code]['capacity'] !== (int) ( $data['capacity'] ?? 0 ) ) ) {
+            throw new InvalidArgumentException( 'Modifica prima le quantità delle camere prenotate.' );
+        }
 		if ( 'room_delete' === $operation ) {
 			if ( $occupied ) throw new InvalidArgumentException( 'Riassegna gli occupanti prima di eliminare la camera.' );
 			$result = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d AND code=%s", $booking['event_id'], $code ) );
+			if ( false !== $result && class_exists( 'MI_Room_Availability' ) ) {
+				MI_Room_Availability::delete_room_config( $booking['event_id'], $code );
+			}
 		} else {
 			$capacity = $data['capacity'] ?? null; $name = $data['name'] ?? null;
 			if ( ! is_int( $capacity ) || $capacity < max( 1, $occupied ) || $capacity > 1000 || ! is_string( $name ) || ! trim( $name ) || mb_strlen( $name ) > 120 ) throw new InvalidArgumentException( 'Nome o capienza non validi.' );
 			$name = sanitize_text_field( $name );
 			if ( ! $name ) throw new InvalidArgumentException( 'Nome camera obbligatorio.' );
+			if ( array_key_exists( 'config', $data ) && class_exists( 'MI_Room_Availability' ) ) {
+				$cfg = strtoupper( (string) $data['config'] );
+				if ( ! in_array( $cfg, array( '', 'DM', 'DS' ), true ) || 2 !== $capacity || ! preg_match( '/^(?:D|DM|DS)[1-9][0-9]*$/D', $code ) ) {
+					throw new InvalidArgumentException( 'Configurazione consentita solo per camere doppie.' );
+				}
+				$current_cfg = MI_Room_Availability::room_config( $booking['event_id'], $code );
+				if ( $cfg !== $current_cfg && $occupied > 0 ) {
+					throw new InvalidArgumentException( 'Puoi cambiare la configurazione soltanto di una camera doppia vuota.' );
+				}
+				MI_Room_Availability::set_room_config( $booking['event_id'], $code, $cfg );
+			}
 			$result = $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}mi_rooms (event_id,code,name,capacity) VALUES (%d,%s,%s,%d) ON DUPLICATE KEY UPDATE name=VALUES(name),capacity=VALUES(capacity)", $booking['event_id'], $code, $name, $capacity ) );
 		}
 		if ( false === $result ) throw new RuntimeException( 'Camera non salvata.' );

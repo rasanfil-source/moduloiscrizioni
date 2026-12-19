@@ -7,6 +7,7 @@ require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-payment-reference.php';
 
 require_once __DIR__ . '/class-mi-email-date.php';
+require_once __DIR__ . '/class-mi-email-text-renderer.php';
 
 final class MI_Modello_Email {
 	private const ANTEPRIMA_QUOTA = 'La sua iscrizione è stata registrata. Qui trova quota, scadenze e modalità di pagamento.';
@@ -368,24 +369,7 @@ final class MI_Modello_Email {
 	}
 
 	private static function uniforma_grafica_corpo( $html ) {
-		$html = (string) $html;
-		$etichette = 'Quando:|Dove:|Codice iscrizione:|Stato:|Partecipazione:';
-		$html = (string) preg_replace( '#(?<!<strong>)(' . $etichette . ')(?!</strong>)#u', '<strong>$1</strong>', $html );
-		return (string) preg_replace_callback( '#<p\b([^>]*)>(.*?)</p>#is', static function ( $match ) {
-			$attributes = $match[1];
-			$margin = false !== stripos( $match[2], 'Riferimenti dell’iscrizione:' ) || false !== stripos( $match[2], 'Conserva questa email:' ) ? '24px 0 0' : '0 0 16px';
-			if ( preg_match( '/\bstyle=([\'\"])(.*?)\1/is', $attributes ) ) {
-				$attributes = (string) preg_replace_callback( '/\bstyle=([\'\"])(.*?)\1/is', static function ( $style ) use ( $margin ) {
-					$declarations = preg_match( '/(?:^|;)\s*margin\s*:/i', $style[2] )
-						? preg_replace( '/(?:^|;)\s*margin\s*:[^;]*/i', ';margin:' . $margin, $style[2], 1 )
-						: rtrim( $style[2], '; ' ) . ';margin:' . $margin . ';';
-					return 'style=' . $style[1] . ltrim( $declarations, '; ' ) . $style[1];
-				}, $attributes, 1 );
-			} else {
-				$attributes .= ' style="margin:' . $margin . ';"';
-			}
-			return '<p' . $attributes . '>' . $match[2] . '</p>';
-		}, $html );
+		return MI_Email_Text_Renderer::normalize_body_graphics( $html );
 	}
 
 	private static function aggiorna_segnaposto( $settings ) {
@@ -912,33 +896,12 @@ final class MI_Modello_Email {
 
 	/** Accetta una selezione limitata di formattazione sicura e rifiuta l'HTML non elaborato. */
 	public static function formatta_comunicazione( $text ) {
-		$lines = explode( "\n", str_replace( "\r", '', (string) $text ) );
-		$html = ''; $list = false;
-		foreach ( $lines as $line ) {
-			$is_item = 0 === strpos( $line, '- ' );
-			if ( $is_item && ! $list ) { $html .= '<ul>'; $list = true; }
-			if ( ! $is_item && $list ) { $html .= '</ul>'; $list = false; }
-			$safe = esc_html( $is_item ? substr( $line, 2 ) : $line );
-			$safe = self::formatta_inline( $safe );
-			$html .= $is_item ? '<li>' . $safe . '</li>' : $safe . '<br>';
-		}
-		return $html . ( $list ? '</ul>' : '' );
+		return MI_Email_Text_Renderer::format_message( $text );
 	}
 
 	/** Il testo e gia escapato: URL e frammenti generati restano fuori dalla conversione dell'enfasi. */
 	private static function formatta_inline( $text, $links = true ) {
-		$tokens = array();
-		if ( $links ) $text = preg_replace_callback( '/\[([^\]\r\n]+)\]\((https?:\/\/[^\s)]+)\)/u', static function ( $m ) use ( &$tokens ) {
-			$url = esc_url( html_entity_decode( $m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
-			if ( ! $url ) return $m[1];
-			$key = "\x1A" . count( $tokens ) . "\x1A";
-			$tokens[$key] = '<a href="' . $url . '">' . self::formatta_inline( $m[1], false ) . '</a>';
-			return $key;
-		}, $text );
-		$text = preg_replace( '/(?<!\*)\*\*\*(?=\S)([^\r\n]+?)\*\*\*(?!\*)/u', '<strong><em>$1</em></strong>', $text );
-		$text = preg_replace( '/(?<!\*)\*\*(?!\*)(?=\S)([^\r\n]+?)\*\*(?!\*)/u', '<strong>$1</strong>', $text );
-		$text = preg_replace( '/(?<![\w*])\*(?=\S)([^*\r\n]*?\S|\S)\*(?![\w*])/u', '<em>$1</em>', $text );
-		return $tokens ? strtr( $text, $tokens ) : $text;
+		return MI_Email_Text_Renderer::format_inline( $text, $links );
 	}
 
 	public static function default_communication_message( $template_type ) {
@@ -1822,119 +1785,37 @@ final class MI_Modello_Email {
 
 	/** Normalizza interruzioni di riga e Markdown nelle istantanee delle email. */
 	public static function ripara_istantanea_codifica( $istantanea ) {
-		$istantanea = is_array( $istantanea ) ? $istantanea : array();
-		foreach ( array( 'html', 'footer' ) as $field ) $istantanea[ $field ] = self::normalizza_interruzioni( $istantanea[ $field ] ?? '' );
-		$originale = (string) ( $istantanea['testo'] ?? '' );
-		$testo = self::ripara_interruzioni_testo( $originale );
-		$markup = false !== strpos( $testo, '**' ) || preg_match( '/\[[^\]]+\]\(https?:\/\/[^)]+\)/u', $testo );
-		$html_originale = (string) ( $istantanea['html'] ?? '' );
-		$html_corrotto = false !== strpos( $html_originale, '**' );
-		$html_ricco = (bool) preg_match( '/<\s*[a-z][^>]*>/i', $html_originale );
-		if ( ! $html_ricco && ( $html_corrotto || $markup || $testo !== $originale ) ) {
-			$istantanea['html'] = self::testo_email_in_html( $testo );
-		} else {
-			// Un marcatore spaiato non rende invalido il resto dell'HTML. Il testo
-			// semplice puo essere gia stato ripulito: ricostruirlo perderebbe i grassetti.
-			$html = self::sanitizza_html_email( $html_originale );
-			if ( $html_corrotto || false !== strpos( $html, '[' ) || false !== strpos( $html, '*' ) ) $html = self::ripara_markdown_html( $html );
-			$istantanea['html'] = self::uniforma_grafica_corpo( $html );
-		}
-		$istantanea['testo'] = self::rimuovi_markdown_testo( $testo );
-		// Nasconde solo la riga che contiene esattamente il codice ordine interno.
-		// Il testo libero dell’organizzatore può legittimamente iniziare con “Codice:”;
-		// Il confronto esatto limita la rimozione al codice, senza interpretare lettere n o altre parole.
-		$order_code = trim( (string) ( $istantanea['identificativo']['codice'] ?? '' ) );
-		if ( empty( $istantanea['preserve_free_code'] ) && '' !== $order_code ) {
-			$plain_code = preg_quote( $order_code, '/' );
-			$istantanea['testo'] = (string) preg_replace( '/^Codice(?: iscrizione)?:[\t ]*' . $plain_code . '[\t ]*(?:\r?\n)?/imu', '', $istantanea['testo'] );
-			$html_code = preg_quote( esc_html( $order_code ), '#' );
-			$istantanea['html'] = (string) preg_replace( '#(?:<br\s*/?>)?\s*(?:<strong>)?Codice(?: iscrizione)?:(?:</strong>)?\s*' . $html_code . '\s*(?=<br\s*/?>|</p>)#iu', '', $istantanea['html'] );
-		}
-		// Le vecchie istantanee possono non avere metadati identificativi. Rimuovi
-		// comunque l'etichetta non ambigua "Codice iscrizione", mai il generico "Codice".
-		if ( empty( $istantanea['preserve_free_code'] ) ) {
-			$istantanea['testo'] = (string) preg_replace( '/^Codice iscrizione:[\t ]*[^\r\n]*(?:\r?\n)?/imu', '', $istantanea['testo'] );
-			$istantanea['html'] = (string) preg_replace( '#(?:<br\s*/?>)?\s*(?:<strong>)?Codice iscrizione:(?:</strong>)?[^<]*(?=<br\s*/?>|</p>)#iu', '', $istantanea['html'] );
-		}
-		return $istantanea;
+		return MI_Email_Text_Renderer::repair_snapshot( $istantanea );
 	}
 
 	private static function ripara_modello_testuale( $settings ) {
-		foreach ( array( 'html', 'text', 'footer' ) as $field ) {
-			$settings[ $field ] = self::normalizza_interruzioni( $settings[ $field ] ?? '' );
-		}
-		$originale = (string) ( $settings['text'] ?? '' );
-		$testo = self::ripara_interruzioni_testo( $originale );
-		$markup = false !== strpos( $testo, '**' ) || preg_match( '/\[[^\]]+\]\(https?:\/\/[^)]+\)/u', $testo );
-		$html = (string) ( $settings['html'] ?? '' );
-		$html_ricco = (bool) preg_match( '/<\s*[a-z][^>]*>/i', $html );
-		$html_corrotto = false !== strpos( $html, '**' );
-		if ( ! $html_ricco && ( $html_corrotto || $markup || $testo !== $originale ) ) $settings['html'] = self::testo_email_in_html( $testo );
-		elseif ( $html_corrotto ) $settings['html'] = self::ripara_markdown_html( self::sanitizza_html_email( $html ) );
-		$settings['text'] = $testo;
-		return $settings;
+		return MI_Email_Text_Renderer::repair_template( $settings );
 	}
 
 	/** Normalizza solo separatori espliciti, senza interpretare le lettere n nelle parole. */
 	private static function normalizza_interruzioni( $testo ) {
-		$testo = str_replace( array( "\r\n", "\r", "\\r\\n", "\\n", "\\r" ), "\n", (string) $testo );
-		// Hard break Markdown: una barra seguita da un vero LF, mai lettere n nude.
-		return str_replace( "\\\n", "\n", $testo );
+		return MI_Email_Text_Renderer::normalize_line_breaks( $testo );
 	}
 
 	private static function ripara_interruzioni_testo( $testo ) {
-		$testo = html_entity_decode( $testo, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-		$testo = self::normalizza_interruzioni( $testo );
-		$testo = str_replace( array( "\xC2\xA0", "\xE2\x80\x8B" ), array( ' ', '' ), $testo );
-		return trim( $testo );
+		return MI_Email_Text_Renderer::repair_plain_text( $testo );
 	}
 
 	private static function testo_email_in_html( $testo ) {
-		$html = self::formatta_inline( esc_html( (string) $testo ) );
-		return self::sanitizza_html_email( wpautop( $html ) );
+		return MI_Email_Text_Renderer::plain_text_to_html( $testo );
 	}
 
 	private static function rimuovi_markdown_testo( $testo ) {
-		$testo = (string) preg_replace( '/(?<!\*)\*\*\*(?=\S)([^\r\n]+?)\*\*\*(?!\*)/u', '$1', (string) $testo );
-		$testo = (string) preg_replace( '/(?<!\*)\*\*(?!\*)(?=\S)([^\r\n]+?)\*\*(?!\*)/u', '$1', $testo );
-		$testo = (string) preg_replace( '/(?<![\w*])\*(?=\S)([^*\r\n]*?\S|\S)\*(?![\w*])/u', '$1', $testo );
-		return (string) preg_replace( '/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/u', '$1: $2', $testo );
+		return MI_Email_Text_Renderer::remove_markdown( $testo );
 	}
 
 	/** Converte solo i nodi di testo: tag, attributi e formattazione esistenti restano intatti. */
 	private static function ripara_markdown_html( $html ) {
-		$parts = preg_split( '/(<(?:"[^"]*"|\'[^\']*\'|[^\'">])*>)/u', (string) $html, -1, PREG_SPLIT_DELIM_CAPTURE );
-		if ( false === $parts ) return (string) $html;
-		$anchor = false;
-		foreach ( $parts as &$part ) {
-			if ( '' === $part ) continue;
-			if ( '<' === $part[0] ) { if ( preg_match( '#^</?a\b#i', $part ) ) $anchor = 0 !== strpos( $part, '</' ); continue; }
-			$part = self::formatta_inline( $part, ! $anchor );
-		}
-		unset( $part );
-		return implode( '', $parts );
+		return MI_Email_Text_Renderer::repair_html_markdown( $html );
 	}
 
 	private static function evidenzia_titolo_evento( $html, $title ) {
-		$title = self::ripara_interruzioni_testo( (string) $title );
-		if ( '' === $title ) return (string) $html;
-		// Confronta il testo visibile, senza sostituire titoli dentro attributi o URL.
-		$parts = preg_split( '/(<[^>]+>)/u', (string) $html, -1, PREG_SPLIT_DELIM_CAPTURE );
-		$bold_depth = 0;
-		foreach ( $parts as &$part ) {
-			if ( isset( $part[0] ) && '<' === $part[0] ) {
-				if ( preg_match( '/^<(strong|b)(?:\s|>)/i', $part ) ) ++$bold_depth;
-				if ( preg_match( '/^<\/(strong|b)\s*>/i', $part ) ) $bold_depth = max( 0, $bold_depth - 1 );
-				continue;
-			}
-			if ( $bold_depth ) continue;
-			$text = html_entity_decode( $part, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-			$text = str_replace( array( "\xC2\xA0", "\xE2\x80\x8B" ), array( ' ', '' ), $text );
-			if ( false === strpos( $text, $title ) ) continue;
-			$part = implode( '<strong style="font-weight:700;">' . esc_html( $title ) . '</strong>', array_map( 'esc_html', explode( $title, $text ) ) );
-		}
-		unset( $part );
-		return implode( '', $parts );
+		return MI_Email_Text_Renderer::emphasize_event_title( $html, $title );
 	}
 
 	private static function url_pubblica_evento( $event_id ) {

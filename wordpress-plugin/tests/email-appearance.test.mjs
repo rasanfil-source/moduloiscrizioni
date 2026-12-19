@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const model = readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-modello-email.php', import.meta.url), 'utf8');
+const model = readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-modello-email.php', import.meta.url), 'utf8')
+  + '\n'
+  + readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-email-text-renderer.php', import.meta.url), 'utf8');
 const shipment = readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-spedizione-email.php', import.meta.url), 'utf8');
 const portal = readFileSync(new URL('../modulo-iscrizioni/includes/class-mi-portal.php', import.meta.url), 'utf8');
 

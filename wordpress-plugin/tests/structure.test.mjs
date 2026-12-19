@@ -5,6 +5,9 @@ import test from 'node:test';
 const root = new URL('../modulo-iscrizioni/', import.meta.url);
 const read = async (path) => {
   let source = await readFile(new URL(path, root), 'utf8');
+  if (path === 'includes/class-mi-modello-email.php') {
+    source += '\n' + await readFile(new URL('includes/class-mi-email-text-renderer.php', root), 'utf8');
+  }
   if (path === 'includes/class-mi-portal.php') {
     // I controlli sulla struttura seguono il markup nel punto in cui viene incluso.
     for (const view of ['portal-wizard', 'portal-groups', 'portal-login', 'portal-events', 'portal-event-card', 'portal-communications', 'portal-communication-preview', 'portal-cancellation', 'portal-cancellation-demo', 'portal-waitlist', 'portal-waitlist-result', 'portal-status', 'portal-unsubscribe-result', 'portal-unsubscribe', 'portal-cancellation-result']) {
@@ -26,6 +29,18 @@ const read = async (path) => {
   }
   return source;
 };
+
+test('MI_Modello_Email conserva la facciata e delega il rendering testuale dedicato', async () => {
+  const model = await readFile(new URL('includes/class-mi-modello-email.php', root), 'utf8');
+  const renderer = await readFile(new URL('includes/class-mi-email-text-renderer.php', root), 'utf8');
+  assert.match(model, /require_once __DIR__ \. '\/class-mi-email-text-renderer\.php'/);
+  assert.match(model, /function formatta_comunicazione\( \$text \)[\s\S]*?MI_Email_Text_Renderer::format_message/);
+  assert.match(model, /function ripara_istantanea_codifica\( \$istantanea \)[\s\S]*?MI_Email_Text_Renderer::repair_snapshot/);
+  assert.match(model, /function ripara_markdown_html\( \$html \)[\s\S]*?MI_Email_Text_Renderer::repair_html_markdown/);
+  assert.match(model, /function evidenzia_titolo_evento\( \$html, \$title \)[\s\S]*?MI_Email_Text_Renderer::emphasize_event_title/);
+  assert.match(renderer, /MI_Modello_Email::sanitizza_html_email/);
+  assert.match(renderer, /preserve_free_code/);
+});
 
 test('la scheda evento del portale delega dati e vista al renderer isolato', async () => {
   const portal = await readFile(new URL('includes/class-mi-portal.php', root), 'utf8');
@@ -881,12 +896,13 @@ test('le email riparano a capo e Markdown senza mostrare codici letterali', asyn
 	const model = await read('includes/class-mi-modello-email.php');
 	const sender = await read('includes/class-mi-spedizione-email.php');
 	assert.match(model, /ripara_istantanea_codifica/);
-	assert.match(model, /senza interpretare lettere n/);
+	assert.match(model, /function normalize_line_breaks/);
 	assert.match(model, /testo_email_in_html/);
 	assert.match(model, /rimuovi_markdown_testo/);
 	assert.doesNotMatch(model, /\(\?:Quando\|Dove\|Codice iscrizione\|Stato\|Partecipazione\)/);
 	assert.doesNotMatch(model, /\/nn\(\?=\[\\p\{L\}\*\]\)\/u/);
-	assert.match(model, /uniforma_grafica_corpo\( self::sanitizza_html_email/);
+	assert.match(model, /MI_Email_Text_Renderer::normalize_body_graphics/);
+	assert.match(model, /MI_Modello_Email::sanitizza_html_email/);
 	assert.match(model, /Quando:\|Dove:\|Codice iscrizione:\|Stato:\|Partecipazione:/);
 	assert.match(sender, /MI_Modello_Email::ripara_istantanea_codifica/);
 });
@@ -900,7 +916,7 @@ test('le email non mostrano identificativi testuali o grafici', async () => {
   assert.match(model, /'modalita' => 'NONE'/);
   assert.match(sender, /identificativo/);
   assert.match(sender, /Normalizza prima di azzerare i metadati dell’identificativo/);
-  assert.match(model, /Nasconde solo la riga che contiene esattamente il codice ordine interno/);
+  assert.match(model, /Rimuove solo la riga che contiene esattamente il codice ordine interno/);
   assert.match(model, /preg_quote\( \$order_code/);
   assert.doesNotMatch(sender, /preg_replace\( '\/\^Codice/);
   assert.doesNotMatch(model, /buyer_email/);
