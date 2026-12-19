@@ -2,7 +2,7 @@
 
 Modulo WordPress per configurare eventi, raccogliere iscrizioni e gestire partecipanti, servizi, presenze e pagamenti. WordPress e MySQL registrano i dati operativi; Google Apps Script prepara i fogli dei singoli eventi e gestisce le attività affidate a Google.
 
-Versione del plugin: **3.29.13**.
+Versione del plugin: **3.29.14**.
 
 ## Architettura
 

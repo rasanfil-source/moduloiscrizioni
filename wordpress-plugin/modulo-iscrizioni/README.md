@@ -4,7 +4,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-Versione corrente: **3.29.13**. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito; le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
+Versione corrente: **3.29.14**. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. L'interfaccia amministrativa applica la stessa regola; le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.

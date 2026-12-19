@@ -83,10 +83,12 @@ function init(root) {
     field('importo').readOnly=people.length!==1;
     if(!keepAmount)field('importo').value=(total/100).toFixed(2).replace('.',',');
     const amount=amountCents(field('importo').value);
-    const valid=individual.ready&&amount>0&&amount<=total&&(people.length===1||amount===total);
-    field('importo').setCustomValidity(valid?'':individual.message||'Indica un importo positivo entro il residuo della persona selezionata.');
+    const overpaymentAllowed=people.length===1&&field('rata').value!=='DEPOSIT';
+    const valid=individual.ready&&amount>0&&(amount<=total||overpaymentAllowed)&&(people.length===1||amount===total);
+    field('importo').setCustomValidity(valid?'':individual.message||'Indica un importo positivo; per più persone serve il totale esatto delle quote selezionate.');
     save.disabled=!valid;
-    peopleBox.querySelector('[data-selection-total]').textContent=people.length+' '+(people.length===1?'persona':'persone')+' · '+money(total)+(people.length===1?' · Puoi registrare anche un versamento parziale.':'');
+    const guidance=people.length!==1?'':field('rata').value==='DEPOSIT'?' · Puoi registrare anche un versamento parziale.':amount>total?' · Eccedenza attribuita come credito personale.':' · Puoi registrare un parziale o un’eccedenza come credito personale.';
+    peopleBox.querySelector('[data-selection-total]').textContent=people.length+' '+(people.length===1?'persona':'persone')+' · '+money(total)+guidance;
   }
   function showPeople(position, matched=[]) {
     individual=position;matchedPeople=matched;peopleBox.replaceChildren();if(!position){peopleBox.hidden=true;return;}

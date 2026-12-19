@@ -71,8 +71,8 @@
   },
   "portal-payments.js": {
     "file": "min/portal-payments.js",
-    "source": "1965d91a210b62cdddfd88f01b701350cd589ed69dc00bde08c4c23be3d4ba9c",
-    "hash": "d61ff03a99e642134ed208f161e10452c3ad9dee3933a5396f4539c5c923990e"
+    "source": "cfd8d29b14b24adbc97074dba9204c67a190e05b6ef8866058ae905a290532d7",
+    "hash": "553d51bb5ab86d7d76a38c778745c5cfb7d23da2281e361dbfd48653c9aa5190"
   },
   "portal-push-sw.js": {
     "file": "min/portal-push-sw.js",

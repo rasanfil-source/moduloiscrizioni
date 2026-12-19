@@ -23,6 +23,13 @@ test('rimborsi e storni mantengono la primazia della persona', () => {
   assert.match(paymentsUi, /Seleziona una sola persona/);
 });
 
+test('la UI consente l’eccedenza solo per una persona e la segnala come credito', () => {
+  assert.match(paymentsUi, /overpaymentAllowed=people\.length===1&&field\('rata'\)\.value!=='DEPOSIT'/);
+  assert.match(paymentsUi, /amount<=total\|\|overpaymentAllowed/);
+  assert.match(paymentsUi, /Eccedenza attribuita come credito personale/);
+  assert.match(people, /'DEPOSIT' !== \$installment/);
+});
+
 test('la conferma richiede la copertura personale e non il solo totale aggregato', () => {
 	assert.match(ledger, /\$updated_individual = MI_Payment_People::read/);
 	assert.match(ledger, /MI_Payment_People::covered\( \$updated_individual, \$r\['economic_mode'\] \)/);
