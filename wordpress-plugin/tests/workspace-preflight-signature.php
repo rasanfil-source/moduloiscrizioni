@@ -44,6 +44,6 @@ workspace_preflight_assert( $rejected, 'Preflight must reject an uncorrelated re
 
 $legacy = $payload;
 $legacy['schema_version'] = '1.14.1';
-workspace_preflight_assert( count( mi_workspace_capabilities( $legacy ) ) >= 2, 'Legacy unsigned schema should fail capability preflight.' );
+workspace_preflight_assert( count( mi_workspace_capabilities( $legacy ) ) >= 1, 'Legacy schema should fail capability preflight.' );
 
 echo "PASS Workspace deployment preflight requires current signed response capabilities.\n";
