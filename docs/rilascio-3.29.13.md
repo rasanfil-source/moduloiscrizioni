@@ -11,8 +11,8 @@
 
 - Eseguiti tutti i 491 test Node del repository: passati.
 - Verifica degli asset generati e parsing JavaScript: 28 asset, passati.
-- Aggiunte regressioni PHP per credito individuale, filtro SQL e lock durante gli invii. La macchina locale non dispone di PHP; i test PHP e quelli InnoDB vanno confermati dal flusso GitHub Actions prima di considerare conclusa la distribuzione.
-- I test InnoDB richiedono MariaDB e PHP mysqli. Non è stato eseguito alcun accesso ai fogli di produzione.
+- Le regressioni PHP per credito individuale, filtro SQL e lock durante gli invii sono passate in GitHub Actions, insieme ai test InnoDB e alla compatibilità sintattica PHP 7.4.
+- La macchina locale non dispone di PHP. Non è stato eseguito alcun accesso ai fogli di produzione.
 
 ## Limiti aperti
 
