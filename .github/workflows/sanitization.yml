@@ -45,6 +45,7 @@ jobs:
         run: |
           php wordpress-plugin/tests/workspace-response-signature.php
           php wordpress-plugin/tests/workspace-preflight-signature.php
+          php wordpress-plugin/tests/workspace-deployment-preflight.php
       - name: Verify generated assets
         run: |
           node tools/asset-build/build.cjs --check
