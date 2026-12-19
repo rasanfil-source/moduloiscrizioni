@@ -63,6 +63,29 @@ foreach ([45=>['OFFERED',3600],46=>['OFFERED',-3600],47=>['WAITING',0],48=>['DEC
 try { $counts=MI_Travel::management_overview(43); }
 catch (RuntimeException $error) { throw new RuntimeException($error->getMessage().' SQL fixture: '.$wpdb->last_error, 0, $error); }
 check($counts===['waiting'=>2,'assigned'=>1,'reserved'=>1,'available'=>3], 'Conteggi passaggi errati: '.json_encode($counts));
+
+// La lettura pubblica non blocca. La lettura per l'assegnazione deve invece
+// usare la stessa transazione del chiamante e impedire scritture concorrenti.
+$other = new TokenDatabase();
+$other->db->select_db('mi_deletion_test');
+$other->query('SET SESSION innodb_lock_wait_timeout=1');
+$repository = new MI_Travel_Availability_Repository($wpdb);
+$reader = new MI_Travel_Availability_Repository($other);
+check($reader->has_records(43) && !$reader->has_records(999), 'Isolamento eventi');
+$updateSeats = 'UPDATE wp_mi_travel SET seats=seats WHERE participant_id=43';
+$wpdb->query('START TRANSACTION');
+try {
+    $public = $repository->rows(43, false, true);
+    check(count($public) === 7 && !array_intersect(['first_name','buyer_email','snapshot_json','access_token'], array_keys($public[0])), 'Proiezione pubblica');
+    check(false !== $other->query($updateSeats), 'La lettura pubblica blocca il conducente');
+    $locked = $repository->rows(43, true);
+    check(array_column($locked, 'participant_id') === array_column($public, 'participant_id'), 'Ordine differente sotto lock');
+    check($reader->rows(43, false, true) === $public, 'Lettura concorrente incoerente');
+    check(false === $other->query($updateSeats) && $other->db->errno === 1205, 'Scrittura concorrente non bloccata');
+} finally {
+    $wpdb->query('ROLLBACK');
+}
+check(false !== $other->query($updateSeats), 'Lock trattenuto dopo rollback');
 $wpdb->query("UPDATE wp_mi_travel SET seats=1 WHERE participant_id=43");
 check(MI_Travel::management_overview(43)['available']===0,'Disponibilità negativa');
 $wpdb->query("UPDATE wp_mi_registrations SET capacity_released_at=UTC_TIMESTAMP() WHERE id=43");
