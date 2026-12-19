@@ -11,7 +11,7 @@ jobs:
   compatibilita-php74:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '7.4'
@@ -23,13 +23,16 @@ jobs:
           php wordpress-plugin/tests/event-payment-schedule.php
           php wordpress-plugin/tests/organization-defaults.php
           php wordpress-plugin/tests/sheet-organization.php
+          php wordpress-plugin/tests/availability-dependencies.php
+          php wordpress-plugin/tests/travel-legacy-companions.php
 
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
+          package-manager-cache: false
           node-version: '22'
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -54,6 +57,7 @@ jobs:
         run: |
           php wordpress-plugin/tests/room-availability.php
           php wordpress-plugin/tests/availability-dependencies.php
+          php wordpress-plugin/tests/travel-legacy-companions.php
           php wordpress-plugin/tests/payment-settings-audit.php
           php wordpress-plugin/tests/travel-availability-audit.php
           php wordpress-plugin/tests/rate-window.php
@@ -162,7 +166,7 @@ jobs:
           --health-timeout=5s
           --health-retries=10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
@@ -206,7 +210,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Scan public files
         shell: pwsh
         run: ./tools/check-sanitization.ps1

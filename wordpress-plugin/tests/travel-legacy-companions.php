@@ -1,6 +1,7 @@
 <?php
 ob_start(); require __DIR__.'/travel-companions.php'; ob_end_clean();
 $restore=new ReflectionMethod('MI_Travel','restore_companions');
+if (PHP_VERSION_ID < 80100) $restore->setAccessible(true);
 $snapshot=['schema_version'=>'3.27.83','participants'=>[
  ['ticket_type_code'=>'standard','ticket_index'=>1,'travel'=>['mode'=>'DRIVER','seats'=>3]],
  ['ticket_type_code'=>'standard','ticket_index'=>2,'travel'=>['mode'=>'OWN']]
