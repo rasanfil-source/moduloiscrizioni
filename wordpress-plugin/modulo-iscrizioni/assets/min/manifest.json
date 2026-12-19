@@ -111,8 +111,8 @@
   },
   "public.css": {
     "file": "min/public.css",
-    "source": "b0c2834d3170d1b08572539108cea1151ee43c73a0ee2f847662c998c3b15083",
-    "hash": "02111405059b778190a032748a9b344c3da5454515f21044db78557277b2a51d"
+    "source": "891f197ca6f0564da9749263887890f719c5bee76cbfb655c7e5546a3c3c539f",
+    "hash": "561783e5425063625896a499b7030cd3749dd33a31571091abe3b7da460287d1"
   },
   "public.js": {
     "file": "min/public.js",

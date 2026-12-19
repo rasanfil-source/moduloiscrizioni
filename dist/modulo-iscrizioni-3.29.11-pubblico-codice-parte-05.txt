@@ -136,11 +136,22 @@ final class MI_Admin {
 		$url = admin_url( 'edit.php?post_type=' . MI_Event_Post_Type::EVENT_TYPE . '&page=mi-payment-settings' );
 		if ( $error ) wp_safe_redirect( add_query_arg( 'mi_payment_settings_error', $error, $url ) );
 		else {
-			if ( isset( $_POST['organization_cash_place'] ) && is_string( $_POST['organization_cash_place'] ) ) update_option( 'mi_organization_cash_place', sanitize_text_field( wp_unslash( $_POST['organization_cash_place'] ) ), false );
-			update_option( 'mi_public_balance_payment', array( 'holder' => $holder, 'iban' => $iban, 'cardUrl' => $card_url ), false );
-			wp_safe_redirect( add_query_arg( 'mi_payment_settings_saved', '1', $url ) );
+			$payment = array( 'holder' => $holder, 'iban' => $iban, 'cardUrl' => $card_url );
+			if ( ! self::store_setting( 'mi_public_balance_payment', $payment ) ) {
+				$error = 'Dati di pagamento non salvati. Verifica le impostazioni prima di riprovare.';
+			} elseif ( isset( $_POST['organization_cash_place'] ) && is_string( $_POST['organization_cash_place'] )
+				&& ! self::store_setting( 'mi_organization_cash_place', sanitize_text_field( wp_unslash( $_POST['organization_cash_place'] ) ) ) ) {
+				$error = 'Dati bancari salvati, ma luogo del pagamento in contanti non aggiornato.';
+			}
+			wp_safe_redirect( $error ? add_query_arg( 'mi_payment_settings_error', $error, $url ) : add_query_arg( 'mi_payment_settings_saved', '1', $url ) );
 		}
 		exit;
+	}
+
+	private static function store_setting( $key, $value ) {
+		if ( get_option( $key ) === $value ) return true;
+		update_option( $key, $value, false );
+		return get_option( $key ) === $value;
 	}
 
 	public static function demo_data_page() {
@@ -2159,61 +2170,76 @@ final class MI_Email_Jobs {
 	}
 	public static function prepare_next() {
 		global $wpdb;
-		$cursor = absint( get_option( 'mi_email_job_cursor', 0 ) );
-		// Salta pagine di job sospesi nello stesso passaggio, senza fermare quelli successivi.
-		for ( $page = 0; $page < 10; $page++ ) {
-		$ids = $wpdb->get_results( $wpdb->prepare( "SELECT option_id,option_value FROM {$wpdb->options} WHERE option_name LIKE %s AND (option_id > %d OR option_name LIKE %s) ORDER BY (option_name LIKE %s) DESC,option_id LIMIT 10", $wpdb->esc_like( 'mi_email_pending_' ) . '%', $cursor, $wpdb->esc_like( 'mi_email_pending_test_' ) . '%', $wpdb->esc_like( 'mi_email_pending_test_' ) . '%' ), ARRAY_A );
-		if ( ! $ids ) { update_option( 'mi_email_job_cursor', 0, false ); return; }
-		foreach ( $ids as $entry ) {
-			$id = $entry['option_value'];
-			$cursor = (int) $entry['option_id'];
-			update_option( 'mi_email_job_cursor', $cursor, false );
-			if ( ! preg_match( '/^[a-f0-9]{64}$/D', $id ) ) continue;
-			$key = 'mi_email_job_' . $id;
-			$job = get_option( $key );
-			if ( ! is_array( $job ) || 'pending' !== $job['state'] ) { self::remove_pending( $id ); continue; }
-			if ( (int) ( $job['start_at'] ?? 0 ) > time() ) continue;
-			$payload = $job['payload'];
-			if ( empty( $payload['test_only'] ) && 'ANTEPRIMA' !== $job['mode'] && ( $job['mode'] !== MI_Spedizione_Email::modalita() || ! self::mode_ready( $job['mode'] ) ) ) continue;
-			if ( 'ANTEPRIMA' === $job['mode'] ) $payload['allow_operational'] = false;
-			if ( ! empty( $job['start_at'] ) && empty( $job['started_at'] ) ) {
-				$job['started_at'] = time();
-				if ( ! update_option( $key, $job, false ) ) continue;
-				delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
-			}
-			$chunk = array_slice( $payload['recipients'], $job['offset'], 10 );
-			// Una campagna ripresa dopo l'aggiornamento può avere chiavi per lotto.
-			if ( ! isset( $job['legacy_invite_offset'] ) ) $job['legacy_invite_offset'] = $job['offset'];
-			$payload['recipients'] = $chunk;
-			$payload['communication_id'] = 'job-' . $id . '-' . $job['offset'];
-			try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload, 'job-' . $id, $job['legacy_invite_offset'] ); }
-			catch ( Throwable $error ) { $result = new WP_Error( 'mi_email_job_failed', 'Preparazione interrotta: verifica il registro prima di ripetere la richiesta.' ); }
-			finally { MI_Event_Deletion::release( $job['event_id'] ); }
-			if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_operational_email_busy' ), true ) ) {
-				update_option( 'mi_email_job_cursor', 0, false );
-				if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 30, 'mi_prepara_comunicazioni' );
+		// Alterna prove e campagne, con cursori indipendenti e ritorno circolare.
+		$tests_first = ! get_option( 'mi_email_last_was_test', false );
+		foreach ( array( $tests_first, ! $tests_first ) as $test ) {
+			$key_cursor = $test ? 'mi_email_test_cursor' : 'mi_email_job_cursor';
+			$cursor = absint( get_option( $key_cursor, 0 ) );
+			$tests = $wpdb->esc_like( 'mi_email_pending_test_' ) . '%';
+			$prefix = $test ? $tests : $wpdb->esc_like( 'mi_email_pending_' ) . '%';
+			$exclude = $test ? '' : ' AND option_name NOT LIKE %s';
+			$ids = $wpdb->get_results( $wpdb->prepare(
+				"SELECT option_id,option_value FROM {$wpdb->options} WHERE option_name LIKE %s" . $exclude . " ORDER BY (option_id > %d) DESC,option_id LIMIT 101",
+				$test ? array( $prefix, $cursor ) : array( $prefix, $tests, $cursor )
+			), ARRAY_A );
+			if ( ! $ids ) continue;
+			$start = $cursor;
+			foreach ( array_slice( $ids, 0, 100 ) as $entry ) {
+				$id = $entry['option_value'];
+				$cursor = (int) $entry['option_id'];
+				if ( ! preg_match( '/^[a-f0-9]{64}$/D', $id ) ) continue;
+				$key = 'mi_email_job_' . $id;
+				$job = get_option( $key );
+				if ( ! is_array( $job ) || 'pending' !== $job['state'] ) { self::remove_pending( $id ); continue; }
+				if ( (int) ( $job['start_at'] ?? 0 ) > time() ) continue;
+				$payload = $job['payload'];
+				if ( empty( $payload['test_only'] ) && 'ANTEPRIMA' !== $job['mode'] && ( $job['mode'] !== MI_Spedizione_Email::modalita() || ! self::mode_ready( $job['mode'] ) ) ) continue;
+				update_option( $key_cursor, $cursor, false );
+				update_option( 'mi_email_last_was_test', (int) $test, false );
+				if ( 'ANTEPRIMA' === $job['mode'] ) $payload['allow_operational'] = false;
+				if ( ! empty( $job['start_at'] ) && empty( $job['started_at'] ) ) {
+					$job['started_at'] = time();
+					if ( ! update_option( $key, $job, false ) ) continue;
+					delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
+				}
+				$chunk = array_slice( $payload['recipients'], $job['offset'], 10 );
+				// Una campagna ripresa dopo l'aggiornamento può avere chiavi per lotto.
+				if ( ! isset( $job['legacy_invite_offset'] ) ) $job['legacy_invite_offset'] = $job['offset'];
+				$payload['recipients'] = $chunk;
+				$payload['communication_id'] = 'job-' . $id . '-' . $job['offset'];
+				$owned = ! MI_Event_Deletion::has_lease( $job['event_id'] );
+				try { $result = MI_Spedizione_Email::accoda_comunicazione_operativa( $payload, 'job-' . $id, $job['legacy_invite_offset'] ); }
+				catch ( Throwable $error ) { $result = new WP_Error( 'mi_email_job_failed', 'Preparazione interrotta: verifica il registro prima di ripetere la richiesta.' ); }
+				finally { if ( $owned ) MI_Event_Deletion::release( $job['event_id'] ); }
+				if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_operational_email_busy' ), true ) ) {
+					if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 30, 'mi_prepara_comunicazioni' );
+					// Una sola attesa per coda evita di sommare i timeout dei lock.
+					break;
+				}
+				if ( is_wp_error( $result ) ) {
+					$job['state'] = 'failed'; $job['error'] = $result->get_error_message(); unset( $job['payload'] );
+				} else {
+					$job['origin_keys'] = array_values( array_unique( array_merge( $job['origin_keys'], $result['origin_keys'] ?? array() ) ) );
+					$job['offset'] += count( $chunk );
+					$job['excluded'] = (int) ( $job['excluded'] ?? 0 ) + (int) ( $result['excluded'] ?? 0 );
+					if ( $job['offset'] >= $job['total'] ) { $job['state'] = 'prepared'; unset( $job['payload'] ); }
+				}
+				update_option( $key, $job, false );
+				if ( 'pending' !== $job['state'] ) {
+					self::remove_pending( $id );
+					if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 1, 'mi_prepara_comunicazioni' );
+				}
+				else {
+					if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 30, 'mi_prepara_comunicazioni' );
+					add_action( 'shutdown', array( __CLASS__, 'dispatch' ) );
+				}
 				return;
 			}
-			if ( is_wp_error( $result ) ) {
-				$job['state'] = 'failed'; $job['error'] = $result->get_error_message(); unset( $job['payload'] );
-			} else {
-				$job['origin_keys'] = array_values( array_unique( array_merge( $job['origin_keys'], $result['origin_keys'] ?? array() ) ) );
-				$job['offset'] += count( $chunk );
-				$job['excluded'] = (int) ( $job['excluded'] ?? 0 ) + (int) ( $result['excluded'] ?? 0 );
-				update_option( 'mi_email_job_cursor', 0, false );
-				if ( $job['offset'] >= $job['total'] ) { $job['state'] = 'prepared'; unset( $job['payload'] ); }
-			}
-			update_option( $key, $job, false );
-			if ( 'pending' !== $job['state'] ) self::remove_pending( $id );
-			else {
+			if ( count( $ids ) > 100 && $cursor > $start ) {
+				update_option( $key_cursor, $cursor, false );
 				if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 30, 'mi_prepara_comunicazioni' );
-				add_action( 'shutdown', array( __CLASS__, 'dispatch' ) );
 			}
-			return;
 		}
-		if ( count( $ids ) < 10 ) { update_option( 'mi_email_job_cursor', 0, false ); return; }
-		}
-		if ( ! wp_next_scheduled( 'mi_prepara_comunicazioni' ) ) wp_schedule_single_event( time() + 1, 'mi_prepara_comunicazioni' );
 	}
 	public static function status( $id ) {
 		if ( ! preg_match( '/^[a-f0-9]{64}$/D', (string) $id ) ) return false;
@@ -2307,6 +2333,210 @@ final class MI_Email_Jobs {
 		$state = self::status( $id );
 		if ( ! $state || ( $state['done'] && 0 === $state['dismiss_after'] ) ) return;
 		echo '<p role="status" aria-live="polite" data-mi-email-progress data-job="' . esc_attr( $id ) . '" data-url="' . esc_url( admin_url( 'admin-ajax.php' ) ) . '" data-nonce="' . esc_attr( wp_create_nonce( 'mi_email_progress' ) ) . '">Preparazione e invio in background. Verifica dell’avanzamento…</p>';
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-email-text-renderer.php =====
+<?php
+
+defined( 'ABSPATH' ) || exit;
+
+/** Text, Markdown and email-body formatting helpers for email snapshots. */
+final class MI_Email_Text_Renderer {
+	public static function format_message( $text ) {
+		$lines = explode( "\n", str_replace( "\r", '', (string) $text ) );
+		$html = '';
+		$list = false;
+		foreach ( $lines as $line ) {
+			$is_item = 0 === strpos( $line, '- ' );
+			if ( $is_item && ! $list ) {
+				$html .= '<ul>';
+				$list = true;
+			}
+			if ( ! $is_item && $list ) {
+				$html .= '</ul>';
+				$list = false;
+			}
+			$safe = esc_html( $is_item ? substr( $line, 2 ) : $line );
+			$safe = self::format_inline( $safe );
+			$html .= $is_item ? '<li>' . $safe . '</li>' : $safe . '<br>';
+		}
+		return $html . ( $list ? '</ul>' : '' );
+	}
+
+	/** Input is escaped; generated links and emphasis markup stay outside escaping. */
+	public static function format_inline( $text, $links = true ) {
+		$tokens = array();
+		if ( $links ) {
+			$text = preg_replace_callback( '/\[([^\]\r\n]+)\]\((https?:\/\/[^\s)]+)\)/u', static function ( $match ) use ( &$tokens ) {
+				$url = esc_url( html_entity_decode( $match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+				if ( ! $url ) {
+					return $match[1];
+				}
+				$key = "\x1A" . count( $tokens ) . "\x1A";
+				$tokens[ $key ] = '<a href="' . $url . '">' . self::format_inline( $match[1], false ) . '</a>';
+				return $key;
+			}, $text );
+		}
+		$text = preg_replace( '/(?<!\*)\*\*\*(?=\S)([^\r\n]+?)\*\*\*(?!\*)/u', '<strong><em>$1</em></strong>', $text );
+		$text = preg_replace( '/(?<!\*)\*\*(?!\*)(?=\S)([^\r\n]+?)\*\*(?!\*)/u', '<strong>$1</strong>', $text );
+		$text = preg_replace( '/(?<![\w*])\*(?=\S)([^*\r\n]*?\S|\S)\*(?![\w*])/u', '<em>$1</em>', $text );
+		return $tokens ? strtr( $text, $tokens ) : $text;
+	}
+
+	public static function normalize_body_graphics( $html ) {
+		$html = (string) $html;
+		$labels = 'Quando:|Dove:|Codice iscrizione:|Stato:|Partecipazione:';
+		$html = (string) preg_replace( '#(?<!<strong>)(' . $labels . ')(?!</strong>)#u', '<strong>$1</strong>', $html );
+		return (string) preg_replace_callback( '#<p\b([^>]*)>(.*?)</p>#is', static function ( $match ) {
+			$attributes = $match[1];
+			$margin = false !== stripos( $match[2], 'Riferimenti dell’iscrizione:' ) || false !== stripos( $match[2], 'Conserva questa email:' ) ? '24px 0 0' : '0 0 16px';
+			if ( preg_match( '/\bstyle=([\'"])(.*?)\1/is', $attributes ) ) {
+				$attributes = (string) preg_replace_callback( '/\bstyle=([\'"])(.*?)\1/is', static function ( $style ) use ( $margin ) {
+					$declarations = preg_match( '/(?:^|;)\s*margin\s*:/i', $style[2] )
+						? preg_replace( '/(?:^|;)\s*margin\s*:[^;]*/i', ';margin:' . $margin, $style[2], 1 )
+						: rtrim( $style[2], '; ' ) . ';margin:' . $margin . ';';
+					return 'style=' . $style[1] . ltrim( $declarations, '; ' ) . $style[1];
+				}, $attributes, 1 );
+			} else {
+				$attributes .= ' style="margin:' . $margin . ';"';
+			}
+			return '<p' . $attributes . '>' . $match[2] . '</p>';
+		}, $html );
+	}
+
+	public static function repair_snapshot( $snapshot ) {
+		$snapshot = is_array( $snapshot ) ? $snapshot : array();
+		foreach ( array( 'html', 'footer' ) as $field ) {
+			$snapshot[ $field ] = self::normalize_line_breaks( $snapshot[ $field ] ?? '' );
+		}
+		$original = (string) ( $snapshot['testo'] ?? '' );
+		$text = self::repair_plain_text( $original );
+		$has_markup = false !== strpos( $text, '**' ) || preg_match( '/\[[^\]]+\]\(https?:\/\/[^)]+\)/u', $text );
+		$original_html = (string) ( $snapshot['html'] ?? '' );
+		$corrupt_html = false !== strpos( $original_html, '**' );
+		$rich_html = (bool) preg_match( '/<\s*[a-z][^>]*>/i', $original_html );
+		if ( ! $rich_html && ( $corrupt_html || $has_markup || $text !== $original ) ) {
+			$snapshot['html'] = self::plain_text_to_html( $text );
+		} else {
+			// Un marcatore spaiato non invalida il resto dell'HTML personalizzato.
+			$html = MI_Modello_Email::sanitizza_html_email( $original_html );
+			if ( $corrupt_html || false !== strpos( $html, '[' ) || false !== strpos( $html, '*' ) ) {
+				$html = self::repair_html_markdown( $html );
+			}
+			$snapshot['html'] = self::normalize_body_graphics( $html );
+		}
+		$snapshot['testo'] = self::remove_markdown( $text );
+		// Rimuove solo la riga che contiene esattamente il codice ordine interno.
+		$order_code = trim( (string) ( $snapshot['identificativo']['codice'] ?? '' ) );
+		if ( empty( $snapshot['preserve_free_code'] ) && '' !== $order_code ) {
+			$plain_code = preg_quote( $order_code, '/' );
+			$snapshot['testo'] = (string) preg_replace( '/^Codice(?: iscrizione)?:[\t ]*' . $plain_code . '[\t ]*(?:\r?\n)?/imu', '', $snapshot['testo'] );
+			$html_code = preg_quote( esc_html( $order_code ), '#' );
+			$snapshot['html'] = (string) preg_replace( '#(?:<br\s*/?>)?\s*(?:<strong>)?Codice(?: iscrizione)?:(?:</strong>)?\s*' . $html_code . '\s*(?=<br\s*/?>|</p>)#iu', '', $snapshot['html'] );
+		}
+		// Vecchie istantanee possono non avere identificativi: rimuove solo l'etichetta non ambigua.
+		if ( empty( $snapshot['preserve_free_code'] ) ) {
+			$snapshot['testo'] = (string) preg_replace( '/^Codice iscrizione:[\t ]*[^\r\n]*(?:\r?\n)?/imu', '', $snapshot['testo'] );
+			$snapshot['html'] = (string) preg_replace( '#(?:<br\s*/?>)?\s*(?:<strong>)?Codice iscrizione:(?:</strong>)?[^<]*(?=<br\s*/?>|</p>)#iu', '', $snapshot['html'] );
+		}
+		return $snapshot;
+	}
+
+	public static function repair_template( $settings ) {
+		foreach ( array( 'html', 'text', 'footer' ) as $field ) {
+			$settings[ $field ] = self::normalize_line_breaks( $settings[ $field ] ?? '' );
+		}
+		$original = (string) ( $settings['text'] ?? '' );
+		$text = self::repair_plain_text( $original );
+		$has_markup = false !== strpos( $text, '**' ) || preg_match( '/\[[^\]]+\]\(https?:\/\/[^)]+\)/u', $text );
+		$html = (string) ( $settings['html'] ?? '' );
+		$rich_html = (bool) preg_match( '/<\s*[a-z][^>]*>/i', $html );
+		$corrupt_html = false !== strpos( $html, '**' );
+		if ( ! $rich_html && ( $corrupt_html || $has_markup || $text !== $original ) ) {
+			$settings['html'] = self::plain_text_to_html( $text );
+		} elseif ( $corrupt_html ) {
+			$settings['html'] = self::repair_html_markdown( MI_Modello_Email::sanitizza_html_email( $html ) );
+		}
+		$settings['text'] = $text;
+		return $settings;
+	}
+
+	public static function normalize_line_breaks( $text ) {
+		$text = str_replace( array( "\r\n", "\r", "\\r\\n", "\\n", "\\r" ), "\n", (string) $text );
+		return str_replace( "\\\n", "\n", $text );
+	}
+
+	public static function repair_plain_text( $text ) {
+		$text = html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$text = self::normalize_line_breaks( $text );
+		$text = str_replace( array( "\xC2\xA0", "\xE2\x80\x8B" ), array( ' ', '' ), $text );
+		return trim( $text );
+	}
+
+	public static function plain_text_to_html( $text ) {
+		$html = self::format_inline( esc_html( (string) $text ) );
+		return MI_Modello_Email::sanitizza_html_email( wpautop( $html ) );
+	}
+
+	public static function remove_markdown( $text ) {
+		$text = (string) preg_replace( '/(?<!\*)\*\*\*(?=\S)([^\r\n]+?)\*\*\*(?!\*)/u', '$1', (string) $text );
+		$text = (string) preg_replace( '/(?<!\*)\*\*(?!\*)(?=\S)([^\r\n]+?)\*\*(?!\*)/u', '$1', $text );
+		$text = (string) preg_replace( '/(?<![\w*])\*(?=\S)([^*\r\n]*?\S|\S)\*(?![\w*])/u', '$1', $text );
+		return (string) preg_replace( '/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/u', '$1: $2', $text );
+	}
+
+	public static function repair_html_markdown( $html ) {
+		$parts = preg_split( '/(<(?:"[^"]*"|\'[^\']*\'|[^\'">])*>)/u', (string) $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		if ( false === $parts ) {
+			return (string) $html;
+		}
+		$anchor = false;
+		foreach ( $parts as &$part ) {
+			if ( '' === $part ) {
+				continue;
+			}
+			if ( '<' === $part[0] ) {
+				if ( preg_match( '#^</?a\b#i', $part ) ) {
+					$anchor = 0 !== strpos( $part, '</' );
+				}
+				continue;
+			}
+			$part = self::format_inline( $part, ! $anchor );
+		}
+		unset( $part );
+		return implode( '', $parts );
+	}
+
+	public static function emphasize_event_title( $html, $title ) {
+		$title = self::repair_plain_text( (string) $title );
+		if ( '' === $title ) {
+			return (string) $html;
+		}
+		$parts = preg_split( '/(<[^>]+>)/u', (string) $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		$bold_depth = 0;
+		foreach ( $parts as &$part ) {
+			if ( isset( $part[0] ) && '<' === $part[0] ) {
+				if ( preg_match( '/^<(strong|b)(?:\s|>)/i', $part ) ) {
+					++$bold_depth;
+				}
+				if ( preg_match( '/^<\/(strong|b)\s*>/i', $part ) ) {
+					$bold_depth = max( 0, $bold_depth - 1 );
+				}
+				continue;
+			}
+			if ( $bold_depth ) {
+				continue;
+			}
+			$text = html_entity_decode( $part, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$text = str_replace( array( "\xC2\xA0", "\xE2\x80\x8B" ), array( ' ', '' ), $text );
+			if ( false === strpos( $text, $title ) ) {
+				continue;
+			}
+			$part = implode( '<strong style="font-weight:700;">' . esc_html( $title ) . '</strong>', array_map( 'esc_html', explode( $title, $text ) ) );
+		}
+		unset( $part );
+		return implode( '', $parts );
 	}
 }
 
@@ -2916,25 +3146,38 @@ defined( 'ABSPATH' ) || exit;
 
 final class MI_Event_Duplicator {
 	public static function duplicate( $source_id, $request_id ) {
+		$owned = class_exists( 'MI_Event_Deletion' ) && ! MI_Event_Deletion::has_lease( $source_id );
+		try {
+			return self::copy_event( $source_id, $request_id );
+		} finally {
+			if ( $owned ) MI_Event_Deletion::release( $source_id );
+		}
+	}
+
+	private static function copy_event( $source_id, $request_id ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $source_id ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		$source = get_post( $source_id );
 		if ( ! $source || MI_Event_Post_Type::EVENT_TYPE !== $source->post_type || 'trash' === $source->post_status || ! MI_Access::can_access_event( $source_id ) || ( ! current_user_can( 'mi_create_events' ) && ! current_user_can( 'manage_options' ) ) ) return new WP_Error( 'access', 'Non puoi duplicare questo evento.' );
 		if ( ! preg_match( '/^[a-f0-9-]{36}$/D', $request_id ) ) return new WP_Error( 'request', 'Ricarica la pagina e riprova.' );
-		$lock = 'mi_duplicate_' . md5( $wpdb->prefix );
-		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock ) ) ) return new WP_Error( 'busy', 'Duplicazione già in corso. Riprova tra poco.' );
 		$target = 0;
 		try {
 			$token = get_current_user_id() . ':' . $source_id . ':' . $request_id;
 			$existing = $wpdb->get_var( $wpdb->prepare( "SELECT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id=p.ID WHERE p.post_type=%s AND m.meta_key='_mi_duplicate_request' AND m.meta_value=%s LIMIT 1", MI_Event_Post_Type::EVENT_TYPE, $token ) );
 			if ( $existing ) return (int) $existing;
-			$base = preg_replace( '/^Copia(?: \([0-9]+\))? /u', '', $source->post_title );
-			$number = 0;
-			do {
-				$title = ( $number ? 'Copia (' . $number . ') ' : 'Copia ' ) . $base;
-				++$number;
-			} while ( $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type=%s AND post_title=%s LIMIT 1", MI_Event_Post_Type::EVENT_TYPE, $title ) ) );
-			$target = wp_insert_post( wp_slash( array( 'post_type' => $source->post_type, 'post_status' => 'draft', 'post_title' => $title, 'post_content' => $source->post_content, 'post_excerpt' => $source->post_excerpt, 'post_author' => get_current_user_id(), 'menu_order' => $source->menu_order, 'comment_status' => $source->comment_status, 'ping_status' => $source->ping_status ) ), true );
+			$lock = 'mi_duplicate_' . md5( $wpdb->prefix );
+			if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock ) ) ) return new WP_Error( 'busy', 'Duplicazione già in corso. Riprova tra poco.' );
+			try {
+				$base = preg_replace( '/^Copia(?: \([0-9]+\))? /u', '', $source->post_title );
+				$number = 0;
+				do {
+					$title = ( $number ? 'Copia (' . $number . ') ' : 'Copia ' ) . $base;
+					++$number;
+				} while ( $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type=%s AND post_title=%s LIMIT 1", MI_Event_Post_Type::EVENT_TYPE, $title ) ) );
+				$target = wp_insert_post( wp_slash( array( 'post_type' => $source->post_type, 'post_status' => 'draft', 'post_title' => $title, 'post_content' => $source->post_content, 'post_excerpt' => $source->post_excerpt, 'post_author' => get_current_user_id(), 'menu_order' => $source->menu_order, 'comment_status' => $source->comment_status, 'ping_status' => $source->ping_status ) ), true );
+			} finally {
+				$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+			}
 			if ( is_wp_error( $target ) ) return $target;
 			$excluded = array( '_mi_projection_version', '_mi_activity_migration_log', '_mi_sheet_ready', '_mi_sheet_organization', '_mi_duplicate_request', '_mi_balance_url', '_mi_maps_place_alias', '_mi_maps_place_url', '_mi_registration_url', '_mi_registration_page_id', '_mi_workspace_draft_id', '_mi_operational_sheet_id', '_mi_operational_sheet_url', '_mi_outputs_prepared_at', '_mi_sheet_archived_at', '_mi_sheet_missing', '_mi_sheet_unavailable', '_mi_event_archived_at', '_mi_event_cancelled_at', '_mi_event_cancellation_reason', '_mi_event_cancellation_job', '_mi_published_revision_id', '_mi_needs_republish', '_mi_privacy_consent_id', '_mi_marketing_consent_id' );
 			foreach ( get_post_meta( $source_id ) as $key => $values ) {
@@ -2966,8 +3209,6 @@ final class MI_Event_Duplicator {
 				}
 			}
 			return new WP_Error( 'copy', 'Non è stato possibile completare la copia. Riprova.' );
-		} finally {
-			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 		}
 	}
 }
@@ -3745,15 +3986,16 @@ final class MI_Event_Projection {
 		$id = absint( $payload['event_id'] ?? 0 );
 		$floor = filter_var( $payload['generation'] ?? '', FILTER_VALIDATE_INT );
 		if ( ! $id || false === $floor || $floor < 1 || $floor >= 9007199254740991 ) return new WP_Error( 'mi_generation_invalid', 'Generazione non valida.' );
-		$lease = MI_Event_Deletion::enter( $id );
-		if ( is_wp_error( $lease ) ) return $lease;
+		$owned = ! MI_Event_Deletion::has_lease( $id );
 		try {
+			$lease = MI_Event_Deletion::enter( $id );
+			if ( is_wp_error( $lease ) ) return $lease;
 			$current = self::snapshot( $id );
 			if ( ! hash_equals( $current['fingerprint'], (string) ( $payload['fingerprint'] ?? '' ) ) ) return new WP_Error( 'mi_projection_changed', 'Proiezione cambiata.' );
 			$next = max( $floor + 1, (int) $current['generation'] + 1 );
 			update_post_meta( $id, '_mi_projection_version', array( 'generation' => (string) $next, 'fingerprint' => $current['fingerprint'] ) );
 			return array( 'ok' => true, 'generation' => (string) $next );
-		} finally { MI_Event_Deletion::release( $id ); }
+		} finally { if ( $owned ) MI_Event_Deletion::release( $id ); }
 	}
 	private static function check_database() {
 		global $wpdb;
@@ -3789,6 +4031,15 @@ final class MI_Event_Projection {
 	}
 
 	public static function snapshot( $event_id ) {
+		$owned = class_exists( 'MI_Event_Deletion' ) && ! MI_Event_Deletion::has_lease( $event_id );
+		try {
+			return self::read_snapshot( $event_id );
+		} finally {
+			if ( $owned ) MI_Event_Deletion::release( $event_id );
+		}
+	}
+
+	private static function read_snapshot( $event_id ) {
 		global $wpdb;
 		$event_id = absint( $event_id );
 		if ( class_exists( 'MI_Event_Deletion' ) ) {
@@ -3980,8 +4231,9 @@ final class MI_Event_QR {
 			if ( $parish_logo ) { $id = $parish_logo; $url = wp_get_attachment_image_url( $parish_logo, 'medium' ); }
 		}
 		if ( ! $url ) {
-			$bytes = file_get_contents( __DIR__ . '/../assets/portal-icon-192.png' );
-			return 'data:image/png;base64,' . base64_encode( $bytes );
+			$file = __DIR__ . '/../assets/portal-icon-192.png';
+			$logo = self::logo_data( @file_get_contents( $file, false, null, 0, 2097153 ) );
+			return $logo ?: $missing;
 		}
 		if ( ! $id && function_exists( 'attachment_url_to_postid' ) ) $id = attachment_url_to_postid( $url );
 		if ( $id && function_exists( 'get_attached_file' ) ) {
@@ -4114,25 +4366,28 @@ final class MI_Event_Workspace_Sync {
 
 	public static function prepare( $event_id, $state ) {
 		$event_id = absint( $event_id );
-		if ( class_exists( 'MI_Event_Deletion' ) ) {
-			$lease = MI_Event_Deletion::enter( $event_id );
-			if ( is_wp_error( $lease ) ) {
-				return $lease;
-			}
+		if ( class_exists( 'MI_Event_Deletion' ) && MI_Event_Deletion::has_lease( $event_id ) ) {
+			return new WP_Error( 'mi_event_busy', 'Sincronizzazione da riprovare al termine della modifica.' );
 		}
-
-		$event = get_post( $event_id );
-		if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type ) {
-			return new WP_Error( 'mi_evento_non_valido', 'Evento non valido.' );
-		}
-		$manager = self::resolve_manager( $event_id, false );
-		$registration_url = MI_Shortcode::url_iscrizione( $event_id );
-		$has_balance = 'DEPOSIT_BALANCE' === get_post_meta( $event_id, '_mi_economic_mode', true );
-		$balance_url = $has_balance ? add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) : '';
-
-		// La preparazione del payload è protetta dal tombstone, senza mantenere
-		// il blocco mentre si attende la risposta remota di Google.
 		try {
+			if ( class_exists( 'MI_Event_Deletion' ) ) {
+				$lease = MI_Event_Deletion::enter( $event_id );
+				if ( is_wp_error( $lease ) ) {
+					return $lease;
+				}
+			}
+
+			$event = get_post( $event_id );
+			if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type ) {
+				return new WP_Error( 'mi_evento_non_valido', 'Evento non valido.' );
+			}
+			$manager = self::resolve_manager( $event_id, false );
+			$registration_url = MI_Shortcode::url_iscrizione( $event_id );
+			$has_balance = 'DEPOSIT_BALANCE' === get_post_meta( $event_id, '_mi_economic_mode', true );
+			$balance_url = $has_balance ? add_query_arg( array( 'mi_status' => 'balance', 'evento' => $event_id ), home_url( '/' ) ) : '';
+
+			// La preparazione del payload è protetta dal tombstone, senza mantenere
+			// il blocco mentre si attende la risposta remota di Google.
 			$request = MI_Event_Projection::request_payload( $event_id );
 		} catch ( Throwable $error ) {
 			return new WP_Error( 'mi_proiezione_evento', $error->getMessage() );
@@ -4148,48 +4403,53 @@ final class MI_Event_Workspace_Sync {
 		}
 
 		$sheet_id = sanitize_text_field( (string) ( $result['id_foglio'] ?? '' ) );
-		if ( class_exists( 'MI_Event_Deletion' ) ) {
-			$lease = MI_Event_Deletion::enter( $event_id );
-			if ( is_wp_error( $lease ) ) {
-				return $lease;
-			}
-		}
+		$owned = class_exists( 'MI_Event_Deletion' ) && ! MI_Event_Deletion::has_lease( $event_id );
 		try {
-			$after = MI_Event_Projection::snapshot( $event_id );
-		} catch ( Throwable $error ) {
-			return new WP_Error( 'mi_proiezione_evento', $error->getMessage() );
-		}
-		if ( $after['generation'] !== $request['snapshot']['generation'] || $after['fingerprint'] !== $request['snapshot']['fingerprint'] || (string) get_post_meta( $event_id, '_mi_operational_sheet_id', true ) !== $request['payload']['sheet_id'] ) {
-			return new WP_Error( 'mi_projection_changed', 'Evento o foglio modificato durante la preparazione. Riprova.' );
-		}
+			if ( class_exists( 'MI_Event_Deletion' ) ) {
+				$lease = MI_Event_Deletion::enter( $event_id );
+				if ( is_wp_error( $lease ) ) {
+					return $lease;
+				}
+			}
+			try {
+				$after = MI_Event_Projection::snapshot( $event_id );
+			} catch ( Throwable $error ) {
+				return new WP_Error( 'mi_proiezione_evento', $error->getMessage() );
+			}
+			if ( $after['generation'] !== $request['snapshot']['generation'] || $after['fingerprint'] !== $request['snapshot']['fingerprint'] || (string) get_post_meta( $event_id, '_mi_operational_sheet_id', true ) !== $request['payload']['sheet_id'] ) {
+				return new WP_Error( 'mi_projection_changed', 'Evento o foglio modificato durante la preparazione. Riprova.' );
+			}
 
-		$sheet_url = esc_url_raw( (string) ( $result['url_foglio'] ?? '' ) );
-		if ( ! preg_match( '~^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/|$)~D', $sheet_url, $sheet_match ) || ! hash_equals( $sheet_id, $sheet_match[1] ) ) {
-			return new WP_Error( 'mi_foglio_non_valido', 'Workspace non ha restituito un collegamento al foglio valido.' );
-		}
-		if ( '' !== $request['payload']['sheet_id'] && $request['payload']['sheet_id'] !== $sheet_id ) {
-			return new WP_Error( 'mi_foglio_non_valido', 'Workspace ha risposto per un altro foglio.' );
-		}
+			$sheet_url = esc_url_raw( (string) ( $result['url_foglio'] ?? '' ) );
+			if ( ! preg_match( '~^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})(?:/|$)~D', $sheet_url, $sheet_match ) || ! hash_equals( $sheet_id, $sheet_match[1] ) ) {
+				return new WP_Error( 'mi_foglio_non_valido', 'Workspace non ha restituito un collegamento al foglio valido.' );
+			}
+			if ( '' !== $request['payload']['sheet_id'] && $request['payload']['sheet_id'] !== $sheet_id ) {
+				return new WP_Error( 'mi_foglio_non_valido', 'Workspace ha risposto per un altro foglio.' );
+			}
 
-		update_post_meta( $event_id, '_mi_operational_sheet_id', $sheet_id );
-		update_post_meta( $event_id, '_mi_operational_sheet_url', $sheet_url );
-		update_post_meta( $event_id, '_mi_registration_url', esc_url_raw( $registration_url ) );
-		if ( $balance_url ) {
-			update_post_meta( $event_id, '_mi_balance_url', esc_url_raw( $balance_url ) );
-		} else {
-			delete_post_meta( $event_id, '_mi_balance_url' );
+			update_post_meta( $event_id, '_mi_operational_sheet_id', $sheet_id );
+			update_post_meta( $event_id, '_mi_operational_sheet_url', $sheet_url );
+			update_post_meta( $event_id, '_mi_registration_url', esc_url_raw( $registration_url ) );
+			if ( $balance_url ) {
+				update_post_meta( $event_id, '_mi_balance_url', esc_url_raw( $balance_url ) );
+			} else {
+				delete_post_meta( $event_id, '_mi_balance_url' );
+			}
+			update_post_meta( $event_id, '_mi_outputs_prepared_at', current_time( 'mysql', true ) );
+			delete_post_meta( $event_id, '_mi_sheet_missing' );
+			delete_post_meta( $event_id, '_mi_sheet_unavailable' );
+			if ( $manager ) {
+				update_post_meta( $event_id, '_mi_manager_user_id', $manager->ID );
+			} else {
+				delete_post_meta( $event_id, '_mi_manager_user_id' );
+			}
+			// Certifica la proiezione anche a zero iscrizioni, prima del primo Apri.
+			MI_Sheet_Open::enqueue( $event_id );
+			return $result;
+		} finally {
+			if ( $owned ) MI_Event_Deletion::release( $event_id );
 		}
-		update_post_meta( $event_id, '_mi_outputs_prepared_at', current_time( 'mysql', true ) );
-		delete_post_meta( $event_id, '_mi_sheet_missing' );
-		delete_post_meta( $event_id, '_mi_sheet_unavailable' );
-		if ( $manager ) {
-			update_post_meta( $event_id, '_mi_manager_user_id', $manager->ID );
-		} else {
-			delete_post_meta( $event_id, '_mi_manager_user_id' );
-		}
-		// Certifica la proiezione anche a zero iscrizioni, prima del primo Apri.
-		MI_Sheet_Open::enqueue( $event_id );
-		return $result;
 	}
 
 	/** Individua un solo gestore responsabile senza ampliare l'accesso ai dati. */
@@ -4667,6 +4927,7 @@ final class MI_Group_Contacts {
 		if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile bloccare il gruppo.' );
 	}
 
+	/** Richiede la transazione di iscrizione già aperta dal chiamante. */
 	public static function record( $group, $buyer, $title, $date ) {
 		global $wpdb;
 		$email = strtolower( trim( $buyer['email'] ) );
@@ -4762,6 +5023,13 @@ final class MI_Group_Contacts {
 			$contact = absint( $token_row['contact_id'] );
 			$contacts_table = $wpdb->prefix . 'mi_group_contacts';
 			self::lock_group( $group );
+			// Rilettura corrente dopo l'attesa sul gruppo, anche in REPEATABLE READ.
+			$valid = $wpdb->get_var( $wpdb->prepare( "SELECT contact_id FROM {$tokens_table} WHERE token_hash=%s AND group_id=%d AND contact_id=%d FOR UPDATE", hash( 'sha256', $token ), $group, $contact ) );
+			if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile verificare la revoca.' );
+			if ( ! $valid ) {
+				self::checked( $wpdb->query( 'COMMIT' ) );
+				return array( 'status' => 'inactive', 'sheet_synced' => false );
+			}
 			$active = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$contacts_table} WHERE group_id=%d AND id=%d FOR UPDATE", $group, $contact ) );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Impossibile verificare il contatto.' );
 			if ( ! $active ) {
