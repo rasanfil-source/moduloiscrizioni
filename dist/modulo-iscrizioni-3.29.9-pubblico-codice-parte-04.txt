@@ -521,7 +521,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	  }
       void goTo(Math.max(0, index - 1), -1);
     });
-form.addEventListener('submit', (event) => {
+    let wizardPending=false, wizardApproved=false;
+    form.addEventListener('submit', async (event) => {
       validateWizardRelations();
       if (index < steps.length - 1) {
         event.preventDefault();
@@ -530,23 +531,33 @@ form.addEventListener('submit', (event) => {
       }
       const invalid = [...form.elements].find((field) => !field.disabled && field.validity && !field.validity.valid);
       if (!invalid) {
-        const keptRoutes = new Set([...form.querySelectorAll('[name="bus_route_id[]"]')].map(field => field.value));
-        if (savedBusIds.some(id => pricing.value !== 'CALCULATED' || !busEnabled?.checked || !keptRoutes.has(id))
-            && !window.confirm('Il salvataggio eliminerà una o più tratte del pullman. Vuoi continuare?')) {
-          event.preventDefault();
-          return;
+        if (!wizardApproved) {
+          const removed = savedBusIds.some(id => pricing.value !== 'CALCULATED' || !busEnabled?.checked ||
+            ![...form.querySelectorAll('[name="bus_route_id[]"]')].some(field => field.value === id));
+          const changed = form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot();
+          if (removed || changed) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (wizardPending) return;
+            wizardPending = true;
+            try {
+              if (removed && !await window.MIDialog.confirm('Il salvataggio eliminerà una o più tratte del pullman. Vuoi continuare?', 'Elimina tratte')) return;
+              if (changed) {
+                const modeImpact = pricing?.value !== 'CALCULATED' && pricing?.querySelector('option[value="CALCULATED"]')?.defaultSelected
+                  ? ' Servizi a scelta, tipi di alloggio e tratte del pullman configurati nel wizard non saranno più proposti.' : '';
+                if (!await window.MIDialog.confirm('Hai modificato quote o condizioni di pagamento. Le iscrizioni già salvate mantengono gli importi registrati. Le nuove condizioni si applicheranno alle nuove iscrizioni.' + modeImpact + ' Vuoi salvare?', 'Salva')) return;
+                if (economicChangeConfirmed) economicChangeConfirmed.value = '1';
+              }
+              wizardApproved = true;
+              window.MIFormSubmit(form,event.submitter);
+            } finally {
+              wizardApproved = wizardPending = false;
+              if (economicChangeConfirmed) economicChangeConfirmed.value = '0';
+            }
+            return;
+          }
         }
-		if (form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot()) {
-			const pricing = form.elements.namedItem('pricing_mode');
-            const modeImpact = pricing?.value !== 'CALCULATED' && pricing?.querySelector('option[value="CALCULATED"]')?.defaultSelected
-              ? ' Servizi a scelta, tipi di alloggio e tratte del pullman configurati nel wizard non saranno più proposti.'
-              : '';
-            const confirmed = window.confirm('Hai modificato quote o condizioni di pagamento. Le iscrizioni già salvate mantengono gli importi registrati. Le nuove condizioni si applicheranno alle nuove iscrizioni.' + modeImpact + ' Vuoi salvare?');
-			if (!confirmed) { event.preventDefault(); return; }
-
-			if (economicChangeConfirmed) economicChangeConfirmed.value = '1';
-		}
-		try { sessionStorage.setItem(wizardRestoreStorageKey, JSON.stringify(captureWizardState())); } catch (_) {}
+        try { sessionStorage.setItem(wizardRestoreStorageKey, JSON.stringify(captureWizardState())); } catch (_) {}
 		return;
 	  }
       event.preventDefault();
@@ -1910,8 +1921,8 @@ function miPortalSession(response, result) {
   const reload = document.createElement('button');
   reload.type = 'button';
   reload.textContent = 'Ricarica il portale';
-  reload.addEventListener('click', () => {
-    if (window.confirm('Ricaricando la pagina perderai le modifiche non salvate. Continuare?')) {
+  reload.addEventListener('click', async () => {
+    if (await window.MIDialog.confirm('Ricaricando la pagina perderai le modifiche non salvate. Continuare?')) {
       const url = new URL(location.href);
       url.hash = '';
       location.assign(url.href);
@@ -3721,14 +3732,14 @@ async function copyPopupField(fieldId, btn) {
     btn.classList.add('copied');
     setTimeout(() => { btn.textContent = '📋'; btn.classList.remove('copied'); }, 2000);
   } catch {
-    prompt('Copia manualmente:', val);
+    await window.MIDialog.copy('Copia manualmente:', val);
   }
 }
 
 document.getElementById('copyPaymentIban')?.addEventListener('click', async (event) => {
   const button=event.currentTarget;const value=document.getElementById('paymentIban')?.textContent||'';
   try{await navigator.clipboard.writeText(value);button.textContent='Copiato';setTimeout(()=>button.textContent='Copia IBAN',1800)}
-  catch{prompt('Copia manualmente l’IBAN:',value)}
+  catch{await window.MIDialog.copy('Copia manualmente l’IBAN:',value)}
 });
 function displayTransferReference(id,reference){
   const field=document.getElementById(id);
@@ -3743,7 +3754,7 @@ function displayTransferReference(id,reference){
 document.getElementById('copyPaymentReference')?.addEventListener('click', async (event) => {
   const button=event.currentTarget;const value=document.getElementById('paymentReference')?.textContent||'';
   try{await navigator.clipboard.writeText(value);button.textContent='Copiata';setTimeout(()=>button.textContent='Copia causale',1800)}
-  catch{prompt('Copia manualmente la causale:',value)}
+  catch{await window.MIDialog.copy('Copia manualmente la causale:',value)}
 });
 
 function openCardPayment() {
@@ -3922,10 +3933,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 .mi-registration__service-group{grid-column:1/-1;min-width:0;margin:.35rem 0 0;padding:1rem 0 0;border:0;border-top:1px solid #ccd7e1;border-radius:0}.mi-registration__service-group>legend{padding:0 .7rem 0 0;background:#fff;color:#142b4a;font-size:1.05rem;font-weight:750}.mi-registration__service-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1rem}.mi-registration__service-options .mi-registration__option-choice{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.75rem;min-height:64px;padding:.65rem .85rem;border:1px solid #d8e1e9;border-radius:var(--mi-ui-control,9px);background:#fff;font-weight:600;box-shadow:none}.mi-registration__service-options .mi-registration__option-choice:hover{border-color:#aebfce;background:#fbfcfd}.mi-registration__option-content{display:grid;min-width:0;gap:.08rem}.mi-registration__option-name{overflow-wrap:anywhere;line-height:1.25}.mi-registration__option-descriptor{color:#70839a;font-size:.78rem;font-weight:600;line-height:1.1}.mi-registration__option-price{white-space:nowrap;color:#203c60;font-weight:700}.mi-registration__service-options .mi-registration__no-accommodation{margin-top:.15rem;padding:.8rem .4rem;border-top:1px solid #dbe3e9}.mi-registration__clear-choice{grid-column:1/-1;justify-self:start;min-height:var(--mi-ui-target,44px)!important;padding:.35rem .55rem!important;border:0;background:transparent;color:var(--mi-primary-dark);font-size:.9rem;text-decoration:underline}
 
 .mi-registration__answers{grid-column:1/-1;min-width:0;margin:.35rem 0 0;padding:1rem 0 0;border:0;border-top:1px solid #d8e1e9}.mi-registration__answers>legend{padding:0 .7rem 0 0;background:#fff;color:#52677d;font-size:.9rem;font-weight:750;letter-spacing:.01em}.mi-registration__answers-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 1.15rem}.mi-registration__answers-grid label{align-content:start}
-.mi-registration__optional-question{grid-column:1/-1;min-width:0;border:1px solid #d8e1e9;border-radius:var(--mi-ui-control,9px);background:#fff}.mi-registration__optional-question>summary{padding:.75rem .85rem;color:var(--mi-ink);font-weight:650;cursor:pointer}.mi-registration__optional-question[open]>summary{border-bottom:1px solid #e5e9ed}.mi-registration__optional-question-answer{display:grid;gap:.45rem;padding:.75rem .85rem}.mi-registration__optional-question-answer textarea{min-height:60px;resize:vertical}
-
-@media (max-width:640px){.mi-registration__service-options{grid-template-columns:1fr}.mi-registration__service-group{padding-top:.85rem}.mi-registration__service-options .mi-registration__option-choice{min-height:58px}.mi-registration__option-price{font-size:.95rem}}
-@media (max-width:640px){.mi-registration__answers-grid{grid-template-columns:1fr;gap:.9rem}.mi-registration__answers{padding-top:.85rem}}
+.mi-registration__optional-question{grid-column:1/-1;min-width:0;border:1px solid #d8e1e9;border-radius:var(--mi-ui-control,9px);background:#fff}.mi-registration__optional-question>summary{padding:.75rem .85rem;color:var(--mi-ink);font-weight:650;cursor:pointer}.mi-registration__optional-question[open]>summary{border-bottom:1px solid #e5e9ed}.mi-registration__optional-question-answer{display:grid;gap:.45rem;padding:.75rem .85rem}.mi-registration__optional-question-answer textarea{min-height:60px;resize:vertical}@media (max-width:640px){.mi-registration__service-options{grid-template-columns:1fr}.mi-registration__service-group{padding-top:.85rem}.mi-registration__service-options .mi-registration__option-choice{min-height:58px}.mi-registration__option-price{font-size:.95rem}.mi-registration__answers-grid{grid-template-columns:1fr;gap:.9rem}.mi-registration__answers{padding-top:.85rem}}
 @media (max-width:480px){.mi-registration__booking-overview li{grid-template-columns:1fr;gap:.25rem}.mi-registration__booking-amount{justify-self:start}.mi-registration__booking-name{display:grid!important;gap:.15rem}}
 
 .mi-registration__accommodation-notice{padding:1rem;border:1px solid var(--mi-border);border-radius:var(--mi-ui-control,9px);margin-top:1rem}.mi-registration__accommodation-notice button{margin:.35rem .5rem .35rem 0}.mi-registration__accommodation-notice:focus{outline:2px solid var(--mi-primary);outline-offset:3px}
@@ -5542,7 +5550,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
         let response = requestResult.response;
         let result = requestResult.result;
         if (!response.ok && result.code === 'mi_duplicate_participant' && !payload.confirm_duplicate) {
-          if (window.confirm(result.message + '\n\nSe è una persona diversa con lo stesso nome, puoi continuare.')) {
+          if (await window.MIDialog.confirm(result.message + '\n\nSe è una persona diversa con lo stesso nome, puoi continuare.')) {
             payload.confirm_duplicate = true;
             requestResult = await sendRegistrationRequest();
             response = requestResult.response;
@@ -5793,8 +5801,8 @@ if (desktopShortcut) desktopShortcut.style.display = '';
       discard.type = 'button';
       discard.className = 'mi-registration__back';
       discard.textContent = 'Ricomincia';
-      discard.addEventListener('click', () => {
-        if (!window.confirm('Vuoi cancellare i dati recuperati e ricominciare?')) return;
+      discard.addEventListener('click', async () => {
+        if (!await window.MIDialog.confirm('Vuoi cancellare i dati recuperati e ricominciare?')) return;
         draftFinished = true;
         clearDraft();
         window.location.reload();
@@ -8402,6 +8410,28 @@ body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(
 @media (forced-colors: active) {
   :root { --mi-ui-focus: Highlight; }
 }
+
+/* Conferme e copia manuale nelle pagine pubbliche e nel portale. */
+dialog.mi-shared-dialog {
+  box-sizing:border-box; width:min(28rem, calc(100vw - 2rem)); max-height:85vh;
+  overflow:auto; margin:auto; padding:1.25rem; border:0; border-radius:16px;
+  color:var(--ink,#172033); background:#fff; font:1rem/1.5 system-ui,sans-serif;
+  box-shadow:0 16px 52px #17224a38;
+}
+dialog.mi-shared-dialog::backdrop,.mi-management-confirm-backdrop {background:#0d183c88}
+dialog.mi-shared-dialog h2 {margin:0 0 .75rem; font-size:1.25rem; line-height:1.3}
+dialog.mi-shared-dialog p {white-space:pre-line;overflow-wrap:anywhere}
+dialog.mi-shared-dialog textarea {box-sizing:border-box;width:100%;font-size:1rem;min-height:6rem}
+dialog.mi-shared-dialog button {
+  min-height:44px; margin:.4rem .2rem 0 0; padding:.65rem 1rem; border-radius:10px;
+  border:1px solid #bbc9dd; background:#fff; color:#17224a; font:inherit; cursor:pointer;
+}
+dialog.mi-shared-dialog button[value=accept] {background:#17224a;color:white}
+dialog.mi-shared-dialog.mi-management-confirm--danger button[value=accept] {background:#9e262d}
+dialog.mi-shared-dialog :focus-visible {outline:3px solid #3681ce;outline-offset:2px}
+dialog.mi-shared-dialog[data-mi-fallback-dialog] {position:fixed;inset:0;z-index:2147483647}
+.mi-management-confirm-backdrop {position:fixed;inset:0;z-index:2147483646}
+@media(max-width:480px){dialog.mi-shared-dialog button{width:100%}}
 
 ===== modulo-iscrizioni/includes/class-mi-access.php =====
 <?php
