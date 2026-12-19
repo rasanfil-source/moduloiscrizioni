@@ -1,6 +1,4 @@
 <?php
-define( 'ABSPATH', __DIR__ );
-define( 'ARRAY_A', 'ARRAY_A' );
 function wp_using_ext_object_cache() { return false; }
 require __DIR__ . '/innodb-fixture.php';
 require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-rate-window.php';
@@ -44,11 +42,17 @@ foreach ( $processes as $entry ) {
 	fclose( $pipes[1] );
 	fclose( $pipes[2] );
 	if ( 0 !== proc_close( $process ) ) throw new RuntimeException( 'Processo concorrente fallito: ' . $error );
-	if ( '1' === trim( $output ) ) $accepted++;
+	$result = trim( $output );
+	if ( ! in_array( $result, array( '0', '1' ), true ) ) {
+		throw new RuntimeException( 'Risposta inattesa del processo concorrente: ' . $output . $error );
+	}
+	if ( '1' === $result ) $accepted++;
 }
 
 $stored = json_decode( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM wp_options WHERE option_name=%s', $name ) ), true );
-if ( 5 !== $accepted || ! is_array( $stored ) || 5 !== count( $stored ) ) throw new RuntimeException( 'Il limite concorrente deve ammettere esattamente cinque richieste.' );
+if ( 5 !== $accepted || ! is_array( $stored ) || 5 !== count( $stored ) ) {
+	throw new RuntimeException( sprintf( 'Attese cinque richieste. Accettate %d, registrate %s.', $accepted, is_array( $stored ) ? count( $stored ) : 'non leggibili' ) );
+}
 $wpdb->query( $wpdb->prepare( 'DELETE FROM wp_options WHERE option_name IN (%s,%s)', $name, $timeout ) );
 
 $wait_base = 'rate-window-lock-wait-test';
