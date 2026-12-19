@@ -50,6 +50,8 @@ jobs:
           php wordpress-plugin/tests/room-availability.php
           php wordpress-plugin/tests/payment-settings-audit.php
           php wordpress-plugin/tests/travel-availability-audit.php
+          php wordpress-plugin/tests/rate-window.php
+          php wordpress-plugin/tests/payment-ledger.php
           php wordpress-plugin/tests/portal-payment-report.php
           php wordpress-plugin/tests/portal-pwa.php
           php wordpress-plugin/tests/balance-prefill-unavailable.php
@@ -163,6 +165,7 @@ jobs:
           coverage: none
       - name: Verify economic logic with MariaDB
         run: |
+          php wordpress-plugin/tests/rate-window-innodb.php
           php wordpress-plugin/tests/payment-ledger-innodb.php
           php wordpress-plugin/tests/booking-search-innodb.php
           php wordpress-plugin/tests/economic-attribution-innodb.php

@@ -13,6 +13,7 @@ const registration = read('../modulo-iscrizioni/includes/class-mi-registration-s
   + '\n' + read('../modulo-iscrizioni/includes/trait-mi-registration-creation.php');
 const publicBalance = read('../modulo-iscrizioni/includes/class-mi-public-balance.php');
 const publicUi = read('../modulo-iscrizioni/assets/public.js');
+const rateWindow = read('../modulo-iscrizioni/includes/class-mi-rate-window.php');
 
 test('rimborsi e storni mantengono la primazia della persona', () => {
   assert.match(people, /function refund_plan/);
@@ -74,6 +75,20 @@ test('una posizione riaperta non riusa una scadenza già trascorsa', () => {
   assert.match(management, /MI_Payment_People::payment_deadline_changes/);
   assert.match(publicBalance, /MI_Payment_People::payment_deadline_changes/);
   assert.match(people, /MI_Registration_Service::reopened_payment_deadline\( \$registration \)/);
+});
+
+test('il rimborso che scende sotto la caparra riapre la posizione con una nuova scadenza', () => {
+  assert.match(ledger, /\$covered = \$paid >= \(int\) \$r\['initial_due_cents'\]/);
+  assert.match(ledger, /elseif \( 'PENDING_PAYMENT' !== \$r\['status'\] \)[\s\S]*?reopened_payment_deadline/);
+  assert.match(people, /payment_deadline_changes/);
+});
+
+test('il rate limit mantiene la soglia ma usa una finestra mobile atomica', () => {
+  assert.match(rateWindow, /function consume\( \$base, \$seconds, \$limit, \$now_ms = null \)/);
+  assert.match(rateWindow, /GET_LOCK\(%s, 2\)/);
+  assert.match(rateWindow, /\$cutoff = \$now_ms - \$seconds \* 1000/);
+  assert.match(rateWindow, /\$history\[\] = \$now_ms/);
+  assert.match(rateWindow, /function key\( \$base, \$seconds, \$timestamp = null \)/);
 });
 
 test('gli obblighi ONE restano originari e i servizi condivisi sono gestibili dal primo attivo', () => {
