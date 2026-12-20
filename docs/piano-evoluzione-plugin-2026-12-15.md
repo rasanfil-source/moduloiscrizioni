@@ -210,3 +210,7 @@ Restano da esaminare, in ordine proposto
 ## Aggiornamento 3.29.27
 
 Consolidati elenco partecipanti, ricerca, contatti, ordinamento e stampe del punto 1. La paginazione del server resta autorevole. Le [note di rilascio](rilascio-3.29.27.md) riportano i confronti locali. Restano aperti i punti 2 e 3.
+
+## Aggiornamento 3.29.28
+
+Scheda iscrizione e caricamenti del portale consolidati. Vedi [verifiche](rilascio-3.29.28.md).

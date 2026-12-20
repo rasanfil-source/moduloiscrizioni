@@ -1515,7 +1515,8 @@ test('anche il portale apre la scheda prenotazione in sovrimpressione', async ()
   const css = await read('assets/portal.css');
   assert.match(await read('templates/portal-management-panels.php'), /data-open-event/);
   assert.match(portal, /id="mi-portal-booking-detail"/);
-  assert.match(script, /role="dialog" aria-modal="true"/);
+  assert.match(script, /role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Scheda iscrizione'/);
+  assert.doesNotMatch(script, /(?:modal|loading|content)\.innerHTML\s*=/);
   assert.match(script, /fetch\(href/);
   assert.match(script, /DOMParser/);
   assert.match(script, /AbortController/);
