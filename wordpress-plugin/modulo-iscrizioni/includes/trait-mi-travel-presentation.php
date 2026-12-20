@@ -117,9 +117,7 @@ trait MI_Travel_Presentation {
 
 	public static function confirmation_email( array $snapshot, array $event, $registration_id ) {
 		if ( empty( $event['travel']['enabled'] ) ) return $snapshot;
-		global $wpdb;
-		$people = $wpdb->get_results( $wpdb->prepare( "SELECT t.*,p.first_name,p.last_name FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id WHERE t.registration_id=%d AND t.event_id=%d AND p.status='ACTIVE' ORDER BY t.participant_id", $registration_id, $event['id'] ), ARRAY_A );
-		self::check();
+		$people = self::repository()->active_people( $registration_id, $event['id'] );
 		$lines = array();
 		foreach ( $people as $person ) {
 			if ( 'DRIVER' === $person['mode'] ) {
@@ -518,9 +516,7 @@ trait MI_Travel_Presentation {
 				if ( ! $invite || ! $driver || ! self::can_offer_cancellation_seat( $driver ) ) {
 					$message = 'Non è più possibile offrire questo posto.';
 				} else {
-					global $wpdb;
-					$name = $wpdb->get_var( $wpdb->prepare( "SELECT CONCAT_WS(' ', first_name, last_name) FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d AND status='CANCELLED'", $invite['participant_id'], $invite['registration_id'] ) );
-					self::check();
+					$name = self::repository()->cancelled_name( $invite['participant_id'], $invite['registration_id'] );
 					if ( ! $name ) $message = 'Proposta non disponibile.';
 				}
 			}

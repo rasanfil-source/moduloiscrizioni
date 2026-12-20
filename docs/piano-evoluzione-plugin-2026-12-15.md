@@ -266,3 +266,7 @@ Separate le letture di iscrizioni e inviti dei passaggi. Restano da separare alt
 ## Aggiornamento 3.29.41
 
 Separata la gestione dei link personali dei passaggi. Restano le ulteriori letture e scritture di MI_Travel e le verifiche operative già indicate. ([prove](rilascio-3.29.41.md)).
+
+## Aggiornamento 3.29.42
+
+Separati gli accessi SQL applicativi di MI_Travel e dei trait di decisione, presentazione e notifica. Schema di installazione invariato. Restano le misure operative e la compatibilità con tema e plugin SEO attivi. ([prove](rilascio-3.29.42.md)).

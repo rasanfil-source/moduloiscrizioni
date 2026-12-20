@@ -28,3 +28,27 @@ foreach ( array( 'participants' => array( 1 ), 'status' => array( 1 ), 'confirme
 	throw new Exception( 'Errore non propagato: ' . $method );
 }
 echo "OK letture passaggi e lock inviti\n";
+
+require __DIR__ . '/../modulo-iscrizioni/includes/class-mi-travel-repository.php';
+$connection = new class {
+	public $prefix = 'local_', $last_error = '', $log = array();
+	public function query( $sql ) { $this->log[] = $sql; return 0; }
+	public function update( $table, $data, $where ) { $this->log[] = array( $table, $where ); return 0; }
+	public function insert( $table, $data ) { $this->log[] = $table; return false; }
+};
+$repo = new MI_Travel_Repository( $connection );
+$repo->begin();
+$repo->update_deposit( 18, 7, array( 'deposit_due_cents' => 100 ) );
+try {
+	$repo->insert_notice( array() );
+	throw new Exception( 'Errore di inserimento ignorato' );
+} catch ( RuntimeException $error ) {
+	$repo->rollback();
+}
+if ( $connection->log !== array(
+	'START TRANSACTION',
+	array( 'local_mi_participants', array( 'id' => 7, 'registration_id' => 18 ) ),
+	'local_mi_email_outbox',
+	'ROLLBACK',
+) ) throw new Exception( 'Sequenza o ambito della scrittura non coerente' );
+echo "OK transazione passaggi e rollback della coda\n";

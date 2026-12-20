@@ -13,7 +13,6 @@ trait MI_Travel_Notices {
 
 	protected static function notify_locked( array $row, $subject, $message, array $management = array(), $secretariat = false, $html = null ) {
 		if ( ! $secretariat && empty( $row['buyer_email'] ) ) return;
-		global $wpdb;
 		if ( ! $management && ! $secretariat ) $management = array( array( 'participant_id' => (int) $row['participant_id'], 'name' => '' ) );
 		$html = $html ?? self::notice_paragraphs( $message );
 		$text = $message;
@@ -26,7 +25,7 @@ trait MI_Travel_Notices {
 			}
 			$actions[] = array( 'label' => $label ? $label : ( $name ? $name . ' – gestione degli spostamenti' : 'Gestione degli spostamenti' ), 'url' => self::url( $person['participant_id'] ) );
 		}
-		$event_id = ! empty( $row['event_id'] ) ? (int) $row['event_id'] : (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ) ); self::check();
+		$event_id = ! empty( $row['event_id'] ) ? (int) $row['event_id'] : (int) self::repository()->registration_event( $row['registration_id'] );
 		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, $subject, $html, $text, $actions, ! $secretariat );
 		foreach ( $management as $person ) {
 			if ( isset( $person['offer'] ) ) $snapshot['travel_offers'][] = $person['offer'];
@@ -41,7 +40,6 @@ trait MI_Travel_Notices {
 	}
 
 	private static function enqueue_notice_locked( $row, $event_id, $snapshot, $secretariat ) {
-		global $wpdb;
 		if ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return;
 		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
 		$recipient = $secretariat ? MI_Spedizione_Email::destinatario_evento( $event_id ) : $row['buyer_email'];
@@ -62,7 +60,7 @@ trait MI_Travel_Notices {
 			}
 			return;
 		}
-		self::check( $wpdb->insert( $wpdb->prefix . 'mi_email_outbox', array( 'registration_id' => $row['registration_id'], 'recipient' => $recipient, 'template_type' => 'TRAVEL_UPDATE', 'payload_json' => wp_json_encode( array( 'email_preview' => $snapshot ) ), 'status' => $status, 'created_at' => current_time( 'mysql', true ) ) ) );
+		self::repository()->insert_notice( array( 'registration_id' => $row['registration_id'], 'recipient' => $recipient, 'template_type' => 'TRAVEL_UPDATE', 'payload_json' => wp_json_encode( array( 'email_preview' => $snapshot ) ), 'status' => $status, 'created_at' => current_time( 'mysql', true ) ) );
 	}
 
 	private static function notify_ride_request_locked( $event_id, $id, $requested_origin, $pause_reason, $withdrawn_driver_id = 0 ) {
@@ -349,10 +347,8 @@ trait MI_Travel_Notices {
 	}
 
 	private static function append_payment_details( $row, &$message, &$html ) {
-		global $wpdb;
 		$id = (int) $row['registration_id'];
-		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $id ), ARRAY_A );
-		self::check();
+		$registration = self::repository()->registration_locked( $id );
 		if ( ! $registration || 'PENDING_PAYMENT' !== $registration['status'] ) return;
 		$payments = self::check( MI_Payment_History::for_registration( $id ) );
 		$position = MI_Payment_People::read( $registration, $payments );
@@ -389,9 +385,7 @@ trait MI_Travel_Notices {
 			$paragraphs[1] = 'Il passaggio per ' . esc_html( $person ) . ' è confermato per ' . esc_html( get_the_title( $row['event_id'] ) ) . '.' . ( 'CONFIRMED' === $status ? ' Anche la partecipazione all’evento è confermata.' : '' );
 		}
 		if ( 'TRAVEL_PENDING' === $status ) {
-			global $wpdb;
-			$waiting = $wpdb->get_col( $wpdb->prepare( "SELECT CONCAT_WS(' ',p.first_name,p.last_name) FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id WHERE t.registration_id=%d AND p.status='ACTIVE' AND t.required_ride=1 AND t.state<>'ASSIGNED' ORDER BY p.id", $row['registration_id'] ) );
-			self::check();
+			$waiting = self::repository()->waiting_names( $row['registration_id'] );
 			if ( $waiting ) $paragraphs[] = 'Si attende ancora la conferma del passaggio per ' . esc_html( implode( ', ', $waiting ) ) . '.';
 		}
 		$drivers = array_column( self::rows( $row['event_id'] ), null, 'participant_id' );

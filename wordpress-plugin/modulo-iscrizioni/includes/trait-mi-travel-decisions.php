@@ -16,18 +16,18 @@ trait MI_Travel_Decisions {
 
 	private static function apply_decision( $id, $token, $action, $expected_driver, $expected_expiry, $requested_seats, array $requested_details, $managed_event = 0, $managed_registration = 0 ) {
 		global $wpdb;
-		$event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d", $id ) );
+		$event_id = self::repository()->event_id( $id );
 		$owns_event_lease = class_exists( 'MI_Event_Deletion' ) && ! MI_Event_Deletion::has_lease( $event_id );
 		try {
 			if ( class_exists( 'MI_Event_Deletion' ) && is_wp_error( MI_Event_Deletion::enter( $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile.' );
-			self::check( $wpdb->query( 'START TRANSACTION' ) ); MI_Management_Service::lock_room_event( $event_id );
+			self::repository()->begin(); MI_Management_Service::lock_room_event( $event_id );
 			if ( $managed_event ? $event_id !== (int) $managed_event : ! self::valid_token( $id, $token ) ) throw new InvalidArgumentException( 'Accesso al viaggio non disponibile.' );
 			if ( 'cancellation_seat' === $action ) {
 				$cancellation_id = absint( $requested_details['cancellation_id'] ?? 0 );
 				$invitation = self::cancellation_invitation( $id, $cancellation_id, true );
 				if ( ! $invitation ) throw new InvalidArgumentException( 'Proposta non disponibile.' );
 				if ( $invitation['confirmed'] ) {
-					self::check( $wpdb->query( 'COMMIT' ) );
+					self::repository()->commit();
 					return 'already_confirmed';
 				}
 			}
@@ -85,11 +85,11 @@ trait MI_Travel_Decisions {
 				self::write( $id, array( 'created_at' => current_time( 'mysql', true ) ) );
 			} elseif ( 'cancellation_seat' === $action ) {
 				if ( ! self::can_offer_cancellation_seat( $row ) ) throw new InvalidArgumentException( 'Non è più possibile offrire questo posto.' );
-				self::check( $wpdb->insert( $wpdb->prefix . 'mi_registration_events', array(
+				self::repository()->insert_history( array(
 					'registration_id' => $row['registration_id'], 'event_type' => 'cancellation_seat_confirmed',
 					'source_cancellation_id' => $cancellation_id, 'actor_label' => 'PARTICIPANT_LINK',
 					'detail_json' => wp_json_encode( array( 'driver_id' => $id ) ), 'created_at' => current_time( 'mysql', true ),
-				) ) );
+				) );
 				$audit_context = array( 'previous_seats' => (int) $row['seats'], 'cancellation_id' => $cancellation_id );
 				if ( 0 === (int) $row['seats'] ) {
 					$price = 'FIXED' === $config['price_mode'] ? $config['price_cents'] : MI_Amount::cents( $requested_details['price'] ?? '' );
@@ -368,15 +368,15 @@ trait MI_Travel_Decisions {
 			}
 			if ( 'need' === $action ) self::notify_ride_request_locked( $event_id, $id, $row['origin'], $pause_reason );
 			if ( 'accept' === $action ) {
-				$status = $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ) ); self::check();
+				$status = ( new MI_Travel_Registration_Repository( $wpdb ) )->status( $row['registration_id'] );
 				self::notify_accepted_ride_locked( $row, $status );
 			}
 			if ( $managed_event && ! empty( $selected_driver ) ) {
-				$offered = $wpdb->get_var( $wpdb->prepare( "SELECT driver_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d AND state='OFFERED'", $id ) ); self::check();
+				$offered = self::repository()->offered_driver( $id );
 				if ( (int) $offered !== $selected_driver ) throw new InvalidArgumentException( 'Il posto non è più disponibile. Ricarichi la scheda e scelga di nuovo.' );
 			}
-			self::check( $wpdb->query( 'COMMIT' ) );
-		} catch ( Throwable $error ) { $wpdb->query( 'ROLLBACK' ); return new WP_Error( 'mi_travel_decision', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Aggiornamento non riuscito. Riprovi.' ); }
+			self::repository()->commit();
+		} catch ( Throwable $error ) { self::repository()->rollback( false ); return new WP_Error( 'mi_travel_decision', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Aggiornamento non riuscito. Riprovi.' ); }
 		finally {
 			self::$batched_notices = null;
 			if ( $owns_event_lease ) MI_Event_Deletion::release( $event_id );
@@ -408,8 +408,7 @@ trait MI_Travel_Decisions {
 	}
 
 	private static function previous_lost_ride_state( array $row ) {
-		global $wpdb;
-		$history = $wpdb->get_col( $wpdb->prepare( "SELECT detail_json FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='TRAVEL_WAITING' ORDER BY id DESC", $row['registration_id'] ) );
+		$history = self::repository()->waiting_history( $row['registration_id'] );
 		foreach ( (array) $history as $json ) {
 			$details = json_decode( $json, true );
 			if ( (int) ( $details['participant_id'] ?? 0 ) !== (int) $row['participant_id'] ) continue;

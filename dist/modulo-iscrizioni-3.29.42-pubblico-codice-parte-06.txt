@@ -2846,18 +2846,25 @@ final class MI_Portal_Management {
 			if ( 'summary_panel' === $operation && ! in_array( $panel, array( 'rooms', 'attendance', 'offers' ), true ) ) wp_send_json_error( array( 'message' => 'Pannello non disponibile.' ), 400 );
 			$context = json_decode( wp_unslash( $_POST['context'] ?? '{}' ), true );
 			$result = 'list_page' === $operation ? MI_Management_Service::page( $event_id, $context, absint( $_POST['offset'] ?? 0 ), absint( $_POST['limit'] ?? 30 ) ) : null;
-			if ( null === $result ) $result = MI_Management_Service::summary( $event_id );
+			$read_token = null;
+			if ( null === $result ) $result = MI_Management_Service::summary( $event_id, null, null, $read_token );
 			if ( ! is_wp_error( $result ) && isset( $result['rooms'] ) ) $result['rooms_version'] = hash( 'sha256', wp_json_encode( $result['rooms'] ) );
 			if ( ! is_wp_error( $result ) ) {
 				if ( 'list_page' === $operation && ! isset( $result['rows'] ) ) $result = MI_Management_List::page( $result, $context, absint( $_POST['offset'] ?? 0 ), absint( $_POST['limit'] ?? 30 ) );
 				elseif ( 'summary_panel' === $operation ) $result = MI_Management_List::panel( $result, $panel );
 				elseif ( 'summary' === $operation ) {
-					$result = MI_Management_List::overview( $result );
+					$model = $result;
+					$result = MI_Management_List::overview( $model );
 					if ( class_exists( 'MI_Travel' ) && MI_Travel::config( $event_id )['enabled'] ) {
 						try { $result['travel_overview'] = MI_Travel::management_overview( $event_id ); }
 						catch ( Throwable $error ) { $result['travel_overview'] = null; }
 					}
 					$result['attendance_availability'] = MI_Management_Service::attendance_availability( $event_id );
+					$sort = $_POST['first_sort'] ?? '';
+					if ( $read_token && in_array( $sort, array( 'name', 'created_at' ), true ) ) {
+						if ( ! empty( $result['attendance_availability']['available'] ) ) $sort = 'name';
+						$result = self::with_first_page( $event_id, $result, $model, $sort, $read_token );
+					}
 				}
 			}
 		} elseif ( in_array( $operation, array( 'accommodation_preview', 'change_accommodation' ), true ) ) {
@@ -2935,6 +2942,21 @@ final class MI_Portal_Management {
 		$result['report_url'] = current_user_can( 'mi_view_registrations' ) || current_user_can( 'manage_options' ) ? MI_Portal_Payments::report_url( $event_id ) : '';
 		wp_send_json_success( $result );
 	}
+	// La prima pagina usa lo stesso modello del riepilogo anche oltre il limite del transient.
+	private static function with_first_page( $event_id, $overview, $model, $sort, $token ) {
+		$context = array( 'view' => 'people', 'sort' => $sort, 'direction' => 'name' === $sort ? 'asc' : 'desc' );
+		try {
+			$page = MI_Management_List::page( $model, $context, 0, 30, $token );
+			if ( MI_Event_Read_Cache::state( $event_id )['token'] !== $token ) {
+				return new WP_Error( 'mi_management_changed', 'I dati sono cambiati durante la lettura. Riprova.', array( 'status' => 409 ) );
+			}
+			$overview['first_page'] = $page + array( 'context' => $context, 'version' => $token );
+			return $overview;
+		} catch ( Throwable $error ) {
+			return new WP_Error( 'mi_management_read', $error->getMessage() );
+		}
+	}
+
 	public static function render( $registration_id = 0 ) {
 		if ( ! self::allowed() ) { echo '<p>Non disponi del permesso per gestire le iscrizioni.</p>'; return; }
 		$event_id = absint( $_GET['mi_portal_event'] ?? 0 );
