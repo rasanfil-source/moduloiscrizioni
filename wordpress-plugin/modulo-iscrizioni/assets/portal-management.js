@@ -376,7 +376,16 @@
     });
     const paymentDraft=()=>!!content.querySelector('[data-payment-draft="1"]');
     root.addEventListener('mi:before-booking-navigation',e=>{if(dirty||pending||busy||paymentDraft()){e.preventDefault();say('Salva le modifiche oppure scarta la bozza prima di uscire dalla scheda.');}});
-    const resolveDraft=()=>new Promise(resolve=>{const dialog=document.createElement('dialog'),previous=document.activeElement;dialog.className='mi-management-confirm';dialog.dataset.miPortalScope='reserved';dialog.innerHTML='<form method="dialog" novalidate><h2>Modifiche non salvate</h2><p>Vuoi salvare le modifiche prima di proseguire?</p><button value="stay" autofocus>Continua a modificare</button> <button value="discard">Annulla modifiche</button> <button value="save">Salva</button></form>';const title='mi-draft-'+requestId();dialog.querySelector('h2').id=title;dialog.setAttribute('aria-labelledby',title);presentDialog(dialog,previous,value=>resolve(['stay','discard','save'].includes(value)?value:'stay'));});
+    const resolveDraft = () => new Promise(resolve => {
+      const previous = document.activeElement;
+      const dialog = panelFragment(root, 'draft-confirm').firstElementChild;
+      const title = 'mi-draft-' + requestId();
+      dialog.querySelector('h2').id = title;
+      dialog.setAttribute('aria-labelledby', title);
+      presentDialog(dialog, previous, value => {
+        resolve(['discard', 'save'].includes(value) ? value : 'stay');
+      });
+    });
     const personalBaselines=new WeakMap();
     const personalValues=form=>JSON.stringify([...new FormData(form).entries()]);
     const panelBaselines=new WeakMap();

@@ -2891,3 +2891,14 @@ test('il restyling resta circoscritto alla Segreteria eventi e conserva le etich
   assert.doesNotMatch(managementStyle, /:has\(button\)/);
   assert.match(managementStyle, /body\.mi-management-printing \*/);
 });
+
+test('la scelta sulla bozza conserva le modifiche in caso di chiusura', async () => {
+  const view = await read('templates/portal-management-panels.php');
+  const dialog = view.split('data-mi-panel="draft-confirm">')[1].split('</template>')[0];
+  assert.match(dialog, /<form method="dialog" novalidate>/);
+  assert.match(dialog, /value="stay" autofocus/);
+  assert.match(dialog, /value="discard".*value="save"/);
+  const script = await read('assets/portal-management.js');
+  assert.match(script, /panelFragment\(root, 'draft-confirm'\)/);
+  assert.match(script, /\['discard', 'save'\]\.includes\(value\) \? value : 'stay'/);
+});

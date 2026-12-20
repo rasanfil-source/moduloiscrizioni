@@ -1,4 +1,9 @@
 <?php defined( 'ABSPATH' ) || exit; ?>
+<template data-mi-panel="draft-confirm">
+	<dialog class="mi-management-confirm" data-mi-portal-scope="reserved">
+		<form method="dialog" novalidate><h2>Modifiche non salvate</h2><p>Vuoi salvare le modifiche prima di proseguire?</p><button value="stay" autofocus>Continua a modificare</button> <button value="discard">Annulla modifiche</button> <button value="save">Salva</button></form>
+	</dialog>
+</template>
 <template data-mi-panel="crews">
 	<summary><span aria-hidden="true">🚗</span> Equipaggi e passaggi auto</summary><p role="status"></p>
 </template>

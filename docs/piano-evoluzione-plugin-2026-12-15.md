@@ -214,3 +214,7 @@ Consolidati elenco partecipanti, ricerca, contatti, ordinamento e stampe del pun
 ## Aggiornamento 3.29.28
 
 Scheda iscrizione e caricamenti del portale consolidati. Vedi [verifiche](rilascio-3.29.28.md).
+
+## Aggiornamento 3.29.29
+
+Separata la vista di conferma delle bozze ([prove](rilascio-3.29.29.md)). Restano il riepilogo evento, il rapporto annuale e le parti dinamiche del piano camere, il CSS residuo per componente e la separazione fra gestori e query. Servono ancora misure operative su cron, ritardi email e ricerca prima di valutare indici o migrazioni.

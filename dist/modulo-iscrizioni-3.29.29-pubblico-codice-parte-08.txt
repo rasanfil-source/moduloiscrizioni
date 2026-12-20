@@ -3893,7 +3893,7 @@ trait MI_Travel_Presentation {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.29.24
+ * Version: 3.29.29
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -3902,7 +3902,7 @@ trait MI_Travel_Presentation {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.29.24' );
+define( 'MI_VERSION', '3.29.29' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -3997,7 +3997,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-Versione corrente: **3.29.24**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
+Versione corrente: **3.29.29**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.
@@ -4346,6 +4346,11 @@ echo '<p class="mi-event-history-link"><a href="' . esc_url( $history_url ) . '"
 
 ===== modulo-iscrizioni/templates/portal-management-panels.php =====
 <?php defined( 'ABSPATH' ) || exit; ?>
+<template data-mi-panel="draft-confirm">
+	<dialog class="mi-management-confirm" data-mi-portal-scope="reserved">
+		<form method="dialog" novalidate><h2>Modifiche non salvate</h2><p>Vuoi salvare le modifiche prima di proseguire?</p><button value="stay" autofocus>Continua a modificare</button> <button value="discard">Annulla modifiche</button> <button value="save">Salva</button></form>
+	</dialog>
+</template>
 <template data-mi-panel="crews">
 	<summary><span aria-hidden="true">🚗</span> Equipaggi e passaggi auto</summary><p role="status"></p>
 </template>
@@ -4387,6 +4392,31 @@ echo '<p class="mi-event-history-link"><a href="' . esc_url( $history_url ) . '"
 <template data-mi-panel="expiry-warning"><p class="mi-portal-warning" role="status"><strong>Scadenza da verificare:</strong> non è stato possibile attribuire i pagamenti ai singoli partecipanti. Nessuno è decaduto automaticamente; verifica le quote e i versamenti prima di decidere come procedere.</p></template>
 <template data-mi-panel="deadline-warning"><p class="mi-portal-warning" role="status"><strong>Scadenza da verificare:</strong> non è stato possibile confermare l’origine del termine di pagamento. Nessuno è decaduto automaticamente; verifica la scadenza prima di procedere.</p></template>
 <template data-mi-panel="travel-recovery"><details><summary>Recupero del link alla scheda di viaggio</summary><p>Se il referente ha perso il link, puoi inviargliene uno nuovo via email. Il precedente smetterà di funzionare.</p><button type="button">Invia un nuovo link al referente</button></details></template>
+<template data-mi-panel="room-empty"><p>Nessuna persona corrisponde ai filtri scelti.</p></template>
+<template data-mi-panel="room-plan"><p>Se si vuole cambiare tipo di alloggio (per es. da doppia a tripla), andare sotto, alla sezione <strong>Cambia tipo di abitazione</strong>.</p><p>Assegna lo stesso numero alle persone che condividono una camera. Per scambiare due camere, cambia entrambi i numeri prima di salvare.</p><p class="mi-room-assignment-key"><span class="mi-room-key--unassigned">Senza camera</span><span class="mi-room-key--partial">Camera da completare</span></p><form data-room-assign-form novalidate><div class="mi-room-assignment-table" tabindex="0" role="region" aria-label="Assegnazioni camere"><table><thead><tr><th>Sistemazione</th><th>Numero</th><th>Persona</th></tr></thead><tbody></tbody></table></div><p>Lascia il numero vuoto per togliere l’assegnazione. La sistemazione richiesta è il criterio dell’assegnazione.</p><div class="mi-room-assignment-actions mi-room-sticky-actions"><span data-room-assignment-status>Nessuna modifica</span><button type="button" data-discard-room-assignments>Annulla</button><button type="submit" class="mi-primary">Salva assegnazioni</button></div></form></template>
+<template data-mi-panel="room-heading"><tr class="mi-room-type-heading"><th colspan="3">{{title}}</th></tr></template>
+<template data-mi-panel="room-vacancy"><tr class="mi-room-vacancy"><td colspan="3">{{vacancy}}</td></tr></template>
+<template data-mi-panel="room-member"><tr class="mi-room-member mi-room-band-{{band}}" data-room-key="{{room}}"><td data-room-preview>{{preview}}</td><td><select data-room-person="{{id}}" data-room-type="{{type}}" data-initial="{{number}}" aria-label="Numero {{title}} per {{name}}"><option value="">—</option></select></td><td>{{name}}</td></tr></template>
+<template data-mi-panel="room-number"><option value="{{number}}">{{number}}</option></template>
+<template data-mi-panel="personal-summary"><section class="mi-person-economic" aria-label="Importi personali"></section></template>
+<template data-mi-panel="personal-unavailable"><p>Importi individuali non disponibili.</p></template>
+<template data-mi-panel="personal-amounts"><dl><div><dt>Quota</dt><dd>{{total}}</dd></div><div><dt>Versato</dt><dd>{{paid}}</dd></div><div><dt>{{label}}</dt><dd>{{amount}}</dd></div></dl></template>
+<template data-mi-panel="change-preview"><h4>Anteprima del cambio</h4><ul></ul><div class="mi-room-assignment-table" tabindex="0" role="region" aria-label="Variazione importi"><table><thead><tr><th>Iscrizione</th><th>Dovuto prima</th><th>Dovuto dopo</th><th>Differenza</th><th>Versato</th><th>Residuo totale</th><th>Da restituire</th></tr></thead><tbody></tbody></table></div><p>Il residuo totale comprende anche il saldo successivo: non indica la sola caparra da versare ora. La conferma aggiorna sistemazione, camera e dovuto insieme. Non registra pagamenti né rimborsi. Se la caparra è percentuale viene ricalcolata sulle quote individuali; se è fissa resta invariata, entro la nuova quota.</p></template>
+<template data-mi-panel="change-person"><li>{{name}} · {{code}}: {{from}} → {{to}}; {{before}} → <strong>{{after}}</strong></li></template>
+<template data-mi-panel="change-order"><tr><th scope="row">{{code}}</th><td>{{before}}</td><td>{{after}}</td><td>{{delta}}</td><td>{{paid}}</td><td>{{due}}</td><td>{{refund}}</td></tr></template>
+<template data-mi-panel="sort-menu"><details class="mi-registration-sort" data-order-menu><summary>Ordina <span aria-hidden="true">▾</span></summary><div class="mi-registration-sort-options"></div></details></template>
+<template data-mi-panel="sort-choice"><button type="button" data-order-choice="{{key}}" aria-pressed="false"><span>{{label}}</span><small>{{hint}}</small></button></template>
+<template data-mi-panel="sort-column"><button type="button" data-sort-column="{{key}}">{{label}} <span aria-hidden="true">{{arrow}}</span></button></template>
+<template data-mi-panel="archive-search"><div class="mi-management-grid"><label>Cerca persona<input type="search" data-all-query placeholder="Nome, cognome, email, cellulare o codice iscrizione"></label><label>Stato iscrizione<select data-all-status><option value="">Tutti gli stati</option><option value="CONFIRMED">Confermate</option><option value="PENDING_PAYMENT">Da pagare</option><option value="TRAVEL_PENDING">Prenotazioni in attesa di un passaggio</option><option value="WAITLISTED">Lista d’attesa</option><option value="WAITLIST_OFFERED">Posto proposto</option><option value="CANCELLED">Annullate</option><option value="EXPIRED">Scadute</option></select></label><label data-all-closed-label><input type="checkbox" data-all-closed> Includi annullate e scadute</label></div><div data-all-results></div><button type="button" data-all-more hidden>Mostra altre 30</button></template>
+<template data-mi-panel="archive-person"><article class="mi-all-person mi-all-person--openable" data-open="{{code}}" data-open-event="{{event}}" data-person-focus="{{number}}" tabindex="0" aria-label="Apri la scheda di {{name}} per {{title}}"><div><strong class="mi-participant-open-label">{{name}} <span class="mi-participant-chevron" aria-hidden="true">›</span></strong><p>{{title}}</p><small>Iscrizione del {{date}}{{status}}</small></div></article></template>
+<template data-mi-panel="participant-list"><table class="mi-participant-table"><thead><tr><th class="mi-progressive-number">N.</th><th class="mi-participant-room-code">Stanza</th><th class="mi-participant-name">Partecipante</th><th class="mi-participant-contacts-cell">Contatti</th><th class="mi-participant-missing">Dati mancanti</th></tr></thead><tbody></tbody></table></template>
+<template data-mi-panel="participant-row"><tr class="mi-participant-row" data-open="{{code}}" data-person-focus="{{number}}" tabindex="0" aria-label="Apri la scheda di {{name}}"><td class="mi-progressive-number">{{ordinal}}</td><td class="mi-participant-room-code">{{room}}</td><td class="mi-participant-name"><span class="mi-participant-open-label">{{name}} <span class="mi-participant-chevron" aria-hidden="true">›</span></span></td><td class="mi-participant-contacts-cell"><div class="mi-participant-contacts">{{contacts}}</div></td><td class="mi-participant-missing">{{missing}}</td></tr></template>
+<template data-mi-panel="contact-email"><a class="mi-contact-icon" href="mailto:{{address}}" title="Scrivi a {{label}}" aria-label="Scrivi a {{label}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5h17v13h-17zM4 6l8 6 8-6"/></svg></a></template>
+<template data-mi-panel="contact-phone"><a class="mi-contact-icon" href="tel:{{address}}" title="Chiama {{label}}" aria-label="Chiama {{label}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5 4.7 5.8c-.7.7-.9 1.8-.5 2.7 2.1 5 5.9 8.8 10.9 10.9.9.4 2 .2 2.7-.5l2.3-2.3-3.5-3.5-2.2 1.5c-1.5-.8-2.8-2.1-3.6-3.6l1.5-2.2z"/></svg></a></template>
+<template data-mi-panel="list-more"><button data-more>Mostra altre 30</button></template>
+<template data-mi-panel="list-empty"><p class="mi-list-empty">Nessun risultato. Modifica la ricerca o i filtri.</p></template>
+<template data-mi-panel="print-list"><h2>{{title}}</h2><p>{{count}} {{unit}} · {{filters}}</p><table><thead><tr></tr></thead><tbody></tbody></table></template>
+<template data-mi-panel="print-compact"><style>@media print{@page{size:A4 landscape;margin:10mm}}</style><table><thead><tr><th colspan="{{columns}}" style="height:{{height}}pt">{{title}}</th></tr></thead><tbody></tbody></table></template>
 
 ===== modulo-iscrizioni/templates/portal-operators.php =====
 <?php defined( 'ABSPATH' ) || exit; ?>
