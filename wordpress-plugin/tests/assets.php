@@ -20,7 +20,13 @@ verify_asset( MI_Assets::url( 'missing.js' ) === MI_PLUGIN_URL . 'assets/missing
 verify_asset( false === strpos( file_get_contents( MI_PLUGIN_DIR . 'includes/class-mi-assets.php' ), 'hash_file(' ) );
 verify_asset( false === strpos( file_get_contents( MI_PLUGIN_DIR . 'includes/class-mi-portal.php' ), 'hash_file(' ) );
 verify_asset( false === strpos( file_get_contents( MI_PLUGIN_DIR . 'includes/class-mi-portal.php' ), 'filemtime(' ) );
+foreach ( array( 'js', 'css' ) as $ext ) {
+	$crew = MI_Assets::url( 'crew-board.' . $ext );
+	verify_asset( MI_Assets::crew_version( $ext ) === ( parse_url( $crew, PHP_URL_QUERY ) ?: 'ver=' . MI_VERSION ) );
+}
 define( 'SCRIPT_DEBUG', true );
+verify_asset( MI_Assets::crew_version( 'js' ) === 'ver=' . MI_VERSION );
+verify_asset( MI_Assets::crew_version( 'css' ) === 'ver=' . MI_VERSION );
 verify_asset( MI_Assets::url( 'core.js' ) === MI_PLUGIN_URL . 'assets/core.js' );
 // Esercita il caricamento reale dello shortcode: core deve precedere public,
 // anche se WordPress deve rimuovere defer per una dipendenza o uno script inline.
@@ -35,10 +41,11 @@ require MI_PLUGIN_DIR . 'includes/class-mi-shortcode.php';
 $post = new WP_Post();
 $enqueued_scripts = array();
 MI_Shortcode::maybe_enqueue_assets();
-verify_asset( array_keys( $enqueued_scripts ) === array( 'mi-core', 'mi-travel', 'mi-public' ) );
+verify_asset( array_keys( $enqueued_scripts ) === array( 'mi-dialog', 'mi-core', 'mi-travel', 'mi-public' ) );
+verify_asset( $enqueued_scripts['mi-dialog']['deps'] === array() );
 verify_asset( $enqueued_scripts['mi-core']['deps'] === array() );
 verify_asset( $enqueued_scripts['mi-travel']['deps'] === array() );
-verify_asset( $enqueued_scripts['mi-public']['deps'] === array( 'mi-core', 'mi-travel' ) );
+verify_asset( $enqueued_scripts['mi-public']['deps'] === array( 'mi-core', 'mi-travel', 'mi-dialog' ) );
 foreach ( $enqueued_scripts as $script ) {
 	verify_asset( $script['args']['in_footer'] === true && $script['args']['strategy'] === 'defer' );
 }

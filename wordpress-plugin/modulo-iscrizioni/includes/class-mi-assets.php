@@ -20,6 +20,12 @@ final class MI_Assets {
 		return $urls[$name] = MI_PLUGIN_URL . 'assets/min/' . $name . '?mi_asset=' . substr( $entry['hash'], 0, 16 );
 	}
 
+	// Il browser risolve il percorso rispetto allo script di gestione, anche su CDN.
+	public static function crew_version( $extension ) {
+		$url = self::url( 'crew-board.' . $extension );
+		return preg_match( '/[?]mi_asset=([a-f0-9]{16})$/D', $url, $match ) ? 'mi_asset=' . $match[1] : 'ver=' . MI_VERSION;
+	}
+
 	public static function filter_url( $url ) {
 		$prefix = MI_PLUGIN_URL . 'assets/';
 		if ( 0 !== strpos( $url, $prefix ) ) return $url;

@@ -2,6 +2,7 @@
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-admin-repository.php';
 require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-iban.php';
 require_once __DIR__ . '/class-mi-booking-search.php';
@@ -9,6 +10,11 @@ require_once __DIR__ . '/class-mi-amount.php';
 require_once __DIR__ . '/class-mi-event-limits.php';
 
 final class MI_Admin {
+	private static function repository() {
+		global $wpdb;
+		return new MI_Admin_Repository( $wpdb );
+	}
+
 	public static function boot() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_post_mi_archive_event', array( __CLASS__, 'archive_event' ) );
@@ -189,9 +195,9 @@ final class MI_Admin {
 		if ( 'ANTEPRIMA' !== MI_Spedizione_Email::modalita() ) return new WP_Error( 'mi_demo_mode', 'Riporta prima le email in modalità Anteprima.' );
 		$event = get_post( $event_id );
 		if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type || ! in_array( $event->post_status, array( 'draft', 'private' ), true ) ) return new WP_Error( 'mi_demo_event', 'Seleziona un evento in bozza.' );
-		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT r.id,r.order_code FROM {$wpdb->prefix}mi_registrations r WHERE r.event_id=%d AND r.status IN ('PENDING_PAYMENT','CONFIRMED','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND EXISTS (SELECT 1 FROM {$wpdb->prefix}mi_registration_events a WHERE a.registration_id=r.id AND a.event_type='CREATED' AND a.actor_label='admin_demo') ORDER BY r.id", $event_id ), ARRAY_A );
-		if ( $wpdb->last_error ) return new WP_Error( 'mi_demo_read', 'Elenco delle iscrizioni dimostrative non disponibile. Riprova.' );
+		$repo = self::repository();
+		$rows = $repo->demo_registrations( $event_id );
+		if ( $repo->failed() ) return new WP_Error( 'mi_demo_read', 'Elenco delle iscrizioni dimostrative non disponibile. Riprova.' );
 		$result = array( 'cancelled' => 0, 'errors' => array() );
 		foreach ( $rows as $row ) {
 			$cancelled = MI_Registration_Service::cancel_registration( (int) $row['id'], 'ADMIN_DEMO_CLEANUP', false, false );
@@ -297,8 +303,7 @@ final class MI_Admin {
 		if ( ! current_user_can( 'mi_manage_events' ) ) { wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) ); }
 		$registration_id = absint( $_POST['registration_id'] ?? 0 );
 		check_admin_referer( 'mi_cancel_registration_' . $registration_id );
-		global $wpdb;
-		$event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id = %d", $registration_id ) );
+		$event_id = self::repository()->registration_event( $registration_id );
 		if ( ! $event_id || ! MI_Access::can_access_event( $event_id ) ) { wp_die( esc_html__( 'Iscrizione non accessibile.', 'modulo-iscrizioni' ) ); }
 		$result = MI_Registration_Service::cancel_registration( $registration_id, wp_get_current_user()->display_name );
 		if ( is_wp_error( $result ) ) { wp_die( esc_html( $result->get_error_message() ) ); }
@@ -309,7 +314,6 @@ final class MI_Admin {
 	public static function payments_page( $portal = false ) {
 		if ( $portal && ! MI_Portal_Payments::report_allowed() ) { wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) ); }
 		if ( ! current_user_can( 'mi_view_registrations' ) ) { wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) ); }
-		global $wpdb;
 		$filter_event = isset( $_GET['payment_event_id'] ) ? absint( $_GET['payment_event_id'] ) : 0;
 		$filter_source = strtoupper( sanitize_key( wp_unslash( $_GET['payment_source'] ?? '' ) ) );
 		$filter_transaction = strtoupper( sanitize_key( wp_unslash( $_GET['transaction_kind'] ?? '' ) ) );
@@ -319,22 +323,10 @@ final class MI_Admin {
 			echo '<p role="alert">La data iniziale deve precedere o coincidere con quella finale.</p>';
 			return;
 		}
-		list( $payment_where, $payment_parameters ) = self::payment_where( $filter_event, $filter_source, $filter_transaction, $filter_from, $filter_to );
 		$page = max( 1, absint( $_GET['paged'] ?? 1 ) );
 		$per_page = 100;
 		$offset = ( $page - 1 ) * $per_page;
-		$query = "SELECT p.*, r.order_code, TRIM(CONCAT_WS(' ',r.buyer_first_name,r.buyer_last_name)) AS referente, r.event_id, event_post.post_title AS event_title FROM {$wpdb->prefix}mi_payments p INNER JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id {$payment_where} ORDER BY p.id DESC LIMIT %d OFFSET %d";
-		$rows = $wpdb->get_results( $wpdb->prepare( $query, array_merge( $payment_parameters, array( $per_page, $offset ) ) ), ARRAY_A );
-		$count_query = "SELECT COUNT(*) FROM {$wpdb->prefix}mi_payments p INNER JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id {$payment_where}";
-		$total_rows = (int) $wpdb->get_var( $payment_parameters ? $wpdb->prepare( $count_query, $payment_parameters ) : $count_query );
-		$summary_query = "SELECT
-			COALESCE(SUM(CASE WHEN p.transaction_kind='PAYMENT' THEN p.amount_cents ELSE 0 END),0) payments,
-			COALESCE(SUM(CASE WHEN p.transaction_kind='REFUND' THEN p.amount_cents ELSE 0 END),0) refunds,
-			COALESCE(SUM(CASE WHEN p.payment_source='BANK_TRANSFER' THEN CASE WHEN p.transaction_kind='REFUND' THEN -p.amount_cents ELSE p.amount_cents END ELSE 0 END),0) bank_transfers,
-			COALESCE(SUM(CASE WHEN p.payment_source='CARD' THEN CASE WHEN p.transaction_kind='REFUND' THEN -p.amount_cents ELSE p.amount_cents END ELSE 0 END),0) cards,
-			COALESCE(SUM(CASE WHEN p.payment_source='CASH' THEN CASE WHEN p.transaction_kind='REFUND' THEN -p.amount_cents ELSE p.amount_cents END ELSE 0 END),0) cash
-			FROM {$wpdb->prefix}mi_payments p INNER JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id {$payment_where}";
-		$summary_row = $wpdb->get_row( $payment_parameters ? $wpdb->prepare( $summary_query, $payment_parameters ) : $summary_query, ARRAY_A );
+		list( $rows, $total_rows, $summary_row ) = self::repository()->payments( $filter_event, $filter_source, $filter_transaction, $filter_from, $filter_to, $per_page, $offset );
 		$labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contante' );
 		$export_url = wp_nonce_url( add_query_arg( array( 'action' => 'mi_export_payments', 'payment_event_id' => $filter_event, 'payment_source' => $filter_source, 'transaction_kind' => $filter_transaction, 'payment_from' => $filter_from, 'payment_to' => $filter_to ), admin_url( 'admin-post.php' ) ), 'mi_export_payments' );
 		$summary = array( 'PAYMENT' => (int) ( $summary_row['payments'] ?? 0 ), 'REFUND' => (int) ( $summary_row['refunds'] ?? 0 ), 'BANK_TRANSFER' => (int) ( $summary_row['bank_transfers'] ?? 0 ), 'CARD' => (int) ( $summary_row['cards'] ?? 0 ), 'CASH' => (int) ( $summary_row['cash'] ?? 0 ) );
@@ -397,6 +389,7 @@ final class MI_Admin {
 
 	private static function event_balance_text( $event_id ) {
 		global $wpdb;
+		$repo = self::repository();
 		$cursor = 0;
 		$total = 0;
 		$unknown = 0;
@@ -408,10 +401,7 @@ final class MI_Admin {
 			}
 			$transaction = true;
 			do {
-				$rows = self::export_rows( $wpdb->prepare(
-					"SELECT id,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND id>%d AND status IN ('PENDING_PAYMENT','CONFIRMED') AND economic_mode IN ('FULL_PAYMENT','DEPOSIT_BALANCE') ORDER BY id LIMIT 200",
-					$event_id, $cursor
-				) );
+				$rows = $repo->balance_batch( $event_id, $cursor );
 				$positions = MI_Payment_Ledger::positions( $rows );
 				foreach ( $rows as $row ) {
 					$cursor = (int) $row['id'];
@@ -439,7 +429,6 @@ final class MI_Admin {
 	public static function export_payments() {
 		if ( ! current_user_can( 'mi_view_registrations' ) ) { wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) ); }
 		check_admin_referer( 'mi_export_payments' );
-		global $wpdb;
 		$filter_event = isset( $_GET['payment_event_id'] ) ? absint( $_GET['payment_event_id'] ) : 0;
 		$filter_source = strtoupper( sanitize_key( wp_unslash( $_GET['payment_source'] ?? '' ) ) );
 		$filter_transaction = strtoupper( sanitize_key( wp_unslash( $_GET['transaction_kind'] ?? '' ) ) );
@@ -448,21 +437,13 @@ final class MI_Admin {
 		if ( $filter_from && $filter_to && $filter_from > $filter_to ) {
 			wp_die( 'La data iniziale deve precedere o coincidere con quella finale.', '', array( 'response' => 400 ) );
 		}
-		list( $payment_where, $payment_parameters ) = self::payment_where( $filter_event, $filter_source, $filter_transaction, $filter_from, $filter_to );
+		$batch = self::repository()->payment_export( $filter_event, $filter_source, $filter_transaction, $filter_from, $filter_to );
 		$labels = array( 'BANK_TRANSFER' => 'Bonifico', 'CARD' => 'Carta', 'CASH' => 'Contante' );
-		self::download_csv( 'pagamenti', static function ( $output ) use ( $payment_where, $payment_parameters, $labels ) {
-			global $wpdb;
+		self::download_csv( 'pagamenti', static function ( $output ) use ( $batch, $labels ) {
 			self::export_csv_line( $output, array( 'Data UTC', 'Codice iscrizione', 'Evento', 'Tipo transazione', 'Rata', 'Importo centesimi', 'Fonte pagamento', 'Riferimento esterno', 'Operatore', 'Nota amministrativa', 'ID incasso di riferimento', 'Referente', 'Data locale', 'Importo netto EUR' ), ';' );
 			$cursor = null;
 			do {
-				$where = $payment_where;
-				$args = $payment_parameters;
-				if ( $cursor ) {
-					$where .= ( $where ? ' AND ' : 'WHERE ' ) . 'p.id < %d';
-					$args[] = $cursor['id'];
-				}
-				$query = "SELECT p.*, r.order_code, TRIM(CONCAT_WS(' ',r.buyer_first_name,r.buyer_last_name)) AS referente, r.event_id, event_post.post_title AS event_title FROM {$wpdb->prefix}mi_payments p INNER JOIN {$wpdb->prefix}mi_registrations r ON r.id = p.registration_id LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id {$where} ORDER BY p.id DESC LIMIT 500";
-				$rows = self::export_rows( $args ? $wpdb->prepare( $query, $args ) : $query );
+				$rows = $batch( $cursor );
 				foreach ( $rows as $row ) { $line = array( $row['effective_at'], $row['order_code'], $row['event_title'], self::payment_movement_label( $row ), self::payment_installment_label( $row['installment_kind'] ), $row['amount_cents'], $labels[ $row['payment_source'] ] ?? $row['payment_source'], $row['external_reference'], $row['operator_label'], $row['administrative_note'], $row['reverses_payment_id'] ?? '', $row['referente'] );
 					$line = array_map( array( __CLASS__, 'safe_csv_value' ), $line );
 					$line[] = ( new DateTimeImmutable( $row['effective_at'], new DateTimeZone( 'UTC' ) ) )->setTimezone( wp_timezone() )->format( 'd/m/Y' );
@@ -512,8 +493,7 @@ final class MI_Admin {
 		if ( ! current_user_can( 'mi_view_registrations' ) ) {
 			wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
 		}
-		global $wpdb;
-		$table = $wpdb->prefix . 'mi_registrations';
+		$repo = self::repository();
 		$event_id = isset( $_GET['event_id'] ) ? absint( $_GET['event_id'] ) : 0;
 		$search = isset( $_GET['mi_search'] ) ? sanitize_text_field( wp_unslash( $_GET['mi_search'] ) ) : '';
 		$workspace_filter = isset( $_GET['mi_workspace_status'] ) ? strtoupper( sanitize_key( wp_unslash( $_GET['mi_workspace_status'] ) ) ) : '';
@@ -527,37 +507,7 @@ final class MI_Admin {
 		if ( $event_id && ! MI_Access::can_access_event( $event_id ) ) {
 			wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
 		}
-		$scope_conditions = array();
-		$scope_parameters = array();
-		if ( $event_id ) {
-			$scope_conditions[] = 'event_id = %d';
-			$scope_parameters[] = $event_id;
-		} elseif ( 'ALL' !== $scope ) {
-			$scope_conditions[] = 'event_id IN (' . implode( ',', array_map( 'absint', $allowed_events ?: array( 0 ) ) ) . ')';
-		}
-		$conditions = $scope_conditions;
-		$parameters = $scope_parameters;
-
-		if ( $workspace_filter ) {
-			$conditions[] = 'workspace_status = %s';
-			$parameters[] = $workspace_filter;
-		}
-		$where = $conditions ? 'WHERE ' . implode( ' AND ', $conditions ) : '';
-		if ( $parameters ) {
-			$where = $wpdb->prepare( $where, $parameters );
-		}
-		if ( '' !== $search ) $where .= ( $where ? ' AND ' : 'WHERE ' ) . MI_Booking_Search::sql( $search );
-		$scope_where = $scope_conditions ? 'WHERE ' . implode( ' AND ', $scope_conditions ) : '';
-		if ( $scope_parameters ) {
-			$scope_where = $wpdb->prepare( $scope_where, $scope_parameters );
-		}
-		$workspace_counts = array( 'PENDING' => 0, 'SYNCED' => 0 );
-		foreach ( $wpdb->get_results( "SELECT workspace_status, COUNT(*) AS totale FROM {$table} {$scope_where} GROUP BY workspace_status", ARRAY_A ) as $workspace_count ) {
-			if ( isset( $workspace_counts[ $workspace_count['workspace_status'] ] ) ) {
-				$workspace_counts[ $workspace_count['workspace_status'] ] = (int) $workspace_count['totale'];
-			}
-		}
-		$rows = $wpdb->get_results( "SELECT id, order_code, event_id, status, workspace_status, workspace_attempts, buyer_first_name, buyer_last_name, buyer_email, total_qty, economic_mode, total_cents, initial_due_cents, balance_cents, created_at FROM {$table} r {$where} ORDER BY id DESC LIMIT {$per_page} OFFSET {$offset}", ARRAY_A );
+		list( $rows, $workspace_counts, $total_rows ) = $repo->registrations( $event_id, $scope, $workspace_filter, $search, $per_page, $offset );
 		$list_positions = array();
 		try {
 			$list_positions = MI_Payment_Ledger::positions( array_filter( (array) $rows, static function ( $row ) {
@@ -567,12 +517,7 @@ final class MI_Admin {
 			// Mantieni consultabili le iscrizioni senza mostrare importi presunti.
 			error_log( 'MI_REGISTRATION_LIST_PAYMENTS_UNAVAILABLE' );
 		}
-		$active_counts = array();
-		if ( $rows ) {
-			$row_ids = implode( ',', array_map( 'intval', array_column( $rows, 'id' ) ) );
-			foreach ( $wpdb->get_results( "SELECT registration_id,SUM(status='ACTIVE') active_count FROM {$wpdb->prefix}mi_participants WHERE registration_id IN ({$row_ids}) GROUP BY registration_id", ARRAY_A ) as $active_row ) $active_counts[(int) $active_row['registration_id']] = (int) $active_row['active_count'];
-		}
-		$total_rows = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} r {$where}" );
+		$active_counts = $repo->active_counts( $rows );
 		$visible_events = 'ALL' === $scope ? get_posts( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'any', 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ) ) : get_posts( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'any', 'numberposts' => -1, 'post__in' => $allowed_events ?: array( 0 ), 'orderby' => 'title', 'order' => 'ASC' ) );
 		$detail = null;
 		$participants = array();
@@ -585,19 +530,15 @@ final class MI_Admin {
 		$inactive_participant_count = 0;
 		$detail_position = null;
 		if ( $detail_id ) {
-			$detail = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $detail_id ), ARRAY_A );
+			$detail = $repo->registration( $detail_id );
 			$detail_label = $detail && 'EXPIRED' === $detail['status'] ? MI_Registration_Service::expiry_label( $detail_id ) : self::etichetta_stato( $detail['status'] ?? '' );
 			if ( ! $detail || ! MI_Access::can_access_event( (int) $detail['event_id'] ) ) {
 				wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
 			}
-			$participants_table = $wpdb->prefix . 'mi_participants';
-			$participants = $wpdb->get_results( $wpdb->prepare( "SELECT id, ticket_type_code, ticket_index, first_name, last_name, extra_json, options_json, status FROM {$participants_table} WHERE registration_id = %d ORDER BY id", $detail_id ), ARRAY_A );
+			list( $participants, $registration_items, $registration_events, $payment_rows ) = $repo->registration_details( $detail_id );
 			$detail_closed = in_array( $detail['status'], array( 'CANCELLED', 'EXPIRED' ), true );
 			$active_participant_count = $detail_closed ? 0 : count( array_filter( $participants, static function ( $participant ) { return 'ACTIVE' === ( $participant['status'] ?? '' ); } ) );
 			$inactive_participant_count = count( $participants ) - $active_participant_count;
-			$registration_items = $wpdb->get_results( $wpdb->prepare( "SELECT ticket_type_code, ticket_type_name, quantity, unit_price_cents, options_json FROM {$wpdb->prefix}mi_registration_items WHERE registration_id = %d ORDER BY id", $detail_id ), ARRAY_A );
-			$registration_events = $wpdb->get_results( $wpdb->prepare( "SELECT event_type, from_status, to_status, actor_label, detail_json, created_at FROM {$wpdb->prefix}mi_registration_events WHERE registration_id = %d ORDER BY id", $detail_id ), ARRAY_A );
-			$payment_rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id = %d ORDER BY effective_at", $detail_id ), ARRAY_A );
 			try { $detail_position = MI_Payment_Ledger::positions( array( $detail ) )[$detail_id]; }
 			catch ( Throwable $error ) { $detail_position = MI_Payment_Ledger::position( $detail, MI_Payment_Ledger::net_paid( $detail_id ) ); $detail_position['effective_total'] = $detail_position['total']; $detail_position['effective_paid'] = $detail_position['paid']; $detail_position['effective_balance'] = $detail_position['balance']; $detail_position['individual_known'] = false; }
 			$detail_snapshot = json_decode( (string) ( $detail['snapshot_json'] ?? '' ), true );
@@ -737,9 +678,7 @@ final class MI_Admin {
 		}
 		$registration_id = isset( $_POST['registration_id'] ) ? absint( $_POST['registration_id'] ) : 0;
 		check_admin_referer( 'mi_retry_workspace_' . $registration_id );
-		global $wpdb;
-		$table = $wpdb->prefix . 'mi_registrations';
-		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT event_id, workspace_status FROM {$table} WHERE id = %d", $registration_id ), ARRAY_A );
+		$registration = self::repository()->workspace_registration( $registration_id );
 		if ( ! $registration || ! MI_Access::can_access_event( (int) $registration['event_id'] ) ) {
 			wp_die( esc_html__( 'Iscrizione non accessibile.', 'modulo-iscrizioni' ) );
 		}
@@ -766,45 +705,21 @@ final class MI_Admin {
 			wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
 		}
 		check_admin_referer( 'mi_export_registrations' );
-		global $wpdb;
 		$event_id = isset( $_GET['event_id'] ) ? absint( $_GET['event_id'] ) : 0;
 		$search = isset( $_GET['mi_search'] ) ? sanitize_text_field( wp_unslash( $_GET['mi_search'] ) ) : '';
 		if ( $event_id && ! MI_Access::can_access_event( $event_id ) ) {
 			wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
 		}
 		$scope = MI_Access::event_ids();
-		$allowed_events = 'ALL' === $scope ? array() : $scope;
-		$conditions = array();
-		$parameters = array();
 		$workspace_filter = strtoupper( sanitize_key( wp_unslash( $_GET['mi_workspace_status'] ?? '' ) ) );
-		if ( in_array( $workspace_filter, array( 'PENDING', 'SYNCED' ), true ) ) {
-			$conditions[] = 'r.workspace_status = %s';
-			$parameters[] = $workspace_filter;
-		}
-		if ( $event_id ) {
-			$conditions[] = 'r.event_id = %d';
-			$parameters[] = $event_id;
-		} elseif ( 'ALL' !== $scope ) {
-			$conditions[] = 'r.event_id IN (' . implode( ',', array_map( 'absint', $allowed_events ?: array( 0 ) ) ) . ')';
-		}
-
-		$where = $conditions ? 'WHERE ' . implode( ' AND ', $conditions ) : '';
-		if ( $parameters ) {
-			$where = $wpdb->prepare( $where, $parameters );
-		}
-		if ( '' !== $search ) $where .= ( $where ? ' AND ' : 'WHERE ' ) . MI_Booking_Search::sql( $search );
-		$registrations = $wpdb->prefix . 'mi_registrations';
-		$participants = $wpdb->prefix . 'mi_participants';
-		self::download_csv( 'iscrizioni', static function ( $output ) use ( $where, $registrations, $participants ) {
-			global $wpdb;
+		$batch = self::repository()->registration_export( $scope, $event_id, $workspace_filter, $search );
+		self::download_csv( 'iscrizioni', static function ( $output ) use ( $batch ) {
 			$spool = tmpfile();
 			if ( false === $spool ) throw new RuntimeException( 'File temporaneo non disponibile.' );
 			try {
 				$extra_keys = array(); $cursor = null;
 				do {
-					$page_where = $where;
-					if ( $cursor ) $page_where .= ( $page_where ? ' AND ' : 'WHERE ' ) . $wpdb->prepare( '(r.id < %d OR (r.id = %d AND p.id > %d))', $cursor['id'], $cursor['id'], $cursor['participant_id'] );
-					$rows = self::export_rows( "SELECT r.id, COALESCE(p.id,0) AS participant_id, r.order_code, r.event_id, r.status, r.workspace_status, r.buyer_first_name, r.buyer_last_name, r.buyer_email, r.buyer_phone, r.special_requests, r.economic_mode, r.total_cents, r.initial_due_cents, r.balance_cents, r.order_options_json, r.privacy_consent_id, r.privacy_policy_version, r.privacy_accepted_at, r.created_at, p.ticket_type_code, p.first_name, p.last_name, p.extra_json, p.options_json, p.status AS participant_status FROM {$registrations} r LEFT JOIN {$participants} p ON p.registration_id = r.id {$page_where} ORDER BY r.id DESC, p.id ASC LIMIT 500" );
+					$rows = $batch( $cursor );
 					$positions = MI_Payment_Ledger::positions( $rows );
 					foreach ( $rows as $row ) {
 						$answers = json_decode( (string) $row['extra_json'], true );
@@ -876,12 +791,6 @@ final class MI_Admin {
 		exit;
 	}
 
-	private static function export_rows( $query ) {
-		global $wpdb;
-		$rows = $wpdb->get_results( $query, ARRAY_A );
-		if ( $wpdb->last_error || ! is_array( $rows ) ) throw new RuntimeException( 'Lettura export non disponibile.' );
-		return $rows;
-	}
 
 	private static function export_write( $stream, $text ) {
 		$length = strlen( $text ); $written = 0;
@@ -937,28 +846,7 @@ final class MI_Admin {
 	}
 
 	private static function payment_where( $event_id, $source, $transaction, $from, $to ) {
-		$scope = MI_Access::event_ids();
-		$conditions = array();
-		$parameters = array();
-		if ( $event_id ) {
-			if ( ! MI_Access::can_access_event( $event_id ) ) return array( 'WHERE 1 = 0', array() );
-			$conditions[] = 'r.event_id = %d'; $parameters[] = $event_id;
-		} elseif ( 'ALL' !== $scope ) {
-			$allowed = $scope;
-			$conditions[] = 'r.event_id IN (' . implode( ',', array_map( 'absint', $allowed ?: array( 0 ) ) ) . ')';
-		}
-		if ( $source ) { $conditions[] = 'p.payment_source = %s'; $parameters[] = $source; }
-		if ( $transaction ) { $conditions[] = 'p.transaction_kind = %s'; $parameters[] = $transaction; }
-		// Le date del modulo sono giorni di calendario locali; le registrazioni contabili usano UTC.
-		foreach ( array( 'from' => $from, 'to' => $to ) as $boundary => $input ) {
-			if ( ! $input ) continue;
-			$date = DateTimeImmutable::createFromFormat( '!Y-m-d', $input, wp_timezone() );
-			if ( ! $date || $date->format( 'Y-m-d' ) !== $input ) return array( 'WHERE 1 = 0', array() );
-			if ( 'to' === $boundary ) $date = $date->modify( '+1 day' );
-			$conditions[] = 'from' === $boundary ? 'p.effective_at >= %s' : 'p.effective_at < %s';
-			$parameters[] = $date->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
-		}
-		return array( $conditions ? 'WHERE ' . implode( ' AND ', $conditions ) : '', $parameters );
+		return MI_Admin_Repository::payment_where( $event_id, $source, $transaction, $from, $to );
 	}
 
 	private static function etichetta_modalita_economica( $mode ) {
@@ -975,23 +863,10 @@ final class MI_Admin {
 		if ( ! current_user_can( 'mi_view_registrations' ) ) {
 			wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
 		}
-		global $wpdb;
-		$table = $wpdb->prefix . 'mi_email_outbox';
-		$registrations = $wpdb->prefix . 'mi_registrations';
 		$detail_id = isset( $_GET['email_id'] ) ? absint( $_GET['email_id'] ) : 0;
-		// Gli avvisi evento hanno registration_id=0; l'ambito si ricava dall'istantanea salvata.
-		$event_expression = "COALESCE(r.event_id, CASE WHEN JSON_VALID(o.payload_json) THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(o.payload_json, '$.event_id')) AS UNSIGNED) ELSE 0 END)";
 		$scope = MI_Access::event_ids();
-		if ( 'ALL' === $scope ) {
-			$where = '';
-		} else {
-			$allowed_events = $scope;
-			$where = 'WHERE ' . $event_expression . ' IN (' . implode( ',', array_map( 'absint', $allowed_events ?: array( 0 ) ) ) . ')';
-		}
-		$rows = $wpdb->get_results( "SELECT o.id, o.registration_id, o.recipient, o.template_type, o.status, o.attempts, o.last_error, o.sent_at, o.created_at FROM {$table} o LEFT JOIN {$registrations} r ON r.id = o.registration_id {$where} ORDER BY o.id DESC LIMIT 100", ARRAY_A );
-		$detail = null;
+		list( $rows, $detail ) = self::repository()->outbox( $scope, $detail_id );
 		if ( $detail_id ) {
-			$detail = $wpdb->get_row( $wpdb->prepare( "SELECT o.*, {$event_expression} AS event_id FROM {$table} o LEFT JOIN {$registrations} r ON r.id = o.registration_id WHERE o.id = %d", $detail_id ), ARRAY_A );
 			if ( ! $detail || ( 'ALL' !== $scope && ! MI_Access::can_access_event( (int) $detail['event_id'] ) ) ) {
 				wp_die( esc_html__( 'Accesso non consentito.', 'modulo-iscrizioni' ) );
 			}
@@ -1154,8 +1029,7 @@ final class MI_Admin {
 		}
 		$current_activity_id = $post_id ? absint( get_post_meta( $post_id, '_mi_activity_id', true ) ) : 0;
 		if ( $post_id && $current_activity_id && $activity_id !== $current_activity_id ) {
-			global $wpdb;
-			$activity_stable = ! (bool) $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d LIMIT 1", $post_id ) );
+			$activity_stable = self::repository()->activity_can_change( $post_id );
 			// save_event conserva il gruppo selezionato; verifica la configurazione risultante.
 			if ( ! $activity_stable ) { $activity_id = $current_activity_id; }
 		}
@@ -1267,6 +1141,12 @@ final class MI_Assets {
 		// e i file minificati vengono generati insieme.
 		if ( ! is_array( $entry ) || empty( $entry['hash'] ) || ! preg_match( '/^[a-f0-9]{64}$/D', (string) $entry['hash'] ) || ! is_readable( $minified ) ) return $urls[$name] = $original;
 		return $urls[$name] = MI_PLUGIN_URL . 'assets/min/' . $name . '?mi_asset=' . substr( $entry['hash'], 0, 16 );
+	}
+
+	// Il browser risolve il percorso rispetto allo script di gestione, anche su CDN.
+	public static function crew_version( $extension ) {
+		$url = self::url( 'crew-board.' . $extension );
+		return preg_match( '/[?]mi_asset=([a-f0-9]{16})$/D', $url, $match ) ? 'mi_asset=' . $match[1] : 'ver=' . MI_VERSION;
 	}
 
 	public static function filter_url( $url ) {
@@ -1576,8 +1456,8 @@ final class MI_Booking_Search {
 		return $wpdb->prepare( " OR {$buyer} LIKE %s OR {$phones} LIKE %s", '%' . $digits . '%', '%' . $digits . '%' );
 	}
 
-	public static function sql( $query ) {
-		global $wpdb;
+	public static function sql( $query, $wpdb = null ) {
+		if ( null === $wpdb ) $wpdb = $GLOBALS['wpdb'];
 		$clauses = array();
 		list( $buyer_phone, $person_phones ) = self::phone_columns( 'person' );
 		foreach ( self::words( $query ) as $word ) {

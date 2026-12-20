@@ -246,3 +246,7 @@ Ottimizzate le letture di avvio. Prossimi passi: osservatori DOM e sincronizzazi
 ## Aggiornamento 3.29.36
 
 Ridotte le scansioni DOM e le sincronizzazioni push ripetute. Prossimo intervento: hash autonomi per le risorse degli equipaggi. ([prove](rilascio-3.29.36.md)).
+
+## Aggiornamento 3.29.37
+
+Separata la versione delle risorse equipaggi. Prossimo passo: misurare e sperimentare la prima pagina nella risposta del riepilogo, mantenendo permessi e coerenza. ([prove](rilascio-3.29.37.md)).

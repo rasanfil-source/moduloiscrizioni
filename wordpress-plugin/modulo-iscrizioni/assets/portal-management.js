@@ -46,6 +46,19 @@
   }
 
   const crewScript=document.currentScript?.src;
+  function crewAsset(extension, version) {
+    const url = new URL('crew-board.' + extension, crewScript);
+    const parent = new URL(crewScript);
+    if (/^mi_asset=[a-f0-9]{16}$/.test(version) || /^ver=[0-9.]+$/.test(version)) {
+      const prefix = version.startsWith('mi_asset=') ? 'min/' : '';
+      url.pathname = url.pathname.replace(/\/assets\/(?:min\/)?crew-board\./, '/assets/' + prefix + 'crew-board.');
+      url.search = version;
+    } else if (parent.searchParams.has('ver')) {
+      // Markup precedente: usa la versione del plugin, mai l'hash del gestore.
+      url.searchParams.set('ver', parent.searchParams.get('ver'));
+    }
+    return url.href;
+  }
   function createTravelCrewsPanel(root,load,esc,isCurrent,save,act){
     const panel=document.createElement('details');
     panel.className='mi-travel-crews';
@@ -53,9 +66,18 @@
     panel.append(panelFragment(root, 'crews'));
     let loading=false;
     const open=async()=>{if(!panel.open||loading)return;loading=true;
-      try{const url=new URL('crew-board.js',crewScript);url.search=new URL(crewScript).search;
-        if(!document.querySelector('link[data-mi-crews]')){const css=document.createElement('link');css.rel='stylesheet';css.href=url.href.replace('crew-board.js','crew-board.css');css.dataset.miCrews='';document.head.append(css);}
-        await import(url.href);if(!panel.open||!isCurrent())return;panel.removeEventListener('toggle',open);globalThis.MIMountCrews(panel,load,save,esc,isCurrent,act);
+      try {
+        const style = crewAsset('css', root.dataset.crewCss);
+        let css = document.querySelector('link[data-mi-crews]');
+        if (!css) {
+          css = document.createElement('link');
+          css.rel = 'stylesheet';
+          css.dataset.miCrews = '';
+          css.href = style;
+          document.head.append(css);
+        } else if (css.href !== style) css.href = style;
+        await import(crewAsset('js', root.dataset.crewJs));
+        if(!panel.open||!isCurrent())return;panel.removeEventListener('toggle',open);globalThis.MIMountCrews(panel,load,save,esc,isCurrent,act);
       }catch(e){panel.querySelector('p').textContent='Equipaggi non disponibili. Chiudi e riapri per riprovare.';}finally{loading=false;}
     };panel.addEventListener('toggle',open);return panel;
   }

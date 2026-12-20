@@ -53,6 +53,7 @@ jobs:
           php wordpress-plugin/tests/workspace-deployment-preflight.php
       - name: Verify generated assets
         run: |
+          php wordpress-plugin/tests/assets.php
           node tools/asset-build/build.cjs --check
           node tools/asset-build/verify.cjs
       - name: Verify public balance workflow and actual payments
