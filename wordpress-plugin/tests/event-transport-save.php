@@ -1,6 +1,9 @@
 <?php
 // Salvataggio reale del wizard su metadati sintetici; nessun servizio o database esterno.
 define('ABSPATH',__DIR__);
+define('HOUR_IN_SECONDS', 3600);
+function update_option($k,$value,$autoload=null){$GLOBALS['test_options'][$k]=$value;return true;}
+function get_option($k,$default=false){return $GLOBALS['test_options'][$k]??$default;}
 class WP_Error { function __construct(public $code,public $message){} function get_error_message(){return $this->message;} }
 class TransportSaved extends RuntimeException {}
 class TransportRejected extends RuntimeException {}

@@ -1,6 +1,8 @@
 <?php
 define('ABSPATH', __DIR__); define('ARRAY_A','ARRAY_A'); define('MINUTE_IN_SECONDS',60);
 class Redirected extends Exception {}
+define('HOUR_IN_SECONDS', 3600);
+function update_option($k,$value,$autoload=null){$GLOBALS['test_options'][$k]=$value;return true;}
 function is_user_logged_in(){return true;}
 function current_user_can($cap){return true;}
 function check_admin_referer($a,$b){if(empty($GLOBALS['nonce']))throw new Exception('nonce');}
@@ -16,7 +18,7 @@ function get_current_user_id(){return 7;}
 function get_transient($k){return $GLOBALS['transients'][$k]??false;}
 function set_transient($k,$v,$ttl){$GLOBALS['transients'][$k]=$v;return true;}
 function delete_transient($k){unset($GLOBALS['transients'][$k]);}
-function get_option($k,$default=[]){return $default;}
+function get_option($k,$default=[]){return $GLOBALS['test_options'][$k]??$default;}
 function get_post_status($id){return $GLOBALS['audit_post_status'] ?? 'publish';}
 function wp_generate_password(){return 'testtoken';}
 function wp_json_encode($v){return json_encode($v);}

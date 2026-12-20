@@ -1,5 +1,6 @@
 <?php
 define( 'ABSPATH', __DIR__ );
+define('HOUR_IN_SECONDS', 3600);
 class AuditResponse extends RuntimeException { public function __construct( public $data ) { parent::__construct( json_encode( $data ) ); } }
 function get_current_user_id() { return 7; }
 function get_user_meta( ...$args ) { return $GLOBALS['suspended']; }
