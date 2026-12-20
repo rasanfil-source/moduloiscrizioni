@@ -28,6 +28,9 @@ function is_singular() { return $GLOBALS['singular']; }
 function is_user_logged_in() { return $GLOBALS['logged_in']; }
 function current_user_can( $cap ) { return in_array( $cap, $GLOBALS['caps'], true ); }
 function wp_get_current_user() { return (object) array( 'roles' => $GLOBALS['roles'] ); }
+function get_current_blog_id() { return 1; }
+function get_current_user_id() { return 7; }
+function wp_cache_get_last_changed( $group ) { return md5( serialize( $GLOBALS['groups'] ) ); }
 function get_option( $key, $default = false ) { return $GLOBALS['options'][ $key ] ?? $default; }
 function update_option( $key, $value, $autoload = null ) { $GLOBALS['options'][ $key ] = $value; }
 function get_post( $id = null ) { return null === $id ? $GLOBALS['page'] : ( $GLOBALS['groups'][ $id ] ?? null ); }

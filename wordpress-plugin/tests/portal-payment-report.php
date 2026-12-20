@@ -22,7 +22,9 @@ function wp_kses_post($v){return $v;}
 function wp_die($v){throw new RuntimeException($v);}
 function home_url($p=''){return 'https://report.invalid/'.$p;}
 function admin_url($p){return home_url('wp-admin/'.$p);}
-function get_option($k,$default=[]){return $default;}
+define('HOUR_IN_SECONDS', 3600);
+function update_option($k,$value,$autoload=null){$GLOBALS['report_options'][$k]=$value;return true;}
+function get_option($k,$default=[]){return $GLOBALS['report_options'][$k]??$default;}
 function get_posts($args=[]){return $GLOBALS['no_events']||($args['post_type']??'')==='page'?[]:[(object)['ID'=>42,'post_title'=>'Evento dimostrativo','post_status'=>'mi_archived']];}
 function add_query_arg($args,$url=null,$third=null){if(!is_array($args)){ $args=[$args=>$url];$url=$third; }$url=$url?:home_url('?'.http_build_query($_GET));$p=parse_url(html_entity_decode($url));parse_str($p['query']??'',$q);$q=array_merge($q,$args);return ($p['scheme']??'https').'://'.($p['host']??'report.invalid').($p['path']??'/').'?'.http_build_query($q);}
 function remove_query_arg($keys,$url=null){$url=$url?:home_url('?'.http_build_query($_GET));$p=parse_url($url);parse_str($p['query']??'',$q);foreach((array)$keys as $key)unset($q[$key]);return home_url('?'.http_build_query($q));}
