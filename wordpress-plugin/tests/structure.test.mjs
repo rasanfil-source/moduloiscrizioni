@@ -2269,7 +2269,8 @@ test('le presenze si registrano in blocco soltanto per i gruppi con rapporto ann
   assert.match(script, /const name = esc\(person\.name\)/);
   assert.doesNotMatch(script, /attendancePanel\.innerHTML/);
   for (const [, key] of script.matchAll(/panelFragment\(root, '([a-z-]+)'\)/g)) {
-    assert.equal(panels.split('data-mi-panel="' + key + '"').length, 2, key);
+    const view = key === 'annual-report' ? await read('includes/class-mi-attendance-report.php') : panels;
+    assert.equal(view.split('data-mi-panel="' + key + '"').length, 2, key);
   }
   assert.match(script, /attendance_bulk/);
   assert.match(portal, /'attendance_bulk' === \$operation/);
@@ -2820,7 +2821,9 @@ test('il riepilogo servizi e la barra operativa restano compatti', async () => {
   assert.doesNotMatch(script, /Servizi individuali delle persone ammesse/);
   assert.doesNotMatch(script, /Le opzioni della prenotazione restano separate/);
   assert.match(script, /service\.people\+' '\+\(service\.people===1\?'persona':'persone'\)/);
-  assert.match(script, />Inserisci nuova iscrizione</);
+  assert.match(await read('templates/portal-management-panels.php'), />Inserisci nuova iscrizione</);
+  assert.match(script, /content\.replaceChildren\(summary\)/);
+  assert.match(script, /appendLines\(events, person\.events\)/);
   assert.match(portal, /mi-refresh-icon[\s\S]*mi-refresh-label/);
   assert.match(css, /@media\(max-width:640px\)[\s\S]*\.mi-refresh-label\{display:none\}/);
   assert.match(css, /\.mi-participant-room-code\+td\{padding-left:3px\}/);

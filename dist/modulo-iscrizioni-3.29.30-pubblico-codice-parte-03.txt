@@ -733,6 +733,23 @@
     return markup.replace(/{{([a-z]+)}}/g, (_, key) => esc(values[key]));
   }
 
+  function renderAccommodationPreview(root, host, plan) {
+    const preview = panelFragment(root, 'change-preview');
+    const person = panelFragment(root, 'change-person').firstElementChild.outerHTML;
+    const order = panelFragment(root, 'change-order').firstElementChild.outerHTML;
+    const optionalAmount = value => value === null ? 'Da verificare' : money(value);
+    preview.querySelector('ul').innerHTML = plan.people.map(p => fillPanel(person, {
+      name: p.name, code: p.code, from: p.before_type, to: p.after_type,
+      before: p.before_room || 'senza codice', after: p.after_room
+    })).join('');
+    preview.querySelector('tbody').innerHTML = plan.orders.map(o => fillPanel(order, {
+      code: o.code, before: money(o.before_total), after: money(o.after_total),
+      delta: money(o.delta), paid: money(o.paid),
+      due: optionalAmount(o.due), refund: optionalAmount(o.refund)
+    })).join('');
+    host.replaceChildren(preview);
+  }
+
   function attendanceForm(root, people, esc) {
     const form = panelFragment(root, 'attendance-form');
     const row = panelFragment(root, 'attendance-row').firstElementChild;
@@ -779,9 +796,12 @@
     }
     context.attendanceAvailable=enabled;
   }
-  function registrationSortMenu(current,onChange){
-    const menu=document.createElement('details');menu.className='mi-registration-sort';menu.dataset.orderMenu='';
-    menu.innerHTML='<summary>Ordina <span aria-hidden="true">▾</span></summary><div class="mi-registration-sort-options">'+registrationSortOptions.map(([key,label,hint])=>'<button type="button" data-order-choice="'+key+'" aria-pressed="false"><span>'+label+'</span><small>'+hint+'</small></button>').join('')+'</div>';
+  function registrationSortMenu(root, current, onChange) {
+    const menu = panelFragment(root, 'sort-menu').firstElementChild;
+    const choice = panelFragment(root, 'sort-choice').firstElementChild.outerHTML;
+    menu.querySelector('div').innerHTML = registrationSortOptions.map(([key,label,hint]) =>
+      fillPanel(choice, {key,label,hint})
+    ).join('');
     menu.sync=key=>{menu.querySelectorAll('[data-order-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.orderChoice===key)));menu.querySelector('summary').title='Ordina: '+(registrationSortOptions.find(option=>option[0]===key)?.[1]||'Personalizzato');};
     menu.sync(current);
     menu.addEventListener('click',e=>{const choice=e.target.closest('[data-order-choice]');if(!choice)return;menu.sync(choice.dataset.orderChoice);menu.open=false;menu.querySelector('summary').focus();onChange(choice.dataset.orderChoice);});
@@ -805,7 +825,8 @@
     const entries=compactReportPeople(people).map(person=>({last:clean(person.last_name),first:clean(person.first_name),full:clean(person.name)}));
     const counts=new Map();
     for(const entry of entries){entry.key=entry.last.toLocaleLowerCase('it');counts.set(entry.key,(counts.get(entry.key)||0)+1);}
-    entries.sort((a,b)=>a.last.localeCompare(b.last,'it',{sensitivity:'base'})||a.first.localeCompare(b.first,'it',{sensitivity:'base'}));
+    const collator = new Intl.Collator('it', {sensitivity:'base'});
+    entries.sort((a,b) => collator.compare(a.last,b.last) || collator.compare(a.first,b.first));
     return entries.map(entry=>entry.last?(counts.get(entry.key)>1?[entry.last,entry.first].filter(Boolean).join(' '):entry.last):entry.full||entry.first);
   }
   function compactReportGrid(labels,columns) {
@@ -901,9 +922,39 @@
     const cents=Number(whole)*100+Number(fraction.padEnd(2,'0'));
     return Number.isSafeInteger(cents)&&cents<=100000000?cents:null;
   }
-  const money = n => (Number(n || 0)/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
-  const emailContact = email => email ? '<a class="mi-contact-icon" href="mailto:'+esc(email)+'" title="Scrivi a '+esc(email)+'" aria-label="Scrivi a '+esc(email)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5h17v13h-17zM4 6l8 6 8-6"/></svg></a>' : '';
-  const phoneContact = phone => phone ? '<a class="mi-contact-icon" href="tel:'+esc(phone).replace(/[^+0-9]/g,'')+'" title="Chiama '+esc(phone)+'" aria-label="Chiama '+esc(phone)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5 4.7 5.8c-.7.7-.9 1.8-.5 2.7 2.1 5 5.9 8.8 10.9 10.9.9.4 2 .2 2.7-.5l2.3-2.3-3.5-3.5-2.2 1.5c-1.5-.8-2.8-2.1-3.6-3.6l1.5-2.2z"/></svg></a>' : '';
+  let euroFormatter;
+  const money = n => {
+    if (!euroFormatter) euroFormatter = new Intl.NumberFormat('it-IT', {style:'currency', currency:'EUR'});
+    return euroFormatter.format(Number(n || 0) / 100);
+  };
+  function participantTable(root, list, rooms, requestedRoomCode) {
+    const table = panelFragment(root, 'participant-list').firstElementChild;
+    const row = panelFragment(root, 'participant-row').firstElementChild;
+    if (!rooms) {
+      table.querySelector('.mi-participant-room-code').remove();
+      row.querySelector('.mi-participant-room-code').remove();
+    }
+    const phone = panelFragment(root, 'contact-phone').firstElementChild.outerHTML;
+    const email = panelFragment(root, 'contact-email').firstElementChild.outerHTML;
+    const [before, after] = row.outerHTML.split('{{contacts}}');
+    const rows = list.map((x, index) => {
+      const fields = {
+        code: x.code, number: x.number, ordinal: index + 1, name: x.name,
+        room: rooms ? (x.room||requestedRoomCode(x)||'—') : '',
+        missing: (x.missing || []).join(', ')
+      };
+      const call = x.phone ? fillPanel(phone, {label:x.phone, address:String(x.phone).replace(/[^+0-9]/g,'')}) : '';
+      const mail = x.email ? fillPanel(email, {label:x.email, address:x.email}) : '';
+      return fillPanel(before, fields) + call + mail + fillPanel(after, fields);
+    }).join('');
+    return table.outerHTML.replace('</tbody>', () => rows + '</tbody>');
+  }
+
+  function printTable(root, compact, fields, headings, rows) {
+    const template = root.querySelector(compact ? 'template[data-mi-panel="print-compact"]' : 'template[data-mi-panel="print-list"]');
+    const shell = fillPanel(template.innerHTML, fields);
+    return shell.replace('</tr>', () => headings + '</tr>').replace('</tbody>', () => rows + '</tbody>');
+  }
   const ask=(...args)=>window.MIDialog.confirm(...args);
   const presentDialog=(...args)=>window.MIDialog.present(...args);
   async function managementResponse(url,options) {
@@ -920,6 +971,13 @@
     if(!response.ok || !json?.success) throw new Error(json?.data?.message || 'Operazione non riuscita.');
     return json;
   }
+  function appendLines(cell, lines) {
+    lines.forEach((text, index) => {
+      if (index) cell.append(document.createElement('br'));
+      cell.append(String(text ?? ''));
+    });
+  }
+
   function initGroupAttendance(root) {
     if(root.dataset.ready)return;root.dataset.ready='1';
     async function request(operation,data){
@@ -932,7 +990,33 @@
       const group=root.dataset.group,minimum=root.querySelector('[data-annual-minimum]');
       if(!group||!minimum.checkValidity()){annualStatus.textContent='Indica un numero minimo valido.';return;}
       annualButton.disabled=true;annualStatus.textContent='Caricamento delle presenze registrate…';
-      try{const result=await request('annual_report',{group_id:group,minimum:minimum.value});host.innerHTML='<table><thead><tr><th>Persona (nomi nelle iscrizioni collegate)</th><th>Eventi frequentati</th><th>Eventi</th><th>Iscrizioni di riferimento</th></tr></thead><tbody>'+result.items.map(person=>'<tr><td>'+esc(person.names.join(' / '))+'</td><td>'+person.count+'</td><td>'+person.events.map(esc).join('<br>')+'</td><td>'+person.records.map(record=>esc(record.code)+' · '+esc(record.name)+' (#'+record.id+')').join('<br>')+'</td></tr>').join('')+'</tbody></table>';annualStatus.textContent=result.items.length+' persone con almeno '+result.minimum+' eventi dal mese '+result.from_month+' al mese '+result.to_month+'. '+result.unrecorded+' iscrizioni individuali senza presenza rilevata. Le presenze sono riunite tramite i collegamenti di identità confermati.';const exportButton=document.createElement('button');exportButton.type='button';exportButton.textContent='Esporta rapporto Excel';exportButton.onclick=()=>downloadExcel('presenze-'+result.from_month+'-'+result.to_month+'-gruppo-'+group+'.xlsx',[['Persona','Eventi frequentati','Eventi','Riferimenti'],...result.items.map(person=>[person.names.join(' / '),person.count,person.events.join(' · '),person.records.map(record=>record.code+' #'+record.id).join(' · ')])]);host.append(exportButton);}catch(error){host.replaceChildren();annualStatus.textContent='Rapporto non disponibile. '+error.message;}finally{annualButton.disabled=false;}
+      try {
+        const result = await request('annual_report', {group_id: group, minimum: minimum.value});
+        const report = panelFragment(root, 'annual-report');
+        const body = report.querySelector('tbody');
+        const rowTemplate = document.createElement('tr');
+        for (let column = 0; column < 4; column++) rowTemplate.append(document.createElement('td'));
+        for (const person of result.items) {
+          const row = rowTemplate.cloneNode(true);
+          const [name, count, events, records] = row.children;
+          name.textContent = person.names.join(' / ');
+          count.textContent = person.count;
+          appendLines(events, person.events);
+          appendLines(records, person.records.map(record =>
+            record.code + ' · ' + record.name + ' (#' + record.id + ')'
+          ));
+          body.append(row);
+        }
+        const exportButton = report.querySelector('button');
+        exportButton.onclick=()=>downloadExcel('presenze-'+result.from_month+'-'+result.to_month+'-gruppo-'+group+'.xlsx',[['Persona','Eventi frequentati','Eventi','Riferimenti'],...result.items.map(person=>[person.names.join(' / '),person.count,person.events.join(' · '),person.records.map(record=>record.code+' #'+record.id).join(' · ')])]);
+        host.replaceChildren(report);
+        annualStatus.textContent=result.items.length+' persone con almeno '+result.minimum+' eventi dal mese '+result.from_month+' al mese '+result.to_month+'. '+result.unrecorded+' iscrizioni individuali senza presenza rilevata. Le presenze sono riunite tramite i collegamenti di identità confermati.';
+      } catch (error) {
+        host.replaceChildren();
+        annualStatus.textContent = 'Rapporto non disponibile. ' + error.message;
+      } finally {
+        annualButton.disabled = false;
+      }
     };
   }
   function init(root) {
@@ -1049,7 +1133,16 @@
     });
     const paymentDraft=()=>!!content.querySelector('[data-payment-draft="1"]');
     root.addEventListener('mi:before-booking-navigation',e=>{if(dirty||pending||busy||paymentDraft()){e.preventDefault();say('Salva le modifiche oppure scarta la bozza prima di uscire dalla scheda.');}});
-    const resolveDraft=()=>new Promise(resolve=>{const dialog=document.createElement('dialog'),previous=document.activeElement;dialog.className='mi-management-confirm';dialog.dataset.miPortalScope='reserved';dialog.innerHTML='<form method="dialog" novalidate><h2>Modifiche non salvate</h2><p>Vuoi salvare le modifiche prima di proseguire?</p><button value="stay" autofocus>Continua a modificare</button> <button value="discard">Annulla modifiche</button> <button value="save">Salva</button></form>';const title='mi-draft-'+requestId();dialog.querySelector('h2').id=title;dialog.setAttribute('aria-labelledby',title);presentDialog(dialog,previous,value=>resolve(['stay','discard','save'].includes(value)?value:'stay'));});
+    const resolveDraft = () => new Promise(resolve => {
+      const previous = document.activeElement;
+      const dialog = panelFragment(root, 'draft-confirm').firstElementChild;
+      const title = 'mi-draft-' + requestId();
+      dialog.querySelector('h2').id = title;
+      dialog.setAttribute('aria-labelledby', title);
+      presentDialog(dialog, previous, value => {
+        resolve(['discard', 'save'].includes(value) ? value : 'stay');
+      });
+    });
     const personalBaselines=new WeakMap();
     const personalValues=form=>JSON.stringify([...new FormData(form).entries()]);
     const panelBaselines=new WeakMap();
@@ -1087,12 +1180,26 @@
     async function allPeople(){
       const ticket=generation;currentPerson=null;returnEvent='';
       if(printButton)printButton.hidden=true;
-      content.innerHTML='<div class="mi-management-grid"><label>Cerca persona<input type="search" data-all-query placeholder="Nome, cognome, email, cellulare o codice iscrizione" value="'+esc(allQuery)+'"></label><label>Stato iscrizione<select data-all-status>'+[['','Tutti gli stati'],['CONFIRMED','Confermate'],['PENDING_PAYMENT','Da pagare'],['TRAVEL_PENDING','Prenotazioni in attesa di un passaggio'],['WAITLISTED','Lista d’attesa'],['WAITLIST_OFFERED','Posto proposto'],['CANCELLED','Annullate'],['EXPIRED','Scadute']].map(([value,label])=>'<option value="'+value+'" '+(allStatus===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label><label data-all-closed-label '+(allStatus?'hidden':'')+'><input type="checkbox" data-all-closed '+(allClosed?'checked':'')+'> Includi annullate e scadute</label></div><div data-all-results></div><button type="button" data-all-more hidden>Mostra altre 30</button>';
+      const archive = panelFragment(root, 'archive-search');
+      archive.querySelector('[data-all-query]').value = allQuery;
+      archive.querySelector('[data-all-status]').value = allStatus;
+      archive.querySelector('[data-all-closed-label]').hidden = !!allStatus;
+      archive.querySelector('[data-all-closed]').checked = allClosed;
+      content.replaceChildren(archive);
+      const resultCard = panelFragment(root, 'archive-person').firstElementChild.outerHTML;
       const host=content.querySelector('[data-all-results]'),more=content.querySelector('[data-all-more]');let offset=0,sequence=0,timer;
       const load=async(reset=true)=>{const seq=++sequence;if(reset){offset=0;host.replaceChildren();}more.hidden=true;say('Caricamento iscrizioni…', 'busy');
         try{const data=await request('all_people',{query:allQuery,period,offset,status:allStatus,sort:allSort,include_closed:allClosed?'1':'0'});if(ticket!==generation||seq!==sequence)return;
           const labels={CONFIRMED:'Confermata',PENDING_PAYMENT:'Da pagare',TRAVEL_PENDING: 'Prenotazione in attesa di un passaggio', WAITLISTED:'Lista d’attesa',WAITLIST_OFFERED:'Posto proposto',CANCELLED:'Annullata',EXPIRED:'Scaduta per mancato pagamento'};
-          for(const p of data.items){const state=['CANCELLED','EXPIRED'].includes(p.status)?p.status:p.booking_status,name=[p.last_name,p.first_name].join(' ');host.insertAdjacentHTML('beforeend','<article class="mi-all-person mi-all-person--openable" data-open="'+esc(p.order_code)+'" data-open-event="'+Number(p.event_id)+'" data-person-focus="'+Number(p.number)+'" tabindex="0" aria-label="Apri la scheda di '+esc(name)+' per '+esc(p.event_title)+'"><div><strong class="mi-participant-open-label">'+esc(name)+' <span class="mi-participant-chevron" aria-hidden="true">›</span></strong><p>'+esc(p.event_title)+'</p><small>Iscrizione del '+esc(String(p.created_at).slice(0,10).split('-').reverse().join('/'))+(labels[state]?' · '+esc(labels[state]):'')+'</small></div></article>');}
+          host.insertAdjacentHTML('beforeend', data.items.map(p => {
+            const state = ['CANCELLED','EXPIRED'].includes(p.status) ? p.status : p.booking_status;
+            return fillPanel(resultCard, {
+              code:p.order_code, event:Number(p.event_id), number:Number(p.number),
+              name:[p.last_name,p.first_name].join(' '), title:p.event_title,
+              date:String(p.created_at).slice(0,10).split('-').reverse().join('/'),
+              status:labels[state] ? ' · ' + labels[state] : ''
+            });
+          }).join(''));
           offset+=data.items.length;more.hidden=!data.more;say(offset?'Iscrizioni visualizzate: '+offset+'.':'Nessuna iscrizione trovata.');
         }catch(error){if(ticket===generation&&seq===sequence)say('Ricerca non disponibile. '+error.message, 'error');}
       };
@@ -1101,7 +1208,7 @@
       const filterButton=document.createElement('button');filterButton.type='button';filterButton.textContent='Filtri';filterButton.dataset.allFiltersToggle='';
       const syncAllFilterCount=()=>{const count=Number(!!allStatus)+Number(!allStatus&&allClosed);filterButton.textContent='Filtri'+(count?' ('+count+')':'');};syncAllFilterCount();
       allFilters.hidden=true;filterButton.setAttribute('aria-expanded','false');filterButton.onclick=()=>{allFilters.hidden=!allFilters.hidden;filterButton.setAttribute('aria-expanded',String(!allFilters.hidden));};
-      allFilters.before(searchBar);searchBar.append(content.querySelector('[data-all-query]').closest('label'),searchButton,filterButton,registrationSortMenu(allSort,key=>{allSort=key;saveRegistrationSort(key);clearTimeout(timer);load();}));
+      allFilters.before(searchBar);searchBar.append(content.querySelector('[data-all-query]').closest('label'),searchButton,filterButton,registrationSortMenu(root,allSort,key=>{allSort=key;saveRegistrationSort(key);clearTimeout(timer);load();}));
       content.querySelector('[data-all-query]').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);load();}};
       content.querySelector('[data-all-query]').oninput=e=>{allQuery=e.target.value;clearTimeout(timer);sequence++;timer=setTimeout(()=>{if(ticket===generation)load();},250);};
       content.querySelector('[data-all-status]').onchange=e=>{allStatus=e.target.value;content.querySelector('[data-all-closed-label]').hidden=!!allStatus;syncAllFilterCount();clearTimeout(timer);load();};
@@ -1143,27 +1250,45 @@
         const netPaid=metrics?metrics.paid:data.items.reduce((n,x)=>n+x.paid,0);
         const features=data.features||{rooms:true,payments:true,deposit:true};
 
-        const summaryRow=(label,value,attention=false)=>'<tr'+(attention?' class="mi-summary-attention"':'')+'><th scope="row">'+label+'</th><td>'+value+'</td></tr>';
-        const summaryGroup=(title,rows)=>'<tbody><tr class="mi-summary-section"><th scope="rowgroup" colspan="2">'+title+'</th></tr>'+rows+'</tbody>';
-        const summaryCard=(label,value,detail='',attention=false,key='')=>'<article class="mi-summary-card'+(attention?' mi-summary-card--attention':'')+(key?' mi-summary-card--'+key:'')+'"><span>'+label+'</span><strong>'+value+'</strong>'+(detail?'<small>'+detail+'</small>':'')+'</article>';
-        const travelRows=people('TRAVEL_PENDING')>0?summaryRow('Iscritti con prenotazione in attesa di un passaggio',people('TRAVEL_PENDING')):'';
-        const waitlistRows=(people('WAITLISTED')>0?summaryRow('Persone in lista d’attesa',people('WAITLISTED')):'')+(people('WAITLIST_OFFERED')>0?summaryRow('Persone con posto proposto',people('WAITLIST_OFFERED')):'');
+        const summary = panelFragment(root, 'event-summary');
+        const prototype = panelFragment(root, 'summary-card').firstElementChild;
+        function summaryCard(label, value, detail, attention, key) {
+          const card = prototype.cloneNode(true);
+          if (attention) card.classList.add('mi-summary-card--attention');
+          if (key) card.classList.add('mi-summary-card--' + key);
+          card.querySelector('span').textContent = label;
+          card.querySelector('strong').textContent = value;
+          appendLines(card.querySelector('small'), [].concat(detail));
+          return card;
+        }
+        const travelRows = people('TRAVEL_PENDING') > 0;
+        const waitlistRows = people('WAITLISTED') > 0 || people('WAITLIST_OFFERED') > 0;
         const registeredPeople=people('CONFIRMED')+people('PENDING_PAYMENT')+people('TRAVEL_PENDING');
         const paymentCounts=data.payment_counts||{};
-        const settledPeople=Number(paymentCounts.settled||0),depositCovered=Number(paymentCounts.deposit_covered||0),refundDue=Number(paymentCounts.refund_due||0),refundPeople=Number(paymentCounts.refund_people||0),refundUnknown=Number(paymentCounts.refund_unknown||0);
-        const paidPeopleRows=summaryRow('Persone iscritte',registeredPeople)+(features.deposit&&depositCovered>0?summaryRow('Caparra versata',depositCovered):'')+(settledPeople>0?summaryRow(features.deposit?'Saldo versato':'Persone con pagamento completato',settledPeople):'');
-        const peopleRows=(features.payments?paidPeopleRows:summaryRow('Persone confermate',people('CONFIRMED')))+travelRows+waitlistRows;
-        const refundRows=(refundDue>0?summaryRow('Rimborsi da registrare',money(refundDue),true):'')+(refundUnknown>0?summaryRow('Rimborsi da verificare',refundUnknown,true):'');
-        const economicRows=features.payments?summaryGroup('Importi',summaryRow('Da incassare',money(receivable),receivable>0)+'<tr data-net-paid><th scope="row">Versato netto<small>Esclusi rimborsi effettuati</small></th><td>'+money(netPaid)+'</td></tr>'+refundRows):'';
-        const qualityRows=(sum('missing')>0?summaryRow('Partecipanti con dati mancanti',sum('missing'),true):'')+(features.rooms?summaryRow('Partecipanti senza camera',sum('unassigned'),sum('unassigned')>0):'');
+        const depositCovered=Number(paymentCounts.deposit_covered||0),refundDue=Number(paymentCounts.refund_due||0),refundPeople=Number(paymentCounts.refund_people||0),refundUnknown=Number(paymentCounts.refund_unknown||0);
         const hasTravelOverview=Object.hasOwn(data,'travel_overview');
         const travelOverview=data.travel_overview;
         const missingCount=sum('missing');
         const missingCard=missingCount>0?summaryCard('Dati mancanti',missingCount,'Richiede attenzione',true,'missing'):'';
-        const travelCard=hasTravelOverview?(travelOverview?summaryCard('Passaggi auto',Number(travelOverview.waiting||0)+' in attesa','Posti disponibili: '+Number(travelOverview.available||0)+'<br>Posti assegnati: '+Number(travelOverview.assigned||0)+(Number(travelOverview.reserved||0)>0?'<br>Riservati in attesa di risposta: '+Number(travelOverview.reserved):''),Number(travelOverview.waiting||0)>0,'travel'):summaryCard('Passaggi auto','—','Riepilogo non disponibile. Aggiorna per riprovare.',false,'travel')):travelRows?summaryCard('Passaggi da trovare',people('TRAVEL_PENDING'),'Partecipazione subordinata al viaggio'):'';
+        let travelCard;
+        if (hasTravelOverview && travelOverview) {
+          const waiting = Number(travelOverview.waiting || 0);
+          const details = [
+            'Posti disponibili: ' + Number(travelOverview.available || 0),
+            'Posti assegnati: ' + Number(travelOverview.assigned || 0)
+          ];
+          if (Number(travelOverview.reserved) > 0) details.push('Riservati in attesa di risposta: ' + Number(travelOverview.reserved));
+          travelCard = summaryCard('Passaggi auto', waiting + ' in attesa', details, waiting > 0, 'travel');
+        } else if (hasTravelOverview) {
+          travelCard = summaryCard('Passaggi auto', '—', 'Riepilogo non disponibile. Aggiorna per riprovare.', false, 'travel');
+        } else if (travelRows) {
+          travelCard = summaryCard('Passaggi da trovare', people('TRAVEL_PENDING'), 'Partecipazione subordinata al viaggio');
+        }
         const refundCard=(refundDue>0||refundUnknown>0)?summaryCard('Rimborsi da registrare',money(refundDue),[refundPeople?refundPeople+' persone da rimborsare':'',refundUnknown?refundUnknown+' da verificare':''].filter(Boolean).join(' · ')||'Da verificare',true,'refund'):'';
-        const summaryCards=[summaryCard('Iscritti',registeredPeople,features.deposit?'Caparra versata: '+depositCovered:'Confermati: '+people('CONFIRMED')),features.payments?summaryCard('Da incassare',money(receivable),'Versato netto: '+money(netPaid),receivable>0):'',refundCard,features.rooms?summaryCard('Senza camera',sum('unassigned'),sum('unassigned')?'Da assegnare':'Nessuna persona',sum('unassigned')>0):'',missingCard,travelCard,waitlistRows?summaryCard('Lista d’attesa',people('WAITLISTED')+people('WAITLIST_OFFERED'),'In attesa: '+people('WAITLISTED')+' · Proposte: '+people('WAITLIST_OFFERED')):''].filter(Boolean).join('');
-        content.innerHTML=`<section class="mi-management-summary" aria-label="Riepilogo evento"><h3>Riepilogo</h3><div class="mi-management-summary-cards">${summaryCards}</div></section><p data-new-registration><a class="mi-primary mi-new-registration" href="${esc(data.registration_url||'#')}" target="_blank" rel="noopener">Inserisci nuova iscrizione</a></p><label>Cerca nome o codice <input type="search" data-query></label><button data-clear-query>Cancella ricerca</button><div data-list></div>`;
+        const summaryCards=[summaryCard('Iscritti',registeredPeople,features.deposit?'Caparra versata: '+depositCovered:'Confermati: '+people('CONFIRMED')),features.payments?summaryCard('Da incassare',money(receivable),'Versato netto: '+money(netPaid),receivable>0):'',refundCard,features.rooms?summaryCard('Senza camera',sum('unassigned'),sum('unassigned')?'Da assegnare':'Nessuna persona',sum('unassigned')>0):'',missingCard,travelCard,waitlistRows?summaryCard('Lista d’attesa',people('WAITLISTED')+people('WAITLIST_OFFERED'),'In attesa: '+people('WAITLISTED')+' · Proposte: '+people('WAITLIST_OFFERED')):''].filter(Boolean);
+        summary.querySelector('.mi-management-summary-cards').append(...summaryCards);
+        summary.querySelector('.mi-new-registration').setAttribute('href', data.registration_url || '#');
+        content.replaceChildren(summary);
         if(hasTravelOverview){
           const selectedEvent=event;
           const panel=createTravelCrewsPanel(root,()=>request('travel_crews',{event_id:selectedEvent}),esc,()=>ticket===generation&&event===selectedEvent,data=>request('travel_move',{...data,event_id:selectedEvent}),({action,...data})=>request('travel_crew_action',{...data,event_id:selectedEvent,crew_action:action}));
@@ -1543,7 +1668,7 @@
             try{
               const plan=await request('accommodation_preview',{data:JSON.stringify(payload)});if(plan.saved===false)throw new Error(plan.message);
               changePreview={payload,version:plan.version};
-              previewHost.innerHTML='<h4>Anteprima del cambio</h4><ul>'+plan.people.map(p=>'<li>'+esc(p.name)+' · '+esc(p.code)+': '+esc(p.before_type)+' → '+esc(p.after_type)+'; '+esc(p.before_room||'senza codice')+' → <strong>'+esc(p.after_room)+'</strong></li>').join('')+'</ul><div class="mi-room-assignment-table" tabindex="0" role="region" aria-label="Variazione importi"><table><thead><tr><th>Iscrizione</th><th>Dovuto prima</th><th>Dovuto dopo</th><th>Differenza</th><th>Versato</th><th>Residuo totale</th><th>Da restituire</th></tr></thead><tbody>'+plan.orders.map(o=>'<tr><th scope="row">'+esc(o.code)+'</th><td>'+money(o.before_total)+'</td><td>'+money(o.after_total)+'</td><td>'+money(o.delta)+'</td><td>'+money(o.paid)+'</td><td>'+(o.due===null?'Da verificare':money(o.due))+'</td><td>'+(o.refund===null?'Da verificare':money(o.refund))+'</td></tr>').join('')+'</tbody></table></div><p>Il residuo totale comprende anche il saldo successivo: non indica la sola caparra da versare ora. La conferma aggiorna sistemazione, camera e dovuto insieme. Non registra pagamenti né rimborsi. Se la caparra è percentuale viene ricalcolata sulle quote individuali; se è fissa resta invariata, entro la nuova quota.</p>';
+              renderAccommodationPreview(root, previewHost, plan);
               previewButton.hidden=true;confirmButton.hidden=false;actionStatus.textContent='Anteprima pronta';
               say('Anteprima pronta. Verifica camere e importi prima di confermare.', 'success');
             }catch(error){say('Anteprima non disponibile. '+error.message, 'error');}finally{busy=false;controls.forEach(el=>el.disabled=false);}
@@ -1716,7 +1841,7 @@
           const url=URL.createObjectURL(reportWorkbook(rows));const link=document.createElement('a');link.href=url;link.download='evento-'+event+'-'+(individual?'partecipanti':'iscrizioni')+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Esportati '+exportRows.length+' risultati filtrati.', 'success');
           }catch(error){say('Esportazione non completata. '+error.message, 'error');}
         };
-        const sortMenu=registrationSortMenu(listContext.sort,key=>{listContext.sort=key;saveRegistrationSort(key);listContext.direction=key==='created_at'?'desc':'asc';listContext.shown=30;draw();});searchBar.append(sortMenu);
+        const sortMenu=registrationSortMenu(root,listContext.sort,key=>{listContext.sort=key;saveRegistrationSort(key);listContext.direction=key==='created_at'?'desc':'asc';listContext.shown=30;draw();});searchBar.append(sortMenu);
         const draw=async(append=false,provided=null)=>{
           sortMenu.sync(listContext.sort);
           const revision=++listGeneration;
@@ -1742,9 +1867,28 @@
           const matches=p=>(p.name+' '+p.buyer+' '+p.code+' '+p.email+' '+p.phone).toLocaleLowerCase('it').includes(query);
           const open=p=>!['CANCELLED','EXPIRED'].includes(p.status);
           const depositMatch=x=>!listContext.deposit||((x.totals_known??x.economics_known??true)!==false&&['CONFIRMED','PENDING_PAYMENT'].includes(x.status)&&(listContext.deposit==='none'?x.paid<=0&&x.balance>0:listContext.deposit==='partial'?x.paid>0&&x.deposit_missing>0&&x.balance>0:listContext.deposit==='covered'?x.deposit_covered&&x.balance>0:listContext.deposit==='settled'?x.balance<=0:x.balance>0));
-          const people=(data.people||[]).filter(p=>(listContext.includeClosed||['CANCELLED','EXPIRED'].includes(listContext.state)||open(p))&&depositMatch(p)&&personLogistics(p)&&deadlineMatch(p)&&requestMatch(p)&&(!listContext.state||p.status===listContext.state)&&matches(p)&&(filter==='all'||(open(p)&&(filter==='balance'?p.collectible:filter==='missing'?(p.missing||[]).length>0:p.unassigned))));
-          const orders=data.items.filter(x=>(listContext.includeClosed||['CANCELLED','EXPIRED'].includes(listContext.state)||open(x))&&depositMatch(x)&&(!listContext.orderService||(x.order_options||[]).some(o=>(o.code||o.name)===listContext.orderService&&Number(o.quantity)>0))&&deadlineMatch(x)&&requestMatch(x)&&(!(listContext.room||listContext.service)||(data.people||[]).some(p=>p.code===x.code&&personLogistics(p)))&&(!listContext.state||x.status===listContext.state)&&(filter==='all'||(x.active&&x[filter]>0&&(filter!=='balance'||(x.collectible??['CONFIRMED','PENDING_PAYMENT'].includes(x.status)))))&&((x.name+' '+x.code).toLocaleLowerCase('it').includes(query)||(data.people||[]).some(p=>p.code===x.code&&matches(p))));
-          const individual=listContext.view==='people',all=data.server_paging?pageRows:(individual?people:orders).sort((a,b)=>listContext.sort==='created_at'?((listContext.direction==='asc'?1:-1)*(String(a.created_at||'').localeCompare(String(b.created_at||''))||(Number(a.registration_id||0)-Number(b.registration_id||0)))||(Number(a.id||0)-Number(b.id||0))):((Number(!open(a))-Number(!open(b)))||(listContext.direction==='desc'?-1:1)*String(a[listContext.sort]||'').localeCompare(String(b[listContext.sort]||''),'it',{numeric:true,sensitivity:'base'}))),list=data.server_paging?all:all.slice(0,listContext.shown),total=data.server_paging?pageTotal:all.length;
+          const individual = listContext.view === 'people';
+          let all = pageRows;
+          if (!data.server_paging) {
+            all = individual
+              ? (data.people||[]).filter(p=>(listContext.includeClosed||['CANCELLED','EXPIRED'].includes(listContext.state)||open(p))&&depositMatch(p)&&personLogistics(p)&&deadlineMatch(p)&&requestMatch(p)&&(!listContext.state||p.status===listContext.state)&&matches(p)&&(filter==='all'||(open(p)&&(filter==='balance'?p.collectible:filter==='missing'?(p.missing||[]).length>0:p.unassigned))))
+              : data.items.filter(x=>(listContext.includeClosed||['CANCELLED','EXPIRED'].includes(listContext.state)||open(x))&&depositMatch(x)&&(!listContext.orderService||(x.order_options||[]).some(o=>(o.code||o.name)===listContext.orderService&&Number(o.quantity)>0))&&deadlineMatch(x)&&requestMatch(x)&&(!(listContext.room||listContext.service)||(data.people||[]).some(p=>p.code===x.code&&personLogistics(p)))&&(!listContext.state||x.status===listContext.state)&&(filter==='all'||(x.active&&x[filter]>0&&(filter!=='balance'||(x.collectible??['CONFIRMED','PENDING_PAYMENT'].includes(x.status)))))&&((x.name+' '+x.code).toLocaleLowerCase('it').includes(query)||(data.people||[]).some(p=>p.code===x.code&&matches(p))));
+            if (listContext.sort === 'created_at') {
+              const direction = listContext.direction === 'asc' ? 1 : -1;
+              all.sort((a,b) => direction * (
+                String(a.created_at || '').localeCompare(String(b.created_at || '')) ||
+                Number(a.registration_id || 0) - Number(b.registration_id || 0)
+              ) || Number(a.id || 0) - Number(b.id || 0));
+            } else {
+              const collator = new Intl.Collator('it', {numeric:true, sensitivity:'base'});
+              const direction = listContext.direction === 'desc' ? -1 : 1;
+              const key = listContext.sort;
+              all.sort((a,b) => Number(!open(a)) - Number(!open(b)) ||
+                direction * collator.compare(String(a[key] || ''), String(b[key] || '')));
+            }
+          }
+          const list = data.server_paging ? all : all.slice(0, listContext.shown);
+          const total = data.server_paging ? pageTotal : all.length;
           exportRows=all;
           const titleParts=[];
           if(filter==='unassigned')titleParts.push('senza camera assegnata');
@@ -1763,14 +1907,28 @@
             return selected?data.room_types[selected.code].prefix+'-':'';
           };
           const showParticipantStatus=false;
-          content.querySelector('[data-list]').innerHTML='<table><thead><tr>'+(individual?'<th class="mi-progressive-number">N.</th>'+(features.rooms?'<th class="mi-participant-room-code">Stanza</th>':'')+'<th class="mi-participant-name">Partecipante</th>'+(showParticipantStatus?'<th class="mi-participant-status">Stato</th>':'')+'<th class="mi-participant-contacts-cell">Contatti</th><th class="mi-participant-missing">Dati mancanti</th>':'<th>Iscrizione</th><th>Persone nell’iscrizione</th><th>Stato</th><th>Versato</th><th>Residuo</th><th class="mi-participant-actions"></th>')+'</tr></thead><tbody>'+list.map((x,index)=>(individual?'<tr class="mi-participant-row" data-open="'+esc(x.code)+'" data-person-focus="'+x.number+'" tabindex="0" aria-label="Apri la scheda di '+esc(x.name)+'"><td class="mi-progressive-number">'+(index+1)+'</td>'+(features.rooms?'<td class="mi-participant-room-code">'+esc(x.room||requestedRoomCode(x)||'—')+'</td>':'')+'<td class="mi-participant-name"><span class="mi-participant-open-label">'+esc(x.name)+' <span class="mi-participant-chevron" aria-hidden="true">›</span></span></td>'+(showParticipantStatus?'<td class="mi-participant-status"><span class="mi-status-pill mi-status-pill--'+stateClass(x)+'">'+esc(stateLabel(x))+'</span></td>':'')+'<td class="mi-participant-contacts-cell">'+emailContact(x.email)+'<br>'+esc(x.phone)+'</td><td class="mi-participant-missing">'+(x.missing.length?'Mancano: '+esc(x.missing.join(', ')):'')+'</td></tr>':'<tr><td>'+esc(x.code)+'</td><td>'+esc(x.name)+(data.people||[]).filter(p=>p.code===x.code).map(p=>'<div>'+esc(p.name)+(p.status==='CANCELLED'?' (annullato)':p.status==='EXPIRED'?' (scaduto per mancato pagamento)':'')+'</div>').join('')+'</td><td><span class="mi-status-pill mi-status-pill--'+stateClass(x)+'">'+esc(stateLabel(x))+'</span></td><td>'+money(x.paid)+'</td><td>'+money(x.balance)+(x.deposit_plan?'<small>'+esc(depositText(x))+'</small>':'')+'</td><td class="mi-participant-actions"><button data-open="'+esc(x.code)+'">Gestisci</button></td></tr>')).join('')+'</tbody></table>'+(total>list.length?'<button data-more>Mostra altre 30</button>':'')+(all.length===0?'<p>Nessun risultato. Modifica la ricerca o i filtri.</p>':'');
-          const participantStatusIndex=features.rooms?3:2,participantContactsIndex=participantStatusIndex+(showParticipantStatus?1:0),participantMissingIndex=participantContactsIndex+1;
+          const listHost = content.querySelector('[data-list]');
+          if (individual) {
+            listHost.innerHTML = participantTable(root, list, features.rooms, requestedRoomCode);
+          } else {
+            const peopleByOrder = new Map();
+            for (const person of data.people || []) {
+              if (!peopleByOrder.has(person.code)) peopleByOrder.set(person.code, []);
+              peopleByOrder.get(person.code).push(person);
+            }
+            listHost.innerHTML = '<table><thead><tr><th>Iscrizione</th><th>Persone nell’iscrizione</th><th>Stato</th><th>Versato</th><th>Residuo</th><th class="mi-participant-actions"></th></tr></thead><tbody>' +
+              list.map(x => '<tr><td>'+esc(x.code)+'</td><td>'+esc(x.name)+(peopleByOrder.get(x.code)||[]).map(p=>'<div>'+esc(p.name)+(p.status==='CANCELLED'?' (annullato)':p.status==='EXPIRED'?' (scaduto per mancato pagamento)':'')+'</div>').join('')+'</td><td><span class="mi-status-pill mi-status-pill--'+stateClass(x)+'">'+esc(stateLabel(x))+'</span></td><td>'+money(x.paid)+'</td><td>'+money(x.balance)+(x.deposit_plan?'<small>'+esc(depositText(x))+'</small>':'')+'</td><td class="mi-participant-actions"><button data-open="'+esc(x.code)+'">Gestisci</button></td></tr>').join('') + '</tbody></table>';
+          }
+          if (total > list.length) listHost.append(panelFragment(root, 'list-more'));
+          if (!all.length) listHost.append(panelFragment(root, 'list-empty'));
+          const participantStatusIndex = features.rooms ? 3 : 2;
+          const participantMissingIndex = participantStatusIndex + 1;
           const showMissing=individual&&list.some(p=>(p.missing||[]).length);
           if(individual){
-            content.querySelectorAll('[data-list] tbody tr').forEach((row,index)=>row.classList.toggle('mi-closed-registration',!open(list[index])));
             const missingIndex=participantMissingIndex;content.querySelector('[data-list] th:nth-child('+(missingIndex+1)+')').hidden=!showMissing;
             content.querySelectorAll('[data-list] tbody tr').forEach((row,index)=>{
               const person=list[index],missing=[...(person.missing||[])];
+              row.classList.toggle('mi-closed-registration', !open(person));
               const label=stateLabel(person);
               if(label!=='Partecipante'){
                 const badge=document.createElement('span');
@@ -1779,21 +1937,15 @@
                 row.querySelector('.mi-participant-name').append(badge);
               }
               if(missing.length){const attention=document.createElement('small');attention.className='mi-row-attention';attention.textContent=missing.join(' · ');row.querySelector('.mi-participant-name').append(attention);}
-              row.cells[missingIndex].textContent=missing.join(', ');row.cells[missingIndex].hidden=!showMissing;
-            });
-          }
-          if(individual){
-            content.querySelector('[data-list] table').classList.add('mi-participant-table');
-            content.querySelectorAll('[data-list] tbody tr').forEach((row,index)=>{
-              row.cells[participantContactsIndex].innerHTML='<div class="mi-participant-contacts">'+phoneContact(list[index].phone)+emailContact(list[index].email)+'</div>';
+              row.cells[missingIndex].hidden=!showMissing;
             });
           }
           if(individual && data.attendance_availability?.available){
             const table=content.querySelector('[data-list] table');
-            const statusIndex=participantStatusIndex,headerRow=table.tHead.rows[0],statusHeading=showParticipantStatus?headerRow.cells[statusIndex]:null,statusAnchor=headerRow.cells[statusIndex];
-            const heading=document.createElement('th');heading.scope='col';heading.className='mi-attendance-cell';heading.textContent='Presente';headerRow.insertBefore(heading,statusAnchor);if(statusHeading)headerRow.append(statusHeading);
+            const statusIndex=participantStatusIndex,headerRow=table.tHead.rows[0],statusAnchor=headerRow.cells[statusIndex];
+            const heading=document.createElement('th');heading.scope='col';heading.className='mi-attendance-cell';heading.textContent='Presente';headerRow.insertBefore(heading,statusAnchor);
             [...table.tBodies[0].rows].forEach((row,index)=>{
-              const person=list[index],statusCell=showParticipantStatus?row.cells[statusIndex]:null,cell=row.insertCell(statusIndex);cell.className='mi-attendance-cell';if(statusCell)row.append(statusCell);
+              const person=list[index],cell=row.insertCell(statusIndex);cell.className='mi-attendance-cell';
               if(!['CONFIRMED','PENDING_PAYMENT'].includes(person.status))return;
               const input=document.createElement('input');input.type='checkbox';input.dataset.attendanceToggle=person.id;input.setAttribute('aria-label','Presente: '+person.name);
               input.checked=(person.attendance?.state||person.attendance)==='PRESENT';cell.append(input);
@@ -1811,10 +1963,11 @@
             const selected=listContext.sort===key,descending=selected&&listContext.direction==='desc';
             header.classList.add('mi-sortable-heading');
             header.setAttribute('aria-sort',selected?(descending?'descending':'ascending'):'none');
-            header.innerHTML='<button type="button" data-sort-column="'+key+'">'+label+' <span aria-hidden="true">'+(selected?(descending?'↓':'↑'):'↕')+'</span></button>';
+            const buttonTemplate = panelFragment(root, 'sort-column').firstElementChild.outerHTML;
+            header.innerHTML = fillPanel(buttonTemplate, {key,label,arrow:selected?(descending?'↓':'↑'):'↕'});
             header.querySelector('button').onclick=async()=>{listContext.direction=selected&&!descending?'desc':'asc';listContext.sort=key;listContext.shown=30;await draw();content.querySelector('[data-sort-column="'+key+'"]')?.focus();};
           }
-          if(all.length===0)content.querySelector('[data-list]>p:last-child')?.classList.add('mi-list-empty');
+
           listResize?.disconnect();
           if(list.length>10){
             const table=content.querySelector('[data-list] table'),shell=document.createElement('div'),viewport=document.createElement('div'),bottomHint=document.createElement('span'),sideHint=document.createElement('span');
@@ -1841,7 +1994,9 @@
             printHost=document.createElement('section');printHost.dataset.printList='1';printHost.className='mi-compact-report';
             const title=select.selectedOptions[0]?.textContent||'Evento',layout=createCompactReport(rows,title);
             printHost.style.setProperty('--mi-compact-font',layout.fontSize+'pt');printHost.style.setProperty('--mi-compact-padding',layout.padding+'pt');
-            printHost.innerHTML='<style>@media print{@page{size:A4 landscape;margin:10mm}}</style><table><thead><tr><th colspan="'+layout.columns+'" style="height:'+layout.titleHeight+'pt">'+esc(title)+'</th></tr></thead><tbody>'+layout.rows.map((row,index)=>'<tr style="height:'+layout.rowHeights[index]+'pt">'+row.map(label=>'<td>'+esc(label)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+            const body = layout.rows.map((row,index) => '<tr style="height:'+layout.rowHeights[index]+'pt">'+
+              row.map(label => '<td>'+esc(label)+'</td>').join('')+'</tr>').join('');
+            printHost.innerHTML = printTable(root, true, {columns:layout.columns,height:layout.titleHeight,title}, '', body);
             root.append(printHost);root.classList.add('mi-printing-list');document.body.classList.add('mi-management-printing');root.classList.add('mi-printing-compact');
             for(let ancestor=root;ancestor;ancestor=ancestor.parentElement){ancestor.classList.add('mi-compact-print-path');compactAncestors.push(ancestor);}
             window.addEventListener('afterprint',cleanup,{once:true});window.print();return;
@@ -1851,7 +2006,14 @@
           const rows=await readAll();printHost=document.createElement('section');printHost.dataset.printList='1';
           const value=(row,key,index)=>key==='ordinal'?index+1:key==='name'?row.name:key==='future_events'?(row.future_events||'Non rilevato'):key.startsWith('field:')?(row.fields?.[key.slice(6)]??''):key==='attendance'?({PRESENT:'Presente',ABSENT:'Assente',UNRECORDED:'Non rilevata'}[row.attendance?.state||row.attendance]||'Non rilevata'):key==='status'?stateLabel(row):key==='offer_expires_at'?deadlineLabel(row[key]):['paid','balance'].includes(key)?money(row[key]):Array.isArray(row[key])?row[key].join(', '):row[key];
           const filters=[listContext.query?'Ricerca: '+listContext.query:'',...['[data-deposit-filter]','[data-request-filter]','[data-deadline-filter]','[data-service-filter]'].map(selector=>{const input=content.querySelector(selector);return input.value?input.selectedOptions[0].textContent:'';}),listContext.filter!=='all'?criticalFilter.selectedOptions[0].textContent:'',listContext.orderService?orderServices.get(listContext.orderService)?.name:''].filter(Boolean);
-          printHost.innerHTML='<h2>'+esc(select.selectedOptions[0]?.textContent||'Evento')+'</h2><p>'+rows.length+' '+(individual?'persone':'iscrizioni')+' · '+esc(filters.join(' · ')||'Tutti i risultati')+'</p><table><thead><tr>'+selected.map(([key,label])=>'<th>'+esc(reportLabel(key,label))+'</th>').join('')+'</tr></thead><tbody>'+rows.map((row,index)=>'<tr>'+selected.map(([key])=>'<td>'+esc(value(row,key,index))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';root.append(printHost);root.classList.add('mi-printing-list');document.body.classList.add('mi-management-printing');window.addEventListener('afterprint',cleanup,{once:true});window.print();
+          const headings = selected.map(([key,label]) => '<th>'+esc(reportLabel(key,label))+'</th>').join('');
+          const body = rows.map((row,index) => '<tr>'+selected.map(([key]) =>
+            '<td>'+esc(value(row,key,index))+'</td>').join('')+'</tr>').join('');
+          printHost.innerHTML = printTable(root, false, {
+            title:select.selectedOptions[0]?.textContent || 'Evento', count:rows.length,
+            unit:individual?'persone':'iscrizioni', filters:filters.join(' · ') || 'Tutti i risultati'
+          }, headings, body);
+          root.append(printHost);root.classList.add('mi-printing-list');document.body.classList.add('mi-management-printing');window.addEventListener('afterprint',cleanup,{once:true});window.print();
         }catch(error){cleanup();say('Stampa non completata. '+error.message, 'error');}};say('Aggiornato: '+new Date(data.updated_at).toLocaleString('it-IT'), 'updated');updateSheetSyncVisibility(ticket,event);
       }catch(e){if(ticket===generation)say('Riepilogo non disponibile. '+e.message, 'error');}
     }

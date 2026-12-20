@@ -218,3 +218,7 @@ Scheda iscrizione e caricamenti del portale consolidati. Vedi [verifiche](rilasc
 ## Aggiornamento 3.29.29
 
 Separata la vista di conferma delle bozze ([prove](rilascio-3.29.29.md)). Restano il riepilogo evento, il rapporto annuale e le parti dinamiche del piano camere, il CSS residuo per componente e la separazione fra gestori e query. Servono ancora misure operative su cron, ritardi email e ricerca prima di valutare indici o migrazioni.
+
+## Aggiornamento 3.29.30
+
+Consolidati riepilogo evento e rapporto annuale ([prove](rilascio-3.29.30.md)). Restano piano camere, CSS residuo, separazione dei gestori dalle query e misure operative.

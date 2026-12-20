@@ -247,6 +247,13 @@
     if(!response.ok || !json?.success) throw new Error(json?.data?.message || 'Operazione non riuscita.');
     return json;
   }
+  function appendLines(cell, lines) {
+    lines.forEach((text, index) => {
+      if (index) cell.append(document.createElement('br'));
+      cell.append(String(text ?? ''));
+    });
+  }
+
   function initGroupAttendance(root) {
     if(root.dataset.ready)return;root.dataset.ready='1';
     async function request(operation,data){
@@ -259,7 +266,33 @@
       const group=root.dataset.group,minimum=root.querySelector('[data-annual-minimum]');
       if(!group||!minimum.checkValidity()){annualStatus.textContent='Indica un numero minimo valido.';return;}
       annualButton.disabled=true;annualStatus.textContent='Caricamento delle presenze registrate…';
-      try{const result=await request('annual_report',{group_id:group,minimum:minimum.value});host.innerHTML='<table><thead><tr><th>Persona (nomi nelle iscrizioni collegate)</th><th>Eventi frequentati</th><th>Eventi</th><th>Iscrizioni di riferimento</th></tr></thead><tbody>'+result.items.map(person=>'<tr><td>'+esc(person.names.join(' / '))+'</td><td>'+person.count+'</td><td>'+person.events.map(esc).join('<br>')+'</td><td>'+person.records.map(record=>esc(record.code)+' · '+esc(record.name)+' (#'+record.id+')').join('<br>')+'</td></tr>').join('')+'</tbody></table>';annualStatus.textContent=result.items.length+' persone con almeno '+result.minimum+' eventi dal mese '+result.from_month+' al mese '+result.to_month+'. '+result.unrecorded+' iscrizioni individuali senza presenza rilevata. Le presenze sono riunite tramite i collegamenti di identità confermati.';const exportButton=document.createElement('button');exportButton.type='button';exportButton.textContent='Esporta rapporto Excel';exportButton.onclick=()=>downloadExcel('presenze-'+result.from_month+'-'+result.to_month+'-gruppo-'+group+'.xlsx',[['Persona','Eventi frequentati','Eventi','Riferimenti'],...result.items.map(person=>[person.names.join(' / '),person.count,person.events.join(' · '),person.records.map(record=>record.code+' #'+record.id).join(' · ')])]);host.append(exportButton);}catch(error){host.replaceChildren();annualStatus.textContent='Rapporto non disponibile. '+error.message;}finally{annualButton.disabled=false;}
+      try {
+        const result = await request('annual_report', {group_id: group, minimum: minimum.value});
+        const report = panelFragment(root, 'annual-report');
+        const body = report.querySelector('tbody');
+        const rowTemplate = document.createElement('tr');
+        for (let column = 0; column < 4; column++) rowTemplate.append(document.createElement('td'));
+        for (const person of result.items) {
+          const row = rowTemplate.cloneNode(true);
+          const [name, count, events, records] = row.children;
+          name.textContent = person.names.join(' / ');
+          count.textContent = person.count;
+          appendLines(events, person.events);
+          appendLines(records, person.records.map(record =>
+            record.code + ' · ' + record.name + ' (#' + record.id + ')'
+          ));
+          body.append(row);
+        }
+        const exportButton = report.querySelector('button');
+        exportButton.onclick=()=>downloadExcel('presenze-'+result.from_month+'-'+result.to_month+'-gruppo-'+group+'.xlsx',[['Persona','Eventi frequentati','Eventi','Riferimenti'],...result.items.map(person=>[person.names.join(' / '),person.count,person.events.join(' · '),person.records.map(record=>record.code+' #'+record.id).join(' · ')])]);
+        host.replaceChildren(report);
+        annualStatus.textContent=result.items.length+' persone con almeno '+result.minimum+' eventi dal mese '+result.from_month+' al mese '+result.to_month+'. '+result.unrecorded+' iscrizioni individuali senza presenza rilevata. Le presenze sono riunite tramite i collegamenti di identità confermati.';
+      } catch (error) {
+        host.replaceChildren();
+        annualStatus.textContent = 'Rapporto non disponibile. ' + error.message;
+      } finally {
+        annualButton.disabled = false;
+      }
     };
   }
   function init(root) {
@@ -493,27 +526,45 @@
         const netPaid=metrics?metrics.paid:data.items.reduce((n,x)=>n+x.paid,0);
         const features=data.features||{rooms:true,payments:true,deposit:true};
 
-        const summaryRow=(label,value,attention=false)=>'<tr'+(attention?' class="mi-summary-attention"':'')+'><th scope="row">'+label+'</th><td>'+value+'</td></tr>';
-        const summaryGroup=(title,rows)=>'<tbody><tr class="mi-summary-section"><th scope="rowgroup" colspan="2">'+title+'</th></tr>'+rows+'</tbody>';
-        const summaryCard=(label,value,detail='',attention=false,key='')=>'<article class="mi-summary-card'+(attention?' mi-summary-card--attention':'')+(key?' mi-summary-card--'+key:'')+'"><span>'+label+'</span><strong>'+value+'</strong>'+(detail?'<small>'+detail+'</small>':'')+'</article>';
-        const travelRows=people('TRAVEL_PENDING')>0?summaryRow('Iscritti con prenotazione in attesa di un passaggio',people('TRAVEL_PENDING')):'';
-        const waitlistRows=(people('WAITLISTED')>0?summaryRow('Persone in lista d’attesa',people('WAITLISTED')):'')+(people('WAITLIST_OFFERED')>0?summaryRow('Persone con posto proposto',people('WAITLIST_OFFERED')):'');
+        const summary = panelFragment(root, 'event-summary');
+        const prototype = panelFragment(root, 'summary-card').firstElementChild;
+        function summaryCard(label, value, detail, attention, key) {
+          const card = prototype.cloneNode(true);
+          if (attention) card.classList.add('mi-summary-card--attention');
+          if (key) card.classList.add('mi-summary-card--' + key);
+          card.querySelector('span').textContent = label;
+          card.querySelector('strong').textContent = value;
+          appendLines(card.querySelector('small'), [].concat(detail));
+          return card;
+        }
+        const travelRows = people('TRAVEL_PENDING') > 0;
+        const waitlistRows = people('WAITLISTED') > 0 || people('WAITLIST_OFFERED') > 0;
         const registeredPeople=people('CONFIRMED')+people('PENDING_PAYMENT')+people('TRAVEL_PENDING');
         const paymentCounts=data.payment_counts||{};
-        const settledPeople=Number(paymentCounts.settled||0),depositCovered=Number(paymentCounts.deposit_covered||0),refundDue=Number(paymentCounts.refund_due||0),refundPeople=Number(paymentCounts.refund_people||0),refundUnknown=Number(paymentCounts.refund_unknown||0);
-        const paidPeopleRows=summaryRow('Persone iscritte',registeredPeople)+(features.deposit&&depositCovered>0?summaryRow('Caparra versata',depositCovered):'')+(settledPeople>0?summaryRow(features.deposit?'Saldo versato':'Persone con pagamento completato',settledPeople):'');
-        const peopleRows=(features.payments?paidPeopleRows:summaryRow('Persone confermate',people('CONFIRMED')))+travelRows+waitlistRows;
-        const refundRows=(refundDue>0?summaryRow('Rimborsi da registrare',money(refundDue),true):'')+(refundUnknown>0?summaryRow('Rimborsi da verificare',refundUnknown,true):'');
-        const economicRows=features.payments?summaryGroup('Importi',summaryRow('Da incassare',money(receivable),receivable>0)+'<tr data-net-paid><th scope="row">Versato netto<small>Esclusi rimborsi effettuati</small></th><td>'+money(netPaid)+'</td></tr>'+refundRows):'';
-        const qualityRows=(sum('missing')>0?summaryRow('Partecipanti con dati mancanti',sum('missing'),true):'')+(features.rooms?summaryRow('Partecipanti senza camera',sum('unassigned'),sum('unassigned')>0):'');
+        const depositCovered=Number(paymentCounts.deposit_covered||0),refundDue=Number(paymentCounts.refund_due||0),refundPeople=Number(paymentCounts.refund_people||0),refundUnknown=Number(paymentCounts.refund_unknown||0);
         const hasTravelOverview=Object.hasOwn(data,'travel_overview');
         const travelOverview=data.travel_overview;
         const missingCount=sum('missing');
         const missingCard=missingCount>0?summaryCard('Dati mancanti',missingCount,'Richiede attenzione',true,'missing'):'';
-        const travelCard=hasTravelOverview?(travelOverview?summaryCard('Passaggi auto',Number(travelOverview.waiting||0)+' in attesa','Posti disponibili: '+Number(travelOverview.available||0)+'<br>Posti assegnati: '+Number(travelOverview.assigned||0)+(Number(travelOverview.reserved||0)>0?'<br>Riservati in attesa di risposta: '+Number(travelOverview.reserved):''),Number(travelOverview.waiting||0)>0,'travel'):summaryCard('Passaggi auto','—','Riepilogo non disponibile. Aggiorna per riprovare.',false,'travel')):travelRows?summaryCard('Passaggi da trovare',people('TRAVEL_PENDING'),'Partecipazione subordinata al viaggio'):'';
+        let travelCard;
+        if (hasTravelOverview && travelOverview) {
+          const waiting = Number(travelOverview.waiting || 0);
+          const details = [
+            'Posti disponibili: ' + Number(travelOverview.available || 0),
+            'Posti assegnati: ' + Number(travelOverview.assigned || 0)
+          ];
+          if (Number(travelOverview.reserved) > 0) details.push('Riservati in attesa di risposta: ' + Number(travelOverview.reserved));
+          travelCard = summaryCard('Passaggi auto', waiting + ' in attesa', details, waiting > 0, 'travel');
+        } else if (hasTravelOverview) {
+          travelCard = summaryCard('Passaggi auto', '—', 'Riepilogo non disponibile. Aggiorna per riprovare.', false, 'travel');
+        } else if (travelRows) {
+          travelCard = summaryCard('Passaggi da trovare', people('TRAVEL_PENDING'), 'Partecipazione subordinata al viaggio');
+        }
         const refundCard=(refundDue>0||refundUnknown>0)?summaryCard('Rimborsi da registrare',money(refundDue),[refundPeople?refundPeople+' persone da rimborsare':'',refundUnknown?refundUnknown+' da verificare':''].filter(Boolean).join(' · ')||'Da verificare',true,'refund'):'';
-        const summaryCards=[summaryCard('Iscritti',registeredPeople,features.deposit?'Caparra versata: '+depositCovered:'Confermati: '+people('CONFIRMED')),features.payments?summaryCard('Da incassare',money(receivable),'Versato netto: '+money(netPaid),receivable>0):'',refundCard,features.rooms?summaryCard('Senza camera',sum('unassigned'),sum('unassigned')?'Da assegnare':'Nessuna persona',sum('unassigned')>0):'',missingCard,travelCard,waitlistRows?summaryCard('Lista d’attesa',people('WAITLISTED')+people('WAITLIST_OFFERED'),'In attesa: '+people('WAITLISTED')+' · Proposte: '+people('WAITLIST_OFFERED')):''].filter(Boolean).join('');
-        content.innerHTML=`<section class="mi-management-summary" aria-label="Riepilogo evento"><h3>Riepilogo</h3><div class="mi-management-summary-cards">${summaryCards}</div></section><p data-new-registration><a class="mi-primary mi-new-registration" href="${esc(data.registration_url||'#')}" target="_blank" rel="noopener">Inserisci nuova iscrizione</a></p><label>Cerca nome o codice <input type="search" data-query></label><button data-clear-query>Cancella ricerca</button><div data-list></div>`;
+        const summaryCards=[summaryCard('Iscritti',registeredPeople,features.deposit?'Caparra versata: '+depositCovered:'Confermati: '+people('CONFIRMED')),features.payments?summaryCard('Da incassare',money(receivable),'Versato netto: '+money(netPaid),receivable>0):'',refundCard,features.rooms?summaryCard('Senza camera',sum('unassigned'),sum('unassigned')?'Da assegnare':'Nessuna persona',sum('unassigned')>0):'',missingCard,travelCard,waitlistRows?summaryCard('Lista d’attesa',people('WAITLISTED')+people('WAITLIST_OFFERED'),'In attesa: '+people('WAITLISTED')+' · Proposte: '+people('WAITLIST_OFFERED')):''].filter(Boolean);
+        summary.querySelector('.mi-management-summary-cards').append(...summaryCards);
+        summary.querySelector('.mi-new-registration').setAttribute('href', data.registration_url || '#');
+        content.replaceChildren(summary);
         if(hasTravelOverview){
           const selectedEvent=event;
           const panel=createTravelCrewsPanel(root,()=>request('travel_crews',{event_id:selectedEvent}),esc,()=>ticket===generation&&event===selectedEvent,data=>request('travel_move',{...data,event_id:selectedEvent}),({action,...data})=>request('travel_crew_action',{...data,event_id:selectedEvent,crew_action:action}));

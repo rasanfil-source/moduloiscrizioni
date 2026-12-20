@@ -70,3 +70,9 @@
 <template data-mi-panel="list-empty"><p class="mi-list-empty">Nessun risultato. Modifica la ricerca o i filtri.</p></template>
 <template data-mi-panel="print-list"><h2>{{title}}</h2><p>{{count}} {{unit}} · {{filters}}</p><table><thead><tr></tr></thead><tbody></tbody></table></template>
 <template data-mi-panel="print-compact"><style>@media print{@page{size:A4 landscape;margin:10mm}}</style><table><thead><tr><th colspan="{{columns}}" style="height:{{height}}pt">{{title}}</th></tr></thead><tbody></tbody></table></template>
+<template data-mi-panel="event-summary">
+	<section class="mi-management-summary" aria-label="Riepilogo evento"><h3>Riepilogo</h3><div class="mi-management-summary-cards"></div></section><p data-new-registration><a class="mi-primary mi-new-registration" href="#" target="_blank" rel="noopener">Inserisci nuova iscrizione</a></p><label>Cerca nome o codice <input type="search" data-query></label><button data-clear-query>Cancella ricerca</button><div data-list></div>
+</template>
+<template data-mi-panel="summary-card">
+	<article class="mi-summary-card"><span></span><strong></strong><small></small></article>
+</template>
