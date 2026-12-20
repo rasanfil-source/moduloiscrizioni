@@ -226,3 +226,7 @@ Consolidati riepilogo evento e rapporto annuale ([prove](rilascio-3.29.30.md)). 
 ## Aggiornamento 3.29.31
 
 Consolidati inventario, preferenze, avvisi, configurazione delle doppie e filtri del piano camere ([prove](rilascio-3.29.31.md)). Restano CSS residuo, separazione dei gestori dalle query e misure operative.
+
+## Aggiornamento 3.29.32
+
+Rimosse le dichiarazioni CSS superate in cinque fogli ([prove](rilascio-3.29.32.md)). Restano la separazione fra gestori e query e le misure operative.

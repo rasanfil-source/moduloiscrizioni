@@ -2458,7 +2458,8 @@ test('la tessera evento mostra il logo del gruppo quando disponibile', async () 
   assert.match(portal, /group_logo_url\( \$activity_id, 'thumbnail' \)/);
   assert.match(portal, /mi-event-card__group-logo/);
   assert.match(portal, /mi-event-card__date[\s\S]*mi-event-card__group-logo/);
-  assert.match(css, /\.mi-event-card__date \.mi-event-card__group-logo\{position:absolute;bottom:10px/);
+  assert.match(css, /\.mi-event-card__date \.mi-event-card__group-logo\{position:absolute;/);
+  assert.match(css, /\.mi-event-card__date \.mi-event-card__group-logo\{bottom:12px;z-index:1;width:30px;height:30px/);
 });
 
 test('la copertina della tessera riempie il riquadro senza deformarsi', async () => {
