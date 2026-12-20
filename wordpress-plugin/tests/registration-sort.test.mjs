@@ -108,3 +108,24 @@ test('attendance switches to surname before paging without overwriting the saved
   assert.equal(initial.direction,'asc');
   assert.ok(script.indexOf('applyAttendanceSort(listContext,data.attendance_availability?.available)')<script.indexOf("request('list_page'"));
 });
+
+test('Prima pagina: riuso solo con filtri, ordinamento e dimensione coerenti',()=>{
+  const {initialPage,initialContext,applyAttendanceSort}=runInNewContext(preferences+';({initialPage,initialContext,applyAttendanceSort})');
+  const current={view:'people',sort:'created_at',shown:30,filter:'all'};
+  const page={version:'v',fingerprint:'f',context:{view:'people',sort:'created_at',direction:'desc'},total:31,offset:0,limit:30,rows:Array(30).fill({})};
+  assert.equal(initialPage(page,current),page);
+  assert.equal(initialPage(undefined,current),null);
+  for (const change of [{query:'x'},{state:'CONFIRMED'},{filter:'requests'},{deposit:'partial'},{deadline:'expired'},
+    {room:'A'},{requests:'yes'},{service:'bus'},{orderService:'bus'},{includeClosed:true},{shown:60},{direction:'asc'},{view:'orders'}]){
+    assert.equal(initialPage(page,{...current,...change}),null);
+  }
+  for(const change of [{version:null},{fingerprint:null},{offset:30},{limit:200},{total:20},{rows:[]}]){
+    assert.equal(initialPage({...page,...change},current),null);
+  }
+  applyAttendanceSort(current,true);
+  assert.equal(initialPage(page,current),null);
+  const byName={...page,context:{view:'people',sort:'name',direction:'asc'}};
+  assert.equal(initialPage(byName,current),byName);
+  assert.equal(JSON.stringify(initialContext({...current,shown:60})),JSON.stringify(byName.context));
+  assert.equal(initialPage({...byName,rows:[],total:0},current)?.total,0);
+});

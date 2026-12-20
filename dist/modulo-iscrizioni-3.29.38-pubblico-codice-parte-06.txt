@@ -2846,18 +2846,25 @@ final class MI_Portal_Management {
 			if ( 'summary_panel' === $operation && ! in_array( $panel, array( 'rooms', 'attendance', 'offers' ), true ) ) wp_send_json_error( array( 'message' => 'Pannello non disponibile.' ), 400 );
 			$context = json_decode( wp_unslash( $_POST['context'] ?? '{}' ), true );
 			$result = 'list_page' === $operation ? MI_Management_Service::page( $event_id, $context, absint( $_POST['offset'] ?? 0 ), absint( $_POST['limit'] ?? 30 ) ) : null;
-			if ( null === $result ) $result = MI_Management_Service::summary( $event_id );
+			$read_token = null;
+			if ( null === $result ) $result = MI_Management_Service::summary( $event_id, null, null, $read_token );
 			if ( ! is_wp_error( $result ) && isset( $result['rooms'] ) ) $result['rooms_version'] = hash( 'sha256', wp_json_encode( $result['rooms'] ) );
 			if ( ! is_wp_error( $result ) ) {
 				if ( 'list_page' === $operation && ! isset( $result['rows'] ) ) $result = MI_Management_List::page( $result, $context, absint( $_POST['offset'] ?? 0 ), absint( $_POST['limit'] ?? 30 ) );
 				elseif ( 'summary_panel' === $operation ) $result = MI_Management_List::panel( $result, $panel );
 				elseif ( 'summary' === $operation ) {
-					$result = MI_Management_List::overview( $result );
+					$model = $result;
+					$result = MI_Management_List::overview( $model );
 					if ( class_exists( 'MI_Travel' ) && MI_Travel::config( $event_id )['enabled'] ) {
 						try { $result['travel_overview'] = MI_Travel::management_overview( $event_id ); }
 						catch ( Throwable $error ) { $result['travel_overview'] = null; }
 					}
 					$result['attendance_availability'] = MI_Management_Service::attendance_availability( $event_id );
+					$sort = $_POST['first_sort'] ?? '';
+					if ( $read_token && in_array( $sort, array( 'name', 'created_at' ), true ) ) {
+						if ( ! empty( $result['attendance_availability']['available'] ) ) $sort = 'name';
+						$result = self::with_first_page( $event_id, $result, $model, $sort, $read_token );
+					}
 				}
 			}
 		} elseif ( in_array( $operation, array( 'accommodation_preview', 'change_accommodation' ), true ) ) {
@@ -2935,6 +2942,21 @@ final class MI_Portal_Management {
 		$result['report_url'] = current_user_can( 'mi_view_registrations' ) || current_user_can( 'manage_options' ) ? MI_Portal_Payments::report_url( $event_id ) : '';
 		wp_send_json_success( $result );
 	}
+	// La prima pagina usa lo stesso modello del riepilogo anche oltre il limite del transient.
+	private static function with_first_page( $event_id, $overview, $model, $sort, $token ) {
+		$context = array( 'view' => 'people', 'sort' => $sort, 'direction' => 'name' === $sort ? 'asc' : 'desc' );
+		try {
+			$page = MI_Management_List::page( $model, $context, 0, 30, $token );
+			if ( MI_Event_Read_Cache::state( $event_id )['token'] !== $token ) {
+				return new WP_Error( 'mi_management_changed', 'I dati sono cambiati durante la lettura. Riprova.', array( 'status' => 409 ) );
+			}
+			$overview['first_page'] = $page + array( 'context' => $context, 'version' => $token );
+			return $overview;
+		} catch ( Throwable $error ) {
+			return new WP_Error( 'mi_management_read', $error->getMessage() );
+		}
+	}
+
 	public static function render( $registration_id = 0 ) {
 		if ( ! self::allowed() ) { echo '<p>Non disponi del permesso per gestire le iscrizioni.</p>'; return; }
 		$event_id = absint( $_GET['mi_portal_event'] ?? 0 );
@@ -2962,7 +2984,10 @@ final class MI_Portal_Management {
 		}
 		$compact = (bool) $registration_id;
 		?>
-		<section class="mi-management<?php echo $compact ? ' mi-management--compact' : ''; ?>" data-mi-management data-endpoint="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( 'mi_portal_management' ) ); ?>" data-event="<?php echo esc_attr( $event_id ); ?>" data-order="<?php echo esc_attr( $order ); ?>">
+		<section class="mi-management<?php echo $compact ? ' mi-management--compact' : ''; ?>" data-mi-management
+			data-crew-js="<?php echo esc_attr( MI_Assets::crew_version( 'js' ) ); ?>"
+			data-crew-css="<?php echo esc_attr( MI_Assets::crew_version( 'css' ) ); ?>"
+			data-endpoint="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( 'mi_portal_management' ) ); ?>" data-event="<?php echo esc_attr( $event_id ); ?>" data-order="<?php echo esc_attr( $order ); ?>">
 		<?php if ( ! $compact ) : ?><h2>Gestione iscrizioni</h2><?php endif; ?>
 		<div class="mi-management-event-selectors"<?php echo $compact ? ' hidden' : ''; ?>><label><select data-period-select aria-label="Eventi attivi o passati"><option value="current" <?php selected( $period, 'current' ); ?>>Eventi attivi</option><option value="past" <?php selected( $period, 'past' ); ?>>Eventi passati</option></select></label>
 		<label>Evento<select data-event-select aria-label="Evento"><option value="">Tutti gli eventi</option><?php foreach ( $events as $event ) : ?><option data-period="<?php echo esc_attr( $periods[$event->ID] ); ?>" value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $event_id, $event->ID ); ?>><?php echo esc_html( $event->post_title ); ?></option><?php endforeach; ?></select></label></div>
@@ -3316,7 +3341,10 @@ final class MI_Portal_PWA {
 		}
 		$args = array( 'post_type' => MI_Event_Post_Type::GROUP_TYPE, 'post_status' => 'publish', 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC', 'no_found_rows' => true );
 		if ( 'ALL' !== $scope ) $args['post__in'] = $scope;
-		return get_posts( $args );
+		static $groups = array();
+		$key = serialize( array( get_current_blog_id(), get_current_user_id(), $scope, wp_cache_get_last_changed( 'posts' ) ) );
+		if ( ! isset( $groups[ $key ] ) ) $groups[ $key ] = get_posts( $args );
+		return $groups[ $key ];
 	}
 
 	public static function selected_group_id() {
@@ -3732,6 +3760,8 @@ final class MI_Portal {
 	}
 
 	public static function boot() {
+		add_action( 'save_post_page', array( __CLASS__, 'invalidate_page' ) );
+		add_action( 'deleted_post', array( __CLASS__, 'invalidate_page' ), 10, 2 );
 		add_shortcode( self::SHORTCODE, array( __CLASS__, 'render' ) );
 		// Il portale autonomo deve terminare la richiesta prima che tema, builder e
 		// plugin frontend eseguano i propri callback su template_redirect.
@@ -4027,12 +4057,32 @@ final class MI_Portal {
 		return MI_Event_Limits::validate_capacity_change( $event_id, $capacity, $waitlist_enabled, $previous_capacity );
 	}
 
+	// Anche cestino e ripristino passano per save_post_page.
+	public static function invalidate_page( $id, $post = null ) {
+		if ( $post && 'page' !== $post->post_type ) return;
+		delete_option( 'mi_portal_page_cache' );
+	}
+
 	public static function url() {
-		static $resolved_url = null;
-		if ( null !== $resolved_url ) return $resolved_url;
+		$cached = get_option( 'mi_portal_page_cache' );
+		if ( is_array( $cached ) && isset( $cached['id'] ) && is_int( $cached['id'] ) && $cached['id'] > 0 ) {
+			$page = get_post( $cached['id'] );
+			if ( $page && 'page' === $page->post_type && 'publish' === $page->post_status && has_shortcode( $page->post_content, self::SHORTCODE ) ) {
+				return get_permalink( $page );
+			}
+		} elseif ( is_array( $cached ) && isset( $cached['miss'] ) && is_int( $cached['miss'] )
+			&& $cached['miss'] <= time() && $cached['miss'] > time() - 6 * HOUR_IN_SECONDS ) {
+			return add_query_arg( 'mi_portal', '1', home_url( '/' ) );
+		}
+
 		$pages = get_posts( array( 'post_type' => 'page', 'post_status' => 'publish', 'numberposts' => -1, 's' => '[' . self::SHORTCODE ) );
-		foreach ( $pages as $page ) if ( has_shortcode( $page->post_content, self::SHORTCODE ) ) return $resolved_url = get_permalink( $page->ID );
-		return $resolved_url = add_query_arg( 'mi_portal', '1', home_url( '/' ) );
+		foreach ( $pages as $page ) {
+			if ( ! has_shortcode( $page->post_content, self::SHORTCODE ) ) continue;
+			update_option( 'mi_portal_page_cache', array( 'id' => (int) $page->ID ), false );
+			return get_permalink( $page );
+		}
+		update_option( 'mi_portal_page_cache', array( 'miss' => time() ), false );
+		return add_query_arg( 'mi_portal', '1', home_url( '/' ) );
 	}
 
 	public static function participant_cancel_url( $participant_id, $token ) {

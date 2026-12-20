@@ -250,3 +250,7 @@ Ridotte le scansioni DOM e le sincronizzazioni push ripetute. Prossimo intervent
 ## Aggiornamento 3.29.37
 
 Separata la versione delle risorse equipaggi. Prossimo passo: misurare e sperimentare la prima pagina nella risposta del riepilogo, mantenendo permessi e coerenza. ([prove](rilascio-3.29.37.md)).
+
+## Aggiornamento 3.29.38
+
+Prima pagina integrata nel riepilogo ordinario. Da valutare separatamente il costo della query principale nelle pagine pubbliche, con prove di compatibilità per SEO e tema. ([prove](rilascio-3.29.38.md)).

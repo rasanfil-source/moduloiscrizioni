@@ -1,0 +1,5 @@
+# Modulo Iscrizioni 3.29.38
+
+La gestione restituisce insieme il riepilogo e i primi 30 partecipanti nella vista ordinaria. Stesso modello e controllo finale della versione. La paginazione conserva la prima impronta. Filtri attivi, contesti incompatibili ed elenchi estesi mantengono il percorso separato. Nessuna modifica al foglio o alle scritture economiche.
+
+WordPress e MariaDB locali, HTTP esterno bloccato. 300 iscrizioni, 11 coppie alternate per stato della cache di lettura. Mediane dei gestori AJAX nello stesso processo, senza rete, bootstrap o rendering. Cache calda: due chiamate 42,07 ms e 15 query, una chiamata 24,08 ms e 10 query. Il solo riepilogo precedente richiedeva 15,69 ms. Cache fredda: 288,23 ms e 33 query contro 254,00 ms e 28 query (solo riepilogo precedente 269,11 ms). Verificate righe, totale, impronta, continuità pagina successiva, accesso anonimo negato, richieste precedenti, ordinamento non valido e conflitto 409 con versione obsoleta simulata. 512 test locali superati e 28 asset verificati.

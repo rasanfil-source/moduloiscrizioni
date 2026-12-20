@@ -295,13 +295,15 @@ final class MI_Management_Service {
 		} while ( count( $selected ) === $chunk_size );
 		return array( 'rows' => array_slice( $rows, $offset, $limit ), 'total' => $matched, 'offset' => $offset, 'limit' => $limit, 'fingerprint' => self::page_fingerprint( $event_id, $context, $matched, $source_version, $deadline_ids ) );
 	}
-	public static function summary( $event_id, $registration_ids = null, $event_rooms = null ) {
+	public static function summary( $event_id, $registration_ids = null, $event_rooms = null, &$read_token = null ) {
+		$read_token = null;
 		global $wpdb;
 		if ( ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( $event_id ) ) return new WP_Error( 'mi_management_scope', 'Evento non accessibile.' );
 		try {
 			$cache_state = null;
 			if ( null === $registration_ids && class_exists( 'MI_Event_Read_Cache' ) ) {
 				$cache_state = MI_Event_Read_Cache::state( $event_id );
+				$read_token = $cache_state['token'];
 				$cached = MI_Event_Read_Cache::get( $event_id, $cache_state['token'] );
 				if ( is_array( $cached ) ) return $cached;
 			}

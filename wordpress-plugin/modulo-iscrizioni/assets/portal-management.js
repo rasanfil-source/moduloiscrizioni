@@ -94,6 +94,21 @@
     }
     context.attendanceAvailable=enabled;
   }
+  function initialContext(context) {
+    if (context.view !== 'people' || context.filter !== 'all' || context.includeClosed ||
+        !['name','created_at'].includes(context.sort) ||
+        ['query','state','orderService','requests','deadline','room','service','deposit'].some(key => context[key])) return null;
+    const direction = context.sort === 'name' ? 'asc' : 'desc';
+    if (context.direction && context.direction !== direction) return null;
+    return {view:'people',sort:context.sort,direction};
+  }
+  function initialPage(page,context) {
+    const expected = initialContext(context);
+    if (!expected || context.shown !== 30 || !page?.version || !page.fingerprint ||
+        page.offset !== 0 || page.limit !== 30 || !Array.isArray(page.rows) ||
+        page.rows.length !== Math.min(page.total,30)) return null;
+    return JSON.stringify(expected) === JSON.stringify(page.context) ? page : null;
+  }
   function registrationSortMenu(root, current, onChange) {
     const menu = panelFragment(root, 'sort-menu').firstElementChild;
     const choice = panelFragment(root, 'sort-choice').firstElementChild.outerHTML;
@@ -643,7 +658,9 @@
       updateEventContext();
       if(!await canLeave())return;const ticket=++generation;order='';booking=null;printList=null;parkPanels();content.replaceChildren();const sheetLink=root.querySelector('[data-open-sheet]'),sheetSync=root.querySelector('[data-sheet-sync]');if(sheetLink){sheetLink.hidden=true;sheetLink.removeAttribute('href');}if(sheetSync)sheetSync.hidden=true;if(sheetMenu){sheetMenu.open=false;sheetMenu.hidden=true;}if(!event){await allPeople();return;}say('Caricamento riepilogo…', 'busy');
       if(printButton){printButton.hidden=false;printButton.textContent='Stampa riepilogo iscritti';}returnEvent=event;currentPerson=null;
-      try{const data=await request('summary');if(ticket!==generation)return;
+      try{const firstSort=listEvent!==event ? readRegistrationSort() :
+          (listContext.shown===30 && initialContext(listContext)?.sort);
+        const data=await request('summary',firstSort ? {first_sort:firstSort} : {});if(ticket!==generation)return;
         data.items=data.items||[];data.people=data.people||[];
         const metrics=data.metrics;
         const loadPanel=async(panel)=>{
@@ -1202,12 +1219,12 @@
           const activeCount=activeFilterCount();filterButton.querySelector('[data-filter-count]').textContent=activeCount?'('+activeCount+')':'';
           if(data.server_paging){
             try{
-              if(provided){pageRows=provided.rows;pageTotal=provided.total;}
+              if(provided){pageRows=provided.rows;pageTotal=provided.total;pageFingerprint=provided.fingerprint;}
               else{
                 const wanted=append?pageRows.length:listContext.shown-30;
                 // Anche gli elenchi ripristinati vengono caricati in pagine limitate.
                 let rows=append?pageRows:[],fingerprint=append?pageFingerprint:'';
-                do{const response=await request('list_page',{context:JSON.stringify(listContext),offset:rows.length,limit:30});
+                do{const response=await request('list_page',{context:JSON.stringify(initialContext(listContext)||listContext),offset:rows.length,limit:30});
                   if(revision!==listGeneration||ticket!==generation)return;
                   if(fingerprint&&fingerprint!==response.fingerprint)throw new Error('I dati sono cambiati. Aggiorna il riepilogo per continuare.');
                   fingerprint=response.fingerprint;rows=rows.concat(response.rows);pageTotal=response.total;
@@ -1342,7 +1359,7 @@
         searchButton.onclick=runSearch;
 
         requestFilter.onchange=()=>{listContext.requests=requestFilter.value;listContext.shown=30;draw();};deadlineFilter.onchange=()=>{listContext.deadline=deadlineFilter.value;listContext.shown=30;draw();};serviceFilter.onchange=()=>{listContext.service=serviceFilter.value;listContext.shown=30;draw();};
-        await draw();printList=async()=>{let printHost;const compactAncestors=[];const cleanup=()=>{printHost?.remove();compactAncestors.forEach(element=>element.classList.remove('mi-compact-print-path'));root.classList.remove('mi-printing-list','mi-printing-compact');document.body.classList.remove('mi-management-printing');};try{
+        await draw(false,initialPage(data.first_page,listContext));printList=async()=>{let printHost;const compactAncestors=[];const cleanup=()=>{printHost?.remove();compactAncestors.forEach(element=>element.classList.remove('mi-compact-print-path'));root.classList.remove('mi-printing-list','mi-printing-compact');document.body.classList.remove('mi-management-printing');};try{
           if(compactSelected()){
             const rows=compactReportPeople(await readAll());if(!rows.length){say('Nessuna persona da stampare con i filtri attuali.');return;}
             printHost=document.createElement('section');printHost.dataset.printList='1';printHost.className='mi-compact-report';
