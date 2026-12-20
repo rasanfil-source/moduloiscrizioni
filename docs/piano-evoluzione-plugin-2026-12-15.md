@@ -234,3 +234,7 @@ Rimosse le dichiarazioni CSS superate in cinque fogli ([prove](rilascio-3.29.32.
 ## Aggiornamento 3.29.33
 
 Separazione delle query di gestori e viste del portale. Restano misure di scadenze simultanee e traffico operativo ([prove](rilascio-3.29.33.md)).
+
+## Aggiornamento 3.29.34
+
+Separate le query di amministrazione. Nel test locale delle scadenze a 50, 150 e 300 iscrizioni servono 1, 3 e 6 lotti, con 10 offerte già nel primo lotto. Da verificare separatamente il cron effettivo sul server. ([prove](rilascio-3.29.34.md)).

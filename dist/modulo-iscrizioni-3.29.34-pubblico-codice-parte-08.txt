@@ -56,14 +56,8 @@ trait MI_Portal_Views {
 		$event_counts = array();
 		$group_ids = array_map( 'absint', wp_list_pluck( $groups, 'ID' ) );
 		if ( $group_ids ) {
-			global $wpdb;
-			$safe_group_ids = implode( ',', $group_ids );
-			$sql = $wpdb->prepare(
-				"SELECT CAST(pm.meta_value AS UNSIGNED) AS group_id, COUNT(DISTINCT p.ID) AS event_count FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} pm ON pm.post_id=p.ID AND pm.meta_key=%s WHERE p.post_type=%s AND p.post_status IN ('publish','draft','private','mi_archived') AND CAST(pm.meta_value AS UNSIGNED) IN ({$safe_group_ids}) GROUP BY CAST(pm.meta_value AS UNSIGNED)",
-				'_mi_activity_id',
-				MI_Event_Post_Type::EVENT_TYPE
-			);
-			foreach ( $wpdb->get_results( $sql, ARRAY_A ) as $row ) $event_counts[ (int) $row['group_id'] ] = (int) $row['event_count'];
+			$rows = MI_Portal_Repository::current()->group_event_counts( $group_ids );
+			foreach ( $rows as $row ) $event_counts[ (int) $row['group_id'] ] = (int) $row['event_count'];
 		}
 		require __DIR__ . '/../templates/portal-groups.php';
 	}
@@ -93,7 +87,7 @@ trait MI_Portal_Views {
 	}
 
 	private static function manage_view() {
-		global $wpdb;
+
 		$scope = MI_Access::event_ids();
 		if ( 'ALL' !== $scope && ! $scope ) { echo '<section class="mi-portal-empty"><div class="mi-portal-bubble">Na⁺</div><h2>C’è qualcuno qui…?</h2><p>Al momento non ti è stato assegnato nessun evento. Chiedi all’amministratore o al Gestore iscrizioni di associarti a un gruppo o a un evento.</p></section>'; return; }
 		$query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private' ), 'numberposts' => -1, 'orderby' => 'date', 'order' => 'DESC', 'update_post_term_cache' => false );
@@ -150,9 +144,9 @@ trait MI_Portal_Views {
 		$registration_counts = array();
 		$active_registration_counts = array();
 		if ( $ids ) {
-			$safe_ids = implode( ',', $ids );
-			foreach ( $wpdb->get_results( "SELECT event_id,confirmed_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id IN ({$safe_ids})", ARRAY_A ) as $counter ) $counts[ (int) $counter['event_id'] ] = (int) $counter['confirmed_count'];
-			foreach ( $wpdb->get_results( "SELECT event_id,COUNT(*) AS total_count,SUM(CASE WHEN status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL THEN 1 ELSE 0 END) AS active_count FROM {$wpdb->prefix}mi_registrations WHERE event_id IN ({$safe_ids}) GROUP BY event_id", ARRAY_A ) as $counter ) {
+			$repo = MI_Portal_Repository::current();
+			foreach ( $repo->event_counters( $ids ) as $counter ) $counts[ (int) $counter['event_id'] ] = (int) $counter['confirmed_count'];
+			foreach ( $repo->registration_totals( $ids ) as $counter ) {
 				$registration_counts[ (int) $counter['event_id'] ] = (int) $counter['total_count'];
 				$active_registration_counts[ (int) $counter['event_id'] ] = (int) $counter['active_count'];
 			}
@@ -269,8 +263,8 @@ trait MI_Portal_Views {
 		$draft_registration_count = 0;
 		$draft_initial_step = 0;
 		if ( $is_editing ) {
-			global $wpdb;
-			$draft_registration_count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $existing_event_id ) );
+
+			$draft_registration_count = (int) MI_Portal_Repository::current()->registration_count( $existing_event_id );
 			if ( $is_draft ) $draft_initial_step = self::draft_initial_step( $existing_event_id );
 		}
 		$wizard_back_url = '';
@@ -3893,7 +3887,7 @@ trait MI_Travel_Presentation {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.29.29
+ * Version: 3.29.34
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -3902,7 +3896,7 @@ trait MI_Travel_Presentation {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.29.29' );
+define( 'MI_VERSION', '3.29.34' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -3997,7 +3991,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-Versione corrente: **3.29.29**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
+Versione corrente: **3.29.34**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.
@@ -4417,6 +4411,21 @@ echo '<p class="mi-event-history-link"><a href="' . esc_url( $history_url ) . '"
 <template data-mi-panel="list-empty"><p class="mi-list-empty">Nessun risultato. Modifica la ricerca o i filtri.</p></template>
 <template data-mi-panel="print-list"><h2>{{title}}</h2><p>{{count}} {{unit}} · {{filters}}</p><table><thead><tr></tr></thead><tbody></tbody></table></template>
 <template data-mi-panel="print-compact"><style>@media print{@page{size:A4 landscape;margin:10mm}}</style><table><thead><tr><th colspan="{{columns}}" style="height:{{height}}pt">{{title}}</th></tr></thead><tbody></tbody></table></template>
+<template data-mi-panel="event-summary">
+	<section class="mi-management-summary" aria-label="Riepilogo evento"><h3>Riepilogo</h3><div class="mi-management-summary-cards"></div></section><p data-new-registration><a class="mi-primary mi-new-registration" href="#" target="_blank" rel="noopener">Inserisci nuova iscrizione</a></p><label>Cerca nome o codice <input type="search" data-query></label><button data-clear-query>Cancella ricerca</button><div data-list></div>
+</template>
+<template data-mi-panel="summary-card">
+	<article class="mi-summary-card"><span></span><strong></strong><small></small></article>
+</template>
+<template data-mi-panel="room-stock"><h4>Disponibilità complessive</h4><table><thead><tr><th>Tipologia</th><th>Camere prenotate</th><th>Posti totali</th><th>Impegnati</th><th>Letti liberi</th><th>Da assegnare</th></tr></thead><tbody></tbody></table><h4>Configurazione delle camere doppie</h4><table><thead><tr><th>Configurazione</th><th>Persone richiedenti</th><th>Camere necessarie</th><th>Camere in inventario</th></tr></thead><tbody></tbody></table></template>
+<template data-mi-panel="room-preferences"><div class="mi-portal-notice" role="status"><strong>Disponibilità da dichiarare</strong><p>Le camere prenotate non sono ancora state indicate. Il riepilogo mostra le sole preferenze raccolte finora.</p></div><h4>Preferenze raccolte</h4><table><thead><tr><th>Tipologia</th><th>Preferenze raccolte</th><th>Da assegnare</th></tr></thead><tbody></tbody></table><h4>Preferenze camere doppie</h4><table><thead><tr><th>Configurazione</th><th>Persone richiedenti</th><th>Camere stimate</th></tr></thead><tbody></tbody></table></template>
+<template data-mi-panel="room-planner"><section class="mi-room-planner" data-room-planner><section class="mi-room-overview"></section><h3>Assegnazione camere</h3><div class="mi-room-filters"><label><select data-room-type aria-label="Tipo di sistemazione"><option value="">Tutte le sistemazioni</option></select></label><label><select data-room-assignment-filter aria-label="Stato assegnazione camere"><option value="all">Tutti gli stati</option><option value="assigned">Assegnate</option><option value="unassigned">Da assegnare</option><option value="partial">Da riempire</option><option value="partial_unassigned">Da riempire e da assegnare</option></select></label></div><div data-room-assignments></div></section></template>
+<template data-mi-panel="room-editor"><details class="mi-inventory-edit"><summary>Modifica camere prenotate</summary><button type="button" data-stock-save>Verifica disponibilità</button></details></template>
+<template data-mi-panel="room-quantity"><label><input type="number" min="0" max="10000" required inputmode="numeric"></label></template>
+<template data-mi-panel="room-bookable"><h4>Posti prenotabili per tipologia</h4><ul></ul><p>Le due configurazioni delle doppie sono alternative. Per i gruppi servono posti nella stessa camera.</p></template>
+<template data-mi-panel="room-warnings"><div class="mi-portal-notice mi-portal-error" role="alert"><strong>Situazioni da risolvere</strong><ul></ul><p><strong>Persone eccedenti da verificare:</strong></p><p><strong>Camere matrimoniali con un solo occupante (camera ancora impegnata):</strong></p></div></template>
+<template data-mi-panel="room-reconfigure"><details class="mi-room-reconfigure"><summary>Configurazione camere doppie vuote</summary><ul></ul></details></template>
+<template data-mi-panel="room-double"><li><span></span> <select><option value="">Da definire</option><option value="DM">Matrimoniale</option><option value="DS">Letti separati</option></select> <button type="button" class="mi-secondary">Salva</button></li></template>
 
 ===== modulo-iscrizioni/templates/portal-operators.php =====
 <?php defined( 'ABSPATH' ) || exit; ?>

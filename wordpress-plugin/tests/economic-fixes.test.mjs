@@ -56,7 +56,7 @@ test('la variazione dei servizi richiede il permesso pagamenti nel backend e nel
 
 test('il riepilogo per metodo sottrae rimborsi e storni dal relativo incasso', () => {
   for (const source of ['BANK_TRANSFER', 'CARD', 'CASH']) {
-    assert.match(admin, new RegExp(`payment_source='${source}' THEN CASE WHEN p\\.transaction_kind='REFUND' THEN -p\\.amount_cents ELSE p\\.amount_cents END`));
+    assert.match(read('../modulo-iscrizioni/includes/class-mi-admin-repository.php'), new RegExp(`payment_source='${source}' THEN CASE WHEN p\\.transaction_kind='REFUND' THEN -p\\.amount_cents ELSE p\\.amount_cents END`));
   }
   assert.match(admin, /formatta_importo_firmato\( \$summary\['BANK_TRANSFER'\] \)/);
 });

@@ -25,6 +25,7 @@ test('le letture delle iscrizioni usano la connessione del servizio e mantengono
 const read = async (path) => {
   let source = await readFile(new URL(path, root), 'utf8');
   const extracted = {
+    'includes/class-mi-admin.php': ['class-mi-admin-repository.php'],
     'includes/class-mi-portal.php': ['trait-mi-portal-communication-actions.php', 'trait-mi-portal-event-actions.php', 'trait-mi-portal-views.php', 'trait-mi-portal-request-handlers.php', 'trait-mi-portal-public-views.php'],
     'includes/class-mi-registration-service.php': ['trait-mi-registration-creation.php', 'trait-mi-registration-lifecycle.php', 'trait-mi-registration-workspace.php', 'class-mi-registration-repository.php'],
     'includes/class-mi-travel.php': ['trait-mi-travel-presentation.php', 'trait-mi-travel-notices.php', 'trait-mi-travel-decisions.php'],
@@ -1326,7 +1327,7 @@ test('gli importi italiani con migliaia sono normalizzati e il nome completo è 
   assert.doesNotMatch(admin, /str_replace\( ',', '\.', sanitize_text_field/);
   assert.match(admin, /MI_Amount::cents/);
   assert.match(await read('includes/class-mi-amount.php'), /str_replace\( array\( '\.', ',' \), array\( '', '\.' \), \$value \)/);
-  assert.equal(admin.match(/MI_Booking_Search::sql\( \$search \)/g)?.length, 2);
+  assert.equal(admin.match(/MI_Booking_Search::sql\( \$search, \$wpdb \)/g)?.length, 2);
   const search = await read('includes/class-mi-booking-search.php');
   assert.match(search, /r\.buyer_first_name,r\.buyer_last_name,r\.buyer_email,r\.buyer_phone/);
   assert.match(search, /person\.first_name,person\.last_name/);
@@ -2949,4 +2950,15 @@ test('i gestori del portale delegano le letture e fermano le operazioni se il da
   const actions = await read('includes/trait-mi-portal-event-actions.php');
   assert.match(actions, /registration_count[^]*?failed\(\) [^]*?return self::redirect_result[^]*?wp_trash_post/);
   assert.match(actions, /cancellation_recipients[^]*?failed\(\) [^]*?return self::redirect_result[^]*?MI_Payment_Ledger::positions/);
+});
+
+test('le pagine amministrative delegano le letture senza trasferire le transazioni di esportazione', async () => {
+  const ui = await readFile(new URL('includes/class-mi-admin.php', root), 'utf8');
+  const repo = await read('includes/class-mi-admin-repository.php');
+  assert.doesNotMatch(ui, /SELECT .* FROM |\$wpdb->get_/);
+  assert.match(ui, /START TRANSACTION WITH CONSISTENT SNAPSHOT/);
+  assert.doesNotMatch(repo, /START TRANSACTION|COMMIT|ROLLBACK|\$_GET|\$_POST/);
+  for (const [,method] of ui.matchAll(/(?:repository\(\)|\$repo)->(\w+)\(/g)) {
+    assert.ok(repo.includes('public function ' + method + '('), method);
+  }
 });
