@@ -242,3 +242,7 @@ Separate le query di amministrazione. Nel test locale delle scadenze a 50, 150 e
 ## Aggiornamento 3.29.35
 
 Ottimizzate le letture di avvio. Prossimi passi: osservatori DOM e sincronizzazione push, hash autonomi per gli asset caricati su richiesta, poi valutazione della prima pagina insieme al riepilogo. ([prove](rilascio-3.29.35.md)).
+
+## Aggiornamento 3.29.36
+
+Ridotte le scansioni DOM e le sincronizzazioni push ripetute. Prossimo intervento: hash autonomi per le risorse degli equipaggi. ([prove](rilascio-3.29.36.md)).

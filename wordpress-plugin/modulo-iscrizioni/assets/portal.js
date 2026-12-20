@@ -1917,7 +1917,13 @@ document.querySelectorAll('[name="mi_annual_attendance_report"]').forEach(toggle
       }
     });
   };
-  const observer = new MutationObserver(scan);
+  const observer = new MutationObserver(records => {
+    if (loadPromise) return;
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node.nodeType === 1 && node.isConnected &&
+          (node.matches('[data-mi-event-qr]') || node.querySelector('[data-mi-event-qr]'))) return scan();
+    }
+  });
   if (document.body) observer.observe(document.body, { childList: true, subtree: true });
   scan();
 })();

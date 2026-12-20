@@ -1588,5 +1588,16 @@ const message=assignmentText+(preview.before_total!==null?'Quota personale: '+mo
     if(eventActions?.dataset.sheetAuto==='1'&&event)syncSheet();else if(order&&event)detail(order);else summary();
   }
   const scan=()=>{document.querySelectorAll('[data-mi-management]').forEach(init);document.querySelectorAll('[data-group-attendance]').forEach(initGroupAttendance);};
-  document.addEventListener('DOMContentLoaded',()=>{scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});});
+  document.addEventListener('DOMContentLoaded',()=>{scan();new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node.nodeType !== 1 || !node.isConnected) continue;
+        const selector = '[data-mi-management],[data-group-attendance]';
+        const start = element => {
+          if (element.matches('[data-mi-management]')) init(element);
+          if (element.matches('[data-group-attendance]')) initGroupAttendance(element);
+        };
+        if (node.matches(selector)) start(node);
+        if (node.childElementCount) node.querySelectorAll(selector).forEach(start);
+      }
+    }).observe(document.body,{childList:true,subtree:true});});
 })();

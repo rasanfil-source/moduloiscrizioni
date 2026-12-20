@@ -110,15 +110,62 @@
     return;
   }
 
+  // Un solo ultimo proprietario per scope, anche con più operatori sul dispositivo.
+  const key = preferenceKey + ':verified';
+  const owner = root.dataset.user;
+  const clearSync = () => { try { localStorage.removeItem(key); } catch (_) {} };
+  const lastSync = () => {
+    try { return JSON.parse(localStorage.getItem(key)) || {}; } catch (_) { return {}; }
+  };
+  const recent = entry => owner && entry.owner === owner && entry.revision === root.dataset.revision &&
+    entry.publicKey === root.dataset.publicKey && Date.now() >= entry.time && Date.now() - entry.time < 43200000;
+  const sync = async (subscription, manual = false) => {
+    const data = subscription.toJSON();
+    let fingerprint;
+    try {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(data)));
+      fingerprint = Array.from(new Uint8Array(digest)).join('.');
+    } catch (_) {}
+    const entry = lastSync();
+    if (!manual && fingerprint && recent(entry) && entry.fingerprint === fingerprint) return;
+    clearSync();
+    await postSubscription('subscribe', data);
+    if (owner && fingerprint) {
+      try {
+        localStorage.setItem(key, JSON.stringify({ owner, revision: root.dataset.revision,
+          publicKey: root.dataset.publicKey, fingerprint, time: Date.now() }));
+      } catch (_) {}
+    }
+  };
+  const start = () => {
+    if (!recent(lastSync())) return getRegistration();
+    return new Promise(resolve => {
+      const idle = () => window.requestIdleCallback
+        ? window.requestIdleCallback(resolve, { timeout: 2000 }) : window.setTimeout(resolve, 500);
+      if (document.readyState === 'complete') idle();
+      else window.addEventListener('load', idle, { once: true });
+    }).then(getRegistration);
+  };
+  const currentSubscription = async registration => {
+    const current = await registration.pushManager.getSubscription();
+    const previous = current?.options?.applicationServerKey;
+    if (!previous) return current;
+    const expected = base64UrlToBytes(root.dataset.publicKey || '');
+    if (previous.byteLength === expected.length && new Uint8Array(previous).every((v,i) => v === expected[i])) return current;
+    clearSync();
+    await current.unsubscribe();
+    return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: expected });
+  };
+
   let syncing = Notification.permission === 'granted';
   if (syncing) {
     if (button) button.disabled = true;
-    getRegistration().then(async (registration) => {
-      const current = await registration.pushManager.getSubscription();
+    start().then(async (registration) => {
+      const current = await currentSubscription(registration);
       return current || (wasEnabled() ? registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(root.dataset.publicKey || '') }) : null);
     }).then(async (subscription) => {
-      if (!subscription) return;
-      await postSubscription('subscribe', subscription.toJSON());
+      if (!subscription) { clearSync(); return; }
+      await sync(subscription);
       remember(true);
       setActive(true);
     }).catch(() => {
@@ -141,6 +188,7 @@
     showStatus('');
     try {
       if (disabling) {
+        clearSync();
         remember(false);
         const registration = await getRegistration();
         const subscription = await registration.pushManager.getSubscription();
@@ -165,14 +213,14 @@
       }
 
       const registration = await getRegistration();
-      let subscription = await registration.pushManager.getSubscription();
+      let subscription = await currentSubscription(registration);
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: base64UrlToBytes(root.dataset.publicKey || ''),
         });
       }
-      await postSubscription('subscribe', subscription.toJSON());
+      await sync(subscription, true);
       remember(true);
       setActive(true);
     } catch (error) {

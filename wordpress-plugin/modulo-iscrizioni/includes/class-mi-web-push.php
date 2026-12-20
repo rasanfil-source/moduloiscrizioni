@@ -325,7 +325,9 @@ final class MI_Web_Push {
 			$status = wp_remote_retrieve_response_code( $response );
 			if ( in_array( $status, array( 404, 410 ), true ) ) {
 				$failed++;
-				$wpdb->delete( $table, array( 'id' => absint( $subscription['id'] ) ), array( '%d' ) );
+				if ( $wpdb->delete( $table, array( 'id' => absint( $subscription['id'] ), 'endpoint_hash' => hash( 'sha256', $subscription['endpoint'] ) ), array( '%d', '%s' ) ) ) {
+					update_user_meta( $user_id, '_mi_push_expired_at', time() );
+				}
 				self::log_diagnostic( 'registration=' . $registration_id . ' user=' . $user_id . ' delivery_http=' . $status . ' reason=subscription_expired' );
 			} elseif ( $status >= 500 || 429 === $status ) {
 				$failed++;
@@ -378,7 +380,7 @@ final class MI_Web_Push {
 		$home_path = wp_parse_url( home_url( '/' ), PHP_URL_PATH );
 		$worker_url = add_query_arg( array( self::WORKER_QUERY => '1', 'ver' => MI_VERSION ), home_url( '/' ) );
 		$script_url = MI_Assets::filter_url( MI_PLUGIN_URL . 'assets/portal-push.js?ver=' . rawurlencode( MI_VERSION ) );
-		echo '<div class="mi-web-push" data-mi-web-push data-ajax-url="' . esc_attr( set_url_scheme( admin_url( 'admin-ajax.php' ), 'https' ) ) . '" data-nonce="' . esc_attr( wp_create_nonce( 'mi_web_push' ) ) . '" data-public-key="' . esc_attr( $keys['public'] ) . '" data-worker-url="' . esc_attr( $worker_url ) . '" data-worker-scope="' . esc_attr( trailingslashit( $home_path ?: '/' ) ) . '"><button class="mi-secondary mi-web-push__button" type="button" data-mi-web-push-toggle aria-label="Attiva o disattiva gli avvisi per le nuove iscrizioni degli eventi che puoi gestire" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/><path class="mi-web-push__slash" d="M3 3l18 18"/></svg><span data-mi-web-push-label>Attiva notifiche</span></button><span class="mi-web-push__status" data-mi-web-push-status role="status" aria-live="polite"></span></div>';
+		echo '<div class="mi-web-push" data-mi-web-push data-user="' . absint( get_current_user_id() ) . '" data-revision="' . absint( get_user_meta( get_current_user_id(), '_mi_push_expired_at', true ) ) . '" data-ajax-url="' . esc_attr( set_url_scheme( admin_url( 'admin-ajax.php' ), 'https' ) ) . '" data-nonce="' . esc_attr( wp_create_nonce( 'mi_web_push' ) ) . '" data-public-key="' . esc_attr( $keys['public'] ) . '" data-worker-url="' . esc_attr( $worker_url ) . '" data-worker-scope="' . esc_attr( trailingslashit( $home_path ?: '/' ) ) . '"><button class="mi-secondary mi-web-push__button" type="button" data-mi-web-push-toggle aria-label="Attiva o disattiva gli avvisi per le nuove iscrizioni degli eventi che puoi gestire" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/><path class="mi-web-push__slash" d="M3 3l18 18"/></svg><span data-mi-web-push-label>Attiva notifiche</span></button><span class="mi-web-push__status" data-mi-web-push-status role="status" aria-live="polite"></span></div>';
 		echo '<script defer src="' . esc_url( $script_url ) . '"></script>';
 	}
 }
