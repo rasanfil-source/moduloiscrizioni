@@ -64,7 +64,9 @@ assert_rate_window( ! MI_Rate_Window::consume( 'cached', 300, 2, $start + 2 ), '
 $repository_source = file_get_contents( __DIR__ . '/../modulo-iscrizioni/includes/class-mi-registration-repository.php' );
 $travel_source = file_get_contents( __DIR__ . '/../modulo-iscrizioni/includes/class-mi-travel.php' );
 assert_rate_window( false !== strpos( $repository_source, "SELECT GET_LOCK(%s, 5)" ), 'Le richieste di iscrizione devono attendere il lock rate limit fino a cinque secondi.' );
-assert_rate_window( false !== strpos( $travel_source, "SELECT GET_LOCK(%s, 5)" ), 'Le richieste disponibilità devono attendere il lock rate limit fino a cinque secondi.' );
+assert_rate_window( false !== strpos( $travel_source, 'self::repository()->acquire( $lock )' ) && false !== strpos( $travel_source, 'self::repository()->release( $lock )' ), 'Disponibilità: acquisizione e rilascio del lock.' );
+$travel_repository = file_get_contents( __DIR__ . '/../modulo-iscrizioni/includes/class-mi-travel-repository.php' );
+assert_rate_window( false !== strpos( $travel_repository, "SELECT GET_LOCK(%s, 5)" ), 'Le richieste disponibilità devono attendere il lock rate limit fino a cinque secondi.' );
 
 // A starts first, but B acquires the same lock and commits before A enters.
 foreach ( array( false, true ) as $use_cache ) {
