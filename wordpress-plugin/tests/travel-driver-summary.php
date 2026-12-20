@@ -12,7 +12,7 @@ class DriverSummaryDatabase extends AuditReminderDatabase {
     public $people = array();
     public $selectedCodes = array();
     public function prepare($sql,...$args) {
-        if (str_contains($sql, 'order_code IN')) $this->selectedCodes = array_slice($args[0],1);
+        if (str_contains($sql, 'order_code IN')) $this->selectedCodes = array_slice(is_array($args[0]) ? $args[0] : $args, 1);
         return parent::prepare($sql,...$args);
     }
     public function get_results($sql, ...$args) {

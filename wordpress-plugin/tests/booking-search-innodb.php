@@ -40,6 +40,13 @@ try{
  verify_search(count($repo->cancellation_recipients(42)) === 65 && !$repo->failed(), 'Destinatari annullamento');
  verify_search(count($repo->event_recipients(42,'BALANCE_REMINDER',false)) === 65, 'Destinatari saldo');
  verify_search(array_column($repo->driver_bookings(42,['SEARCH-2','SEARCH-1']),'order_code') === ['SEARCH-1','SEARCH-2'], 'Ordinamento conducenti');
+ $wpdb->query("UPDATE wp_mi_registrations SET status='TRAVEL_PENDING' WHERE id=1");
+ foreach (['BALANCE_REMINDER','PRE_DEPARTURE_REMINDER','SIMILAR_EVENTS_INVITE'] as $template) {
+  $recipients = $repo->event_recipients(42, $template, false);
+  verify_search(count($recipients) === 64 && !in_array('SEARCH-1', array_column($recipients,'order_code'),true), $template);
+ }
+ verify_search(count($repo->cancellation_recipients(42)) === 65, 'Inclusione passaggio in annullamento');
+ $wpdb->query("UPDATE wp_mi_registrations SET status='CONFIRMED' WHERE id=1");
  $first=MI_Portal_Payments::search('ricerca@example.invalid',0,42);
  $second=MI_Portal_Payments::search('ricerca@example.invalid', $first['next_offset'],42);
  $last=MI_Portal_Payments::search('ricerca@example.invalid', $second['next_offset'],42);
