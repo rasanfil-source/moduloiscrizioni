@@ -4,7 +4,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-Versione corrente: **3.29.40**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
+Versione corrente: **3.29.41**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.

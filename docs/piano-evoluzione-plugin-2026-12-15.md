@@ -262,3 +262,7 @@ Ottimizzate le pagine autonome di iscrizione. Resta da verificare la combinazion
 ## Aggiornamento 3.29.40
 
 Separate le letture di iscrizioni e inviti dei passaggi. Restano da separare altri accessi ai dati in MI_Travel, incluse le operazioni sui collegamenti personali. Da verificare su copia completa Divi e SEO. Restano da misurare con dati operativi cron, ritardi email, ricerca, compressione e cache hosting. Nessuna migrazione dei job, modifica degli indici o esclusione selettiva dei plugin senza evidenze. ([prove](rilascio-3.29.40.md)).
+
+## Aggiornamento 3.29.41
+
+Separata la gestione dei link personali dei passaggi. Restano le ulteriori letture e scritture di MI_Travel e le verifiche operative già indicate. ([prove](rilascio-3.29.41.md)).

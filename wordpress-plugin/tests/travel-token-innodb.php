@@ -23,6 +23,9 @@ function token_from_url($url){parse_str(parse_url($url,PHP_URL_QUERY),$args);ret
 $wpdb=new TokenDatabase();$wpdb->db->select_db('mi_deletion_test');
 $wpdb->query("INSERT INTO wp_mi_participants (id,registration_id,first_name,last_name,extra_json) VALUES (44,43,'Seconda','Persona','{}')");
 $wpdb->query("INSERT INTO wp_mi_travel (participant_id,registration_id,event_id,mode,created_at,legacy_token_allowed) VALUES (44,43,43,'OWN',NOW(),0)");
+$sent = str_repeat('ab',32);
+$wpdb->query($wpdb->prepare("UPDATE wp_mi_travel SET access_token=%s WHERE participant_id=44",$sent));
+check(MI_Travel::url(44)===add_query_arg(['mi_travel'=>44,'travel_token'=>$sent],home_url('/')),'Stored link changed');
 $valid=new ReflectionMethod(MI_Travel::class,'valid_token');
 $options['mi_travel_legacy_tokens_until']=time()+86400;
 $legacy=hash_hmac('sha256','mi-travel|43',wp_salt('auth'));

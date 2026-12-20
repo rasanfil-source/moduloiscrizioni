@@ -4,6 +4,7 @@ require_once __DIR__ . '/class-mi-payment-history.php';
 require_once __DIR__ . '/class-mi-email-date.php';
 require_once __DIR__ . '/class-mi-travel-availability-repository.php';
 require_once __DIR__ . '/class-mi-travel-registration-repository.php';
+require_once __DIR__ . '/class-mi-travel-links.php';
 
 
 /** Passaggi privati: inventario distinto dai servizi e dal registro degli incassi. */
@@ -369,7 +370,7 @@ class MI_Travel {
 				if ( ! isset( $driver_notices[$driver['participant_id']] ) ) $driver_notices[$driver['participant_id']] = array( 'driver' => $driver, 'passengers' => array() );
 				$driver_notices[$driver['participant_id']]['passengers'][] = trim( $person['first_name'] . ' ' . $person['last_name'] );
 			}
-			self::check( $wpdb->insert( $wpdb->prefix . 'mi_travel', array_merge( $data, array( 'participant_id' => $id, 'registration_id' => $registration_id, 'event_id' => $event['id'], 'access_token' => bin2hex( random_bytes( 32 ) ), 'legacy_token_allowed' => 0, 'created_at' => current_time( 'mysql', true ) ) ) ) );
+			self::check( $wpdb->insert( $wpdb->prefix . 'mi_travel', array_merge( $data, MI_Travel_Links::fresh_fields(), array( 'participant_id' => $id, 'registration_id' => $registration_id, 'event_id' => $event['id'], 'created_at' => current_time( 'mysql', true ) ) ) ) );
 			$audit_row = array_merge( $data, array( 'participant_id' => (int) $id, 'registration_id' => (int) $registration_id, 'event_id' => (int) $event['id'], 'offer_expires_at' => null ) );
 			self::audit_locked( $audit_row, 'TRAVEL_REGISTERED', array(), 'PUBLIC_REGISTRATION' );
 		}
@@ -382,26 +383,11 @@ class MI_Travel {
 		}
 
 	}
-	private static function token( $id ) {
-		global $wpdb;
-		$table = $wpdb->prefix . 'mi_travel';
-		$token = $wpdb->get_var( $wpdb->prepare( "SELECT access_token FROM {$table} WHERE participant_id=%d", $id ) ); self::check();
-		if ( null === $token || '' === $token ) {
-			// La scrittura condizionale rende stabile il link anche con due richieste simultanee.
-			self::check( $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET access_token=%s WHERE participant_id=%d AND (access_token IS NULL OR access_token='')", bin2hex( random_bytes( 32 ) ), $id ) ) );
-			$token = $wpdb->get_var( $wpdb->prepare( "SELECT access_token FROM {$table} WHERE participant_id=%d", $id ) ); self::check();
-		}
-		if ( ! is_string( $token ) || ! preg_match( '/^[a-f0-9]{64}$/D', $token ) ) throw new RuntimeException( 'Collegamento del viaggio non disponibile.' );
-		return $token;
-	}
 	private static function valid_token( $id, $token ) {
-		if ( ! is_string( $token ) || ! preg_match( '/^[a-f0-9]{64}$/D', $token ) ) return false;
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT access_token,legacy_token_allowed FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d", $id ), ARRAY_A ); self::check();
-		if ( ! $row ) return false;
-		if ( ! empty( $row['access_token'] ) && hash_equals( $row['access_token'], $token ) ) return true;
-		return ! empty( $row['legacy_token_allowed'] ) && (int) get_option( 'mi_travel_legacy_tokens_until', 0 ) > time() && hash_equals( hash_hmac( 'sha256', 'mi-travel|' . (int) $id, wp_salt( 'auth' ) ), $token );
+		return ( new MI_Travel_Links( $wpdb ) )->valid_token( $id, $token );
 	}
+
 	/** Revoca individuale: gli altri partecipanti e le loro assegnazioni restano invariati. */
 	public static function replace_link( $id ) {
 		if ( ! MI_Portal_Management::allowed() ) return new WP_Error( 'mi_travel_access', 'Accesso non consentito.' );
@@ -419,7 +405,7 @@ class MI_Travel {
 				self::check( $wpdb->query( 'ROLLBACK' ) );
 				return new WP_Error( 'mi_travel_link_email', 'Inserisca un indirizzo email valido per il referente prima di sostituire il collegamento. Il collegamento attuale resta valido.' );
 			}
-			self::write( $id, array( 'access_token' => bin2hex( random_bytes( 32 ) ), 'legacy_token_allowed' => 0 ) );
+			( new MI_Travel_Links( $wpdb ) )->replace_locked( $id );
 			self::audit_locked( $row, 'TRAVEL_LINK_REPLACED', array(), 'WP#' . get_current_user_id() );
 			self::notify_locked( $row, 'Nuovo collegamento per gli spostamenti', 'Il collegamento personale precedente è stato revocato. Può usare il nuovo collegamento per consultare e gestire gli spostamenti.' );
 			$url = self::url( $id );
@@ -429,7 +415,10 @@ class MI_Travel {
 		try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $ignored ) {}
 		return $url;
 	}
-	public static function url( $id ) { return add_query_arg( array( 'mi_travel' => (int) $id, 'travel_token' => self::token( $id ) ), home_url( '/' ) ); }
+	public static function url( $id ) {
+		global $wpdb;
+		return ( new MI_Travel_Links( $wpdb ) )->url( $id );
+	}
 
 	/** Prenotazioni con almeno un conducente attivo che offre posti. */
 	public static function driver_registrations( $event_id ) {
