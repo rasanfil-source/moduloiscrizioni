@@ -33,6 +33,8 @@ final class MI_Portal {
 	}
 
 	public static function boot() {
+		add_action( 'save_post_page', array( __CLASS__, 'invalidate_page' ) );
+		add_action( 'deleted_post', array( __CLASS__, 'invalidate_page' ), 10, 2 );
 		add_shortcode( self::SHORTCODE, array( __CLASS__, 'render' ) );
 		// Il portale autonomo deve terminare la richiesta prima che tema, builder e
 		// plugin frontend eseguano i propri callback su template_redirect.
@@ -328,12 +330,32 @@ final class MI_Portal {
 		return MI_Event_Limits::validate_capacity_change( $event_id, $capacity, $waitlist_enabled, $previous_capacity );
 	}
 
+	// Anche cestino e ripristino passano per save_post_page.
+	public static function invalidate_page( $id, $post = null ) {
+		if ( $post && 'page' !== $post->post_type ) return;
+		delete_option( 'mi_portal_page_cache' );
+	}
+
 	public static function url() {
-		static $resolved_url = null;
-		if ( null !== $resolved_url ) return $resolved_url;
+		$cached = get_option( 'mi_portal_page_cache' );
+		if ( is_array( $cached ) && isset( $cached['id'] ) && is_int( $cached['id'] ) && $cached['id'] > 0 ) {
+			$page = get_post( $cached['id'] );
+			if ( $page && 'page' === $page->post_type && 'publish' === $page->post_status && has_shortcode( $page->post_content, self::SHORTCODE ) ) {
+				return get_permalink( $page );
+			}
+		} elseif ( is_array( $cached ) && isset( $cached['miss'] ) && is_int( $cached['miss'] )
+			&& $cached['miss'] <= time() && $cached['miss'] > time() - 6 * HOUR_IN_SECONDS ) {
+			return add_query_arg( 'mi_portal', '1', home_url( '/' ) );
+		}
+
 		$pages = get_posts( array( 'post_type' => 'page', 'post_status' => 'publish', 'numberposts' => -1, 's' => '[' . self::SHORTCODE ) );
-		foreach ( $pages as $page ) if ( has_shortcode( $page->post_content, self::SHORTCODE ) ) return $resolved_url = get_permalink( $page->ID );
-		return $resolved_url = add_query_arg( 'mi_portal', '1', home_url( '/' ) );
+		foreach ( $pages as $page ) {
+			if ( ! has_shortcode( $page->post_content, self::SHORTCODE ) ) continue;
+			update_option( 'mi_portal_page_cache', array( 'id' => (int) $page->ID ), false );
+			return get_permalink( $page );
+		}
+		update_option( 'mi_portal_page_cache', array( 'miss' => time() ), false );
+		return add_query_arg( 'mi_portal', '1', home_url( '/' ) );
 	}
 
 	public static function participant_cancel_url( $participant_id, $token ) {

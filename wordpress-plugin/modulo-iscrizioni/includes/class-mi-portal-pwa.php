@@ -50,7 +50,10 @@ final class MI_Portal_PWA {
 		}
 		$args = array( 'post_type' => MI_Event_Post_Type::GROUP_TYPE, 'post_status' => 'publish', 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC', 'no_found_rows' => true );
 		if ( 'ALL' !== $scope ) $args['post__in'] = $scope;
-		return get_posts( $args );
+		static $groups = array();
+		$key = serialize( array( get_current_blog_id(), get_current_user_id(), $scope, wp_cache_get_last_changed( 'posts' ) ) );
+		if ( ! isset( $groups[ $key ] ) ) $groups[ $key ] = get_posts( $args );
+		return $groups[ $key ];
 	}
 
 	public static function selected_group_id() {
