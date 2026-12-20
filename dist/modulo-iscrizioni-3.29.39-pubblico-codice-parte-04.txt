@@ -1918,7 +1918,13 @@ document.querySelectorAll('[name="mi_annual_attendance_report"]').forEach(toggle
       }
     });
   };
-  const observer = new MutationObserver(scan);
+  const observer = new MutationObserver(records => {
+    if (loadPromise) return;
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node.nodeType === 1 && node.isConnected &&
+          (node.matches('[data-mi-event-qr]') || node.querySelector('[data-mi-event-qr]'))) return scan();
+    }
+  });
   if (document.body) observer.observe(document.body, { childList: true, subtree: true });
   scan();
 })();
@@ -8722,11 +8728,12 @@ final class MI_Activator {
 		if ( MI_VERSION !== get_option( 'mi_db_version' ) || self::SCHEMA_REVISION !== (int) get_option( 'mi_db_schema_revision', 0 ) ) {
 			self::upgrade_schema( false );
 		}
-		if ( get_option( 'mi_schema_upgrade_failed', false ) ) add_action( 'admin_notices', array( __CLASS__, 'schema_notice' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'schema_notice' ) );
 		self::ensure_schedule();
 	}
 
 	public static function schema_notice() {
+		if ( ! get_option( 'mi_schema_upgrade_failed', false ) ) return;
 		if ( ! current_user_can( 'manage_options' ) ) return;
 		echo '<div class="notice notice-error"><p>Modulo iscrizioni: aggiornamento del database incompleto. Il sistema ritenterà tra cinque minuti. Se il problema persiste, verificare i permessi ALTER/CREATE del database e il registro errori del server.</p></div>';
 	}
@@ -8748,8 +8755,10 @@ final class MI_Activator {
 			}
 			self::add_roles_and_capabilities();
 			self::ensure_default_groups();
-			update_option( 'mi_db_schema_revision', self::SCHEMA_REVISION, false );
-			update_option( 'mi_db_version', MI_VERSION, false );
+			update_option( 'mi_db_schema_revision', self::SCHEMA_REVISION, true );
+			update_option( 'mi_db_version', MI_VERSION, true );
+			// update_option non cambia autoload se la revisione è invariata.
+			wp_set_options_autoload( array( 'mi_db_version', 'mi_db_schema_revision' ), true );
 			delete_option( 'mi_schema_upgrade_failed' );
 			delete_transient( $retry_key );
 		} catch ( Throwable $error ) {

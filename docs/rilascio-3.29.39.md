@@ -1,0 +1,5 @@
+# Modulo Iscrizioni 3.29.39
+
+Le pagine autonome di iscrizione tramite ID e slug riconosciuto saltano la query principale non utilizzata. Nessuna modifica al rendering o ai dati. Il percorso normale resta attivo per pagine con shortcode, anteprime, parametri del builder e richieste miste.
+
+WordPress e MariaDB locali, HTTP esterno bloccato. Sette coppie alternate con filtro disattivato e attivo, permalink e slug di prova. Nella sola fase wp() dopo il bootstrap e prima del rendering, mediana da 6,17 a 1,04 ms per ID e da 5,94 a 1,26 ms per slug. Da sei a zero query nella fase misurata con slug simulato. Uno slug sconosciuto ha richiesto una lettura aggiuntiva conservando il 404. HTML delle iscrizioni invariato, inclusi titolo e noindex,nofollow,noarchive. Verificati anche 404 per ID inesistente, home, UTM, slash finale e destinazione del redirect canonico WordPress. 512 test Node e prova PHP dei percorsi. Asset Divi, parametro et_fb e hook SEO simulati: Divi e plugin SEO commerciali non presenti in locale. Nessun collaudo sul sito.

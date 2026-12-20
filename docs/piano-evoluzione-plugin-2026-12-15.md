@@ -254,3 +254,7 @@ Separata la versione delle risorse equipaggi. Prossimo passo: misurare e sperime
 ## Aggiornamento 3.29.38
 
 Prima pagina integrata nel riepilogo ordinario. Da valutare separatamente il costo della query principale nelle pagine pubbliche, con prove di compatibilità per SEO e tema. ([prove](rilascio-3.29.38.md)).
+
+## Aggiornamento 3.29.39
+
+Ottimizzate le pagine autonome di iscrizione. Resta da verificare la combinazione effettiva di tema e plugin SEO in una copia locale completa. ([prove](rilascio-3.29.39.md)).

@@ -6,6 +6,7 @@ final class MI_Shortcode {
 	const FOCUSED_TEMPLATE = 'mi-pagina-iscrizione-concentrata.php';
 
 	public static function boot() {
+		add_filter( 'posts_pre_query', array( __CLASS__, 'skip_registration_query' ), 20, 2 );
 		add_shortcode( 'modulo_iscrizioni', array( __CLASS__, 'render' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'mostra_pagina_iscrizione_pubblica' ), -80 );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'maybe_enqueue_assets' ) );
@@ -98,15 +99,44 @@ final class MI_Shortcode {
 		return true;
 	}
 
-	public static function mostra_pagina_iscrizione_pubblica() {
+	// Il documento autonomo legge direttamente l'evento, senza usare il loop del tema.
+	public static function skip_registration_query( $posts, $query ) {
+		if ( null !== $posts || ! $query->is_main_query() ) return $posts;
+		if ( ! isset( $_GET['mi_iscrizione'] ) && false === strpos( $_SERVER['REQUEST_URI'] ?? '', '/v/' ) ) return $posts;
+		if ( is_admin() || wp_doing_ajax()
+			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ! in_array( $_SERVER['REQUEST_METHOD'] ?? '', array( 'GET', 'HEAD' ), true ) ) return $posts;
+		if ( $query->is_feed() || $query->is_preview() || $query->is_search() || $query->is_embed() || $query->is_paged() ) return $posts;
+		// Conserva il percorso ordinario per builder, anteprime e richieste miste.
+		if ( array_diff( array_keys( $_GET ), array( 'mi_iscrizione', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term' ) ) ) return $posts;
+		if ( ! self::registration_event( true ) ) return $posts;
+
+		// Evita che WordPress interpreti il loop vuoto come pagina mancante.
+		// Il renderer decide lo stato 200/404 in base alla disponibilità reale.
+		add_filter( 'pre_handle_404', static function ( $handled, $current ) use ( $query ) {
+			return $current === $query && false === $handled ? true : $handled;
+		}, 10, 2 );
+		$query->found_posts = 0;
+		$query->max_num_pages = 0;
+		return array();
+	}
+
+	private static function registration_event( $strict = false ) {
 		$path = wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH );
 		$base = rtrim( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ), '/' );
 		if ( preg_match( '#^' . preg_quote( $base, '#' ) . '/v/([a-z0-9-]{1,60})/?$#D', (string) $path, $match ) ) {
 			$owner = absint( get_option( 'mi_public_slug_' . $match[1] ) );
-			if ( $owner ) $_GET['mi_iscrizione'] = $owner;
+			if ( $owner || $strict ) return $owner;
 		}
-		$event_id = absint( $_GET['mi_iscrizione'] ?? 0 );
+		$id = $_GET['mi_iscrizione'] ?? '';
+		if ( ! is_scalar( $id ) ) return 0;
+		if ( $strict && ( $base . '/' !== $path || ! preg_match( '/^[1-9][0-9]*$/D', (string) $id ) ) ) return 0;
+		return absint( $id );
+	}
+
+	public static function mostra_pagina_iscrizione_pubblica() {
+		$event_id = self::registration_event();
 		if ( ! $event_id ) return;
+		$_GET['mi_iscrizione'] = $event_id;
 		$content = self::render( array( 'event' => $event_id ) );
 		if ( '' === trim( $content ) ) {
 			status_header( 404 );
