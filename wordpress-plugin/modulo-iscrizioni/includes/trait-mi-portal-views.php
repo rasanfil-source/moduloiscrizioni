@@ -55,14 +55,8 @@ trait MI_Portal_Views {
 		$event_counts = array();
 		$group_ids = array_map( 'absint', wp_list_pluck( $groups, 'ID' ) );
 		if ( $group_ids ) {
-			global $wpdb;
-			$safe_group_ids = implode( ',', $group_ids );
-			$sql = $wpdb->prepare(
-				"SELECT CAST(pm.meta_value AS UNSIGNED) AS group_id, COUNT(DISTINCT p.ID) AS event_count FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} pm ON pm.post_id=p.ID AND pm.meta_key=%s WHERE p.post_type=%s AND p.post_status IN ('publish','draft','private','mi_archived') AND CAST(pm.meta_value AS UNSIGNED) IN ({$safe_group_ids}) GROUP BY CAST(pm.meta_value AS UNSIGNED)",
-				'_mi_activity_id',
-				MI_Event_Post_Type::EVENT_TYPE
-			);
-			foreach ( $wpdb->get_results( $sql, ARRAY_A ) as $row ) $event_counts[ (int) $row['group_id'] ] = (int) $row['event_count'];
+			$rows = MI_Portal_Repository::current()->group_event_counts( $group_ids );
+			foreach ( $rows as $row ) $event_counts[ (int) $row['group_id'] ] = (int) $row['event_count'];
 		}
 		require __DIR__ . '/../templates/portal-groups.php';
 	}
@@ -92,7 +86,7 @@ trait MI_Portal_Views {
 	}
 
 	private static function manage_view() {
-		global $wpdb;
+
 		$scope = MI_Access::event_ids();
 		if ( 'ALL' !== $scope && ! $scope ) { echo '<section class="mi-portal-empty"><div class="mi-portal-bubble">Na⁺</div><h2>C’è qualcuno qui…?</h2><p>Al momento non ti è stato assegnato nessun evento. Chiedi all’amministratore o al Gestore iscrizioni di associarti a un gruppo o a un evento.</p></section>'; return; }
 		$query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish', 'draft', 'private' ), 'numberposts' => -1, 'orderby' => 'date', 'order' => 'DESC', 'update_post_term_cache' => false );
@@ -149,9 +143,9 @@ trait MI_Portal_Views {
 		$registration_counts = array();
 		$active_registration_counts = array();
 		if ( $ids ) {
-			$safe_ids = implode( ',', $ids );
-			foreach ( $wpdb->get_results( "SELECT event_id,confirmed_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id IN ({$safe_ids})", ARRAY_A ) as $counter ) $counts[ (int) $counter['event_id'] ] = (int) $counter['confirmed_count'];
-			foreach ( $wpdb->get_results( "SELECT event_id,COUNT(*) AS total_count,SUM(CASE WHEN status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL THEN 1 ELSE 0 END) AS active_count FROM {$wpdb->prefix}mi_registrations WHERE event_id IN ({$safe_ids}) GROUP BY event_id", ARRAY_A ) as $counter ) {
+			$repo = MI_Portal_Repository::current();
+			foreach ( $repo->event_counters( $ids ) as $counter ) $counts[ (int) $counter['event_id'] ] = (int) $counter['confirmed_count'];
+			foreach ( $repo->registration_totals( $ids ) as $counter ) {
 				$registration_counts[ (int) $counter['event_id'] ] = (int) $counter['total_count'];
 				$active_registration_counts[ (int) $counter['event_id'] ] = (int) $counter['active_count'];
 			}
@@ -268,8 +262,8 @@ trait MI_Portal_Views {
 		$draft_registration_count = 0;
 		$draft_initial_step = 0;
 		if ( $is_editing ) {
-			global $wpdb;
-			$draft_registration_count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $existing_event_id ) );
+
+			$draft_registration_count = (int) MI_Portal_Repository::current()->registration_count( $existing_event_id );
 			if ( $is_draft ) $draft_initial_step = self::draft_initial_step( $existing_event_id );
 		}
 		$wizard_back_url = '';

@@ -120,8 +120,9 @@ trait MI_Portal_Event_Actions {
 		if ( 'trash_event' === $action ) {
 			$event = get_post( $event_id );
 			if ( ! $event || 'draft' !== $event->post_status ) return self::redirect_result( 'Soltanto una bozza può essere spostata nel cestino.', true, $event_id );
-			global $wpdb;
-			$registration_count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $event_id ) );
+			$repo = MI_Portal_Repository::current();
+			$registration_count = $repo->registration_count( $event_id );
+			if ( $repo->failed() || ! is_numeric( $registration_count ) ) return self::redirect_result( 'Verifica delle iscrizioni non disponibile. Bozza conservata.', true, $event_id );
 			if ( $registration_count > 0 ) return self::redirect_result( 'La bozza possiede iscrizioni e non può essere eliminata. Puoi conservarla nello storico.', true, $event_id );
 			if ( ! wp_trash_post( $event_id ) ) return self::redirect_result( 'Non è stato possibile spostare la bozza nel cestino.', true, $event_id );
 			if ( ! absint( get_post_meta( $event_id, '_mi_published_revision_id', true ) ) && class_exists( 'MI_Shortcode' ) ) MI_Shortcode::release_unpublished_slug( $event_id );
@@ -194,13 +195,14 @@ trait MI_Portal_Event_Actions {
 		}
 		if ( empty( $_POST['confirm_cancellation'] ) ) return self::redirect_result( 'Conferma esplicitamente l’annullamento dell’evento.', true, $event_id );
 		$reason = mb_substr( sanitize_textarea_field( wp_unslash( $_POST['cancellation_reason'] ?? '' ) ), 0, 2000 );
-		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,status,total_cents,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL ORDER BY id", $event_id ), ARRAY_A );
+		$repo = MI_Portal_Repository::current();
+		$rows = $repo->cancellation_recipients( $event_id );
+		if ( $repo->failed() || ! is_array( $rows ) ) return self::redirect_result( 'Iscrizioni non disponibili. Annullamento non eseguito.', true, $event_id );
 		$recipients = array();
 		try { $positions = MI_Payment_Ledger::positions( $rows ); }
 		catch ( Throwable $error ) { return self::redirect_result( 'Saldo non disponibile. Annullamento non eseguito.', true, $event_id ); }
 		foreach ( $rows as $row ) { $position = $positions[$row['id']]; $recipients[] = array( 'order_code' => $row['order_code'], 'paid_cents' => $position['effective_paid'], 'balance_cents' => $position['managed'] ? $position['effective_balance'] : 0 ); }
-		if ( $wpdb->last_error ) return self::redirect_result( 'Iscrizioni non disponibili. Annullamento non eseguito.', true, $event_id );
+
 		// Il lock evento protegge l'elenco persistente dei destinatari e i relativi tentativi di invio.
 		$job = get_post_meta( $event_id, '_mi_event_cancellation_job', true );
 		if ( ! is_array( $job ) ) {

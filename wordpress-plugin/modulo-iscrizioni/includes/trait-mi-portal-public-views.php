@@ -169,14 +169,14 @@ trait MI_Portal_Public_Views {
 	}
 
 	private static function registra_errore_accesso( $limiti ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		foreach ( $limiti as $key => $limit ) {
 			$lock = 'mi_login_' . md5( $key );
-			if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) ) continue;
+			if ( ! $repo->lock_login_window( $lock ) ) continue;
 			try {
 				set_transient( $key, min( $limit, (int) get_transient( $key ) + 1 ), 15 * MINUTE_IN_SECONDS );
 			} finally {
-				$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+				$repo->release_login_window( $lock );
 			}
 		}
 		return self::reindirizza_errore_accesso( false );

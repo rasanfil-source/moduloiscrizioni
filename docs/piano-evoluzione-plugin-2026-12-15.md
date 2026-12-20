@@ -230,3 +230,7 @@ Consolidati inventario, preferenze, avvisi, configurazione delle doppie e filtri
 ## Aggiornamento 3.29.32
 
 Rimosse le dichiarazioni CSS superate in cinque fogli ([prove](rilascio-3.29.32.md)). Restano la separazione fra gestori e query e le misure operative.
+
+## Aggiornamento 3.29.33
+
+Separazione delle query di gestori e viste del portale. Restano misure di scadenze simultanee e traffico operativo ([prove](rilascio-3.29.33.md)).

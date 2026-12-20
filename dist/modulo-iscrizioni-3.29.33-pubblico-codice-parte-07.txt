@@ -4185,24 +4185,24 @@ trait MI_Portal_Communication_Actions {
 		if ( $driver_summary && empty( MI_Travel::config( $event_id )['enabled'] ) ) return self::redirect_portal_result( 'Questo evento non prevede passaggi condivisi.', true, 'communications' );
 		try { $drivers = $driver_summary ? MI_Travel::driver_registrations( $event_id ) : array(); }
 		catch ( Throwable $error ) { return self::redirect_portal_result( 'Riepiloghi dei passaggi non disponibili. Riprova.', true, 'communications' ); }
-		global $wpdb;
-		$communication_status = in_array( $template, array( 'BALANCE_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' ), true ) ? "status IN ('CONFIRMED','PENDING_PAYMENT')" : ( 'PARTICIPATION_CANCELLATION_REMINDER' === $template ? "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED')" : "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING')" );
+		$repo = MI_Portal_Repository::current();
+
 		$invite = 'SIMILAR_EVENTS_INVITE' === $template;
 		$recipient_source = $invite && 'group' === (string) ( $input['recipient_source'] ?? $input['future_only'] ?? '' ) ? 'group' : 'event';
 		if ( 'group' === (string) ( $input['recipient_source'] ?? $input['future_only'] ?? '' ) && ! $invite ) return self::redirect_portal_result( 'I contatti del gruppo possono ricevere soltanto inviti per eventi simili.', true, 'communications' );
 		$future_only = ! $driver_summary && ( ( $invite && 'event' === $recipient_source ) || ( ! $invite && ! empty( $input['future_only'] ) ) );
 		$subject = mb_substr( sanitize_text_field( $input['subject'] ?? '' ), 0, 180 );
 		if ( $invite && '' === $subject ) $subject = 'Un nuovo appuntamento dopo ' . get_the_title( $event_id );
-		if ( $future_only ) $communication_status .= ' AND ' . MI_Spedizione_Email::future_events_condition();
+
 		if ( 'group' === $recipient_source ) {
 			$group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
 			$group_contacts = MI_Group_Contacts::snapshot( $group_id );
 			if ( is_wp_error( $group_contacts ) ) return self::redirect_portal_result( 'Contatti del gruppo non disponibili. Nessun invio preparato.', true, 'communications' );
 			$rows = array_values( array_filter( $group_contacts['contacts'], static function ( $contact ) { return is_email( trim( (string) $contact['email'] ) ); } ) );
 		} else {
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_email,total_cents,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND {$communication_status} AND capacity_released_at IS NULL ORDER BY id LIMIT 1001", $event_id ), ARRAY_A );
+			$rows = $repo->event_recipients( $event_id, $template, $future_only );
 		}
-		if ( $wpdb->last_error || ! is_array( $rows ) ) return self::redirect_portal_result( 'Destinatari non disponibili. Nessun invio preparato.', true, 'communications' );
+		if ( $repo->failed() || ! is_array( $rows ) ) return self::redirect_portal_result( 'Destinatari non disponibili. Nessun invio preparato.', true, 'communications' );
 		if ( count( $rows ) > 1000 ) return self::redirect_portal_result( 'Oltre 1000 destinatari: invio non disponibile da questa schermata.', true, 'communications' );
 		if ( $driver_summary ) $rows = array_values( array_filter( $rows, static function ( $row ) use ( $drivers ) { return isset( $drivers[(int) $row['id']] ); } ) );
 		$recipients = array(); $sample_recipients = array(); $excluded = 0;
@@ -4330,16 +4330,15 @@ trait MI_Portal_Communication_Actions {
 	}
 
 	private static function driver_summary_preview( array $draft ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$event_id = (int) $draft['event_id'];
 		$drivers = MI_Travel::driver_registrations( $event_id );
 		// Le bozze precedenti alla memorizzazione degli ordini includevano tutti i conducenti.
 		$orders = $draft['driver_orders'] ?? array_map( static function ( $people ) { return $people[0]['order_code']; }, array_values( $drivers ) );
 		if ( ! $orders || ! $drivers ) return array();
-		$placeholders = implode( ',', array_fill( 0, count( $orders ), '%s' ) );
-		$args = array_merge( array( $event_id ), array_values( $orders ) );
-		$registrations = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_first_name,buyer_last_name FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code IN ({$placeholders}) ORDER BY id LIMIT 1000", $args ), ARRAY_A );
-		if ( $wpdb->last_error || ! is_array( $registrations ) ) throw new RuntimeException( 'Prenotazioni non disponibili.' );
+
+		$registrations = $repo->driver_bookings( $event_id, $orders );
+		if ( $repo->failed() || ! is_array( $registrations ) ) throw new RuntimeException( 'Prenotazioni non disponibili.' );
 		$cards = array();
 		foreach ( $registrations as $registration ) {
 			if ( ! isset( $drivers[(int) $registration['id']] ) ) continue;
@@ -4478,8 +4477,9 @@ trait MI_Portal_Event_Actions {
 		if ( 'trash_event' === $action ) {
 			$event = get_post( $event_id );
 			if ( ! $event || 'draft' !== $event->post_status ) return self::redirect_result( 'Soltanto una bozza può essere spostata nel cestino.', true, $event_id );
-			global $wpdb;
-			$registration_count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $event_id ) );
+			$repo = MI_Portal_Repository::current();
+			$registration_count = $repo->registration_count( $event_id );
+			if ( $repo->failed() || ! is_numeric( $registration_count ) ) return self::redirect_result( 'Verifica delle iscrizioni non disponibile. Bozza conservata.', true, $event_id );
 			if ( $registration_count > 0 ) return self::redirect_result( 'La bozza possiede iscrizioni e non può essere eliminata. Puoi conservarla nello storico.', true, $event_id );
 			if ( ! wp_trash_post( $event_id ) ) return self::redirect_result( 'Non è stato possibile spostare la bozza nel cestino.', true, $event_id );
 			if ( ! absint( get_post_meta( $event_id, '_mi_published_revision_id', true ) ) && class_exists( 'MI_Shortcode' ) ) MI_Shortcode::release_unpublished_slug( $event_id );
@@ -4552,13 +4552,14 @@ trait MI_Portal_Event_Actions {
 		}
 		if ( empty( $_POST['confirm_cancellation'] ) ) return self::redirect_result( 'Conferma esplicitamente l’annullamento dell’evento.', true, $event_id );
 		$reason = mb_substr( sanitize_textarea_field( wp_unslash( $_POST['cancellation_reason'] ?? '' ) ), 0, 2000 );
-		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,status,total_cents,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL ORDER BY id", $event_id ), ARRAY_A );
+		$repo = MI_Portal_Repository::current();
+		$rows = $repo->cancellation_recipients( $event_id );
+		if ( $repo->failed() || ! is_array( $rows ) ) return self::redirect_result( 'Iscrizioni non disponibili. Annullamento non eseguito.', true, $event_id );
 		$recipients = array();
 		try { $positions = MI_Payment_Ledger::positions( $rows ); }
 		catch ( Throwable $error ) { return self::redirect_result( 'Saldo non disponibile. Annullamento non eseguito.', true, $event_id ); }
 		foreach ( $rows as $row ) { $position = $positions[$row['id']]; $recipients[] = array( 'order_code' => $row['order_code'], 'paid_cents' => $position['effective_paid'], 'balance_cents' => $position['managed'] ? $position['effective_balance'] : 0 ); }
-		if ( $wpdb->last_error ) return self::redirect_result( 'Iscrizioni non disponibili. Annullamento non eseguito.', true, $event_id );
+
 		// Il lock evento protegge l'elenco persistente dei destinatari e i relativi tentativi di invio.
 		$job = get_post_meta( $event_id, '_mi_event_cancellation_job', true );
 		if ( ! is_array( $job ) ) {
@@ -4907,14 +4908,14 @@ trait MI_Portal_Public_Views {
 	}
 
 	private static function registra_errore_accesso( $limiti ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		foreach ( $limiti as $key => $limit ) {
 			$lock = 'mi_login_' . md5( $key );
-			if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) ) continue;
+			if ( ! $repo->lock_login_window( $lock ) ) continue;
 			try {
 				set_transient( $key, min( $limit, (int) get_transient( $key ) + 1 ), 15 * MINUTE_IN_SECONDS );
 			} finally {
-				$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+				$repo->release_login_window( $lock );
 			}
 		}
 		return self::reindirizza_errore_accesso( false );
@@ -4978,7 +4979,7 @@ trait MI_Portal_Request_Handlers {
 			if ( ! is_user_logged_in() || ( ! current_user_can( 'mi_manage_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Accesso non consentito.', 403 );
 			$participant_id = absint( $_POST['participant_id'] ?? 0 );
 			check_admin_referer( 'mi_cancel_participant_portal_' . $participant_id, 'mi_portal_nonce' );
-			global $wpdb; $event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT r.event_id FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d", $participant_id ) );
+			$repo = MI_Portal_Repository::current(); $event_id = $repo->participant_event( $participant_id );
 			if ( ! $event_id || ! MI_Access::can_access_event( $event_id ) ) wp_die( 'Partecipante non accessibile.', 403 );
 			return self::redirect_cancel_result( MI_Registration_Service::cancel_participant( $participant_id, wp_get_current_user()->display_name ) );
 		}

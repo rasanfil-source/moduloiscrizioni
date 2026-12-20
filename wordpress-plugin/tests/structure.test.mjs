@@ -79,7 +79,8 @@ test('la scheda evento del portale delega dati e vista al renderer isolato', asy
   assert.match(portal, /require_once __DIR__ \. '\/class-mi-portal-event-card\.php'/);
   assert.match(portal, /MI_Portal_Event_Card::render\(/);
   assert.match(card, /MI_Access::can_access_event\( \$event_id \)/);
-  assert.match(card, /mi_registrations WHERE event_id=%d/);
+  assert.match(card, /event_totals/);
+  assert.match(await read('includes/class-mi-portal-repository.php'), /mi_registrations WHERE event_id=%d/);
   assert.match(card, /templates\/portal-event-card\.php/);
 });
 
@@ -489,10 +490,11 @@ test('il portale tecnico evita Divi e aggrega i dati della dashboard', async () 
   assert.match(portal, /render_virtual_page' \), -90/);
   assert.match(portal, /handle_actions' \), -100/);
   assert.match(portal, /loading="lazy" decoding="async"/);
-  assert.match(portal, /SELECT event_id,confirmed_count/);
+  assert.match(await read('includes/class-mi-portal-repository.php'), /SELECT event_id,confirmed_count/);
   assert.doesNotMatch(portal, /SELECT COALESCE\(SUM\(total_qty\)/);
   assert.match(activator, /KEY event_created \(event_id,created_at\)/);
-  assert.match(portal, /mi_event_revisions/);
+  assert.match(portal, /\$repo->event_revisions\( \$revision_ids \)/);
+  assert.match(await read('includes/class-mi-portal-repository.php'), /mi_event_revisions WHERE id IN/);
   assert.match(portal, /posti occupati/i);
   assert.match(portal, /createFromFormat\( '!Y-m-d\\TH:i'/);
   assert.match(portal, /new DateTimeZone\( 'UTC' \)/);
@@ -1620,7 +1622,8 @@ test('una bozza vuota può essere cestinata e la scheda torna sempre all’elenc
   const css = await read('assets/portal.css');
   assert.match(portal, /'trash_event'/);
   assert.match(portal, /'draft' !== \$event->post_status/);
-  assert.match(portal, /SELECT COUNT\(\*\) FROM \{\$wpdb->prefix\}mi_registrations WHERE event_id=%d/);
+  assert.match(portal, /registration_count/);
+  assert.match(await read('includes/class-mi-portal-repository.php'), /SELECT COUNT\(\*\) FROM \{\$wpdb->prefix\}mi_registrations WHERE event_id=%d/);
   assert.match(portal, /wp_trash_post\( \$event_id \)/);
   assert.match(portal, /Bozza spostata nel cestino/);
   assert.match(portal, /Comprimi la scheda/);
@@ -2583,7 +2586,7 @@ test('il portale apre le schede evento in modo progressivo e senza query duplica
   assert.match(portal, /mi_portal_event_panel/);
   assert.match(portal, /data-mi-event-open/);
   assert.match(portal, /event_management_card\( \$selected, \$active_count, \$registration_count \)/);
-  assert.match(portal, /SELECT COUNT\(\*\) AS total_count,SUM\(CASE WHEN status IN/);
+  assert.match(await read('includes/class-mi-portal-repository.php'), /SELECT COUNT\(\*\) AS total_count,SUM\(CASE WHEN status IN/);
   assert.match(script, /fetchEventPanel/);
   assert.match(script, /eventPanelCache/);
   assert.match(script, /pointerenter/);
@@ -2594,8 +2597,10 @@ test('il portale apre le schede evento in modo progressivo e senza query duplica
 test('la vista gruppi calcola i conteggi eventi con una sola query aggregata', async () => {
   const portal = await read('includes/class-mi-portal.php');
   const groupsView = portal.slice(portal.indexOf('private static function groups_view'), portal.indexOf('private static function operators_view'));
-  assert.match(groupsView, /COUNT\(DISTINCT p\.ID\) AS event_count/);
-  assert.match(groupsView, /GROUP BY CAST\(pm\.meta_value AS UNSIGNED\)/);
+  assert.match(groupsView, /group_event_counts/);
+  const repository = await read('includes/class-mi-portal-repository.php');
+  assert.match(repository, /COUNT\(DISTINCT p\.ID\) AS event_count/);
+  assert.match(repository, /GROUP BY CAST\(pm\.meta_value AS UNSIGNED\)/);
   assert.doesNotMatch(groupsView, /\$event_count = count\( get_posts/);
 });
 
@@ -2789,8 +2794,11 @@ test('l email non duplica il codice e il collegamento apre la prenotazione nel p
 	assert.match(model, /1 === \$item_quantity \? \$name : \$item_quantity \. ' partecipanti — ' \. \$name/);
 	assert.match(portal, /'evento' => \$event_id, 'ordine'/);
 	assert.match(portal, /public_status\( \$code, '', sanitize_text_field[\s\S]*\$requested_event \)/);
-	assert.match(portal, /WHERE order_code=%s AND event_id=%d LIMIT 1/);
-	assert.match(portal, /get_results[\s\S]*SELECT id,first_name,last_name[\s\S]*registration_id=%d[\s\S]*status='ACTIVE'[\s\S]*ORDER BY id/);
+	const repository = await read('includes/class-mi-portal-repository.php');
+	assert.match(portal, /\$repo->verified_booking\( \$verified\['order_code'\], \$verified_event \)/);
+	assert.match(portal, /\$repo->active_participants\( \$registration\['id'\] \)/);
+	assert.match(repository, /WHERE order_code=%s AND event_id=%d LIMIT 1/);
+	assert.match(repository, /get_results[\s\S]*SELECT id,first_name,last_name[\s\S]*registration_id=%d[\s\S]*status='ACTIVE'[\s\S]*ORDER BY id/);
 	assert.match(portal, /'people' => \$prefill_people/);
 	assert.match(portal, /\$verified_event = absint\( \$verified\['event_id'\] \)/);
 	assert.match(portal, /MI_Public_Balance::render\( \$verified_event, \$prefill \)/);
@@ -2929,4 +2937,16 @@ test('piano camere: letti in multipla, preferenze e doppie fisiche restano disti
     assert.deepEqual(tables[1].totals, enforced ? [3, 4, 4] : [3, 2]);
     assert.equal(tables[1].rows.length, enforced ? 3 : 2);
   }
+});
+
+test('i gestori del portale delegano le letture e fermano le operazioni se il database non risponde', async () => {
+  for (const file of ['class-mi-portal', 'class-mi-portal-management', 'class-mi-portal-payments',
+    'trait-mi-portal-request-handlers', 'trait-mi-portal-event-actions', 'trait-mi-portal-communication-actions',
+    'trait-mi-portal-views', 'trait-mi-portal-public-views', 'class-mi-portal-event-card']) {
+    const source = await readFile(new URL('includes/' + file + '.php', root), 'utf8');
+    assert.doesNotMatch(source, /\$wpdb->|SELECT .* FROM /, file);
+  }
+  const actions = await read('includes/trait-mi-portal-event-actions.php');
+  assert.match(actions, /registration_count[^]*?failed\(\) [^]*?return self::redirect_result[^]*?wp_trash_post/);
+  assert.match(actions, /cancellation_recipients[^]*?failed\(\) [^]*?return self::redirect_result[^]*?MI_Payment_Ledger::positions/);
 });

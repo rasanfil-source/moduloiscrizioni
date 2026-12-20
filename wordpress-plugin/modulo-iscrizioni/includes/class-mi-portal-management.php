@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-portal-repository.php';
 
 /** Unico accesso operativo: autorizzazioni WordPress, dati correnti MySQL. */
 final class MI_Portal_Management {
@@ -7,7 +8,7 @@ final class MI_Portal_Management {
 	public static function allowed() { return is_user_logged_in() && ! MI_Access::is_suspended() && ( current_user_can( 'manage_options' ) || ( current_user_can( 'mi_portal_access' ) && current_user_can( 'mi_manage_events' ) ) ); }
 	public static function url( $event_id = 0, $order = '' ) { return add_query_arg( array( 'mi_portal_view' => 'management', 'mi_portal_event' => absint( $event_id ), 'mi_order' => $order ), MI_Portal::url() ); }
 	public static function ajax() {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		nocache_headers();
 		if ( ! self::allowed() ) wp_send_json_error( array( 'message' => 'Accesso non consentito alla gestione delle iscrizioni.' ), 403 );
 		if ( ! check_ajax_referer( 'mi_portal_management', 'nonce', false ) ) wp_send_json_error( array( 'code' => 'mi_session_expired', 'message' => 'Sessione scaduta. Ricarica il portale.' ), 403 );
@@ -51,8 +52,8 @@ final class MI_Portal_Management {
 			if ( ! class_exists( 'MI_Travel' ) || ! MI_Travel::config( $event_id )['enabled'] ) wp_send_json_error( array( 'message' => 'I passaggi auto non sono attivi per questo evento.' ), 409 );
 			$id = absint( $_POST['participant_id'] ?? 0 );
 			$registration_id = absint( $_POST['registration_id'] ?? 0 );
-			$person = $wpdb->get_row( $wpdb->prepare( "SELECT p.status,r.status booking_status,r.economic_mode FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d AND p.registration_id=%d AND r.event_id=%d", $id, $registration_id, $event_id ), ARRAY_A );
-			if ( $wpdb->last_error || ! $person ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
+			$person = $repo->participant_status( $id, $registration_id, $event_id );
+			if ( $repo->failed() || ! $person ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
 			if ( 'cancel' === sanitize_key( $_POST['crew_action'] ?? '' ) ) {
 				$result = MI_Registration_Service::cancel_participant( $id, 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
 				if ( ! is_wp_error( $result ) ) {
@@ -121,9 +122,9 @@ final class MI_Portal_Management {
 				if ( is_wp_error( $ack ) ) { $result['ack_pending'] = true; $result['message'] .= ' Dati salvati; conferma nel foglio non completata. Riprova la stessa sincronizzazione.'; }
 			}
 		} else {
-			global $wpdb;
+
 			$code = sanitize_text_field( wp_unslash( $_POST['order_code'] ?? '' ) );
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,order_code,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s AND event_id=%d", $code, $event_id ), ARRAY_A );
+			$row = $repo->booking_by_order( $code, $event_id );
 			if ( ! $row ) wp_send_json_error( array( 'message' => 'Iscrizione non accessibile.' ), 403 );
 			$payload = array( 'event_id' => (string) $event_id, 'order_code' => $row['order_code'], 'operator_label' => mb_substr( 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name, 0, 100 ) );
 			if ( 'options_preview' === $operation ) {
@@ -134,16 +135,16 @@ final class MI_Portal_Management {
 					$result['travel_forms'] = array();
 					try { $result['travel_details'] = MI_Travel::management_details( $event_id, (int) $row['id'], $result['travel_forms'] ); }
 					catch ( Throwable $error ) { wp_send_json_error( array( 'message' => 'Spostamenti non disponibili. Riprova.' ), 503 ); }
-					$result['travel_participant_ids'] = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE registration_id=%d", $row['id'] ) ) );
-					if ( $wpdb->last_error ) wp_send_json_error( array( 'message' => 'Viaggi non disponibili. Riprova.' ), 503 );
+					$result['travel_participant_ids'] = $repo->travel_participants( $row['id'] );
+					if ( $repo->failed() ) wp_send_json_error( array( 'message' => 'Viaggi non disponibili. Riprova.' ), 503 );
 				}
 			} elseif ( 'travel_mode' === $operation ) {
 				$result = MI_Travel::management_mode( absint( $_POST['participant_id'] ?? 0 ), $event_id, $row['id'], sanitize_key( wp_unslash( $_POST['travel_action'] ?? '' ) ), wp_unslash( $_POST ) );
 				if ( ! is_wp_error( $result ) ) $result = array( 'saved' => true, 'message' => 'Trasferimento aggiornato.' );
 			} elseif ( 'travel_link_replace' === $operation ) {
 				$participant_id = absint( $_POST['participant_id'] ?? 0 );
-				$belongs = $wpdb->get_var( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d AND registration_id=%d AND event_id=%d", $participant_id, $row['id'], $event_id ) );
-				if ( $wpdb->last_error || ! $belongs ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
+				$belongs = $repo->travel_membership( $participant_id, $row['id'], $event_id );
+				if ( $repo->failed() || ! $belongs ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
 				$result = MI_Travel::replace_link( $participant_id );
 				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'message' => 'Collegamento precedente revocato. Il nuovo invio al referente è stato accodato.' );
 			} elseif ( 'cancel_registration' === $operation ) {
@@ -151,7 +152,7 @@ final class MI_Portal_Management {
 				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'saved' => true, 'message' => 'Iscrizione annullata. Controlla Pagamenti per eventuali rimborsi da registrare.' );
 			} elseif ( 'cancel' === $operation ) {
 				$participant_id = absint( $_POST['participant_id'] ?? 0 );
-				$belongs = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d", $participant_id, $row['id'] ) );
+				$belongs = $repo->participant_membership( $participant_id, $row['id'] );
 				if ( ! $belongs ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
 				$result = MI_Registration_Service::cancel_participant( $participant_id, 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
 				if ( ! is_wp_error( $result ) ) {
@@ -185,7 +186,7 @@ final class MI_Portal_Management {
 			if ( ! $row ) return;
 			$event_id = (int) $row['event_id']; $order = $row['order_code'];
 		}
-		if ( ! $event_id && $order ) { global $wpdb; $event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s", $order ) ); }
+		if ( ! $event_id && $order ) { $repo = MI_Portal_Repository::current(); $event_id = $repo->order_event( $order ); }
 		if ( $event_id && ! MI_Access::can_access_event( $event_id ) ) { echo '<p>Evento non accessibile.</p>'; return; }
 		$scope = MI_Access::event_ids();
 		$query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish','private' ), 'numberposts' => -1, 'orderby' => array( 'date' => 'DESC', 'ID' => 'DESC' ) );

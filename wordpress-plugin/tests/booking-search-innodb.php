@@ -25,6 +25,21 @@ try{
   verify_search($wpdb->insert("wp_mi_registration_items",["registration_id"=>$id,"ticket_type_code"=>"base","quantity"=>1,"unit_price_cents"=>10000]),"Quota");
   $wpdb->insert('wp_mi_participants',array('registration_id'=>$id,'ticket_type_code'=>'base','first_name'=>'Persona','last_name'=>'Seconda '.$i,'extra_json'=>'{}'));
  }
+ $repo = new MI_Portal_Repository($wpdb);
+ $totals = $repo->event_totals(42);
+ $aggregate = $repo->registration_totals([42,43]);
+ verify_search(count($aggregate) === 1 && (int)$totals['total_count'] === 65 && (int)$aggregate[0]['active_count'] === (int)$totals['active_count'], 'Coerenza elenco e scheda');
+ verify_search($repo->lock_login_window('mi_test_login333'), 'Lock finestra');
+ $repo->release_login_window('mi_test_login333');
+ verify_search((int)$wpdb->get_var("SELECT IS_FREE_LOCK('mi_test_login333')") === 1, 'Rilascio finestra');
+ verify_search((int)$repo->registration_count(42) === 65 && (int)$repo->registration_count(43) === 0, 'Isolamento conteggi');
+ verify_search($repo->registration_event(1,'SEARCH-1') === 42 && !$repo->registration_event(1,'SEARCH-2'), 'Codice e ID devono coincidere');
+ verify_search(!$repo->verified_booking('SEARCH-1',43) && !$repo->booking_by_order('SEARCH-1',43), 'Ordine di altro evento');
+ verify_search($repo->participant_event(1) === 42 && !$repo->participant_status(1,1,43), 'Verifica partecipante ed evento');
+ verify_search(count($repo->active_participants(1)) === 1 && !$repo->participant_membership(1,2), 'Appartenenza iscrizione');
+ verify_search(count($repo->cancellation_recipients(42)) === 65 && !$repo->failed(), 'Destinatari annullamento');
+ verify_search(count($repo->event_recipients(42,'BALANCE_REMINDER',false)) === 65, 'Destinatari saldo');
+ verify_search(array_column($repo->driver_bookings(42,['SEARCH-2','SEARCH-1']),'order_code') === ['SEARCH-1','SEARCH-2'], 'Ordinamento conducenti');
  $first=MI_Portal_Payments::search('ricerca@example.invalid',0,42);
  $second=MI_Portal_Payments::search('ricerca@example.invalid', $first['next_offset'],42);
  $last=MI_Portal_Payments::search('ricerca@example.invalid', $second['next_offset'],42);

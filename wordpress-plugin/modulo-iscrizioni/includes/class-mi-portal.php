@@ -1,6 +1,7 @@
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-portal-repository.php';
 require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-event-limits.php';
 require_once __DIR__ . '/class-mi-event-payment-schedule.php';
@@ -237,7 +238,6 @@ final class MI_Portal {
 		return MI_Event_Workspace_Sync::prepare( $event_id, $stato );
 	}
 
-
 	/** Individua un solo gestore responsabile, senza ampliare implicitamente l'accesso ai dati. */
 	private static function risolvi_gestore_evento( $event_id, $obbligatorio ) {
 		return MI_Event_Workspace_Sync::resolve_manager( $event_id, $obbligatorio );
@@ -317,9 +317,9 @@ final class MI_Portal {
 
 	/** Restituisce true se esistono registrazioni; in caso di errore SQL interrompe il salvataggio. */
 	private static function event_has_registrations( $event_id ) {
-		global $wpdb;
-		$row = $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d LIMIT 1", absint( $event_id ) ) );
-		if ( $wpdb->last_error ) return new WP_Error( 'mi_registration_check_unavailable', 'Non è stato possibile verificare le iscrizioni già presenti. Riprova senza salvare.' );
+		$repo = MI_Portal_Repository::current();
+		$row = $repo->registration_exists( $event_id );
+		if ( $repo->failed() ) return new WP_Error( 'mi_registration_check_unavailable', 'Non è stato possibile verificare le iscrizioni già presenti. Riprova senza salvare.' );
 		return (bool) $row;
 	}
 
@@ -349,8 +349,8 @@ final class MI_Portal {
 	}
 
 	public static function status_url( $registration_id, $order_code, $email ) {
-		global $wpdb;
-		$event_id = absint( $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d AND order_code=%s", absint( $registration_id ), sanitize_text_field( (string) $order_code ) ) ) );
+		$repo = MI_Portal_Repository::current();
+		$event_id = $repo->registration_event( $registration_id, $order_code );
 		return add_query_arg( array( 'mi_status' => '1', 'evento' => $event_id, 'ordine' => sanitize_text_field( (string) $order_code ), 'token' => MI_Registration_Service::public_status_token( $registration_id, $order_code, $email ) ), home_url( '/' ) );
 	}
 
@@ -395,10 +395,10 @@ final class MI_Portal {
 			$requested_event = absint( $_GET['evento'] ?? 0 );
 			$verified = MI_Registration_Service::public_status( $code, '', sanitize_text_field( wp_unslash( $_GET['token'] ) ), $requested_event );
 			if ( is_array( $verified ) && ! empty( $verified['collectible'] ) ) {
-				global $wpdb;
+				$repo = MI_Portal_Repository::current();
 				$verified_event = absint( $verified['event_id'] );
-				$registration = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s AND event_id=%d LIMIT 1", $verified['order_code'], $verified_event ), ARRAY_A );
-				$participants = $registration ? $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", $registration['id'] ), ARRAY_A ) : array();
+				$registration = $repo->verified_booking( $verified['order_code'], $verified_event );
+				$participants = $registration ? $repo->active_participants( $registration['id'] ) : array();
 				$prefill_people = array_map( static function ( $participant ) { return array( 'row' => (int) $participant['id'], 'nome' => $participant['first_name'], 'cognome' => $participant['last_name'] ); }, $participants ?: array() );
 				$prefill = $prefill_people ? array_merge( $prefill_people[0], array( 'people' => $prefill_people ) ) : array();
 				MI_Public_Balance::render( $verified_event, $prefill ); exit;
@@ -679,7 +679,7 @@ final class MI_Portal {
 
 	/** Gli identificativi di revisione immutabili identificano anche la cache delle schede; il chiamante verifica l'ambito. */
 	private static function published_card_summaries( array $revision_ids ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$revision_ids = array_values( array_unique( array_filter( array_map( 'absint', $revision_ids ) ) ) );
 		if ( ! $revision_ids ) return array();
 		sort( $revision_ids, SORT_NUMERIC );
@@ -687,8 +687,8 @@ final class MI_Portal {
 		$key = 'mi_event_cards_v3_' . hash( 'sha256', $revision_list );
 		$cached = get_transient( $key );
 		if ( is_array( $cached ) ) return $cached;
-		$rows = $wpdb->get_results( "SELECT event_id,config_json FROM {$wpdb->prefix}mi_event_revisions WHERE id IN ({$revision_list})", ARRAY_A );
-		if ( $wpdb->last_error || ! is_array( $rows ) ) return array();
+		$rows = $repo->event_revisions( $revision_ids );
+		if ( $repo->failed() || ! is_array( $rows ) ) return array();
 		$keys = array_flip( array( 'title', 'activity', 'event_starts_at', 'event_ends_at', 'opens_at', 'closes_at', 'capacity', 'waitlist_enabled', 'cover_image', 'pricing_mode', 'economic_mode', 'payment_deadline_at' ) );
 		$summaries = array();
 		foreach ( $rows as $revision ) {

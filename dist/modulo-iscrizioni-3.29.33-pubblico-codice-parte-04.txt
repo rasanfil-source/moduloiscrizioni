@@ -1966,18 +1966,13 @@ function miPortalSession(response, result) {
   *, *::before, *::after { box-sizing: border-box; }
 
   body {
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    color: var(--mi-ui-ink,#1a202c);
     margin: 0;
-    background: var(--mi-ui-surface,#f0f2f5);
     overflow-x: hidden;
     width: 100%;
   }
 
   .page {
-    max-width: 1400px;
     margin: 0 auto;
-    padding: 20px 14px 60px;
   }
 
   h1 {
@@ -1991,7 +1986,6 @@ function miPortalSession(response, result) {
   .layout {
     display: grid;
     grid-template-columns: 2fr 1fr;
-    gap: 32px;
   }
 
   @media (max-width: 900px) {
@@ -2001,12 +1995,10 @@ function miPortalSession(response, result) {
   /* ── Sidebar ── */
   aside {
     background: #fff;
-    padding: 20px;
     border-radius: var(--mi-ui-panel,12px);
     border: 1px solid #e2e8f0;
     box-shadow: 0 2px 8px rgba(0,0,0,.05);
     position: sticky;
-    top: 20px;
     align-self: start;
   }
 
@@ -2083,9 +2075,7 @@ function miPortalSession(response, result) {
   /* ── Card persona ── */
   .person-card {
     background: #fff;
-    padding: 20px;
     border-radius: var(--mi-ui-panel,12px);
-    margin-bottom: 14px;
     box-shadow: 0 2px 8px rgba(0,0,0,.08);
     transition: box-shadow .2s;
   }
@@ -2260,7 +2250,6 @@ function miPortalSession(response, result) {
   /* ── Bottoni ── */
   button {
     padding: 10px 18px;
-    border-radius: var(--mi-ui-control,8px);
     border: 1px solid #cbd5e0;
     background: #fff;
     cursor: pointer;
@@ -2289,20 +2278,13 @@ function miPortalSession(response, result) {
   }
 
   button.secondary {
-    background: #48bb78;
-    color: #fff;
-    border-color: #48bb78;
     width: 100%;
     font-weight: 600;
     margin-top: 10px;
   }
 
-  button.secondary:hover:not(:disabled) { background: #38a169; border-color: #38a169; }
-
   #btnAddPerson {
-    background: #fff;
     border: 2px dashed #a0aec0;
-    color: #4a5568;
     padding: 14px;
     width: 100%;
     border-radius: var(--mi-ui-panel,12px);
@@ -2419,9 +2401,6 @@ function miPortalSession(response, result) {
   /* ── Sidebar: Saldo totale ── */
   #totalBox {
     font-weight: 700;
-    font-size: 1.1rem;
-    color: #2d3748;
-    margin-top: 16px;
     padding-top: 12px;
     border-top: 2px solid #cbd5e0;
     display: flex;
@@ -2448,8 +2427,6 @@ function miPortalSession(response, result) {
   }
 
   .status:empty { display: none; }
-  .status.ok    { color: var(--mi-ui-success,#276749); background: #c6f6d5; }
-  .status.error { color: var(--mi-ui-danger,#c53030); background: #fed7d7; }
   .status.loading { color: #744210; background: #fefcbf; }
 
   /* Spinner */
@@ -2521,12 +2498,8 @@ function miPortalSession(response, result) {
     display: flex;
     gap: 10px;
     align-items: center;
-    margin: 14px 0 18px;
-    padding: 10px 12px;
     background: #fff;
     border: 1px solid #e2e8f0;
-    border-radius: var(--mi-ui-panel,12px);
-    box-shadow: 0 2px 10px rgba(0,0,0,.05);
   }
 
   .step {
@@ -2568,8 +2541,6 @@ function miPortalSession(response, result) {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-
-  .step.is-active .step-dot  { border-color: #3182ce; color: #2b6cb0; }
   .step.is-done   .step-dot  { border-color: #38a169; background: #c6f6d5; color: var(--mi-ui-success,#276749); }
   .step.is-stale  .step-dot  { border-color: #dd6b20; background: #fffaf0; color: #9c4221; }
 
@@ -2627,7 +2598,6 @@ function miPortalSession(response, result) {
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,.45);
     z-index: 999999;
     align-items: flex-start;
     justify-content: center;
@@ -2638,7 +2608,6 @@ function miPortalSession(response, result) {
 
   .popup-box {
     background: #fff;
-    border-radius: var(--mi-ui-panel,14px);
     padding: 26px 28px;
     max-width: 440px;
     width: 92%;
@@ -2777,7 +2746,6 @@ function miPortalSession(response, result) {
 
   :focus-visible {
     outline: 3px solid rgba(49,130,206,.5);
-    outline-offset: 2px;
   }
 
   @keyframes partnerPulse {
@@ -2811,7 +2779,7 @@ function miPortalSession(response, result) {
 .payment-methods p{margin:6px 0;overflow-wrap:anywhere}
 .payment-iban-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .payment-methods button.secondary,.payment-methods a.secondary{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:36px;padding:7px 12px;text-decoration:none}
-#totalBox{margin-top:14px;padding:16px;border-radius:var(--mi-ui-panel,12px);background:var(--mi-ink);color:#fff;font-size:1.05rem}
+#totalBox{margin-top:14px;padding:16px;border-radius:var(--mi-ui-panel,12px);background:var(--mi-ink);font-size:1.05rem}
 #totalBox #saldoDaVersare{color:#fff;font-size:1.35rem;font-weight:800}
 @media(max-width:900px){.financial-summary,.payment-methods{padding:14px}.financial-row{font-size:.95rem}#totalBox{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:5;box-shadow:0 8px 22px rgba(21,27,56,.2)}}
 
@@ -3916,12 +3884,12 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 .mi-registration__progress li[aria-current="step"] { color: var(--mi-primary-dark); }.mi-registration__progress li[aria-current="step"] span { border-color: var(--mi-primary); background: var(--mi-primary); color: var(--mi-primary-contrast,#fff); }
 .mi-registration__progress li.is-complete { color: var(--mi-ink); }.mi-registration__progress li.is-complete span { border-color: var(--mi-primary); color: var(--mi-primary-dark); }
 .mi-registration__form { max-width: 760px; margin: auto; padding: 2rem clamp(1rem,4vw,2rem) 7rem; }
-.mi-registration__step { margin: 0; padding: 0; border: 0; }.mi-registration__step h2 { margin: 0; font-size: clamp(1.45rem,3vw,2rem); letter-spacing: -.02em; }.mi-registration__intro { margin: .5rem 0 1.5rem; color: var(--mi-muted); }
+.mi-registration__step { margin: 0; padding: 0; border: 0; }.mi-registration__step h2 { margin: 0; letter-spacing: -.02em; }.mi-registration__intro { margin: .5rem 0 1.5rem; color: var(--mi-muted); }
 .mi-registration__tickets, .mi-registration__participants { display: grid; gap: 1rem; }
-.mi-registration__ticket { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.2rem 1.35rem; border: 1px solid var(--mi-border); border-radius: var(--mi-ui-panel,14px); background: #fff; box-shadow: 0 5px 18px rgba(23,36,51,.045); }
+.mi-registration__ticket { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; border: 1px solid var(--mi-border); border-radius: var(--mi-ui-panel,14px); background: #fff; }
 .mi-registration__ticket.is-selected { border-color: var(--mi-primary); box-shadow: 0 0 0 2px color-mix(in srgb,var(--mi-primary) 16%,transparent),0 5px 18px rgba(23,36,51,.06); }
 .mi-registration__ticket > span:first-child { display: grid; gap: .25rem; }.mi-registration__ticket strong { font-size: 1.05rem; }.mi-registration__ticket small { color: var(--mi-primary-dark); font-weight: 750; }
-.mi-registration__quantity { display: flex; align-items: center; gap: .7rem; color: var(--mi-muted); font-size: .8rem; font-weight: 700; }.mi-registration__quantity :is(input,select) { width: 5rem !important; margin: 0 !important; text-align: center; }
+.mi-registration__quantity { display: flex; color: var(--mi-muted); font-size: .8rem; font-weight: 700; }.mi-registration__quantity :is(input,select) { margin: 0 !important; }
 
 .mi-registration__participant { padding: 1.25rem; border: 1px solid var(--mi-border); border-radius: var(--mi-ui-panel,14px); }.mi-registration__participant legend { padding: 0 .35rem; font-weight: 800; }
 .mi-registration__grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
@@ -3936,7 +3904,7 @@ if (desktopShortcut) desktopShortcut.style.display = '';
 .mi-registration button { min-height: 48px; padding: .75rem 1.25rem; border-radius: var(--mi-ui-control,9px); font: inherit; font-weight: 800; cursor: pointer; }.mi-registration__next,.mi-registration__submit { border: 0; background: var(--mi-primary); color: var(--mi-primary-contrast,#fff); }.mi-registration__next:hover,.mi-registration__submit:hover { background: var(--mi-primary-dark); }.mi-registration__back { border: 1px solid var(--mi-ui-field,#aeb9c3); background: #fff; color: var(--mi-ink); }.mi-registration button:focus-visible { outline: 3px solid var(--mi-ink); outline-offset: 3px; }.mi-registration button:disabled { opacity: .65; cursor: default; }
 .mi-registration button:disabled[aria-busy=true] { cursor: wait; }
 .mi-registration__notice,.mi-registration__error,.mi-registration__success { margin: 1.5rem; padding: 1rem; border-radius: var(--mi-ui-control,10px); }.mi-registration__notice { background: #edf5fb; border: 1px solid #b8d3e9; }.mi-registration__error { background: #fff0f0; border: 1px solid #d99; color: var(--mi-ui-danger,#7a1818); }.mi-registration__success { background: #effaf3; border: 1px solid #92c9a6; color: var(--mi-ui-success,#174d2a); font-weight: 400; }.mi-registration__success-heading{margin:0 0 .35rem;color:var(--mi-ui-success,#174d2a);font-size:1.25rem;line-height:1.25}.mi-registration__success-message{margin:0;line-height:1.5}.mi-registration__success-message strong{overflow-wrap:anywhere}.mi-registration__preview-notice { margin: 0; padding: .8rem 1rem; background: #fff5cc; color: #5b4600; font-weight: 750; text-align: center; }.mi-focused-page .mi-registration p.mi-registration__availability { display:flex;max-width:700px;margin:1.5rem auto 0;padding:.9rem 1rem;flex-direction:column;gap:.3rem;border:1px solid #b7d9c2;border-radius:var(--mi-ui-control,10px);background:#f1faf4;color:var(--mi-ui-success,#174d2a);line-height:1.35 }.mi-registration__availability small { display:block;margin:0;line-height:1.35 }.mi-registration__availability--waitlist { border-color: #e6c96d; background: #fff9e5; color: #5b4600; }.mi-registration__hint { color: var(--mi-muted); }.mi-registration__honeypot { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0 0 0 0) !important; }
-@media (max-width:640px) { .mi-focused-page__main { padding: 0; }.mi-registration { border-width: 0; border-radius: 0; }.mi-registration__hero { min-height: 390px; }.mi-registration__grid { grid-template-columns: 1fr; }.mi-registration__ticket { align-items: flex-start; }.mi-registration__quantity { flex-direction: column; align-items: flex-end; }.mi-registration__progress { padding-inline: 1rem; }.mi-registration__form { padding-inline: 1rem; }.mi-registration__action-bar { bottom: .5rem; flex-wrap: wrap; padding: .55rem .65rem; }.mi-registration__action-bar > div:first-child { width: 100%; }.mi-registration__action-bar small,.mi-registration__action-bar strong { display: inline; }.mi-registration__actions,.mi-registration__actions button { flex: 1; }.mi-registration button { min-height: 44px; padding: .6rem .85rem; } }
+@media (max-width:640px) { .mi-focused-page__main { padding: 0; }.mi-registration { border-width: 0; border-radius: 0; }.mi-registration__hero { min-height: 390px; }.mi-registration__grid { grid-template-columns: 1fr; }.mi-registration__ticket { align-items: flex-start; }.mi-registration__quantity { flex-direction: column; align-items: flex-end; }.mi-registration__progress { padding-inline: 1rem; }.mi-registration__form { padding-inline: 1rem; }.mi-registration__action-bar { bottom: .5rem; flex-wrap: wrap; }.mi-registration__action-bar > div:first-child { width: 100%; }.mi-registration__action-bar small,.mi-registration__action-bar strong { display: inline; }.mi-registration__actions,.mi-registration__actions button { flex: 1; }.mi-registration button { min-height: 44px; padding: .6rem .85rem; } }
 @media (prefers-reduced-motion:reduce) { .mi-registration * { scroll-behavior: auto !important; transition: none !important; } }
 /* Disponibilità ed esito finale condividono la colonna di lettura centrata. */
 .mi-focused-page .mi-registration p.mi-registration__availability,

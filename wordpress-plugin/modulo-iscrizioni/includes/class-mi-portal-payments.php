@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-portal-repository.php';
 require_once __DIR__ . '/class-mi-booking-search.php';
 require_once __DIR__ . '/class-mi-payment-deadline.php';
 
@@ -22,29 +23,27 @@ final class MI_Portal_Payments {
 		MI_Admin::payments_page( true );
 	}
 	public static function registration( $id ) {
-		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,order_code,status FROM {$wpdb->prefix}mi_registrations WHERE id=%d", absint( $id ) ), ARRAY_A );
+		$repo = MI_Portal_Repository::current();
+		$row = $repo->payment_booking( $id );
 		return $row && MI_Access::can_access_event( (int) $row['event_id'] ) ? $row : null;
 	}
 	public static function search( $query, $offset = 0, $event_id = 0 ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$query = mb_substr( sanitize_text_field( $query ), 0, 80 );
 		$offset = max( 0, (int) $offset );
 		$empty = array( 'iscrizioni' => array(), 'has_more' => false, 'next_offset' => $offset );
 		if ( mb_strlen( $query ) < 2 ) return $empty;
 		$scope = MI_Access::event_ids();
 		if ( ( 'ALL' !== $scope && ! $scope ) || ( $event_id && ! MI_Access::can_access_event( $event_id ) ) ) return $empty;
-		$where = 'ALL' === $scope ? '1=1' : 'event_id IN (' . implode( ',', array_map( 'absint', $scope ) ) . ')';
-		if ( $event_id ) $where .= $wpdb->prepare( ' AND r.event_id=%d', $event_id );
-		$match = MI_Booking_Search::sql( $query );
+
 		$batch_size = 100;
 		$raw_offset = $offset;
 		$accepted = array();
 		$has_more = false;
 		$next_offset = $offset;
 		while ( true ) {
-			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND {$match} ORDER BY r.buyer_last_name,r.buyer_first_name,r.id LIMIT {$batch_size} OFFSET {$raw_offset}", ARRAY_A );
-			if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_search', 'Ricerca non disponibile. Riprova.' );
+			$rows = $repo->search_payments( $scope, $event_id, $query, $batch_size, $raw_offset );
+			if ( $repo->failed() ) return new WP_Error( 'mi_payment_search', 'Ricerca non disponibile. Riprova.' );
 			if ( ! $rows ) break;
 			try { $positions = MI_Payment_Ledger::positions( $rows ); }
 			catch ( Throwable $error ) { return new WP_Error( 'mi_payment_search', 'Saldi non disponibili. Riprova.' ); }
@@ -70,13 +69,13 @@ final class MI_Portal_Payments {
 	}
 
 	private static function present_results( array $rows, $query = '' ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$participants_by_registration = array();
 		$matches = array();
 		if ( $rows ) {
-			$ids = implode( ',', array_map( 'intval', array_column( $rows, 'id' ) ) );
-			$people = $wpdb->get_results( "SELECT id,registration_id,first_name,last_name,status FROM {$wpdb->prefix}mi_participants WHERE registration_id IN ({$ids}) ORDER BY id", ARRAY_A );
-			if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_search', 'Nominativi non disponibili. Riprova.' );
+
+			$people = $repo->payment_participants( $rows );
+			if ( $repo->failed() ) return new WP_Error( 'mi_payment_search', 'Nominativi non disponibili. Riprova.' );
 			foreach ( $people as $person ) {
 				$registration_id = (int) $person['registration_id'];
 				$name = trim( $person['first_name'] . ' ' . $person['last_name'] );
@@ -118,26 +117,24 @@ final class MI_Portal_Payments {
 	}
 
 	public static function pending_queue( $event_id = 0, $limit = 6, $cursor = '' ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$event_id = absint( $event_id );
 		$limit = min( 10, max( 1, absint( $limit ) ) );
 		$scope = MI_Access::event_ids();
 		$empty = array( 'iscrizioni' => array(), 'has_more' => false, 'next_cursor' => '' );
 		if ( ( 'ALL' !== $scope && ! $scope ) || ( $event_id && ! MI_Access::can_access_event( $event_id ) ) ) return $empty;
-		$where = '1=1';
-		if ( 'ALL' !== $scope ) $where = 'r.event_id IN (' . implode( ',', array_map( 'absint', $scope ) ) . ')';
-		if ( $event_id ) $where .= $wpdb->prepare( ' AND r.event_id=%d', $event_id );
+
 		$batch_size = 100;
-		$after = '';
+		$after = null;
 		if ( '' !== $cursor ) {
 			if ( ! is_string( $cursor ) || ! preg_match( '/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\|([1-9]\d{0,18})$/D', $cursor, $parts ) ) return new WP_Error( 'mi_payment_cursor', 'Ricarica l’elenco degli incassi.' );
-			$after = $wpdb->prepare( ' AND (r.created_at > %s OR (r.created_at = %s AND r.id > %d))', $parts[1], $parts[1], $parts[2] );
+			$after = array( $parts[1], $parts[2] );
 		}
 		$accepted = array();
 		$has_more = false;
 		while ( true ) {
-			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,r.economic_mode,r.snapshot_json,r.payment_deadline_at,r.expires_at,r.created_at,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND r.status IN ('CONFIRMED','PENDING_PAYMENT'){$after} ORDER BY r.created_at ASC,r.id ASC LIMIT {$batch_size}", ARRAY_A );
-			if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_queue', 'Elenco degli incassi non disponibile. Riprova.' );
+			$rows = $repo->pending_payments( $scope, $event_id, $after, $batch_size );
+			if ( $repo->failed() ) return new WP_Error( 'mi_payment_queue', 'Elenco degli incassi non disponibile. Riprova.' );
 			if ( ! $rows ) break;
 			try { $positions = MI_Payment_Ledger::positions( $rows ); }
 			catch ( Throwable $error ) { return new WP_Error( 'mi_payment_queue', 'Saldi non disponibili. Riprova.' ); }
@@ -159,7 +156,7 @@ final class MI_Portal_Payments {
 			}
 			if ( count( $rows ) < $batch_size ) break;
 			$last = end( $rows );
-			$after = $wpdb->prepare( ' AND (r.created_at > %s OR (r.created_at = %s AND r.id > %d))', $last['created_at'], $last['created_at'], $last['id'] );
+			$after = array( $last['created_at'], $last['id'] );
 		}
 		$presented = self::present_results( $accepted );
 		if ( is_wp_error( $presented ) ) return $presented;

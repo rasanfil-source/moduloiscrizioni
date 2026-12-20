@@ -2710,6 +2710,7 @@ final class MI_Plugin {
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-portal-repository.php';
 
 /**
  * Prepares and renders the selected event card in the management portal.
@@ -2737,8 +2738,7 @@ final class MI_Portal_Event_Card {
 		$registration_url = 'publish' === $event->post_status ? esc_url( MI_Shortcode::url_iscrizione( $event_id ) ) : '';
 
 		if ( null === $active_count || null === $registration_count ) {
-			global $wpdb;
-			$totals = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS total_count,SUM(CASE WHEN status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL THEN 1 ELSE 0 END) AS active_count FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $event_id ), ARRAY_A );
+			$totals = MI_Portal_Repository::current()->event_totals( $event_id );
 			$active_count = (int) ( $totals['active_count'] ?? 0 );
 			$registration_count = (int) ( $totals['total_count'] ?? 0 );
 		}
@@ -2758,6 +2758,7 @@ final class MI_Portal_Event_Card {
 ===== modulo-iscrizioni/includes/class-mi-portal-management.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-portal-repository.php';
 
 /** Unico accesso operativo: autorizzazioni WordPress, dati correnti MySQL. */
 final class MI_Portal_Management {
@@ -2765,7 +2766,7 @@ final class MI_Portal_Management {
 	public static function allowed() { return is_user_logged_in() && ! MI_Access::is_suspended() && ( current_user_can( 'manage_options' ) || ( current_user_can( 'mi_portal_access' ) && current_user_can( 'mi_manage_events' ) ) ); }
 	public static function url( $event_id = 0, $order = '' ) { return add_query_arg( array( 'mi_portal_view' => 'management', 'mi_portal_event' => absint( $event_id ), 'mi_order' => $order ), MI_Portal::url() ); }
 	public static function ajax() {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		nocache_headers();
 		if ( ! self::allowed() ) wp_send_json_error( array( 'message' => 'Accesso non consentito alla gestione delle iscrizioni.' ), 403 );
 		if ( ! check_ajax_referer( 'mi_portal_management', 'nonce', false ) ) wp_send_json_error( array( 'code' => 'mi_session_expired', 'message' => 'Sessione scaduta. Ricarica il portale.' ), 403 );
@@ -2809,8 +2810,8 @@ final class MI_Portal_Management {
 			if ( ! class_exists( 'MI_Travel' ) || ! MI_Travel::config( $event_id )['enabled'] ) wp_send_json_error( array( 'message' => 'I passaggi auto non sono attivi per questo evento.' ), 409 );
 			$id = absint( $_POST['participant_id'] ?? 0 );
 			$registration_id = absint( $_POST['registration_id'] ?? 0 );
-			$person = $wpdb->get_row( $wpdb->prepare( "SELECT p.status,r.status booking_status,r.economic_mode FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d AND p.registration_id=%d AND r.event_id=%d", $id, $registration_id, $event_id ), ARRAY_A );
-			if ( $wpdb->last_error || ! $person ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
+			$person = $repo->participant_status( $id, $registration_id, $event_id );
+			if ( $repo->failed() || ! $person ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
 			if ( 'cancel' === sanitize_key( $_POST['crew_action'] ?? '' ) ) {
 				$result = MI_Registration_Service::cancel_participant( $id, 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
 				if ( ! is_wp_error( $result ) ) {
@@ -2879,9 +2880,9 @@ final class MI_Portal_Management {
 				if ( is_wp_error( $ack ) ) { $result['ack_pending'] = true; $result['message'] .= ' Dati salvati; conferma nel foglio non completata. Riprova la stessa sincronizzazione.'; }
 			}
 		} else {
-			global $wpdb;
+
 			$code = sanitize_text_field( wp_unslash( $_POST['order_code'] ?? '' ) );
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,order_code,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s AND event_id=%d", $code, $event_id ), ARRAY_A );
+			$row = $repo->booking_by_order( $code, $event_id );
 			if ( ! $row ) wp_send_json_error( array( 'message' => 'Iscrizione non accessibile.' ), 403 );
 			$payload = array( 'event_id' => (string) $event_id, 'order_code' => $row['order_code'], 'operator_label' => mb_substr( 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name, 0, 100 ) );
 			if ( 'options_preview' === $operation ) {
@@ -2892,16 +2893,16 @@ final class MI_Portal_Management {
 					$result['travel_forms'] = array();
 					try { $result['travel_details'] = MI_Travel::management_details( $event_id, (int) $row['id'], $result['travel_forms'] ); }
 					catch ( Throwable $error ) { wp_send_json_error( array( 'message' => 'Spostamenti non disponibili. Riprova.' ), 503 ); }
-					$result['travel_participant_ids'] = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE registration_id=%d", $row['id'] ) ) );
-					if ( $wpdb->last_error ) wp_send_json_error( array( 'message' => 'Viaggi non disponibili. Riprova.' ), 503 );
+					$result['travel_participant_ids'] = $repo->travel_participants( $row['id'] );
+					if ( $repo->failed() ) wp_send_json_error( array( 'message' => 'Viaggi non disponibili. Riprova.' ), 503 );
 				}
 			} elseif ( 'travel_mode' === $operation ) {
 				$result = MI_Travel::management_mode( absint( $_POST['participant_id'] ?? 0 ), $event_id, $row['id'], sanitize_key( wp_unslash( $_POST['travel_action'] ?? '' ) ), wp_unslash( $_POST ) );
 				if ( ! is_wp_error( $result ) ) $result = array( 'saved' => true, 'message' => 'Trasferimento aggiornato.' );
 			} elseif ( 'travel_link_replace' === $operation ) {
 				$participant_id = absint( $_POST['participant_id'] ?? 0 );
-				$belongs = $wpdb->get_var( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d AND registration_id=%d AND event_id=%d", $participant_id, $row['id'], $event_id ) );
-				if ( $wpdb->last_error || ! $belongs ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
+				$belongs = $repo->travel_membership( $participant_id, $row['id'], $event_id );
+				if ( $repo->failed() || ! $belongs ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
 				$result = MI_Travel::replace_link( $participant_id );
 				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'message' => 'Collegamento precedente revocato. Il nuovo invio al referente è stato accodato.' );
 			} elseif ( 'cancel_registration' === $operation ) {
@@ -2909,7 +2910,7 @@ final class MI_Portal_Management {
 				if ( ! is_wp_error( $result ) ) $result = array( 'ok' => true, 'saved' => true, 'message' => 'Iscrizione annullata. Controlla Pagamenti per eventuali rimborsi da registrare.' );
 			} elseif ( 'cancel' === $operation ) {
 				$participant_id = absint( $_POST['participant_id'] ?? 0 );
-				$belongs = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d", $participant_id, $row['id'] ) );
+				$belongs = $repo->participant_membership( $participant_id, $row['id'] );
 				if ( ! $belongs ) wp_send_json_error( array( 'message' => 'Partecipante non accessibile.' ), 403 );
 				$result = MI_Registration_Service::cancel_participant( $participant_id, 'WP#' . get_current_user_id() . ' · ' . wp_get_current_user()->display_name );
 				if ( ! is_wp_error( $result ) ) {
@@ -2943,7 +2944,7 @@ final class MI_Portal_Management {
 			if ( ! $row ) return;
 			$event_id = (int) $row['event_id']; $order = $row['order_code'];
 		}
-		if ( ! $event_id && $order ) { global $wpdb; $event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s", $order ) ); }
+		if ( ! $event_id && $order ) { $repo = MI_Portal_Repository::current(); $event_id = $repo->order_event( $order ); }
 		if ( $event_id && ! MI_Access::can_access_event( $event_id ) ) { echo '<p>Evento non accessibile.</p>'; return; }
 		$scope = MI_Access::event_ids();
 		$query = array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => array( 'publish','private' ), 'numberposts' => -1, 'orderby' => array( 'date' => 'DESC', 'ID' => 'DESC' ) );
@@ -2976,6 +2977,7 @@ final class MI_Portal_Management {
 ===== modulo-iscrizioni/includes/class-mi-portal-payments.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-portal-repository.php';
 require_once __DIR__ . '/class-mi-booking-search.php';
 require_once __DIR__ . '/class-mi-payment-deadline.php';
 
@@ -2998,29 +3000,27 @@ final class MI_Portal_Payments {
 		MI_Admin::payments_page( true );
 	}
 	public static function registration( $id ) {
-		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,order_code,status FROM {$wpdb->prefix}mi_registrations WHERE id=%d", absint( $id ) ), ARRAY_A );
+		$repo = MI_Portal_Repository::current();
+		$row = $repo->payment_booking( $id );
 		return $row && MI_Access::can_access_event( (int) $row['event_id'] ) ? $row : null;
 	}
 	public static function search( $query, $offset = 0, $event_id = 0 ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$query = mb_substr( sanitize_text_field( $query ), 0, 80 );
 		$offset = max( 0, (int) $offset );
 		$empty = array( 'iscrizioni' => array(), 'has_more' => false, 'next_offset' => $offset );
 		if ( mb_strlen( $query ) < 2 ) return $empty;
 		$scope = MI_Access::event_ids();
 		if ( ( 'ALL' !== $scope && ! $scope ) || ( $event_id && ! MI_Access::can_access_event( $event_id ) ) ) return $empty;
-		$where = 'ALL' === $scope ? '1=1' : 'event_id IN (' . implode( ',', array_map( 'absint', $scope ) ) . ')';
-		if ( $event_id ) $where .= $wpdb->prepare( ' AND r.event_id=%d', $event_id );
-		$match = MI_Booking_Search::sql( $query );
+
 		$batch_size = 100;
 		$raw_offset = $offset;
 		$accepted = array();
 		$has_more = false;
 		$next_offset = $offset;
 		while ( true ) {
-			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND {$match} ORDER BY r.buyer_last_name,r.buyer_first_name,r.id LIMIT {$batch_size} OFFSET {$raw_offset}", ARRAY_A );
-			if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_search', 'Ricerca non disponibile. Riprova.' );
+			$rows = $repo->search_payments( $scope, $event_id, $query, $batch_size, $raw_offset );
+			if ( $repo->failed() ) return new WP_Error( 'mi_payment_search', 'Ricerca non disponibile. Riprova.' );
 			if ( ! $rows ) break;
 			try { $positions = MI_Payment_Ledger::positions( $rows ); }
 			catch ( Throwable $error ) { return new WP_Error( 'mi_payment_search', 'Saldi non disponibili. Riprova.' ); }
@@ -3046,13 +3046,13 @@ final class MI_Portal_Payments {
 	}
 
 	private static function present_results( array $rows, $query = '' ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$participants_by_registration = array();
 		$matches = array();
 		if ( $rows ) {
-			$ids = implode( ',', array_map( 'intval', array_column( $rows, 'id' ) ) );
-			$people = $wpdb->get_results( "SELECT id,registration_id,first_name,last_name,status FROM {$wpdb->prefix}mi_participants WHERE registration_id IN ({$ids}) ORDER BY id", ARRAY_A );
-			if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_search', 'Nominativi non disponibili. Riprova.' );
+
+			$people = $repo->payment_participants( $rows );
+			if ( $repo->failed() ) return new WP_Error( 'mi_payment_search', 'Nominativi non disponibili. Riprova.' );
 			foreach ( $people as $person ) {
 				$registration_id = (int) $person['registration_id'];
 				$name = trim( $person['first_name'] . ' ' . $person['last_name'] );
@@ -3094,26 +3094,24 @@ final class MI_Portal_Payments {
 	}
 
 	public static function pending_queue( $event_id = 0, $limit = 6, $cursor = '' ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$event_id = absint( $event_id );
 		$limit = min( 10, max( 1, absint( $limit ) ) );
 		$scope = MI_Access::event_ids();
 		$empty = array( 'iscrizioni' => array(), 'has_more' => false, 'next_cursor' => '' );
 		if ( ( 'ALL' !== $scope && ! $scope ) || ( $event_id && ! MI_Access::can_access_event( $event_id ) ) ) return $empty;
-		$where = '1=1';
-		if ( 'ALL' !== $scope ) $where = 'r.event_id IN (' . implode( ',', array_map( 'absint', $scope ) ) . ')';
-		if ( $event_id ) $where .= $wpdb->prepare( ' AND r.event_id=%d', $event_id );
+
 		$batch_size = 100;
-		$after = '';
+		$after = null;
 		if ( '' !== $cursor ) {
 			if ( ! is_string( $cursor ) || ! preg_match( '/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\|([1-9]\d{0,18})$/D', $cursor, $parts ) ) return new WP_Error( 'mi_payment_cursor', 'Ricarica l’elenco degli incassi.' );
-			$after = $wpdb->prepare( ' AND (r.created_at > %s OR (r.created_at = %s AND r.id > %d))', $parts[1], $parts[1], $parts[2] );
+			$after = array( $parts[1], $parts[2] );
 		}
 		$accepted = array();
 		$has_more = false;
 		while ( true ) {
-			$rows = $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,r.economic_mode,r.snapshot_json,r.payment_deadline_at,r.expires_at,r.created_at,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND r.status IN ('CONFIRMED','PENDING_PAYMENT'){$after} ORDER BY r.created_at ASC,r.id ASC LIMIT {$batch_size}", ARRAY_A );
-			if ( $wpdb->last_error ) return new WP_Error( 'mi_payment_queue', 'Elenco degli incassi non disponibile. Riprova.' );
+			$rows = $repo->pending_payments( $scope, $event_id, $after, $batch_size );
+			if ( $repo->failed() ) return new WP_Error( 'mi_payment_queue', 'Elenco degli incassi non disponibile. Riprova.' );
 			if ( ! $rows ) break;
 			try { $positions = MI_Payment_Ledger::positions( $rows ); }
 			catch ( Throwable $error ) { return new WP_Error( 'mi_payment_queue', 'Saldi non disponibili. Riprova.' ); }
@@ -3135,7 +3133,7 @@ final class MI_Portal_Payments {
 			}
 			if ( count( $rows ) < $batch_size ) break;
 			$last = end( $rows );
-			$after = $wpdb->prepare( ' AND (r.created_at > %s OR (r.created_at = %s AND r.id > %d))', $last['created_at'], $last['created_at'], $last['id'] );
+			$after = array( $last['created_at'], $last['id'] );
 		}
 		$presented = self::present_results( $accepted );
 		if ( is_wp_error( $presented ) ) return $presented;
@@ -3520,10 +3518,189 @@ final class MI_Portal_PWA {
 	}
 }
 
+===== modulo-iscrizioni/includes/class-mi-portal-repository.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-booking-search.php';
+
+/** Letture del portale. Permessi e decisioni operative restano nei gestori. */
+final class MI_Portal_Repository {
+	private $db;
+
+	public function __construct( $db ) {
+		$this->db = $db;
+	}
+
+	public static function current() {
+		global $wpdb;
+		return new self( $wpdb );
+	}
+
+	public function failed() {
+		return (bool) $this->db->last_error;
+	}
+
+	public function registration_exists( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d LIMIT 1", absint( $event_id ) ) );
+	}
+
+	public function registration_event( $registration_id, $order_code ) {
+		$wpdb = $this->db;
+		return absint( $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d AND order_code=%s", absint( $registration_id ), sanitize_text_field( (string) $order_code ) ) ) );
+	}
+
+	public function verified_booking( $order_code, $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s AND event_id=%d LIMIT 1", $order_code, $event_id ), ARRAY_A );
+	}
+
+	public function active_participants( $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", $registration_id ), ARRAY_A );
+	}
+
+	public function event_revisions( $revision_ids ) {
+		$wpdb = $this->db;
+		$revision_list = implode( ',', array_map( 'absint', $revision_ids ) );
+		return $wpdb->get_results( "SELECT event_id,config_json FROM {$wpdb->prefix}mi_event_revisions WHERE id IN ({$revision_list})", ARRAY_A );
+	}
+
+	public function participant_event( $participant_id ) {
+		$wpdb = $this->db;
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT r.event_id FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d", $participant_id ) );
+	}
+
+	public function registration_count( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $event_id ) );
+	}
+
+	public function cancellation_recipients( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,status,total_cents,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL ORDER BY id", $event_id ), ARRAY_A );
+	}
+
+	public function event_recipients( $event_id, $template, $future_only ) {
+		$wpdb = $this->db;
+		$communication_status = in_array( $template, array( 'BALANCE_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' ), true ) ? "status IN ('CONFIRMED','PENDING_PAYMENT')" : ( 'PARTICIPATION_CANCELLATION_REMINDER' === $template ? "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED')" : "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING')" );
+		if ( $future_only ) $communication_status .= ' AND ' . MI_Spedizione_Email::future_events_condition();
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_email,total_cents,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND {$communication_status} AND capacity_released_at IS NULL ORDER BY id LIMIT 1001", $event_id ), ARRAY_A );
+	}
+
+	public function driver_bookings( $event_id, $orders ) {
+		$wpdb = $this->db;
+		$placeholders = implode( ',', array_fill( 0, count( $orders ), '%s' ) );
+		$args = array_merge( array( $event_id ), array_values( $orders ) );
+		return $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_first_name,buyer_last_name FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code IN ({$placeholders}) ORDER BY id LIMIT 1000", ...$args ), ARRAY_A );
+	}
+
+	public function participant_status( $id, $registration_id, $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT p.status,r.status booking_status,r.economic_mode FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id=%d AND p.registration_id=%d AND r.event_id=%d", $id, $registration_id, $event_id ), ARRAY_A );
+	}
+
+	public function booking_by_order( $code, $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,order_code,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s AND event_id=%d", $code, $event_id ), ARRAY_A );
+	}
+
+	public function travel_participants( $registration_id ) {
+		$wpdb = $this->db;
+		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE registration_id=%d", $registration_id ) ) );
+	}
+
+	public function travel_membership( $participant_id, $registration_id, $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT participant_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d AND registration_id=%d AND event_id=%d", $participant_id, $registration_id, $event_id ) );
+	}
+
+	public function participant_membership( $participant_id, $registration_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d", $participant_id, $registration_id ) );
+	}
+
+	public function order_event( $order ) {
+		$wpdb = $this->db;
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s", $order ) );
+	}
+
+	public function payment_booking( $id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id,order_code,status FROM {$wpdb->prefix}mi_registrations WHERE id=%d", absint( $id ) ), ARRAY_A );
+	}
+
+	public function search_payments( $scope, $event_id, $query, $batch_size, $raw_offset ) {
+		$wpdb = $this->db;
+		$where = 'ALL' === $scope ? '1=1' : 'event_id IN (' . implode( ',', array_map( 'absint', $scope ) ) . ')';
+		if ( $event_id ) $where .= $wpdb->prepare( ' AND r.event_id=%d', $event_id );
+		$match = MI_Booking_Search::sql( $query, $wpdb );
+		$batch_size = absint( $batch_size );
+		$raw_offset = absint( $raw_offset );
+		return $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND {$match} ORDER BY r.buyer_last_name,r.buyer_first_name,r.id LIMIT {$batch_size} OFFSET {$raw_offset}", ARRAY_A );
+	}
+
+	public function payment_participants( $rows ) {
+		$wpdb = $this->db;
+		$ids = implode( ',', array_map( 'intval', array_column( $rows, 'id' ) ) );
+		return $wpdb->get_results( "SELECT id,registration_id,first_name,last_name,status FROM {$wpdb->prefix}mi_participants WHERE registration_id IN ({$ids}) ORDER BY id", ARRAY_A );
+	}
+
+	public function pending_payments( $scope, $event_id, $after, $batch_size ) {
+		$wpdb = $this->db;
+		$where = '1=1';
+		if ( 'ALL' !== $scope ) $where = 'r.event_id IN (' . implode( ',', array_map( 'absint', $scope ) ) . ')';
+		if ( $event_id ) $where .= $wpdb->prepare( ' AND r.event_id=%d', $event_id );
+		$batch_size = absint( $batch_size );
+		$after = $after ? $wpdb->prepare( ' AND (r.created_at > %s OR (r.created_at = %s AND r.id > %d))', $after[0], $after[0], $after[1] ) : '';
+		return $wpdb->get_results( "SELECT r.id,r.event_id,r.order_code,r.status,r.buyer_first_name,r.buyer_last_name,r.economic_mode,r.snapshot_json,r.payment_deadline_at,r.expires_at,r.created_at,event_post.post_status AS event_status,event_post.post_title AS event_title FROM {$wpdb->prefix}mi_registrations r LEFT JOIN {$wpdb->posts} event_post ON event_post.ID=r.event_id WHERE {$where} AND r.status IN ('CONFIRMED','PENDING_PAYMENT'){$after} ORDER BY r.created_at ASC,r.id ASC LIMIT {$batch_size}", ARRAY_A );
+	}
+
+	public function group_event_counts( array $group_ids ) {
+		if ( ! $group_ids ) return array();
+		$wpdb = $this->db;
+		$safe_group_ids = implode( ',', array_map( 'absint', $group_ids ) );
+		$sql = $wpdb->prepare(
+			"SELECT CAST(pm.meta_value AS UNSIGNED) AS group_id, COUNT(DISTINCT p.ID) AS event_count FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} pm ON pm.post_id=p.ID AND pm.meta_key=%s WHERE p.post_type=%s AND p.post_status IN ('publish','draft','private','mi_archived') AND CAST(pm.meta_value AS UNSIGNED) IN ({$safe_group_ids}) GROUP BY CAST(pm.meta_value AS UNSIGNED)",
+			'_mi_activity_id',
+			MI_Event_Post_Type::EVENT_TYPE
+		);
+		return $wpdb->get_results( $sql, ARRAY_A );
+	}
+
+	public function event_totals( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS total_count,SUM(CASE WHEN status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL THEN 1 ELSE 0 END) AS active_count FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $event_id ), ARRAY_A );
+	}
+
+	public function lock_login_window( $lock ) {
+		return 1 === (int) $this->db->get_var( $this->db->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) );
+	}
+
+	public function release_login_window( $lock ) {
+		$this->db->get_var( $this->db->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+	}
+
+	public function event_counters( array $ids ) {
+		if ( ! $ids ) return array();
+		$wpdb = $this->db;
+		$safe_ids = implode( ',', array_map( 'absint', $ids ) );
+		return $wpdb->get_results( "SELECT event_id,confirmed_count FROM {$wpdb->prefix}mi_event_counters WHERE event_id IN ({$safe_ids})", ARRAY_A );
+	}
+
+	public function registration_totals( array $ids ) {
+		if ( ! $ids ) return array();
+		$wpdb = $this->db;
+		$safe_ids = implode( ',', array_map( 'absint', $ids ) );
+		return $wpdb->get_results( "SELECT event_id,COUNT(*) AS total_count,SUM(CASE WHEN status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL THEN 1 ELSE 0 END) AS active_count FROM {$wpdb->prefix}mi_registrations WHERE event_id IN ({$safe_ids}) GROUP BY event_id", ARRAY_A );
+	}
+}
+
 ===== modulo-iscrizioni/includes/class-mi-portal.php =====
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-portal-repository.php';
 require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-event-limits.php';
 require_once __DIR__ . '/class-mi-event-payment-schedule.php';
@@ -3760,7 +3937,6 @@ final class MI_Portal {
 		return MI_Event_Workspace_Sync::prepare( $event_id, $stato );
 	}
 
-
 	/** Individua un solo gestore responsabile, senza ampliare implicitamente l'accesso ai dati. */
 	private static function risolvi_gestore_evento( $event_id, $obbligatorio ) {
 		return MI_Event_Workspace_Sync::resolve_manager( $event_id, $obbligatorio );
@@ -3840,9 +4016,9 @@ final class MI_Portal {
 
 	/** Restituisce true se esistono registrazioni; in caso di errore SQL interrompe il salvataggio. */
 	private static function event_has_registrations( $event_id ) {
-		global $wpdb;
-		$row = $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d LIMIT 1", absint( $event_id ) ) );
-		if ( $wpdb->last_error ) return new WP_Error( 'mi_registration_check_unavailable', 'Non è stato possibile verificare le iscrizioni già presenti. Riprova senza salvare.' );
+		$repo = MI_Portal_Repository::current();
+		$row = $repo->registration_exists( $event_id );
+		if ( $repo->failed() ) return new WP_Error( 'mi_registration_check_unavailable', 'Non è stato possibile verificare le iscrizioni già presenti. Riprova senza salvare.' );
 		return (bool) $row;
 	}
 
@@ -3872,8 +4048,8 @@ final class MI_Portal {
 	}
 
 	public static function status_url( $registration_id, $order_code, $email ) {
-		global $wpdb;
-		$event_id = absint( $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d AND order_code=%s", absint( $registration_id ), sanitize_text_field( (string) $order_code ) ) ) );
+		$repo = MI_Portal_Repository::current();
+		$event_id = $repo->registration_event( $registration_id, $order_code );
 		return add_query_arg( array( 'mi_status' => '1', 'evento' => $event_id, 'ordine' => sanitize_text_field( (string) $order_code ), 'token' => MI_Registration_Service::public_status_token( $registration_id, $order_code, $email ) ), home_url( '/' ) );
 	}
 
@@ -3918,10 +4094,10 @@ final class MI_Portal {
 			$requested_event = absint( $_GET['evento'] ?? 0 );
 			$verified = MI_Registration_Service::public_status( $code, '', sanitize_text_field( wp_unslash( $_GET['token'] ) ), $requested_event );
 			if ( is_array( $verified ) && ! empty( $verified['collectible'] ) ) {
-				global $wpdb;
+				$repo = MI_Portal_Repository::current();
 				$verified_event = absint( $verified['event_id'] );
-				$registration = $wpdb->get_row( $wpdb->prepare( "SELECT id,event_id FROM {$wpdb->prefix}mi_registrations WHERE order_code=%s AND event_id=%d LIMIT 1", $verified['order_code'], $verified_event ), ARRAY_A );
-				$participants = $registration ? $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d AND status='ACTIVE' ORDER BY id", $registration['id'] ), ARRAY_A ) : array();
+				$registration = $repo->verified_booking( $verified['order_code'], $verified_event );
+				$participants = $registration ? $repo->active_participants( $registration['id'] ) : array();
 				$prefill_people = array_map( static function ( $participant ) { return array( 'row' => (int) $participant['id'], 'nome' => $participant['first_name'], 'cognome' => $participant['last_name'] ); }, $participants ?: array() );
 				$prefill = $prefill_people ? array_merge( $prefill_people[0], array( 'people' => $prefill_people ) ) : array();
 				MI_Public_Balance::render( $verified_event, $prefill ); exit;
@@ -4202,7 +4378,7 @@ final class MI_Portal {
 
 	/** Gli identificativi di revisione immutabili identificano anche la cache delle schede; il chiamante verifica l'ambito. */
 	private static function published_card_summaries( array $revision_ids ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$revision_ids = array_values( array_unique( array_filter( array_map( 'absint', $revision_ids ) ) ) );
 		if ( ! $revision_ids ) return array();
 		sort( $revision_ids, SORT_NUMERIC );
@@ -4210,8 +4386,8 @@ final class MI_Portal {
 		$key = 'mi_event_cards_v3_' . hash( 'sha256', $revision_list );
 		$cached = get_transient( $key );
 		if ( is_array( $cached ) ) return $cached;
-		$rows = $wpdb->get_results( "SELECT event_id,config_json FROM {$wpdb->prefix}mi_event_revisions WHERE id IN ({$revision_list})", ARRAY_A );
-		if ( $wpdb->last_error || ! is_array( $rows ) ) return array();
+		$rows = $repo->event_revisions( $revision_ids );
+		if ( $repo->failed() || ! is_array( $rows ) ) return array();
 		$keys = array_flip( array( 'title', 'activity', 'event_starts_at', 'event_ends_at', 'opens_at', 'closes_at', 'capacity', 'waitlist_enabled', 'cover_image', 'pricing_mode', 'economic_mode', 'payment_deadline_at' ) );
 		$summaries = array();
 		foreach ( $rows as $revision ) {

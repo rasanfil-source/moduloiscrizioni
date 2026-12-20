@@ -24,24 +24,24 @@ trait MI_Portal_Communication_Actions {
 		if ( $driver_summary && empty( MI_Travel::config( $event_id )['enabled'] ) ) return self::redirect_portal_result( 'Questo evento non prevede passaggi condivisi.', true, 'communications' );
 		try { $drivers = $driver_summary ? MI_Travel::driver_registrations( $event_id ) : array(); }
 		catch ( Throwable $error ) { return self::redirect_portal_result( 'Riepiloghi dei passaggi non disponibili. Riprova.', true, 'communications' ); }
-		global $wpdb;
-		$communication_status = in_array( $template, array( 'BALANCE_REMINDER', 'PRE_DEPARTURE_REMINDER', 'SIMILAR_EVENTS_INVITE' ), true ) ? "status IN ('CONFIRMED','PENDING_PAYMENT')" : ( 'PARTICIPATION_CANCELLATION_REMINDER' === $template ? "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED')" : "status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING')" );
+		$repo = MI_Portal_Repository::current();
+
 		$invite = 'SIMILAR_EVENTS_INVITE' === $template;
 		$recipient_source = $invite && 'group' === (string) ( $input['recipient_source'] ?? $input['future_only'] ?? '' ) ? 'group' : 'event';
 		if ( 'group' === (string) ( $input['recipient_source'] ?? $input['future_only'] ?? '' ) && ! $invite ) return self::redirect_portal_result( 'I contatti del gruppo possono ricevere soltanto inviti per eventi simili.', true, 'communications' );
 		$future_only = ! $driver_summary && ( ( $invite && 'event' === $recipient_source ) || ( ! $invite && ! empty( $input['future_only'] ) ) );
 		$subject = mb_substr( sanitize_text_field( $input['subject'] ?? '' ), 0, 180 );
 		if ( $invite && '' === $subject ) $subject = 'Un nuovo appuntamento dopo ' . get_the_title( $event_id );
-		if ( $future_only ) $communication_status .= ' AND ' . MI_Spedizione_Email::future_events_condition();
+
 		if ( 'group' === $recipient_source ) {
 			$group_id = absint( get_post_meta( $event_id, '_mi_activity_id', true ) );
 			$group_contacts = MI_Group_Contacts::snapshot( $group_id );
 			if ( is_wp_error( $group_contacts ) ) return self::redirect_portal_result( 'Contatti del gruppo non disponibili. Nessun invio preparato.', true, 'communications' );
 			$rows = array_values( array_filter( $group_contacts['contacts'], static function ( $contact ) { return is_email( trim( (string) $contact['email'] ) ); } ) );
 		} else {
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_email,total_cents,economic_mode FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND {$communication_status} AND capacity_released_at IS NULL ORDER BY id LIMIT 1001", $event_id ), ARRAY_A );
+			$rows = $repo->event_recipients( $event_id, $template, $future_only );
 		}
-		if ( $wpdb->last_error || ! is_array( $rows ) ) return self::redirect_portal_result( 'Destinatari non disponibili. Nessun invio preparato.', true, 'communications' );
+		if ( $repo->failed() || ! is_array( $rows ) ) return self::redirect_portal_result( 'Destinatari non disponibili. Nessun invio preparato.', true, 'communications' );
 		if ( count( $rows ) > 1000 ) return self::redirect_portal_result( 'Oltre 1000 destinatari: invio non disponibile da questa schermata.', true, 'communications' );
 		if ( $driver_summary ) $rows = array_values( array_filter( $rows, static function ( $row ) use ( $drivers ) { return isset( $drivers[(int) $row['id']] ); } ) );
 		$recipients = array(); $sample_recipients = array(); $excluded = 0;
@@ -169,16 +169,15 @@ trait MI_Portal_Communication_Actions {
 	}
 
 	private static function driver_summary_preview( array $draft ) {
-		global $wpdb;
+		$repo = MI_Portal_Repository::current();
 		$event_id = (int) $draft['event_id'];
 		$drivers = MI_Travel::driver_registrations( $event_id );
 		// Le bozze precedenti alla memorizzazione degli ordini includevano tutti i conducenti.
 		$orders = $draft['driver_orders'] ?? array_map( static function ( $people ) { return $people[0]['order_code']; }, array_values( $drivers ) );
 		if ( ! $orders || ! $drivers ) return array();
-		$placeholders = implode( ',', array_fill( 0, count( $orders ), '%s' ) );
-		$args = array_merge( array( $event_id ), array_values( $orders ) );
-		$registrations = $wpdb->get_results( $wpdb->prepare( "SELECT id,order_code,buyer_first_name,buyer_last_name FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code IN ({$placeholders}) ORDER BY id LIMIT 1000", $args ), ARRAY_A );
-		if ( $wpdb->last_error || ! is_array( $registrations ) ) throw new RuntimeException( 'Prenotazioni non disponibili.' );
+
+		$registrations = $repo->driver_bookings( $event_id, $orders );
+		if ( $repo->failed() || ! is_array( $registrations ) ) throw new RuntimeException( 'Prenotazioni non disponibili.' );
 		$cards = array();
 		foreach ( $registrations as $registration ) {
 			if ( ! isset( $drivers[(int) $registration['id']] ) ) continue;

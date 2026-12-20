@@ -1,6 +1,7 @@
 <?php
 
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-portal-repository.php';
 
 /**
  * Prepares and renders the selected event card in the management portal.
@@ -28,8 +29,7 @@ final class MI_Portal_Event_Card {
 		$registration_url = 'publish' === $event->post_status ? esc_url( MI_Shortcode::url_iscrizione( $event_id ) ) : '';
 
 		if ( null === $active_count || null === $registration_count ) {
-			global $wpdb;
-			$totals = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS total_count,SUM(CASE WHEN status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED') AND capacity_released_at IS NULL THEN 1 ELSE 0 END) AS active_count FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $event_id ), ARRAY_A );
+			$totals = MI_Portal_Repository::current()->event_totals( $event_id );
 			$active_count = (int) ( $totals['active_count'] ?? 0 );
 			$registration_count = (int) ( $totals['total_count'] ?? 0 );
 		}

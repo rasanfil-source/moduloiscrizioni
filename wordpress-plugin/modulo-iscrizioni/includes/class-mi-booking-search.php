@@ -42,8 +42,8 @@ final class MI_Booking_Search {
 		return $wpdb->prepare( " OR {$buyer} LIKE %s OR {$phones} LIKE %s", '%' . $digits . '%', '%' . $digits . '%' );
 	}
 
-	public static function sql( $query ) {
-		global $wpdb;
+	public static function sql( $query, $wpdb = null ) {
+		if ( null === $wpdb ) $wpdb = $GLOBALS['wpdb'];
 		$clauses = array();
 		list( $buyer_phone, $person_phones ) = self::phone_columns( 'person' );
 		foreach ( self::words( $query ) as $word ) {
