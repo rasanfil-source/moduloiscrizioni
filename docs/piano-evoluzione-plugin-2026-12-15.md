@@ -222,3 +222,7 @@ Separata la vista di conferma delle bozze ([prove](rilascio-3.29.29.md)). Restan
 ## Aggiornamento 3.29.30
 
 Consolidati riepilogo evento e rapporto annuale ([prove](rilascio-3.29.30.md)). Restano piano camere, CSS residuo, separazione dei gestori dalle query e misure operative.
+
+## Aggiornamento 3.29.31
+
+Consolidati inventario, preferenze, avvisi, configurazione delle doppie e filtri del piano camere ([prove](rilascio-3.29.31.md)). Restano CSS residuo, separazione dei gestori dalle query e misure operative.

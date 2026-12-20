@@ -2905,3 +2905,27 @@ test('la scelta sulla bozza conserva le modifiche in caso di chiusura', async ()
   assert.match(script, /panelFragment\(root, 'draft-confirm'\)/);
   assert.match(script, /\['discard', 'save'\]\.includes\(value\) \? value : 'stay'/);
 });
+
+test('piano camere: letti in multipla, preferenze e doppie fisiche restano distinti', async () => {
+  const script = await read('assets/portal-management.js');
+  const source = script.slice(script.indexOf('function roomAvailability('), script.indexOf('function roomList('));
+  const calculate = new Function('panelFragment', 'roomTable', source + '; return roomAvailability;');
+  for (const enforced of [true, false]) {
+    const tables = [];
+    const render = calculate((root, key) => {
+      assert.equal(key, enforced ? 'room-stock' : 'room-preferences');
+      return {querySelectorAll: () => [0, 1]};
+    }, (index, rows, totals) => { tables[index] = {rows, totals}; });
+    const room = {rooms: 1, beds: 2, committed: 1, unassigned: 1, free_beds: 1};
+    render({}, {
+      config: {enforced},
+      groups: {SINGOLA: room, DOPPIA: room, TRIPLA: room, MULTIPLA: {...room, beds: 5, rooms: 99}},
+      doubles: {matrimonial_people: 2, twin_people: 1, matrimonial_rooms: 1, twin_rooms: 1,
+        total_booked: 4, unconfigured_rooms: 2},
+      physical_doubles: {DM: 1, DS: 1, D: 2}
+    });
+    assert.deepEqual(tables[0].totals, enforced ? [3, 11, 4, 4, 4] : [4, 4]);
+    assert.deepEqual(tables[1].totals, enforced ? [3, 4, 4] : [3, 2]);
+    assert.equal(tables[1].rows.length, enforced ? 3 : 2);
+  }
+});
