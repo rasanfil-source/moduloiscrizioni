@@ -3,6 +3,7 @@ defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-payment-history.php';
 require_once __DIR__ . '/class-mi-email-date.php';
 require_once __DIR__ . '/class-mi-travel-availability-repository.php';
+require_once __DIR__ . '/class-mi-travel-registration-repository.php';
 
 
 /** Passaggi privati: inventario distinto dai servizi e dal registro degli incassi. */
@@ -279,14 +280,12 @@ class MI_Travel {
 
 	private static function cancellation_invitation( $id, $cancellation_id, $lock = false ) {
 		global $wpdb;
-		$table = $wpdb->prefix . 'mi_registration_events';
-		$invite = $wpdb->get_row( $wpdb->prepare( "SELECT e.registration_id,e.detail_json FROM {$table} e JOIN {$wpdb->prefix}mi_travel d ON d.registration_id=e.registration_id WHERE e.id=%d AND e.event_type='participant_cancelled' AND d.participant_id=%d" . ( $lock ? ' FOR UPDATE' : '' ), $cancellation_id, $id ), ARRAY_A );
-		self::check();
+		$reader = new MI_Travel_Registration_Repository( $wpdb );
+		$invite = $reader->cancellation( $id, $cancellation_id, $lock );
 		$detail = json_decode( (string) ( $invite['detail_json'] ?? '' ), true );
 		if ( (int) ( $detail['seat_driver'] ?? 0 ) !== (int) $id ) return null;
 		$invite['participant_id'] = (int) ( $detail['participant_id'] ?? 0 );
-		$invite['confirmed'] = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE source_cancellation_id=%d" . ( $lock ? ' FOR UPDATE' : '' ), $cancellation_id ) );
-		self::check();
+		$invite['confirmed'] = $reader->confirmed( $cancellation_id, $lock );
 		return $invite;
 	}
 
@@ -345,9 +344,10 @@ class MI_Travel {
 	public static function save_locked( $event, $registration_id, array $people ) {
 		if ( empty( $event['travel']['enabled'] ) ) return;
 		global $wpdb;
-		$stored = $wpdb->get_results( $wpdb->prepare( "SELECT id,ticket_type_code,ticket_index FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d", $registration_id ), ARRAY_A ); self::check();
+		$reader = new MI_Travel_Registration_Repository( $wpdb );
+		$stored = $reader->participants( $registration_id );
 		$ids = array(); foreach ( $stored as $row ) $ids[$row['ticket_type_code'] . ':' . $row['ticket_index']] = $row['id'];
-		$booking = $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $registration_id ) ); self::check();
+		$booking = $reader->status( $registration_id );
 		if ( 'WAITLISTED' !== $booking ) self::maintain_locked( $event['id'] );
 		$driver_notices = array();
 		foreach ( $people as $person ) {

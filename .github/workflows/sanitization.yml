@@ -55,6 +55,7 @@ jobs:
         run: |
           php wordpress-plugin/tests/assets.php
           php wordpress-plugin/tests/public-registration-query.php
+          php wordpress-plugin/tests/travel-registration-repository.php
           node tools/asset-build/build.cjs --check
           node tools/asset-build/verify.cjs
       - name: Verify public balance workflow and actual payments

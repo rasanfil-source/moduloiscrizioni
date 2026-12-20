@@ -258,3 +258,7 @@ Prima pagina integrata nel riepilogo ordinario. Da valutare separatamente il cos
 ## Aggiornamento 3.29.39
 
 Ottimizzate le pagine autonome di iscrizione. Resta da verificare la combinazione effettiva di tema e plugin SEO in una copia locale completa. ([prove](rilascio-3.29.39.md)).
+
+## Aggiornamento 3.29.40
+
+Separate le letture di iscrizioni e inviti dei passaggi. Restano da separare altri accessi ai dati in MI_Travel, incluse le operazioni sui collegamenti personali. Da verificare su copia completa Divi e SEO. Restano da misurare con dati operativi cron, ritardi email, ricerca, compressione e cache hosting. Nessuna migrazione dei job, modifica degli indici o esclusione selettiva dei plugin senza evidenze. ([prove](rilascio-3.29.40.md)).
