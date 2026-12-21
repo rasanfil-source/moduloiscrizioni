@@ -282,3 +282,7 @@ Registrazione Divi esclusa nel portale autonomo e nelle sue azioni AJAX. Caricam
 ## 3.29.45
 
 Separate le letture della scheda iscrizione e unificata la lettura degli storici di presenza e identità. Restano le query di elenco e scrittura in MI_Management_Service, la separazione degli accessi dati in MI_Spedizione_Email e le verifiche di ambiente indicate nelle versioni precedenti.
+
+## 3.29.46
+
+Separate le letture di elenco e riepilogo. Prove su 300 partecipanti in [note di rilascio](rilascio-3.29.46.md). Restano le scritture di gestione, gli accessi dati delle email e le verifiche di ambiente.

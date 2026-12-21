@@ -145,6 +145,7 @@ jobs:
           php wordpress-plugin/tests/event-transport-save.php
           php wordpress-plugin/tests/management-list.php
           php wordpress-plugin/tests/management-page-sql.php
+          php wordpress-plugin/tests/management-page-consistency.php
           php wordpress-plugin/tests/payment-counts.php
           php wordpress-plugin/tests/code-image.php
           php wordpress-plugin/tests/registration-failures.php

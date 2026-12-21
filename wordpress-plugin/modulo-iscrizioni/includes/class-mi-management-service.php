@@ -4,6 +4,7 @@ require_once __DIR__ . '/class-mi-payment-history.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
 require_once __DIR__ . '/class-mi-management-booking-repository.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
+require_once __DIR__ . '/class-mi-management-list-repository.php';
 require_once __DIR__ . '/class-mi-management-people-repository.php';
 require_once __DIR__ . '/class-mi-field-schema.php';
 require_once __DIR__ . '/class-mi-registration-timestamps.php';
@@ -197,42 +198,18 @@ final class MI_Management_Service {
 		$individual = 'orders' !== ( $context['view'] ?? 'people' );
 		$offset = max( 0, (int) $offset );
 		$limit = max( 1, min( 200, (int) $limit ) );
-		$where = array( $wpdb->prepare( 'r.event_id=%d', $event_id ) );
-		if ( empty( $context['includeClosed'] ) && ! in_array( strtoupper( (string) ( $context['state'] ?? '' ) ), array( 'CANCELLED', 'EXPIRED' ), true ) ) {
-			$where[] = "r.status NOT IN ('CANCELLED','EXPIRED')";
-			if ( $individual ) $where[] = "p.status='ACTIVE'";
-		}
-		$state = strtoupper( sanitize_key( (string) ( $context['state'] ?? '' ) ) );
-		if ( in_array( $state, array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED', 'CANCELLED', 'EXPIRED' ), true ) ) {
-			if ( $individual && 'CANCELLED' === $state ) $where[] = "(p.status='CANCELLED' OR r.status='CANCELLED')";
-			elseif ( $individual && 'EXPIRED' === $state ) $where[] = "(p.status='EXPIRED' OR r.status='EXPIRED')";
-			else $where[] = $wpdb->prepare( 'r.status=%s', $state );
-			if ( $individual && ! in_array( $state, array( 'CANCELLED', 'EXPIRED' ), true ) ) $where[] = "p.status='ACTIVE'";
-		}
 		$words = MI_Booking_Search::words( $context['query'] ?? '' );
 		if ( $words ) $advanced = true;
 		// Il selettore normalizza gli accenti e considera gli alias dei partecipanti. Il predicato SQL
 		// LIKE non restituisce necessariamente tutte le corrispondenze con ogni collation;
 		// esamina blocchi limitati per confrontare nomi, alias e conteggi.
-		$where_sql = implode( ' AND ', $where );
 		$sort = in_array( $context['sort'] ?? '', array( 'name', 'buyer', 'code', 'room', 'created_at' ), true ) ? $context['sort'] : 'created_at';
 		$direction = 'desc' === ( $context['direction'] ?? ( 'created_at' === $sort ? 'desc' : 'asc' ) ) ? 'DESC' : 'ASC';
 		// L'ordinamento alfabetico, inclusi i casi di parità, precede LIMIT/OFFSET.
 		if ( 'created_at' !== $sort ) $advanced = true;
-		if ( $individual ) {
-			$from = "{$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id";
-			if ( $advanced ) return self::scan_filtered_page( $event_id, $context, $offset, $limit, true, $from, $where_sql, $source_version );
-			$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$from} WHERE {$where_sql}" );
-			self::check_database();
-			$selected = $wpdb->get_results( "SELECT p.id,r.id registration_id FROM {$from} WHERE {$where_sql} ORDER BY r.created_at {$direction},r.id {$direction},p.id ASC LIMIT {$limit} OFFSET {$offset}", ARRAY_A );
-		} else {
-			$from = "{$wpdb->prefix}mi_registrations r";
-			if ( $advanced ) return self::scan_filtered_page( $event_id, $context, $offset, $limit, false, $from, $where_sql, $source_version );
-			$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$from} WHERE {$where_sql}" );
-			self::check_database();
-			$selected = $wpdb->get_results( "SELECT r.id registration_id,r.order_code FROM {$from} WHERE {$where_sql} ORDER BY r.created_at {$direction},r.id {$direction} LIMIT {$limit} OFFSET {$offset}", ARRAY_A );
-		}
-		self::check_database();
+		$repository = new MI_Management_List_Repository( $wpdb, $event_id, $context );
+		if ( $advanced ) return self::scan_filtered_page( $event_id, $context, $offset, $limit, $individual, $repository, $source_version );
+		list( $total, $selected ) = $repository->chronological( $direction, $offset, $limit );
 		$registration_ids = array_values( array_unique( array_map( 'intval', array_column( $selected, 'registration_id' ) ) ) );
 		$summary = self::summary( $event_id, $registration_ids );
 		if ( is_wp_error( $summary ) ) return $summary;
@@ -253,25 +230,18 @@ final class MI_Management_Service {
 	private static function page_fingerprint( $event_id, array $context, $total, $source_version, array $deadline_ids = array() ) {
 		if ( null === $source_version ) {
 			global $wpdb;
-			$state_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $event_id ) );
-			self::check_database();
-			$version = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) total,COALESCE(MAX(id),0) max_id,COALESCE(SUM(workspace_revision),0) revisions FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $event_id ), ARRAY_A );
-			self::check_database();
-			$source_version = hash( 'sha256', wp_json_encode( array( $version, (string) $state_revision ) ) );
+			$repository = new MI_Management_List_Repository( $wpdb, $event_id );
+			$source_version = hash( 'sha256', wp_json_encode( $repository->revisions() ) );
 		}
 		return MI_Management_List::fingerprint( $source_version, $context, $total, $deadline_ids );
 	}
 
 	/** Applica i filtri avanzati su blocchi SQL limitati, senza caricare l'intero evento. */
-	private static function scan_filtered_page( $event_id, array $context, $offset, $limit, $individual, $from, $where_sql, $source_version ) {
-		global $wpdb;
+	private static function scan_filtered_page( $event_id, array $context, $offset, $limit, $individual, $repository, $source_version ) {
 		$cursor = 0; $matched = 0; $rows = array(); $chunk_size = 200; $deadline_ids = array();
 		$rooms = null;
 		do {
-			$selected = $individual
-				? $wpdb->get_results( "SELECT p.id,r.id registration_id FROM {$from} WHERE {$where_sql} AND p.id>{$cursor} ORDER BY p.id LIMIT {$chunk_size}", ARRAY_A )
-				: $wpdb->get_results( "SELECT r.id registration_id,r.order_code FROM {$from} WHERE {$where_sql} AND r.id>{$cursor} ORDER BY r.id LIMIT {$chunk_size}", ARRAY_A );
-			self::check_database();
+			$selected = $repository->chunk( $cursor, $chunk_size );
 			if ( ! $selected ) break;
 			$registration_ids = array_values( array_unique( array_map( 'intval', array_column( $selected, 'registration_id' ) ) ) );
 			if ( null === $rooms ) $rooms = self::rooms( $event_id );
@@ -304,28 +274,23 @@ final class MI_Management_Service {
 				$cached = MI_Event_Read_Cache::get( $event_id, $cache_state['token'] );
 				if ( is_array( $cached ) ) return $cached;
 			}
-			$scope = '';
 			if ( is_array( $registration_ids ) ) {
 				$registration_ids = array_values( array_filter( array_unique( array_map( 'absint', $registration_ids ) ) ) );
 				if ( ! $registration_ids ) return array( 'ok' => true, 'features' => array(), 'room_types' => array(), 'option_definitions' => array(), 'items' => array(), 'people' => array(), 'field_labels' => array(), 'rooms' => array(), 'updated_at' => gmdate( 'c' ), 'registration_url' => MI_Shortcode::url_iscrizione( $event_id ) );
-				$scope = ' AND r.id IN (' . implode( ',', $registration_ids ) . ')';
 			}
 			$show_timestamps = MI_Registration_Timestamps::enabled( $event_id );
-			$orders = $wpdb->get_results( $wpdb->prepare( "SELECT r.* FROM {$wpdb->prefix}mi_registrations r WHERE r.event_id=%d{$scope} ORDER BY r.id", $event_id ), ARRAY_A );
-			self::check_database();
-			$people = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.registration_id,p.ticket_type_code,p.first_name,p.last_name,p.extra_json,p.options_json,p.room_code,p.status,p.cancelled_at,p.deposit_due_cents,t.state AS travel_state FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id LEFT JOIN {$wpdb->prefix}mi_travel t ON t.participant_id=p.id AND t.event_id=r.event_id WHERE r.event_id=%d{$scope} ORDER BY p.id", $event_id ), ARRAY_A );
-			self::check_database();
-			$payments = $wpdb->get_results( $wpdb->prepare( "SELECT p.* FROM {$wpdb->prefix}mi_payments p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d{$scope} ORDER BY p.registration_id,p.id", $event_id ), ARRAY_A );
-			self::check_database();
-			$registration_items = $wpdb->get_results( $wpdb->prepare( "SELECT i.* FROM {$wpdb->prefix}mi_registration_items i JOIN {$wpdb->prefix}mi_registrations r ON r.id=i.registration_id WHERE r.event_id=%d{$scope} ORDER BY i.registration_id,i.id", $event_id ), ARRAY_A );
-			self::check_database();
+			$repository = new MI_Management_List_Repository( $wpdb, $event_id );
+			$data = $repository->summary_rows( $registration_ids );
+			$orders = $data['orders'];
+			$people = $data['people'];
+			$payments = $data['payments'];
+			$registration_items = $data['registration_items'];
 			$paid = array(); $payments_by_registration = array(); $items_by_registration = array();
 			foreach ( $payments as $payment ) { $rid = (int) $payment['registration_id']; $payments_by_registration[$rid][] = $payment; $paid[$rid] = ( $paid[$rid] ?? 0 ) + ( 'REFUND' === $payment['transaction_kind'] ? -1 : 1 ) * (int) $payment['amount_cents']; }
 			foreach ( $registration_items as $item ) $items_by_registration[(int) $item['registration_id']][] = $item;
-			$review_rows = $wpdb->get_results( $wpdb->prepare( "SELECT a.* FROM {$wpdb->prefix}mi_registration_events a JOIN {$wpdb->prefix}mi_registrations r ON r.id=a.registration_id WHERE r.event_id=%d{$scope} AND a.event_type='MANAGEMENT_request_review' AND a.id=(SELECT MAX(b.id) FROM {$wpdb->prefix}mi_registration_events b WHERE b.registration_id=a.registration_id AND b.event_type='MANAGEMENT_request_review')", $event_id ), ARRAY_A );
-			self::check_database(); $reviews = array_column( $review_rows, null, 'registration_id' );
-			$attendance_rows = $wpdb->get_results( $wpdb->prepare( "SELECT a.detail_json,a.actor_label,a.created_at FROM {$wpdb->prefix}mi_registration_events a JOIN {$wpdb->prefix}mi_registrations r ON r.id=a.registration_id WHERE r.event_id=%d{$scope} AND a.event_type='MANAGEMENT_attendance' ORDER BY a.id", $event_id ), ARRAY_A );
-            self::check_database(); $attendance = self::attendance_map( $attendance_rows );
+			$reviews = array_column( $data['review_rows'], null, 'registration_id' );
+			$attendance = self::attendance_map( $data['attendance_rows'] );
+			unset( $data );
 			$grouped = array();
 			foreach ( $people as $person ) $grouped[$person['registration_id']][] = $person;
 			$event_rooms = null === $event_rooms ? self::rooms( $event_id ) : $event_rooms;
