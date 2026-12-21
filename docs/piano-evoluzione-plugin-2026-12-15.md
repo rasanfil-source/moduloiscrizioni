@@ -278,3 +278,7 @@ Separata la ricerca trasversale dei partecipanti. Restano da isolare altre query
 ## 3.29.44
 
 Registrazione Divi esclusa nel portale autonomo e nelle sue azioni AJAX. Caricamento su richiesta dei servizi di gestione, elenco e rapporto annuale. Da collaudare con una copia locale del tema Divi e del Visual Builder reali.
+
+## 3.29.45
+
+Separate le letture della scheda iscrizione e unificata la lettura degli storici di presenza e identità. Restano le query di elenco e scrittura in MI_Management_Service, la separazione degli accessi dati in MI_Spedizione_Email e le verifiche di ambiente indicate nelle versioni precedenti.

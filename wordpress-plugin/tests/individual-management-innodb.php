@@ -70,5 +70,23 @@ foreach ([
  $people=MI_Management_Service::all_people([42],'');
  check(count($people['items'])===2&&$people['items'][0]['event_title']===$plain,'titolo elenco coerente con dettaglio');
 }
+
+// Presenze e identità condividono la lettura, ma ciascuna conserva il proprio ultimo valore.
+foreach ([
+ ['attendance', ['attendance'=>'ABSENT']],
+ ['identity_link', ['target_id'=>7]],
+ ['attendance', ['attendance'=>'PRESENT']],
+ ['identity_link', ['target_id'=>9]],
+] as [$kind,$data]) {
+ $wpdb->insert('wp_mi_registration_events', [
+  'registration_id'=>1, 'event_type'=>'MANAGEMENT_'.$kind, 'actor_label'=>'Test',
+  'detail_json'=>json_encode(['participant_id'=>1]+$data), 'created_at'=>'2026-01-01 10:00:00',
+ ]);
+}
+$updated=MI_Management_Service::detail(1);
+check(!is_wp_error($updated),'lettura storico misto '.json_encode($updated));
+$person=$updated['participants'][0];
+check($person['attendance']['state']==='PRESENT' && $person['attendance']['actor']==='Test' && $person['identity_target']===9,'ultimo stato per tipo');
+check($updated['participants'][1]===$detail['participants'][1],'storico isolato per partecipante');
 unset($GLOBALS['test_event_title'],$GLOBALS['test_event_meta']['_mi_pricing_mode']);
 echo "PASS: anteprima, rimozione/aggiunta servizi, quote personali, credito, caparre fisse, permesso pagamenti, retry, versioni e ricerca autorizzata.\n";

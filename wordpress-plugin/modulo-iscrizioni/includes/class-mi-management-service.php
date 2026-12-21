@@ -2,6 +2,7 @@
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-payment-history.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
+require_once __DIR__ . '/class-mi-management-booking-repository.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
 require_once __DIR__ . '/class-mi-management-people-repository.php';
 require_once __DIR__ . '/class-mi-field-schema.php';
@@ -52,10 +53,12 @@ final class MI_Management_Service {
 		$value = trim( (string) $value );
 		return 'Iscrizione dimostrativa generata dal pannello amministrativo.' === $value ? '' : $value;
 	}
-	private static function registration( $id ) {
+	private static function booking_repository() {
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $id ), ARRAY_A );
-		self::check_database();
+		return new MI_Management_Booking_Repository( $wpdb );
+	}
+	private static function registration( $id ) {
+		$row = self::booking_repository()->registration( $id );
 		if ( ! $row || ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( (int) $row['event_id'] ) ) throw new InvalidArgumentException( 'Prenotazione non accessibile.' );
 		return $row;
 	}
@@ -78,11 +81,8 @@ final class MI_Management_Service {
 		return $fields;
 	}
 	private static function rooms( $event_id ) {
-		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT code,name,capacity FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d ORDER BY code", $event_id ), ARRAY_A );
-		self::check_database();
-		$counts = $wpdb->get_results( $wpdb->prepare( "SELECT p.room_code,COUNT(*) AS occupied FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND r.status NOT IN ('CANCELLED','EXPIRED') AND p.status='ACTIVE' AND p.room_code<>'' GROUP BY p.room_code", $event_id ), ARRAY_A );
-		self::check_database();
+		$rows = self::booking_repository()->rooms( $event_id );
+		$counts = self::booking_repository()->occupancy( $event_id );
 		$occupied = array_column( $counts, 'occupied', 'room_code' );
 		$double_configs = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::double_configs( $event_id ) : array();
 		foreach ( $rows as &$row ) {
@@ -94,13 +94,16 @@ final class MI_Management_Service {
 		return $rows;
 	}
 	private static function booking( $registration ) {
-		global $wpdb;
-		$attendance_rows = $wpdb->get_results( $wpdb->prepare( "SELECT detail_json,actor_label,created_at FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_attendance' ORDER BY id", $registration['id'] ), ARRAY_A );
-		self::check_database(); $attendance = self::attendance_map( $attendance_rows );
-		$identity_rows = $wpdb->get_results( $wpdb->prepare( "SELECT detail_json FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_identity_link' ORDER BY id", $registration['id'] ), ARRAY_A ); self::check_database();
+		$history = self::booking_repository()->participant_history( $registration['id'] );
+		$attendance_rows = array();
+		$identity_rows = array();
+		foreach ( $history as $entry ) {
+			if ( 0 === strcasecmp( $entry['event_type'], 'MANAGEMENT_attendance' ) ) $attendance_rows[] = $entry;
+			else $identity_rows[] = $entry;
+		}
+		$attendance = self::attendance_map( $attendance_rows );
 		$identities = array(); foreach ( $identity_rows as $identity_row ) { $link = self::decode( $identity_row['detail_json'] ); $identities[(int) ( $link['participant_id'] ?? 0 )] = (int) ( $link['target_id'] ?? 0 ); }
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name,extra_json,options_json,ticket_type_code,room_code,status FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d ORDER BY id", $registration['id'] ), ARRAY_A );
-		self::check_database();
+		$rows = self::booking_repository()->participants( $registration['id'] );
 		$participants = array();
 		foreach ( $rows as $i => $row ) {
 			$fields = self::decode( $row['extra_json'] );
@@ -119,9 +122,7 @@ final class MI_Management_Service {
 		return $map;
 	}
 	private static function request_review( $registration, $row = null ) {
-		global $wpdb;
-		if ( null === $row ) $row = $wpdb->get_row( $wpdb->prepare( "SELECT id,detail_json,actor_label,created_at FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_request_review' ORDER BY id DESC LIMIT 1", $registration['id'] ), ARRAY_A );
-		self::check_database();
+		if ( null === $row ) $row = self::booking_repository()->last_review( $registration['id'] );
 		$detail = self::decode( $row['detail_json'] ?? '' );
 		return array( 'id' => (int) ( $row['id'] ?? 0 ), 'reviewed' => ! empty( $detail['reviewed'] ) && hash_equals( (string) ( $detail['text_hash'] ?? '' ), hash( 'sha256', (string) ( $registration['special_requests'] ?? '' ) ) ), 'actor' => $row['actor_label'] ?? '', 'at' => $row['created_at'] ?? '' );
 	}
@@ -139,7 +140,6 @@ final class MI_Management_Service {
 			$booking['movements'] = $economic['saldo']['movimenti'];
 			$booking['individual'] = $economic['saldo']['individual'];
 			foreach ( array( 'deposit_plan', 'deposit_due', 'deposit_missing', 'deposit_covered' ) as $key ) $booking[$key] = $economic['saldo'][$key];
-            global $wpdb;
 			$booking['can_adjust_due'] = MI_Portal_Payments::allowed() && in_array( $saved_registration['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
 			$saved_snapshot = self::decode( $saved_registration['snapshot_json'] );
 			$booking['is_free_event'] = 'ZERO' === strtoupper( (string) ( $saved_snapshot['event']['pricing_mode'] ?? get_post_meta( $booking['event_id'], '_mi_pricing_mode', true ) ) );
@@ -149,7 +149,7 @@ final class MI_Management_Service {
 			$booking['option_scope'] = $saved_snapshot['event']['participant_extra_scope'] ?? 'ONE';
 			$group_id = absint( get_post_meta( $booking['event_id'], '_mi_activity_id', true ) );
 			$booking['attendance_enabled'] = $group_id && '1' === get_post_meta( $group_id, '_mi_annual_attendance_report', true );
-            $booking['option_changes'] = $wpdb->get_results( $wpdb->prepare( "SELECT detail_json,actor_label,created_at FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_change_options' ORDER BY id DESC", $id ), ARRAY_A ); self::check_database();
+			$booking['option_changes'] = self::booking_repository()->option_changes( $id );
             foreach ( $booking['option_changes'] as &$option_row ) $option_row['change'] = self::decode( $option_row['detail_json'] );
             $booking['event_title'] = self::event_title( $booking['event_id'] );
 			$booking['payment_url'] = ! $booking['is_free_event'] && MI_Portal_Payments::allowed() ? add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_order' => $booking['order_code'] ), MI_Portal::url() ) : '';
