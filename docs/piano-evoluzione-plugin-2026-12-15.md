@@ -274,3 +274,7 @@ Separati gli accessi SQL applicativi di MI_Travel e dei trait di decisione, pres
 ## 3.29.43
 
 Separata la ricerca trasversale dei partecipanti. Restano da isolare altre query di MI_Management_Service e MI_Spedizione_Email. Da verificare in ambiente dedicato Divi e SEO, cache, compressione, cron, ritardi dei job e costi delle ricerche su traffico reale prima di valutare nuovi indici o migrazioni.
+
+## 3.29.44
+
+Registrazione Divi esclusa nel portale autonomo e nelle sue azioni AJAX. Caricamento su richiesta dei servizi di gestione, elenco e rapporto annuale. Da collaudare con una copia locale del tema Divi e del Visual Builder reali.

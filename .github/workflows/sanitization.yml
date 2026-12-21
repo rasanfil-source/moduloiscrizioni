@@ -66,6 +66,7 @@ jobs:
           php wordpress-plugin/tests/payment-settings-audit.php
           php wordpress-plugin/tests/travel-availability-audit.php
           php wordpress-plugin/tests/rate-window.php
+          php wordpress-plugin/tests/divi-portal.php
           php wordpress-plugin/tests/payment-ledger.php
           php wordpress-plugin/tests/portal-payment-report.php
           php wordpress-plugin/tests/portal-pwa.php

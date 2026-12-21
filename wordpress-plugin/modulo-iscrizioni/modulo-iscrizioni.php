@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.29.43
+ * Version: 3.29.44
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -11,7 +11,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.29.43' );
+define( 'MI_VERSION', '3.29.44' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -67,9 +67,16 @@ require_once MI_PLUGIN_DIR . 'includes/class-mi-event-duplicator.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-event-deletion.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-portal-management.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-sheet-open.php';
-require_once MI_PLUGIN_DIR . 'includes/class-mi-management-service.php';
-require_once MI_PLUGIN_DIR . 'includes/class-mi-management-list.php';
-require_once MI_PLUGIN_DIR . 'includes/class-mi-attendance-report.php';
+// Le pagine autonome del portale usano questi servizi solo per alcune viste.
+spl_autoload_register( static function ( $class ) {
+	static $files = array(
+		'mi_management_service' => 'class-mi-management-service.php',
+		'mi_management_list'    => 'class-mi-management-list.php',
+		'mi_attendance_report'  => 'class-mi-attendance-report.php',
+	);
+	$key = strtolower( $class );
+	if ( isset( $files[ $key ] ) ) require_once MI_PLUGIN_DIR . 'includes/' . $files[ $key ];
+} );
 require_once MI_PLUGIN_DIR . 'includes/class-mi-site-performance.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-integrazione-divi.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-plugin.php';

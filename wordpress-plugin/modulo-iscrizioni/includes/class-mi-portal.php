@@ -24,6 +24,7 @@ final class MI_Portal {
 	use MI_Portal_Communication_Actions;
 	use MI_Portal_Event_Actions;
 	use MI_Portal_Views;
+	const PORTAL_AJAX_ACTIONS = array( 'mi_portal_payment', 'mi_portal_management', 'mi_wizard_payment_preview', 'mi_communication_events', 'mi_email_progress', 'mi_delete_event' );
 	const SHORTCODE = 'mi_portale_gestione';
 	const CUSTOM_COMMUNICATION_TYPES_OPTION = 'mi_custom_communication_types';
 	private static $event_wizard_request = false;
@@ -47,7 +48,7 @@ final class MI_Portal {
 		add_action( 'wp_ajax_mi_wizard_payment_preview', array( __CLASS__, 'ajax_wizard_payment_preview' ) );
 		add_action( 'wp_ajax_mi_communication_events', array( __CLASS__, 'ajax_communication_events' ) );
 		// Dopo il logout, admin-ajax altrimenti restituisce solo "0". Non eseguire operazioni.
-		foreach ( array( 'mi_portal_payment', 'mi_portal_management', 'mi_wizard_payment_preview', 'mi_communication_events', 'mi_email_progress', 'mi_delete_event' ) as $action ) {
+		foreach ( self::PORTAL_AJAX_ACTIONS as $action ) {
 			add_action( 'wp_ajax_nopriv_' . $action, static function () {
 				wp_send_json_error( array( 'code' => 'mi_session_expired', 'message' => 'Sessione scaduta. Accedi di nuovo al portale.' ), 401 );
 			} );

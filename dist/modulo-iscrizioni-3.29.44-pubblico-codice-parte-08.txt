@@ -2378,18 +2378,18 @@ trait MI_Travel_Decisions {
 
 	private static function apply_decision( $id, $token, $action, $expected_driver, $expected_expiry, $requested_seats, array $requested_details, $managed_event = 0, $managed_registration = 0 ) {
 		global $wpdb;
-		$event_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d", $id ) );
+		$event_id = self::repository()->event_id( $id );
 		$owns_event_lease = class_exists( 'MI_Event_Deletion' ) && ! MI_Event_Deletion::has_lease( $event_id );
 		try {
 			if ( class_exists( 'MI_Event_Deletion' ) && is_wp_error( MI_Event_Deletion::enter( $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile.' );
-			self::check( $wpdb->query( 'START TRANSACTION' ) ); MI_Management_Service::lock_room_event( $event_id );
+			self::repository()->begin(); MI_Management_Service::lock_room_event( $event_id );
 			if ( $managed_event ? $event_id !== (int) $managed_event : ! self::valid_token( $id, $token ) ) throw new InvalidArgumentException( 'Accesso al viaggio non disponibile.' );
 			if ( 'cancellation_seat' === $action ) {
 				$cancellation_id = absint( $requested_details['cancellation_id'] ?? 0 );
 				$invitation = self::cancellation_invitation( $id, $cancellation_id, true );
 				if ( ! $invitation ) throw new InvalidArgumentException( 'Proposta non disponibile.' );
 				if ( $invitation['confirmed'] ) {
-					self::check( $wpdb->query( 'COMMIT' ) );
+					self::repository()->commit();
 					return 'already_confirmed';
 				}
 			}
@@ -2447,11 +2447,11 @@ trait MI_Travel_Decisions {
 				self::write( $id, array( 'created_at' => current_time( 'mysql', true ) ) );
 			} elseif ( 'cancellation_seat' === $action ) {
 				if ( ! self::can_offer_cancellation_seat( $row ) ) throw new InvalidArgumentException( 'Non è più possibile offrire questo posto.' );
-				self::check( $wpdb->insert( $wpdb->prefix . 'mi_registration_events', array(
+				self::repository()->insert_history( array(
 					'registration_id' => $row['registration_id'], 'event_type' => 'cancellation_seat_confirmed',
 					'source_cancellation_id' => $cancellation_id, 'actor_label' => 'PARTICIPANT_LINK',
 					'detail_json' => wp_json_encode( array( 'driver_id' => $id ) ), 'created_at' => current_time( 'mysql', true ),
-				) ) );
+				) );
 				$audit_context = array( 'previous_seats' => (int) $row['seats'], 'cancellation_id' => $cancellation_id );
 				if ( 0 === (int) $row['seats'] ) {
 					$price = 'FIXED' === $config['price_mode'] ? $config['price_cents'] : MI_Amount::cents( $requested_details['price'] ?? '' );
@@ -2730,15 +2730,15 @@ trait MI_Travel_Decisions {
 			}
 			if ( 'need' === $action ) self::notify_ride_request_locked( $event_id, $id, $row['origin'], $pause_reason );
 			if ( 'accept' === $action ) {
-				$status = $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ) ); self::check();
+				$status = ( new MI_Travel_Registration_Repository( $wpdb ) )->status( $row['registration_id'] );
 				self::notify_accepted_ride_locked( $row, $status );
 			}
 			if ( $managed_event && ! empty( $selected_driver ) ) {
-				$offered = $wpdb->get_var( $wpdb->prepare( "SELECT driver_id FROM {$wpdb->prefix}mi_travel WHERE participant_id=%d AND state='OFFERED'", $id ) ); self::check();
+				$offered = self::repository()->offered_driver( $id );
 				if ( (int) $offered !== $selected_driver ) throw new InvalidArgumentException( 'Il posto non è più disponibile. Ricarichi la scheda e scelga di nuovo.' );
 			}
-			self::check( $wpdb->query( 'COMMIT' ) );
-		} catch ( Throwable $error ) { $wpdb->query( 'ROLLBACK' ); return new WP_Error( 'mi_travel_decision', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Aggiornamento non riuscito. Riprovi.' ); }
+			self::repository()->commit();
+		} catch ( Throwable $error ) { self::repository()->rollback( false ); return new WP_Error( 'mi_travel_decision', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Aggiornamento non riuscito. Riprovi.' ); }
 		finally {
 			self::$batched_notices = null;
 			if ( $owns_event_lease ) MI_Event_Deletion::release( $event_id );
@@ -2770,8 +2770,7 @@ trait MI_Travel_Decisions {
 	}
 
 	private static function previous_lost_ride_state( array $row ) {
-		global $wpdb;
-		$history = $wpdb->get_col( $wpdb->prepare( "SELECT detail_json FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='TRAVEL_WAITING' ORDER BY id DESC", $row['registration_id'] ) );
+		$history = self::repository()->waiting_history( $row['registration_id'] );
 		foreach ( (array) $history as $json ) {
 			$details = json_decode( $json, true );
 			if ( (int) ( $details['participant_id'] ?? 0 ) !== (int) $row['participant_id'] ) continue;
@@ -2814,7 +2813,6 @@ trait MI_Travel_Notices {
 
 	protected static function notify_locked( array $row, $subject, $message, array $management = array(), $secretariat = false, $html = null ) {
 		if ( ! $secretariat && empty( $row['buyer_email'] ) ) return;
-		global $wpdb;
 		if ( ! $management && ! $secretariat ) $management = array( array( 'participant_id' => (int) $row['participant_id'], 'name' => '' ) );
 		$html = $html ?? self::notice_paragraphs( $message );
 		$text = $message;
@@ -2827,7 +2825,7 @@ trait MI_Travel_Notices {
 			}
 			$actions[] = array( 'label' => $label ? $label : ( $name ? $name . ' – gestione degli spostamenti' : 'Gestione degli spostamenti' ), 'url' => self::url( $person['participant_id'] ) );
 		}
-		$event_id = ! empty( $row['event_id'] ) ? (int) $row['event_id'] : (int) $wpdb->get_var( $wpdb->prepare( "SELECT event_id FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['registration_id'] ) ); self::check();
+		$event_id = ! empty( $row['event_id'] ) ? (int) $row['event_id'] : (int) self::repository()->registration_event( $row['registration_id'] );
 		$snapshot = MI_Modello_Email::crea_istantanea_istituzionale( $event_id, $subject, $subject, $html, $text, $actions, ! $secretariat );
 		foreach ( $management as $person ) {
 			if ( isset( $person['offer'] ) ) $snapshot['travel_offers'][] = $person['offer'];
@@ -2842,7 +2840,6 @@ trait MI_Travel_Notices {
 	}
 
 	private static function enqueue_notice_locked( $row, $event_id, $snapshot, $secretariat ) {
-		global $wpdb;
 		if ( get_post_meta( $event_id, '_mi_event_cancellation_job', true ) || get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return;
 		$status = MI_Spedizione_Email::stato_nuova_email( $snapshot );
 		$recipient = $secretariat ? MI_Spedizione_Email::destinatario_evento( $event_id ) : $row['buyer_email'];
@@ -2863,7 +2860,7 @@ trait MI_Travel_Notices {
 			}
 			return;
 		}
-		self::check( $wpdb->insert( $wpdb->prefix . 'mi_email_outbox', array( 'registration_id' => $row['registration_id'], 'recipient' => $recipient, 'template_type' => 'TRAVEL_UPDATE', 'payload_json' => wp_json_encode( array( 'email_preview' => $snapshot ) ), 'status' => $status, 'created_at' => current_time( 'mysql', true ) ) ) );
+		self::repository()->insert_notice( array( 'registration_id' => $row['registration_id'], 'recipient' => $recipient, 'template_type' => 'TRAVEL_UPDATE', 'payload_json' => wp_json_encode( array( 'email_preview' => $snapshot ) ), 'status' => $status, 'created_at' => current_time( 'mysql', true ) ) );
 	}
 
 	private static function notify_ride_request_locked( $event_id, $id, $requested_origin, $pause_reason, $withdrawn_driver_id = 0 ) {
@@ -3150,10 +3147,8 @@ trait MI_Travel_Notices {
 	}
 
 	private static function append_payment_details( $row, &$message, &$html ) {
-		global $wpdb;
 		$id = (int) $row['registration_id'];
-		$registration = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $id ), ARRAY_A );
-		self::check();
+		$registration = self::repository()->registration_locked( $id );
 		if ( ! $registration || 'PENDING_PAYMENT' !== $registration['status'] ) return;
 		$payments = self::check( MI_Payment_History::for_registration( $id ) );
 		$position = MI_Payment_People::read( $registration, $payments );
@@ -3190,9 +3185,7 @@ trait MI_Travel_Notices {
 			$paragraphs[1] = 'Il passaggio per ' . esc_html( $person ) . ' è confermato per ' . esc_html( get_the_title( $row['event_id'] ) ) . '.' . ( 'CONFIRMED' === $status ? ' Anche la partecipazione all’evento è confermata.' : '' );
 		}
 		if ( 'TRAVEL_PENDING' === $status ) {
-			global $wpdb;
-			$waiting = $wpdb->get_col( $wpdb->prepare( "SELECT CONCAT_WS(' ',p.first_name,p.last_name) FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id WHERE t.registration_id=%d AND p.status='ACTIVE' AND t.required_ride=1 AND t.state<>'ASSIGNED' ORDER BY p.id", $row['registration_id'] ) );
-			self::check();
+			$waiting = self::repository()->waiting_names( $row['registration_id'] );
 			if ( $waiting ) $paragraphs[] = 'Si attende ancora la conferma del passaggio per ' . esc_html( implode( ', ', $waiting ) ) . '.';
 		}
 		$drivers = array_column( self::rows( $row['event_id'] ), null, 'participant_id' );
@@ -3441,9 +3434,7 @@ trait MI_Travel_Presentation {
 
 	public static function confirmation_email( array $snapshot, array $event, $registration_id ) {
 		if ( empty( $event['travel']['enabled'] ) ) return $snapshot;
-		global $wpdb;
-		$people = $wpdb->get_results( $wpdb->prepare( "SELECT t.*,p.first_name,p.last_name FROM {$wpdb->prefix}mi_travel t JOIN {$wpdb->prefix}mi_participants p ON p.id=t.participant_id WHERE t.registration_id=%d AND t.event_id=%d AND p.status='ACTIVE' ORDER BY t.participant_id", $registration_id, $event['id'] ), ARRAY_A );
-		self::check();
+		$people = self::repository()->active_people( $registration_id, $event['id'] );
 		$lines = array();
 		foreach ( $people as $person ) {
 			if ( 'DRIVER' === $person['mode'] ) {
@@ -3842,9 +3833,7 @@ trait MI_Travel_Presentation {
 				if ( ! $invite || ! $driver || ! self::can_offer_cancellation_seat( $driver ) ) {
 					$message = 'Non è più possibile offrire questo posto.';
 				} else {
-					global $wpdb;
-					$name = $wpdb->get_var( $wpdb->prepare( "SELECT CONCAT_WS(' ', first_name, last_name) FROM {$wpdb->prefix}mi_participants WHERE id=%d AND registration_id=%d AND status='CANCELLED'", $invite['participant_id'], $invite['registration_id'] ) );
-					self::check();
+					$name = self::repository()->cancelled_name( $invite['participant_id'], $invite['registration_id'] );
 					if ( ! $name ) $message = 'Proposta non disponibile.';
 				}
 			}
@@ -3887,7 +3876,7 @@ trait MI_Travel_Presentation {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.29.39
+ * Version: 3.29.44
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -3896,7 +3885,7 @@ trait MI_Travel_Presentation {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.29.39' );
+define( 'MI_VERSION', '3.29.44' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -3952,9 +3941,16 @@ require_once MI_PLUGIN_DIR . 'includes/class-mi-event-duplicator.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-event-deletion.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-portal-management.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-sheet-open.php';
-require_once MI_PLUGIN_DIR . 'includes/class-mi-management-service.php';
-require_once MI_PLUGIN_DIR . 'includes/class-mi-management-list.php';
-require_once MI_PLUGIN_DIR . 'includes/class-mi-attendance-report.php';
+// Le pagine autonome del portale usano questi servizi solo per alcune viste.
+spl_autoload_register( static function ( $class ) {
+	static $files = array(
+		'mi_management_service' => 'class-mi-management-service.php',
+		'mi_management_list'    => 'class-mi-management-list.php',
+		'mi_attendance_report'  => 'class-mi-attendance-report.php',
+	);
+	$key = strtolower( $class );
+	if ( isset( $files[ $key ] ) ) require_once MI_PLUGIN_DIR . 'includes/' . $files[ $key ];
+} );
 require_once MI_PLUGIN_DIR . 'includes/class-mi-site-performance.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-integrazione-divi.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-plugin.php';
@@ -3991,7 +3987,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-Versione corrente: **3.29.39**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
+Versione corrente: **3.29.44**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.

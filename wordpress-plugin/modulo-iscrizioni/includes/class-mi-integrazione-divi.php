@@ -5,6 +5,9 @@ defined( 'ABSPATH' ) || exit;
 /** Collega il motore del modulo all’editor Divi senza renderlo una dipendenza. */
 final class MI_Integrazione_Divi {
 	public static function avvia() {
+		// Il portale autonomo e le sue azioni non costruiscono pagine con il Builder.
+		if ( ! is_admin() && ! empty( $_GET['mi_portal'] ) ) return;
+		if ( wp_doing_ajax() && in_array( $_REQUEST['action'] ?? '', MI_Portal::PORTAL_AJAX_ACTIONS, true ) ) return;
 		add_action( 'et_builder_ready', array( __CLASS__, 'registra_modulo' ) );
 	}
 

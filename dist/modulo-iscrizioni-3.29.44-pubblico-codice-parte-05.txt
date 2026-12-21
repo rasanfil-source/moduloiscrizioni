@@ -5388,6 +5388,9 @@ defined( 'ABSPATH' ) || exit;
 /** Collega il motore del modulo all’editor Divi senza renderlo una dipendenza. */
 final class MI_Integrazione_Divi {
 	public static function avvia() {
+		// Il portale autonomo e le sue azioni non costruiscono pagine con il Builder.
+		if ( ! is_admin() && ! empty( $_GET['mi_portal'] ) ) return;
+		if ( wp_doing_ajax() && in_array( $_REQUEST['action'] ?? '', MI_Portal::PORTAL_AJAX_ACTIONS, true ) ) return;
 		add_action( 'et_builder_ready', array( __CLASS__, 'registra_modulo' ) );
 	}
 
@@ -5593,23 +5596,24 @@ final class MI_Management_List {
 	}
 }
 
-===== modulo-iscrizioni/includes/class-mi-management-service.php =====
+===== modulo-iscrizioni/includes/class-mi-management-people-repository.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
-require_once __DIR__ . '/class-mi-payment-history.php';
-require_once __DIR__ . '/class-mi-option-rules.php';
-require_once __DIR__ . '/class-mi-payment-people.php';
 require_once __DIR__ . '/class-mi-booking-search.php';
-require_once __DIR__ . '/class-mi-field-schema.php';
-require_once __DIR__ . '/class-mi-registration-timestamps.php';
 
-/** MySQL conserva i dati operativi; Google riceve la loro proiezione. */
-final class MI_Management_Service {
-	public static function all_people( $event_ids, $query, $offset = 0, $include_closed = false, $status = '', $sort = 'created_at' ) {
-		global $wpdb;
-		if ( ! MI_Portal_Management::allowed() ) return new WP_Error( 'mi_scope', 'Accesso non consentito.' );
-		$event_ids = array_values( array_filter( array_map( 'intval', $event_ids ), array( 'MI_Access', 'can_access_event' ) ) );
-		if ( ! $event_ids ) return array( 'items' => array(), 'more' => false );
+/** Ricerca trasversale negli eventi già autorizzati dal servizio. */
+final class MI_Management_People_Repository {
+	private $db;
+	const PAGE_SIZE = 30;
+
+	public function __construct( $db ) {
+		$this->db = $db;
+	}
+
+	public function search( array $event_ids, $query, $offset, $include_closed, $status, $sort ) {
+		$wpdb = $this->db;
+		if ( ! $event_ids ) return array();
+		$event_ids = array_map( 'intval', $event_ids );
 		$where = 'r.event_id IN (' . implode( ',', $event_ids ) . ')';
 		$allowed_statuses = array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED', 'CANCELLED', 'EXPIRED' );
 		if ( in_array( $status, $allowed_statuses, true ) ) {
@@ -5621,10 +5625,43 @@ final class MI_Management_Service {
 		foreach ( MI_Booking_Search::words( $query ) as $word ) $where .= $wpdb->prepare( " AND (CONCAT_WS(' ',p.first_name,p.last_name,r.buyer_first_name,r.buyer_last_name,r.order_code,r.buyer_email,r.buyer_phone,IF(JSON_VALID(p.extra_json),JSON_UNQUOTE(JSON_EXTRACT(p.extra_json,'$.email')),''),IF(JSON_VALID(p.extra_json),JSON_UNQUOTE(JSON_EXTRACT(p.extra_json,'$.phone')),''),IF(JSON_VALID(p.extra_json),JSON_UNQUOTE(JSON_EXTRACT(p.extra_json,'$.participant_email')),''),IF(JSON_VALID(p.extra_json),JSON_UNQUOTE(JSON_EXTRACT(p.extra_json,'$.participant_phone')),''),IF(JSON_VALID(p.extra_json),JSON_UNQUOTE(JSON_EXTRACT(p.extra_json,'$.mobile')),'')) LIKE %s", '%' . $wpdb->esc_like( $word ) . '%' ) . MI_Booking_Search::person_phone_match( $word ) . ')';
 		$order = 'name' === $sort ? 'p.last_name ASC,p.first_name ASC,r.id DESC,p.id ASC' : 'r.created_at DESC,r.id DESC,p.id ASC';
 		$offset = max( 0, (int) $offset );
-		$rows = $wpdb->get_results( "SELECT p.id,p.first_name,p.last_name,p.status,r.status AS booking_status,r.order_code,r.event_id,r.created_at,(SELECT COUNT(*) FROM {$wpdb->prefix}mi_participants sibling WHERE sibling.registration_id=r.id AND sibling.id<=p.id) AS number FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE $where ORDER BY $order LIMIT $offset,31", ARRAY_A );
+		// Una riga in più segnala la pagina successiva senza una seconda query.
+		$limit = self::PAGE_SIZE + 1;
+		$rows = $wpdb->get_results( "SELECT p.id,p.first_name,p.last_name,p.status,r.status AS booking_status,r.order_code,r.event_id,r.created_at,(SELECT COUNT(*) FROM {$wpdb->prefix}mi_participants sibling WHERE sibling.registration_id=r.id AND sibling.id<=p.id) AS number FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE $where ORDER BY $order LIMIT $offset,$limit", ARRAY_A );
 		if ( $wpdb->last_error ) return new WP_Error( 'mi_search', 'Ricerca non disponibile.' );
-		$more = count( $rows ) > 30; $rows = array_slice( $rows, 0, 30 );
-		foreach ( $rows as &$row ) $row['event_title'] = self::event_title( $row['event_id'] );
+		return $rows;
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-management-service.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-payment-history.php';
+require_once __DIR__ . '/class-mi-option-rules.php';
+require_once __DIR__ . '/class-mi-payment-people.php';
+require_once __DIR__ . '/class-mi-management-people-repository.php';
+require_once __DIR__ . '/class-mi-field-schema.php';
+require_once __DIR__ . '/class-mi-registration-timestamps.php';
+
+/** MySQL conserva i dati operativi; Google riceve la loro proiezione. */
+final class MI_Management_Service {
+	public static function all_people( $event_ids, $query, $offset = 0, $include_closed = false, $status = '', $sort = 'created_at' ) {
+		global $wpdb;
+		if ( ! MI_Portal_Management::allowed() ) return new WP_Error( 'mi_scope', 'Accesso non consentito.' );
+		$event_ids = array_values( array_filter( array_map( 'intval', $event_ids ), array( 'MI_Access', 'can_access_event' ) ) );
+		if ( ! $event_ids ) return array( 'items' => array(), 'more' => false );
+		$repository = new MI_Management_People_Repository( $wpdb );
+		$rows = $repository->search( $event_ids, $query, $offset, $include_closed, $status, $sort );
+		if ( is_wp_error( $rows ) ) return $rows;
+		$limit = MI_Management_People_Repository::PAGE_SIZE;
+		$more = count( $rows ) > $limit;
+		$rows = array_slice( $rows, 0, $limit );
+		$titles = array();
+		foreach ( $rows as $index => $row ) {
+			$id = $row['event_id'];
+			$titles[$id] = $titles[$id] ?? self::event_title( $id );
+			$rows[$index]['event_title'] = $titles[$id];
+		}
 		return array( 'items' => $rows, 'more' => $more );
 	}
 	/** Il JSON contiene testo semplice; il browser lo protegge quando genera HTML. */
