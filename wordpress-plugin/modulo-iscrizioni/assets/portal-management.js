@@ -226,7 +226,6 @@
   const personName = person => [person?.last_name,person?.first_name].filter(Boolean).join(' ');
   const downloadExcel=(filename,rows)=>{const url=URL.createObjectURL(reportWorkbook(rows));const link=document.createElement('a');link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   const depositText=b=>b.deposit_plan?(b.deposit_due===null?'Caparre individuali da verificare':'Caparra prevista '+money(b.deposit_due)+' · Ancora da coprire '+money(b.deposit_missing)+(b.deposit_covered&&(b.balance??b.balance_cents)>0?' · Caparra coperta, saldo da completare':b.deposit_due===0?' · Nessuna caparra richiesta':'')):'';
-  const depositDetailText=b=>b.deposit_plan?(b.deposit_due===null?'Caparre individuali da verificare':'Caparra prevista '+money(b.deposit_due)+(b.deposit_covered&&(b.balance??b.balance_cents)>0?' · Caparra coperta, saldo da completare':b.deposit_due===0?' · Nessuna caparra richiesta':'')):'';
   function managementCents(value) {
     let text=value.trim();
     if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(text)) text=text.replace(/\./g,'');
@@ -281,7 +280,7 @@
       throw new Error('Connessione interrotta. Verifica la connessione.');
     }
     globalThis.miPortalSession?.(response,json);
-    if(!response.ok || !json?.success) throw new Error(json?.data?.message || 'Operazione non riuscita.');
+    if(!response.ok || !json?.success) throw Object.assign(new Error(json?.data?.message || 'Operazione non riuscita.'), {conflict:json?.data?.conflict===true});
     return json;
   }
   function appendLines(cell, lines) {
@@ -459,6 +458,45 @@
     return planner;
   }
 
+  function bindRooms(form, booking, person) {
+    const type=form.elements.namedItem('accommodation_type'), room=form.elements.namedItem('room');
+    if(!type || !room)return;
+    type.required=!!booking.room_required;
+    type.options[0].disabled=type.required;
+    const sync=previous=>{
+      room.replaceChildren(new Option(type.value?'Da assegnare':'Nessun alloggio',''));
+      room.options[0].defaultSelected=!person.room;
+      room.disabled=!type.value;
+      if(room.disabled)return;
+      room.add(new Option('Crea una nuova camera adatta','__AUTO__'));
+      for(const row of booking.accommodations||[]){
+        if(!row.compatible_types?.includes(type.value))continue;
+        const own=row.code===person.room;
+        const label=own?'attuale':row.available>0?row.available+' posti liberi':'completa';
+        const option=new Option((row.name||row.code)+' ('+label+')',row.code);
+        option.disabled=!own && !(row.available>0);
+        option.defaultSelected=own;room.add(option);
+      }
+      if([...room.options].some(o=>!o.disabled && o.value===previous))room.value=previous;
+    };
+    type.addEventListener('change',()=>sync(room.value));
+    sync(person.room);
+  }
+
+  function notifyPayment(id){
+    if(!Number.isSafeInteger(id)||id<1)return;
+    document.querySelectorAll('[data-mi-management]').forEach(root=>
+      root.dispatchEvent(new CustomEvent('mi:refresh-economics',{detail:id})));
+  }
+  document.addEventListener('mi:payment-committed',e=>notifyPayment(e.detail));
+  try{
+    const channel=new BroadcastChannel('mi-payments');
+    channel.onmessage=e=>{
+      document.dispatchEvent(new Event('mi:operational-saved'));
+      notifyPayment(e.data);
+    };
+  }catch{ /* Resta attivo l'aggiornamento nello stesso documento. */ }
+
   function init(root) {
     if(root.dataset.ready)return;root.dataset.ready='1';
     const content=root.querySelector('[data-management-content]'),status=root.querySelector('[data-management-status]'),select=root.querySelector('[data-event-select]');
@@ -531,7 +569,7 @@
       }
       const sheetLink=root.querySelector('[data-open-sheet]');
       if(sheetLink&&Object.hasOwn(json.data||{},'sheet_url')){const url=json.data?.sheet_url||'';let valid=false;try{const link=new URL(url,location.href);valid=!!url&&link.origin===location.origin&&link.searchParams.has('mi_open_sheet');}catch(error){}sheetLink.hidden=!valid;if(!sheetLink.hidden)sheetLink.href=url;else sheetLink.removeAttribute('href');}
-      if(['participant','room_save','room_delete','change_options','identity_link','adjust_due','attendance','attendance_bulk','request_review','cancel','sheet_save','room_swap','room_assign','event_room_save','event_room_delete'].includes(operation)&&json.data?.saved!==false)document.dispatchEvent(new Event('mi:operational-saved'));
+      if(['participant','room_save','room_delete','change_options','change_accommodation','identity_link','adjust_due','attendance','attendance_bulk','request_review','cancel','sheet_save','room_swap','room_assign','event_room_save','event_room_delete'].includes(operation)&&json.data?.saved!==false)document.dispatchEvent(new Event('mi:operational-saved'));
       return json.data;}finally{clearTimeout(timeout);}
     }
     const sheetButton=root.querySelector('[data-open-sheet]');
@@ -605,7 +643,29 @@
       if(!dirty){say('Nessuna modifica da salvare.');return;}
       say('Modifiche non salvate. Salva il modulo quando hai concluso.');
     };
-    content.addEventListener('mi:payment-updated',e=>{const summary=content.querySelector('[data-booking-economics]');if(summary)summary.textContent=e.detail?'Totale '+money(e.detail.totale)+' · Versato '+money(e.detail.versato)+' · Residuo '+money(e.detail.residuo):'Movimento registrato. Aggiorna la scheda per verificare il saldo.';const history=content.querySelector('[data-booking-history]');if(history)history.remove();const deposit=content.querySelector('[data-booking-deposit]');if(deposit&&e.detail)deposit.textContent=depositDetailText({...e.detail,balance:e.detail.residuo});});
+    let paymentSequence=0;
+    root.addEventListener('mi:refresh-economics',async e=>{
+      if(!order || !booking || Number(booking.registration_id)!==e.detail)return;
+      const ticket=generation,seq=++paymentSequence,original=booking;
+      const current=()=>ticket===generation && seq===paymentSequence && booking===original && root.isConnected;
+      const notice=document.createElement('p');
+      notice.dataset.balanceNotice='';notice.role='status';
+      notice.textContent='Aggiornamento importi in corso…';
+      content.querySelector('[data-balance-notice]')?.remove();
+      content.prepend(notice);
+      try{
+        const fresh=await request('detail');
+        if(!current() || Number(fresh.registration_id)!==e.detail)return;
+        const person=fresh.participants.find(p=>p.number===currentPerson);
+        const open=content.querySelector('[data-booking-overview]')?.open;
+        renderEconomics(fresh,person);
+        content.querySelector('[data-booking-overview]').open=!!open;
+        // La versione del modulo resta quella letta prima delle eventuali modifiche concorrenti.
+        notice.textContent='Importi e movimenti aggiornati.';
+      }catch(error){
+        if(current())notice.textContent='Importi non aggiornati. Ricarica la scheda. '+error.message;
+      }
+    });
     content.addEventListener('input',trackEdit);content.addEventListener('change',trackEdit);
     window.addEventListener('beforeunload',e=>{if(root.isConnected&&(dirty||pending||busy)){e.preventDefault();e.returnValue='';}});
     document.addEventListener('click',async e=>{
@@ -654,7 +714,7 @@
       content.querySelector('[data-all-status]').onchange=e=>{allStatus=e.target.value;content.querySelector('[data-all-closed-label]').hidden=!!allStatus;syncAllFilterCount();clearTimeout(timer);load();};
       content.querySelector('[data-all-closed]').onchange=e=>{allClosed=e.target.checked;syncAllFilterCount();load();};more.onclick=()=>load(false);await load();
     }
-    async function summary(){
+    async function summary(recovery=null){
       updateEventContext();
       if(!await canLeave())return;const ticket=++generation;order='';booking=null;printList=null;parkPanels();content.replaceChildren();const sheetLink=root.querySelector('[data-open-sheet]'),sheetSync=root.querySelector('[data-sheet-sync]');if(sheetLink){sheetLink.hidden=true;sheetLink.removeAttribute('href');}if(sheetSync)sheetSync.hidden=true;if(sheetMenu){sheetMenu.open=false;sheetMenu.hidden=true;}if(!event){await allPeople();return;}say('Caricamento riepilogo…', 'busy');
       if(printButton){printButton.hidden=false;printButton.textContent='Stampa riepilogo iscritti';}returnEvent=event;currentPerson=null;
@@ -680,6 +740,7 @@
             finally{loading=false;}
           };
           element.addEventListener('toggle',run);
+          if(element.open)run();
         };
         const attendanceWindow=data.attendance_availability;
         if(attendanceWindow?.enabled&&!attendanceWindow.available&&attendanceWindow.starts_at>attendanceWindow.server_now){
@@ -1025,10 +1086,34 @@
           };
           changeForm.addEventListener('change',e=>{if(e.target.name==='type'||e.target.name==='person')refreshDestinations();});refreshDestinations();
           const previewButton=changeForm.querySelector('[data-preview-accommodation]'),confirmButton=changeForm.querySelector('[data-confirm-accommodation]'),actionStatus=changeForm.querySelector('[data-accommodation-action-status]');
-          confirmButton.onclick=()=>{if(!changePreview||busy||pending)return;pending={operation:'change_accommodation',data:JSON.stringify(changePreview.payload),preview_version:changePreview.version,request_id:requestId()};mutate('change_accommodation',changePreview.payload);};
+          confirmButton.onclick=()=>{if(!changePreview||busy||pending)return;
+            if([...content.querySelectorAll('form[data-unsaved-edit]')].some(form=>form!==changeForm)){
+              say('Salva o scarta le altre modifiche prima di confermare il cambio.', 'error');
+              return;
+            }
+            pending={operation:'change_accommodation',data:JSON.stringify(changePreview.payload),preview_version:changePreview.version,request_id:requestId()};const payload=changePreview.payload;
+            invalidate();mutate('change_accommodation',payload);};
           const updateAccommodationStatus=()=>{const selected=changeForm.querySelectorAll('[name=person]:checked').length;actionStatus.textContent=selected?(selected+' '+(selected===1?'persona selezionata':'persone selezionate')):'Nessuna persona selezionata';};
           const invalidate=()=>{changePreview=null;previewHost.replaceChildren();previewButton.hidden=false;confirmButton.hidden=true;updateAccommodationStatus();};changeForm.addEventListener('input',invalidate);changeForm.addEventListener('change',invalidate);
           changeForm.querySelector('[data-discard-accommodation]').onclick=()=>{if(busy||pending)return;changeForm.reset();refreshDestinations();invalidate();dirty=false;dirtyForm=null;content.querySelectorAll('[data-draft-locked]').forEach(el=>{el.disabled=false;delete el.dataset.draftLocked;});say('Cambio annullato. Nessuna modifica registrata.');};
+          if(recovery){
+            activateRoomMode('change');
+            changePanel.open=true;
+            panelBaselines.set(changeForm,panelValues(changeForm));
+            const draft=recovery.data;
+            if(Object.hasOwn(types,draft.type))changeType.value=draft.type;
+            for(const box of peopleBox.querySelectorAll('[name=person]')){
+              const p=admitted.find(row=>String(row.id)===box.value);
+              box.checked=!!p && draft.people.some(row=>row.code===p.code && row.number===p.number);
+            }
+            changeForm.elements.namedItem('reason').value=draft.reason;
+            refreshDestinations();
+            if(changeType.value===draft.type && [...destination.options].some(o=>!o.disabled && o.value===draft.number))destination.value=draft.number;
+            invalidate();
+            trackEdit({target:changeType});
+            actionStatus.textContent+=' · '+recovery.message+' Controlla la destinazione e verifica di nuovo gli importi.';
+            changeType.focus();
+          }
           changeForm.onsubmit=async e=>{
             e.preventDefault();e.stopPropagation();if(busy||pending)return;
             if(!changeForm.reportValidity())return;
@@ -1175,6 +1260,7 @@
         const searchStatus=document.createElement('span');searchStatus.setAttribute('role','status');searchStatus.setAttribute('aria-live','polite');filterSection.querySelector('header').append(searchStatus);
         if(features.rooms){
           const roomSection=document.createElement('details');roomSection.dataset.roomSection='';roomSection.innerHTML='<summary><span class="mi-room-section-icon" aria-hidden="true">🛏️</span><span class="mi-room-section-copy"><strong>Gestione camere</strong><small>Assegna o modifica le camere</small></span><span class="mi-room-section-chevron" aria-hidden="true">⌄</span></summary>';const attendancePanel=content.querySelector('[data-attendance-panel]');(attendancePanel||listHost).after(roomSection);
+          if(recovery)roomSection.open=true;
           lazyPanel(roomSection,async()=>{
             const result=await loadPanel('rooms');if(ticket!==generation)return;
             roomPeople=result.people;admitted=roomPeople.filter(p=>['CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING'].includes(p.status));rooms=result.rooms||[];data.room_summary=result.room_summary;data.rooms=rooms;data.rooms_version=result.rooms_version;data.room_types=result.room_types||{};booking={version:result.rooms_version||''};
@@ -1277,7 +1363,6 @@
             const selected=(person.options||[]).find(option=>Number(option.quantity||0)>0&&data.room_types?.[option.code]);
             return selected?data.room_types[selected.code].prefix+'-':'';
           };
-          const showParticipantStatus=false;
           const listHost = content.querySelector('[data-list]');
           if (individual) {
             listHost.innerHTML = participantTable(root, list, features.rooms, requestedRoomCode);
@@ -1430,7 +1515,6 @@
       }catch(error){say('Foglio non disponibile. '+error.message, 'error');}
       finally{busy=false;select.disabled=false;}
     }
-    function optionsText(options){return (Array.isArray(options)?options:[]).map(o=>esc(o.name||o.code||'Opzione')+' × '+esc(o.quantity??1)).join(' · ')||'Nessuna';}
     const participantOptionGroups=[['alloggio','Alloggio'],['supplemento','Supplementi'],['trasferimento','Trasferimenti'],['pranzo','Pasti'],['altro','Altro']];
     function participantOptionCategory(option,definition={}){
       const code=String(option.code||definition.code||''),name=String(option.name||definition.name||''),category=String(definition.category||'');
@@ -1457,16 +1541,9 @@
       if(f.type==='textarea')return '<label>'+esc(label)+'<textarea name="'+esc(name)+'" maxlength="1000">'+esc(value)+'</textarea></label>';
       return input(name,label,value,f.type);
     }
-    async function detail(code,personNumber){
-      updateEventContext();
-      if(!await canLeave())return;const ticket=++generation;if(order!==code)currentPerson=null;order=code;personNumber=personNumber??currentPerson;say('Caricamento scheda…', 'busy');
-      try{const b=await request('detail');if(ticket!==generation)return;booking=b;printList=null;parkPanels();dirty=false;select.disabled=false;const selectedPerson=b.participants.find(p=>p.number===Number(personNumber))||b.participants[0];currentPerson=selectedPerson?.number??null;document.title=(selectedPerson?personName(selectedPerson):'Iscritto')+' — Scheda iscritto';
-        if(printButton){printButton.hidden=false;printButton.textContent='Stampa riepilogo iscrizione';}
-        const detail = panelFragment(root, 'booking-detail');
-        if (selectedPerson) detail.querySelector('h3').textContent = personName(selectedPerson);
-        content.replaceChildren(panelFragment(root, 'booking-back'), detail);
-        if (b.payment_expiry_review_required) content.prepend(panelFragment(root, 'expiry-warning'));
-        else if (b.payment_deadline_review_required) content.prepend(panelFragment(root, 'deadline-warning'));
+    function renderEconomics(b,selectedPerson){
+        content.querySelector('.mi-person-economic')?.remove();
+        content.querySelector('[data-booking-overview]')?.remove();
         const position=b.individual,personEconomics=position?.people?.find(p=>p.id===selectedPerson?.id);
         const amounts = !b.is_free_event && panelFragment(root, 'personal-amounts').firstElementChild.outerHTML;
         const economics = (p, cancelled = false) => {
@@ -1496,6 +1573,31 @@
         const personalBalances=position?.people?.reduce((sum,p)=>sum+p.balance,0)||0,cancellationStatuses=['CANCELLED','EXPIRED'],personalRefunds=position?.people?.reduce((sum,p)=>{const record=b.participants.find(person=>person.id===p.id);const cancelled=cancellationStatuses.includes(b.status)||cancellationStatuses.includes(record?.status);return sum+(cancelled?Math.max(0,p.paid||0):Math.max(0,p.credit||0));},0)||0;
         const bookingOverview='<details class="mi-booking-overview" data-booking-overview><summary>Vedi tutta l’iscrizione</summary><h4>'+esc(b.event_title)+'</h4>'+b.participants.map(p=>'<section><h4><button type="button" data-open="'+esc(b.order_code)+'" data-person-focus="'+p.number+'">'+esc(personName(p))+'</button>'+(p.status==='CANCELLED'?' · Annullata':p.status==='EXPIRED'?' · Scaduta per mancato pagamento':'')+'</h4>'+participantOptionsGroups(p.options,b.option_definitions)+(b.features?.rooms?'<p>Camera assegnata: '+esc(p.room||'Da assegnare')+'</p>':'')+(!b.is_free_event?economics(position?.people?.find(row=>row.id===p.id),cancellationStatuses.includes(b.status)||cancellationStatuses.includes(p.status)):'')+'</section>').join('')+((b.order_options||[]).length?'<h4>Servizi dell’iscrizione</h4>'+participantOptionsGroups(b.order_options,b.option_definitions):'')+(!b.is_free_event?'<section class="mi-booking-totals"><h4>Totali dell’iscrizione</h4><p>Quota '+money(b.total_cents)+' · Versato '+money(b.paid_cents)+' · '+(position?.quotes_known&&position?.payments_known?'Residui individuali '+money(personalBalances)+(personalRefunds?' · Rimborsi da registrare '+money(personalRefunds):''):'Residuo netto '+money(b.balance_cents))+'</p></section>':'')+'</details>';
         content.querySelector('[data-person-intro-end]').insertAdjacentHTML('beforebegin',bookingOverview);
+        if(b.is_free_event)return;
+        const totals=content.querySelector('.mi-booking-totals');
+        if(b.deposit_plan){
+          const deposit=document.createElement('p');deposit.textContent=depositText(b);totals.append(deposit);
+        }
+        const history=document.createElement('ul');
+        for(const m of b.movements||[]){
+          const item=document.createElement('li');
+          item.textContent=[m.data_locale,m.tipo,money(m.importo),m.metodo,m.persone].filter(Boolean).join(' · ');
+          history.append(item);
+        }
+        const title=document.createElement('h4');title.textContent=history.childElementCount?'Movimenti':'Nessun movimento registrato';
+        totals.append(title,history);
+    }
+    async function detail(code,personNumber){
+      updateEventContext();
+      if(!await canLeave())return;const ticket=++generation;if(order!==code)currentPerson=null;order=code;personNumber=personNumber??currentPerson;say('Caricamento scheda…', 'busy');
+      try{const b=await request('detail');if(ticket!==generation)return;booking=b;printList=null;parkPanels();dirty=false;select.disabled=false;const selectedPerson=b.participants.find(p=>p.number===Number(personNumber))||b.participants[0];currentPerson=selectedPerson?.number??null;document.title=(selectedPerson?personName(selectedPerson):'Iscritto')+' — Scheda iscritto';
+        if(printButton){printButton.hidden=false;printButton.textContent='Stampa riepilogo iscrizione';}
+        const detail = panelFragment(root, 'booking-detail');
+        if (selectedPerson) detail.querySelector('h3').textContent = personName(selectedPerson);
+        content.replaceChildren(panelFragment(root, 'booking-back'), detail);
+        if (b.payment_expiry_review_required) content.prepend(panelFragment(root, 'expiry-warning'));
+        else if (b.payment_deadline_review_required) content.prepend(panelFragment(root, 'deadline-warning'));
+        renderEconomics(b,selectedPerson);
         if(selectedPerson&&(b.travel_participant_ids||[]).includes(selectedPerson.id)){
           const tools = panelFragment(root, 'travel-recovery').firstElementChild;
           content.querySelector('[data-person-intro-end]').before(tools);
@@ -1551,11 +1653,14 @@
           const optionForm=(id,title,scope,selected)=>{const definitions=b.option_definitions.filter(o=>o.scope===scope&&!Object.prototype.hasOwnProperty.call(b.room_types||{},o.code));const person=scope==='TICKET'?b.participants.find(p=>p.id===id):null;
           const types=person?b.option_definitions.filter(o=>o.scope==='TICKET'&&b.room_types?.[o.code]):[];
           const currentType=(person?.options||[]).find(o=>Number(o.quantity)>0&&b.room_types?.[o.code])?.code||'';
-          const assignment=person&&types.length?'<label>Tipo di alloggio<select name="accommodation_type"><option value="">Nessun alloggio</option>'+types.map(o=>'<option value="'+esc(o.code)+'" '+(o.code===currentType?'selected':'')+'>'+esc(o.name)+'</option>').join('')+'</select></label><label>Camera<select name="room"><option value="">Da assegnare</option><option value="__AUTO__">Crea una nuova camera adatta</option>'+(b.accommodations||[]).map(r=>'<option value="'+esc(r.code)+'" '+(r.code===person.room?'selected':'')+'>'+esc(r.name||r.code)+' ('+Number(r.available)+' posti liberi)</option>').join('')+'</select></label>':'';
+          const assignment=person&&types.length?'<label>Tipo di alloggio<select name="accommodation_type"><option value="">Nessun alloggio</option>'+types.map(o=>'<option value="'+esc(o.code)+'" '+(o.code===currentType?'selected':'')+'>'+esc(o.name)+'</option>').join('')+'</select></label><label>Camera<select name="room"></select></label>':'';
           if(!definitions.length&&!assignment)return '';const grouped=definitions.reduce((all,definition)=>{const category=participantOptionCategory(definition,definition);(all[category]??=[]).push(definition);return all;},{});const fields=participantOptionGroups.filter(([category])=>grouped[category]?.length).map(([category,label])=>'<fieldset class="mi-person-option-group" data-person-option-group="'+category+'"><legend>'+label+'</legend>'+grouped[category].map(o=>'<label>'+esc(o.name)+(scope==='TICKET'&&Number(o.max_quantity??1)<=1?'<input type="checkbox" name="option:'+esc(o.code)+'" value="1" '+(Number((selected||[]).find(item=>item.code===o.code)?.quantity||0)>0?'checked':'')+'>':'<input type="number" min="0" max="'+Number(o.max_quantity??1)+'" step="1" name="option:'+esc(o.code)+'" value="'+Number((selected||[]).find(item=>item.code===o.code)?.quantity||0)+'">')+'</label>').join('')+'</fieldset>').join('');return '<form data-change-options="'+id+'"><h4>'+esc(title)+'</h4>'+fields+assignment+'<button type="submit">Verifica e salva servizi</button></form>';};
           content.insertAdjacentHTML('beforeend',optionForm(0,'Servizi comuni dell’iscrizione','ORDER',b.order_options));
           const serviceForms=selectedPerson&&selectedPerson.status==='ACTIVE'?optionForm(selectedPerson.id,'Servizi di '+personName(selectedPerson),'TICKET',selectedPerson.options):'';
           if(serviceForms)content.insertAdjacentHTML('beforeend','<details data-person-services-editor><summary>Cambia servizi e sistemazione</summary><p>Modifica servizi, tipo di alloggio e assegnazioni insieme. Prima di salvare vedrai la nuova quota. Incassi e rimborsi si registrano separatamente.</p>'+serviceForms+'</details>');
+        }
+        for(const form of content.querySelectorAll('form[data-change-options]')){
+          bindRooms(form,b,selectedPerson);
         }
         const optionHistory=(b.option_changes||[]).filter(entry=>Number(entry.change?.participant_id)===Number(selectedPerson?.id)).map(entry=>({entry,changes:optionChangeText(entry.change)})).filter(item=>item.changes);
         if(optionHistory.length)content.insertAdjacentHTML('beforeend','<details><summary>Storico variazioni servizi</summary><ul>'+optionHistory.map(({entry,changes})=>'<li>'+changes+(entry.change.reason?' · '+esc(entry.change.reason):'')+' · '+esc(entry.actor_label)+' · '+esc(entry.created_at)+' UTC</li>').join('')+'</ul></details>');
@@ -1575,15 +1680,71 @@
           personalBaselines.set(personForm,personalValues(personForm));save.hidden=true;
         }else if(printButton)printFallback.append(printButton);
         content.append(panelFragment(root, 'booking-back'));
+        for(const back of content.querySelectorAll('[data-back]')){
+          if(!root.classList.contains('mi-management--compact')){
+            back.textContent=returnEvent?'Torna all’elenco partecipanti':'Torna ai risultati';
+          }else if(root.closest('.mi-portal-modal')){
+            back.removeAttribute('data-back');
+            back.textContent='Chiudi la scheda';
+            back.onclick=()=>root.closest('.mi-portal-modal').querySelector('button[data-mi-portal-booking-close]').click();
+          }else if(root.dataset.managementUrl){
+            const link=document.createElement('a');link.href=root.dataset.managementUrl;
+            link.textContent='Apri la gestione dell’evento';back.replaceWith(link);
+          }else back.remove();
+        }
         if(personNumber){const person=content.querySelector('[data-person="'+Number(personNumber)+'"]');person?.scrollIntoView({block:'center'});person?.querySelector('input')?.focus();}
         say('');if(b.pending){pending=b.pending;say('Un salvataggio interrotto può essere completato.', 'error');const resume=document.createElement('button');resume.textContent='Completa il salvataggio interrotto';resume.onclick=()=>mutate(pending.operation,JSON.parse(pending.data));status.append(' ',resume);}
       }catch(e){if(ticket===generation)say('Scheda non disponibile. '+e.message, 'error');}
+    }
+    async function recoverConflict(operation,data,message){
+      if(!order || !['participant','change_options'].includes(operation)){
+        say(message+' Ricarica la scheda e controlla i dati prima di riprovare.', 'error');
+        return;
+      }
+      const attr=operation==='participant'?'data-person':'data-change-options';
+      const selector='form['+attr+'="'+Number(data.number??data.participant_id)+'"]';
+      const old=content.querySelector(selector);
+      if(!old || [...content.querySelectorAll('form[data-unsaved-edit]')].some(form=>form!==old)){
+        say(message+' Conserva le altre modifiche prima di ricaricare la scheda.', 'error');
+        return;
+      }
+      const edits=[...old.elements].filter(el=>el.name && (
+        el.type==='checkbox'?el.checked!==el.defaultChecked:
+        el.tagName==='SELECT'?[...el.options].some(o=>o.selected!==o.defaultSelected):el.value!==el.defaultValue
+      ));
+      if(edits.some(el=>el.name==='accommodation_type') && !edits.some(el=>el.name==='room'))edits.push(old.elements.namedItem('room'));
+      const previousGeneration=generation;
+      busy=false;dirty=false;dirtyForm=null;
+      content.inert=true;
+      try{await detail(order);}finally{content.inert=false;}
+      if(generation!==previousGeneration+1)return;
+      const form=content.querySelector(selector);
+      if(!root.isConnected || form===old){dirty=true;dirtyForm=old;return;}
+      if(!form || form.querySelector('fieldset:disabled'))return say(message+' Modifica non più disponibile.', 'error');
+      for(const el of edits){
+        const fresh=form.elements.namedItem(el.name);
+        if(!fresh || fresh.disabled)continue;
+        if(fresh.type==='checkbox')fresh.checked=el.checked;
+        else if(fresh.tagName!=='SELECT'||[...fresh.options].some(o=>o.value===el.value&&!o.disabled))fresh.value=el.value;
+        fresh.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+      const panel=form.closest('details');if(panel)panel.open=true;
+      form.scrollIntoView({block:'center'});
+      say(message+' Scheda aggiornata. Ricontrolla le scelte e verifica di nuovo gli importi.', 'error');
     }
     async function mutate(operation,data){
       if(busy)return;busy=true;
       root.querySelectorAll('button,input,select,textarea').forEach(el=>{el.dataset.wasDisabled=el.disabled?'1':'0';el.disabled=true;});
       pending=pending||{operation,data:JSON.stringify(data),version:booking.version,request_id:requestId()};say('Salvataggio…', 'busy');
-      try{const result=await request(pending.operation,pending);if(result.saved===false){if(result.rejected){pending=null;say(result.message, 'error');return;}throw new Error(result.message);}pending=null;dirty=false;dirtyForm=null;busy=false;if(order)await detail(order);else await summary();say(result.message||'Modifica salvata.', 'success');}
+      try{const result=await request(pending.operation,pending);if(result.saved===false){if(result.rejected){
+        pending=null;
+        if(operation==='change_accommodation'){
+          busy=false;dirty=false;dirtyForm=null;
+          await summary({data,message:result.message});
+        }else if(result.conflict)await recoverConflict(operation,data,result.message);
+        else say(result.message,'error');
+        return;
+      }throw new Error(result.message);}pending=null;dirty=false;dirtyForm=null;busy=false;if(order)await detail(order);else await summary();say(result.message||'Modifica salvata.', 'success');}
       catch(e){say('Salvataggio non confermato: '+e.message, 'error');const retry=document.createElement('button');retry.textContent='Riprova lo stesso salvataggio';retry.onclick=()=>mutate(operation,data);status.append(' ',retry);const reload=document.createElement('button');reload.textContent='Ricarica la scheda';reload.onclick=async()=>{if(!await ask('Ricaricare i dati? Le modifiche non salvate verranno perse.','Ricarica la scheda'))return;pending=null;dirty=false;if(order)detail(order);else summary();};status.append(' ',reload);}
       finally{busy=false;select.disabled=false;root.querySelectorAll('[data-was-disabled]').forEach(el=>{el.disabled=el.dataset.wasDisabled==='1';delete el.dataset.wasDisabled;});}
     }
@@ -1592,7 +1753,21 @@
       const form = field?.closest('form[data-change-options="0"]');
       if (!form?.dataset.sharesReady) return;
       delete form.dataset.sharesReady;
+      form.querySelector('button[type=submit]').textContent='Verifica e salva servizi';
       form.querySelector('[data-common-shares]')?.remove();
+    });
+    function checkShares(form){
+      const editor=form.querySelector('[data-common-shares]');
+      const fields=[...editor.querySelectorAll('[data-share]')];
+      const values=fields.map(input=>managementCents(input.value));
+      const remaining=Number(editor.dataset.total)-values.reduce((sum,n)=>sum+n,0);
+      const invalid=values.includes(null);
+      editor.querySelector('output').textContent=invalid?'Controlla gli importi.':
+        (remaining<0?'In eccesso: ':'Da ripartire: ')+money(Math.abs(remaining));
+      return !invalid && remaining===0;
+    }
+    content.addEventListener('input',e=>{
+      if(e.target.matches('[data-share]'))checkShares(e.target.form);
     });
     function readAmount(field) {
       const cents=managementCents(field.value);
@@ -1604,7 +1779,8 @@
       }
       return cents;
     }
-    content.addEventListener('submit',async e=>{if(e.target.closest('[data-mi-payments]'))return;e.preventDefault();const f=e.target;const invalid=[...f.elements].find(x=>x.willValidate&&!x.validity.valid);if(invalid){const closed=invalid.closest('details');if(closed)closed.open=true;invalid.setAttribute('aria-invalid','true');say('Controlla il formato del campo evidenziato.', 'error');invalid.focus();return;}const values=Object.fromEntries(new FormData(f));if(f.hasAttribute('data-change-options')){const options={};f.querySelectorAll('input[type=checkbox][name^="option:"]').forEach(el=>options[el.name.slice(7)]=el.checked?1:0);for(const [key,value]of Object.entries(values))if(key.startsWith('option:'))options[key.slice(7)]=Number(value);const change={participant_id:Number(f.dataset.changeOptions),options,reason:''};for(const key of ['accommodation_type','room','bus'])if(Object.hasOwn(values,key))change[key]=values[key];if(f.dataset.sharesReady){
+    content.addEventListener('submit',async e=>{if(e.target.closest('[data-mi-payments]'))return;e.preventDefault();if(busy||pending)return;const f=e.target;const invalid=[...f.elements].find(x=>x.willValidate&&!x.validity.valid);if(invalid){const closed=invalid.closest('details');if(closed)closed.open=true;invalid.setAttribute('aria-invalid','true');say('Controlla il formato del campo evidenziato.', 'error');invalid.focus();return;}const values=Object.fromEntries(new FormData(f));if(f.hasAttribute('data-change-options')){const options={};f.querySelectorAll('input[type=checkbox][name^="option:"]').forEach(el=>options[el.name.slice(7)]=el.checked?1:0);for(const [key,value]of Object.entries(values))if(key.startsWith('option:'))options[key.slice(7)]=Number(value);const change={participant_id:Number(f.dataset.changeOptions),options,reason:''};for(const key of ['accommodation_type','room','bus'])if(Object.hasOwn(values,key))change[key]=values[key];if(f.dataset.sharesReady){
+  if(!checkShares(f)){say('Controlla la ripartizione prima di confermare.','error');return;}
   change.allocations={};
   for(const el of f.querySelectorAll('[data-share]')){
     const cents=readAmount(el);
@@ -1612,13 +1788,33 @@
     change.allocations[el.dataset.share]=cents;
   }
 }const button=f.querySelector('button[type=submit]');button.disabled=true;f.inert=true;busy=true;try{const preview=await request('options_preview',{data:JSON.stringify(change),version:booking.version});if(change.participant_id===0&&preview.allocations){
-const fields=booking.participants.map(person=>'<label>'+esc(person.first_name+' '+person.last_name)+'<input data-share="'+person.id+'" inputmode="decimal" value="'+(Number(preview.allocations[person.id]||0)/100).toFixed(2)+'" required></label>').join('');
-let editor=f.querySelector('[data-common-shares]');if(!editor){editor=document.createElement('fieldset');editor.dataset.commonShares='';f.querySelector('button').before(editor);}editor.innerHTML='<legend>Ripartizione dei servizi comuni</legend><p>Proposta in parti uguali. Modifica gli importi e conferma nuovamente.</p>'+fields;
-if(!f.dataset.sharesReady){f.dataset.sharesReady='1';return;}
+const editor=panelFragment(root,'common-shares').firstElementChild;
+for(const person of booking.participants){
+  const label=document.createElement('label');
+  const input=document.createElement('input');
+  input.dataset.share=person.id;
+  input.inputMode='decimal';input.required=true;
+  input.value=(Number(preview.allocations[person.id]||0)/100).toFixed(2);
+  label.append(person.first_name+' '+person.last_name,input);
+  editor.append(label);
+}
+f.querySelector('[data-common-shares]')?.remove();
+button.before(editor);
+editor.dataset.total=Object.values(preview.allocations).reduce((sum,n)=>sum+Number(n),0);
+editor.append(document.createElement('output'));
+checkShares(f);
+if(!f.dataset.sharesReady){
+  f.dataset.sharesReady='1';
+  button.textContent='Conferma ripartizione';
+  f.inert=false;
+  editor.scrollIntoView({block:'center'});
+  editor.querySelector('[data-share]')?.focus({preventScroll:true});
+  return;
+}
 change.allocations=preview.allocations;
 }
 const assignmentText=preview.assignment&&Object.keys(preview.assignment).length?'Camera: '+(preview.assignment.room||'da assegnare')+'. Pullman: '+(preview.assignment.bus||'non assegnato')+'. ':'';
-const message=assignmentText+(preview.before_total!==null?'Quota personale: '+money(preview.before_total)+' → '+money(preview.after_total)+'. ':'Variazione: '+money(preview.delta)+'. ')+(preview.credit>0?'Credito da restituire: '+money(preview.credit)+'. ':'')+(change.participant_id===0?'Ripartizione: '+booking.participants.map(p=>p.first_name+' '+p.last_name+': '+money(preview.allocations[p.id]||0)).join('; ')+'. ':'')+'La modifica riguarda soltanto questa iscrizione. Salvare?';if(await ask(message,'Salva servizi')){button.disabled=false;busy=false;await mutate('change_options',change);}}catch(error){say('Verifica non disponibile. '+error.message, 'error');}finally{button.disabled=false;f.inert=false;busy=false;}}else if(f.hasAttribute('data-identity')){try{const target=await request('identity_preview',{target_order:values.target_order,target_number:values.target_number});if(await ask('Confermi che '+target.first_name+' '+target.last_name+' è la stessa persona di questa iscrizione?','Conferma collegamento'))mutate('identity_link',{participant_id:Number(f.dataset.identity),target_id:Number(target.id),target_order:values.target_order,target_number:Number(values.target_number)});}catch(error){say(error.message, 'error');}}else if(f.hasAttribute('data-adjust-due')){const cents=readAmount(f.elements.namedItem('total'));if(cents===null)return;ask('Confermi il nuovo totale di '+money(cents)+'? Incassi e rimborsi restano invariati.','Salva rettifica').then(ok=>{if(ok)mutate('adjust_due',{total_cents:cents,reason:values.reason,participant_id:Number(values.participant_id)});});}else if(f.hasAttribute('data-attendance')){mutate('attendance',{participant_id:Number(f.dataset.attendance),attendance:values.attendance});}else if(f.hasAttribute('data-request-review')){mutate('request_review',{reviewed:f.elements.namedItem('reviewed').checked});}else if(f.hasAttribute('data-person')){const fields={};for(const [k,v]of Object.entries(values))if(k.startsWith('field:'))fields[k.slice(6)]=v;mutate('participant',{number:Number(f.dataset.person),first_name:values.first_name,last_name:values.last_name,room:values.room,fields});}else if(f.hasAttribute('data-room'))mutate(order?'room_save':'event_room_save',{...values,capacity:Number(values.capacity)});});
+const message=assignmentText+(preview.before_total!==null?'Quota personale: '+money(preview.before_total)+' → '+money(preview.after_total)+'. ':'Variazione: '+money(preview.delta)+'. ')+(preview.credit>0?'Credito da restituire: '+money(preview.credit)+'. ':'')+(change.participant_id===0?'Ripartizione: '+booking.participants.map(p=>p.first_name+' '+p.last_name+': '+money(preview.allocations[p.id]||0)).join('; ')+'. ':'')+'La modifica riguarda soltanto questa iscrizione. Salvare?';if(await ask(message,'Salva servizi')){button.disabled=false;busy=false;await mutate('change_options',change);}}catch(error){if(error.conflict)await recoverConflict('change_options',change,error.message);else say('Verifica non disponibile. '+error.message, 'error');}finally{button.disabled=false;f.inert=false;busy=false;}}else if(f.hasAttribute('data-identity')){try{const target=await request('identity_preview',{target_order:values.target_order,target_number:values.target_number});if(await ask('Confermi che '+target.first_name+' '+target.last_name+' è la stessa persona di questa iscrizione?','Conferma collegamento'))mutate('identity_link',{participant_id:Number(f.dataset.identity),target_id:Number(target.id),target_order:values.target_order,target_number:Number(values.target_number)});}catch(error){say(error.message, 'error');}}else if(f.hasAttribute('data-adjust-due')){const cents=readAmount(f.elements.namedItem('total'));if(cents===null)return;ask('Confermi il nuovo totale di '+money(cents)+'? Incassi e rimborsi restano invariati.','Salva rettifica').then(ok=>{if(ok)mutate('adjust_due',{total_cents:cents,reason:values.reason,participant_id:Number(values.participant_id)});});}else if(f.hasAttribute('data-attendance')){mutate('attendance',{participant_id:Number(f.dataset.attendance),attendance:values.attendance});}else if(f.hasAttribute('data-request-review')){mutate('request_review',{reviewed:f.elements.namedItem('reviewed').checked});}else if(f.hasAttribute('data-person')){const fields={};for(const [k,v]of Object.entries(values))if(k.startsWith('field:'))fields[k.slice(6)]=v;mutate('participant',{number:Number(f.dataset.person),first_name:values.first_name,last_name:values.last_name,fields});}else if(f.hasAttribute('data-room'))mutate(order?'room_save':'event_room_save',{...values,capacity:Number(values.capacity)});});
     content.addEventListener('click',async e=>{const b=e.target.closest('button,.mi-participant-row[data-open],.mi-all-person[data-open]');if(!b||busy||pending)return;if(b.matches('.mi-participant-row,.mi-all-person')&&e.target.closest('a,button,input,select,textarea,label'))return;if(dirty&&(b.dataset.cancel||b.dataset.deleteRoom)){say('Salva le modifiche oppure scartale con Aggiorna riepilogo prima di annullare o eliminare.');return;}if(b.closest('[data-mi-payments]'))return;if(b.dataset.unlink){if(dirty){say('Salva o scarta la bozza prima di rimuovere il collegamento.');return;}if(await ask('Rimuovere questo collegamento personale dal rapporto annuale?','Rimuovi collegamento'))mutate('identity_link',{participant_id:Number(b.dataset.unlink),target_id:0});}if(b.dataset.open){if(b.dataset.openEvent){if(!await canLeave())return;returnEvent=event;event=b.dataset.openEvent;select.value=event;}detail(b.dataset.open,b.dataset.personFocus);}if(b.hasAttribute('data-back')){if(!await canLeave())return;event=returnEvent;select.value=event;summary();}if(b.dataset.deleteRoom&&await ask('Eliminare la camera '+b.dataset.deleteRoom+'? La camera è vuota.','Elimina camera'))mutate(order?'room_delete':'event_room_delete',{code:b.dataset.deleteRoom});if(b.dataset.cancel&&await ask('Annullare la partecipazione? Se la persona ha già pagato, registra l’eventuale rimborso in Pagamenti dopo averlo effettuato.','Annulla partecipazione')){busy=true;b.disabled=true;try{const result=await request('cancel',{participant_id:b.dataset.cancel});dirty=false;busy=false;await detail(order);say(result.message, 'success');}catch(err){say(err.message, 'error');}finally{busy=false;b.disabled=false;}}});
     content.addEventListener('keydown',e=>{const row=e.target.closest('.mi-participant-row[data-open],.mi-all-person[data-open]');if(!row||e.target!==row||!['Enter',' '].includes(e.key))return;e.preventDefault();row.click();});
     select.onchange=async()=>{const next=select.value;if(!await canLeave()){select.value=event;return;}event=next;updateLocation();summary();};root.querySelector('[data-refresh]').onclick=()=>order?detail(order):summary();root.querySelector('[data-print]').onclick=()=>{if(printList){printList();return;}root.querySelectorAll('.mi-print-value').forEach(el=>el.remove());root.querySelectorAll('form input,form select,form textarea').forEach(el=>{const span=document.createElement('span');span.className='mi-print-value';span.textContent=el.tagName==='SELECT'?(el.selectedOptions[0]?.textContent||''):el.value;el.after(span);});document.body.classList.add('mi-management-printing');window.addEventListener('afterprint',()=>document.body.classList.remove('mi-management-printing'),{once:true});window.print();};

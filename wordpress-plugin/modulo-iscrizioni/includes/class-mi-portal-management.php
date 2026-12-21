@@ -178,7 +178,7 @@ final class MI_Portal_Management {
 			$error_data = $result->get_error_data();
 			$status = is_array( $error_data ) && isset( $error_data['status'] ) ? absint( $error_data['status'] ) : 500;
 			if ( $status < 400 || $status > 599 ) $status = 500;
-			wp_send_json_error( array( 'message' => $result->get_error_message() ), $status );
+			wp_send_json_error( array( 'message' => $result->get_error_message(), 'conflict' => 'mi_booking_conflict' === $result->get_error_code() ), $status );
 		}
 		$result['sheet_url'] = get_post_meta( $event_id, '_mi_operational_sheet_url', true ) ? MI_Sheet_Open::url( $event_id ) : '';
 		$result['report_url'] = current_user_can( 'mi_view_registrations' ) || current_user_can( 'manage_options' ) ? MI_Portal_Payments::report_url( $event_id ) : '';
@@ -227,6 +227,7 @@ final class MI_Portal_Management {
 		$compact = (bool) $registration_id;
 		?>
 		<section class="mi-management<?php echo $compact ? ' mi-management--compact' : ''; ?>" data-mi-management
+            <?php if ( $compact && isset( $periods[$event_id] ) && self::allowed() ) : ?>data-management-url="<?php echo esc_url( self::url( $event_id ) ); ?>"<?php endif; ?>
 			data-crew-js="<?php echo esc_attr( MI_Assets::crew_version( 'js' ) ); ?>"
 			data-crew-css="<?php echo esc_attr( MI_Assets::crew_version( 'css' ) ); ?>"
 			data-endpoint="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( 'mi_portal_management' ) ); ?>" data-event="<?php echo esc_attr( $event_id ); ?>" data-order="<?php echo esc_attr( $order ); ?>">

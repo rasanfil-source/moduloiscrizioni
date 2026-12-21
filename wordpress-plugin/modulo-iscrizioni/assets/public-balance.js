@@ -151,9 +151,13 @@ let recalcNeeded   = false;
 let _calcInProgress= false;
 let _calcButtonsHideTimer = null;
 let _livePreviewTimer = null;
+let liveController=null;
+let lockedBalanceControls=null;
 let _livePreviewRevision = 0;
 
 function cancelLivePreview() {
+  liveController?.abort();
+  liveController=null;
   clearTimeout(_livePreviewTimer);
   _livePreviewTimer = null;
   ++_livePreviewRevision;
@@ -167,7 +171,8 @@ function scheduleLivePreview(loaded) {
   _livePreviewTimer = setTimeout(async()=>{
     _livePreviewTimer = null;
     try {
-      const preview = await gasPost({action:'preview',persone:people,email:''});
+      liveController = typeof AbortController === 'function' ? new AbortController() : null;
+      const preview = await gasPost({action:'preview',persone:people,email:''},liveController?.signal);
       if (revision !== _livePreviewRevision) return;
       if (!preview.success) throw new Error(preview.message||preview.error);
       showAmounts(preview);
@@ -222,9 +227,18 @@ const calcBtnAnchor = document.createComment('calc-btn-anchor');
 if (calcBtnContainer?.parentNode)
   calcBtnContainer.parentNode.insertBefore(calcBtnAnchor, calcBtnContainer);
 
+let calcVisible=false;
+if(calcBtnContainer && window.ResizeObserver){
+  new ResizeObserver(()=>{
+    document.documentElement.style.setProperty('--mi-calc-height',calcBtnContainer.offsetHeight+'px');
+  }).observe(calcBtnContainer);
+}
 function mountCalcBtn() {
   if (!calcBtnContainer) return;
   const isMobile = window.matchMedia('(max-width: 900px)').matches;
+  calcBtnContainer.classList.toggle('active',isMobile && calcVisible);
+  document.body.classList.toggle('has-mobile-cta',isMobile && calcVisible);
+  if(desktopShortcut)desktopShortcut.style.display=calcVisible&&!isMobile?'block':'none';
   if (isMobile) {
     if (calcBtnContainer.parentNode !== document.body)
       document.body.appendChild(calcBtnContainer);
@@ -286,7 +300,7 @@ function setCalcButtons({ text, display, disabled }) {
   });
 
   if (display != null) {
-    const show = display === 'block';
+    const show = calcVisible = display === 'block';
     if (isMobile && calcBtnContainer) {
       calcBtnContainer.classList.toggle('active', show);
       document.body.classList.toggle('has-mobile-cta', show);
@@ -358,7 +372,7 @@ function hideRecalcBanner() {
 }
 
 function onOptionsChanged() {
-  if(_calcInProgress)return;
+  if(_calcInProgress||_pendingBalanceSave)return;
   const confirmed=!!lastCalcResult;lastCalcResult=null;_pendingBalanceSave=null;updateLiveBreakdown();actionSection.style.display='none';btnPay.disabled=true;
   setCalcButtons({text:confirmed?LABELS.recalc:LABELS.calc,display:'block',disabled:false});
   if(confirmed)showRecalcBanner();setGlobalStatus('','');
@@ -368,6 +382,8 @@ function onOptionsChanged() {
 // ─── MODALI ACCESSIBILI (payPopup, confirmModal, ibanPopup) ──────────────────
 let _focusBeforeModal = null;
 let _activeModal      = null;
+let previousOverflow='';
+const modalBackground=[];
 
 function getFocusables(el) {
   return Array.from(el.querySelectorAll(
@@ -378,7 +394,19 @@ function getFocusables(el) {
 function openModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
+  if(_activeModal===modal)return;
+  if(_activeModal)closeModal();
+  previousOverflow=document.body.style.overflow;
   _focusBeforeModal = document.activeElement;
+  for(let child=modal;child && child!==document.body;child=child.parentElement){
+    for(const node of child.parentElement.children){
+      if(node===child||node.inert||!(node instanceof HTMLElement))continue;
+      node.inert=true;modalBackground.push(node);
+    }
+  }
+  modal.tabIndex=-1;
+  modal.setAttribute('role','dialog');
+  modal.setAttribute('aria-modal','true');
   _activeModal      = modal;
   modal.classList.add('active');
   modal.setAttribute('aria-hidden', 'false');
@@ -391,7 +419,8 @@ function closeModal() {
   if (!_activeModal) return;
   _activeModal.classList.remove('active');
   _activeModal.setAttribute('aria-hidden', 'true');
-  document.body.style.overflow = '';
+  document.body.style.overflow = previousOverflow;
+  for(const node of modalBackground.splice(0))node.inert=false;
   document.removeEventListener('keydown', onModalKey, true);
   _focusBeforeModal?.focus();
   _activeModal = null;
@@ -803,29 +832,33 @@ function getValidatedEmail() {
 
 // ─── CONFERMA E INVIA (sostituisce calcolaTotale + salvaEInvia) ───────────────
 async function confermaEInvia() {
-  if(_calcInProgress)return;
+  if(_calcInProgress||lastCalcResult)return;
   const loaded=persone.filter(p=>p.loaded);if(!loaded.length)return;
   const email=getValidatedEmail();if(email===null)return;
   cancelLivePreview();
   _calcInProgress=true;setCalcButtons({disabled:true});
-  const busyControls=[...document.querySelectorAll('#personsContainer input:not(:disabled),#personsContainer button:not(:disabled),#btnAddPerson,#emailInput')];
-  busyControls.forEach(el=>el.disabled=true);
+  lockedBalanceControls??=[...document.querySelectorAll('#personsContainer :is(input,select,button,textarea):enabled,#btnAddPerson:enabled,#emailInput:enabled')];
+  lockedBalanceControls.forEach(el=>el.disabled=true);
+  const revision=_livePreviewRevision;
   try {
     const people=loaded.map(p=>({row:p.row,editGrant:MIBalance.editGrants?.[p.row] || '',token:p.model.token,version:p.model.version,services:getTransfer(p.cardEl)}));
     const hash=JSON.stringify({people,email});
-    if(!_pendingBalanceSave||_pendingBalanceSave.hash!==hash){
+    if(_pendingBalanceSave && _pendingBalanceSave.hash!==hash)throw new Error('Dati cambiati durante la verifica. Controlla la prenotazione prima di continuare.');
+    if(!_pendingBalanceSave){
       setGlobalStatus('loading','<span class="spinner"></span>Controllo degli importi…');
       const preview=await gasPost({action:'preview',persone:people,email});if(!preview.success)throw new Error(preview.message||preview.error);
+      if(revision!==_livePreviewRevision)throw new Error('Dati modificati. Ricalcola gli importi.');
       showAmounts(preview);
       let body='<p>Confermi la prenotazione di <strong>'+loaded.map(p=>escapeHtml(p.cognome+' '+p.nome)).join(', ')+'</strong>?</p>';
       body+='<ul>'+preview.people.flatMap(p=>p.lines.map(l=>'<li>'+escapeHtml(p.name+': '+l.name)+' — '+formatEuro(l.price/100)+'</li>')).join('')+'</ul>';
       if(preview.deposit && !preview.balancePending)body+='<p>Caparra ancora da versare: <strong>'+formatEuro(preview.depositDue/100)+'</strong><br>Saldo ancora da versare: <strong>'+formatEuro(preview.saldoDue/100)+'</strong></p>';
       body+=(preview.balancePending ? '<p>Saldo da determinare.</p>' : '')+(preview.balance > 0 || !preview.balancePending ? '<p>'+ (preview.balancePending ? 'Importo già determinato da versare: ' : 'Totale da versare: ')+'<strong>'+formatEuro(preview.balance/100)+'</strong></p>' : '')+'<p>Verrà inviata un’email di riepilogo a <strong>'+escapeHtml(preview.email_masked||email)+'</strong>.</p>';
       setGlobalStatus('','');if(!await showConfirmModal('Riepilogo e conferma',body))return;
+      if(revision!==_livePreviewRevision)throw new Error('Dati modificati. Ricalcola gli importi.');
       _pendingBalanceSave={hash,action:'salvaTransfer',persone:people,email,fingerprint:preview.fingerprint,requestId:crypto.randomUUID()};
     }
     setGlobalStatus('loading','<span class="spinner"></span>Attendere prego…');
-    const result=await gasPost(_pendingBalanceSave);if(!result.success){_pendingBalanceSave=null;throw new Error(result.message||result.error);}
+    const result=await gasPost(_pendingBalanceSave,undefined,FETCH_TIMEOUT_EMAIL_MS);if(!result.success){_pendingBalanceSave=null;throw new Error(result.message||result.error);}
     lastCalcResult=result;_pendingBalanceSave=null;
     applyConfirmedModels(loaded,result);
     renderLoadedSummary();const lines=new Map();result.people.forEach(p=>p.lines.forEach(l=>lines.set(l.name,(lines.get(l.name)||0)+l.price)));
@@ -837,12 +870,29 @@ async function confermaEInvia() {
     setGlobalStatus(result.emailQueued?'ok':'error',result.emailQueued?'✅ Scelte confermate — riepilogo in invio':'Scelte confermate. L’invio email è in modalità anteprima: il riepilogo è disponibile alla segreteria.');
     document.getElementById('ibanIntro').textContent=result.emailQueued?'Le tue scelte sono state registrate e i dati per il pagamento sono visibili qui. Riceverai anche una email di riepilogo.':'Le tue scelte sono state registrate. L’email non viene inviata perché la segreteria ha attivato la modalità anteprima.';
     document.getElementById('bankDetails').hidden=!(result.balance>0&&MIBalance.methods.includes('BANK_TRANSFER'));
-  } catch(error){setGlobalStatus('error','Impossibile confermare: '+escapeHtml(error.message));}
-  finally{_calcInProgress=false;busyControls.forEach(el=>el.disabled=false);if(!lastCalcResult)setCalcButtons({disabled:false});}
+  } catch(error){
+    if(_pendingBalanceSave){
+      setGlobalStatus('error','Esito incerto. Riprova la stessa richiesta per verificare la conferma senza duplicarla.');
+      setCalcButtons({text:'Verifica la conferma',display:'block'});
+    }else if(lastCalcResult){
+      setGlobalStatus('error','Scelte salvate. Ricarica per verificare il riepilogo.');
+    }else{
+      setGlobalStatus('error','Impossibile confermare: '+escapeHtml(error.message));
+      setCalcButtons({text:LABELS.calc});
+    }
+  } finally{
+    _calcInProgress=false;
+    if(!_pendingBalanceSave){
+      lockedBalanceControls.forEach(el=>el.disabled=false);
+      lockedBalanceControls=null;
+    }
+    if(!lastCalcResult)setCalcButtons({disabled:false});
+  }
 }
 
 // ─── REIMPOSTA TUTTO ─────────────────────────────────────────────────────────
 function resetAll() {
+  if(_calcInProgress||_pendingBalanceSave)return;
   // Rimuove tutte le card tranne la prima, poi resetta quella
   while (persone.length > 1) removeCard(persone[persone.length - 1].index);
   if (persone.length === 1) unlockCard(persone[0].cardEl, persone[0].index);
@@ -854,6 +904,7 @@ function resetAll() {
 }
 
 function resetCalcState() {
+  if(_pendingBalanceSave)return;
   cancelLivePreview();
   clearCalcButtonsHideTimer();lastCalcResult=null;_pendingBalanceSave=null;btnPay.disabled=true;actionSection.style.display='none';
   paymentMethodsSection.hidden=true;

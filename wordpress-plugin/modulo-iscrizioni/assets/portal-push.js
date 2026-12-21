@@ -43,16 +43,24 @@
       operation,
       subscription: JSON.stringify(subscription),
     });
-    const response = await fetch(root.dataset.ajaxUrl, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body,
-    });
-    let result;
-    try { result = await response.json(); } catch (_) { throw new Error('Risposta del server non valida.'); }
-    if (!response.ok || !result.success) throw new Error(result.data?.message || 'Impostazione non salvata.');
-    return result.data || {};
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller && window.setTimeout ? window.setTimeout(() => controller.abort(), 20000) : null;
+    try {
+      const response = await fetch(root.dataset.ajaxUrl, {
+        ...(controller ? { signal: controller.signal } : {}),
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body,
+      });
+      let result;
+      try { result = await response.json(); } catch (error) { if (controller?.signal.aborted) throw error; throw new Error('Risposta del server non valida.'); }
+      if (!response.ok || !result.success) throw new Error(result.data?.message || 'Impostazione non salvata.');
+      return result.data || {};
+    } catch (error) {
+      if (controller?.signal.aborted) throw new Error('Risposta in ritardo. Ricarica per verificare lo stato delle notifiche.');
+      throw error;
+    } finally { if (timer != null && window.clearTimeout) window.clearTimeout(timer); }
   };
 
   const waitForActiveWorker = (registration) => {
@@ -178,7 +186,8 @@
   }
 
   button?.addEventListener('click', async () => {
-    if (syncing) return;
+    if (syncing || button.disabled) return;
+    syncing = true;
     const disabling = button.getAttribute('aria-pressed') === 'true';
     let permissionRequest = null;
     if (!disabling && Notification.permission !== 'granted') {
@@ -227,6 +236,7 @@
       setActive(false);
       showStatus(error?.message || 'Non è stato possibile attivare le notifiche. Riprova.');
     } finally {
+      syncing = false;
       button.disabled = Notification.permission === 'denied';
     }
   });

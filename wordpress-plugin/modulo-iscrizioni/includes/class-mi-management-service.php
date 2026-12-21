@@ -130,6 +130,14 @@ final class MI_Management_Service {
 			$booking = self::booking( $saved_registration );
 			$booking['bus_assignment_enabled'] = '1' === get_post_meta( $booking['event_id'], '_mi_bus_assignment_enabled', true );
 			$booking['room_types'] = self::room_types();
+			$booking['room_required'] = class_exists( 'MI_Room_Availability' ) && ! empty( MI_Room_Availability::config( $booking['event_id'] )['required'] );
+			foreach ( $booking['accommodations'] as &$room ) {
+				$room['compatible_types'] = array();
+				foreach ( $booking['room_types'] as $code => $type ) {
+					if ( self::room_compatible_with_type( $type, $room ) ) $room['compatible_types'][] = $code;
+				}
+			}
+			unset( $room );
 			$economic = MI_Payment_Ledger::detail( $id );
 			if ( is_wp_error( $economic ) ) return $economic;
 			$booking['total_cents'] = $economic['saldo']['totale'];
@@ -952,7 +960,8 @@ final class MI_Management_Service {
 		if ( ! MI_Portal_Payments::allowed() ) return new WP_Error( 'mi_options_permission', 'Occorre il permesso di gestione dei pagamenti per modificare servizi e importi.' );
 		try {
 			$registration = self::registration( $id ); $booking = self::booking( $registration );
-			if ( ! is_array( $data ) || ! hash_equals( $booking['version'], (string) $version ) ) throw new InvalidArgumentException( 'I dati sono cambiati: ricarica la scheda.' );
+			if ( ! is_array( $data ) ) throw new InvalidArgumentException( 'Richiesta non valida.' );
+			if ( ! hash_equals( $booking['version'], (string) $version ) ) return new WP_Error( 'mi_booking_conflict', 'I dati sono cambiati. Verifica nuovamente la proposta.', array( 'status' => 409 ) );
 			$plan = self::options_plan( $registration, $booking, $data );
 			return array_intersect_key( $plan, array_flip( array( 'delta', 'before_total', 'after_total', 'credit', 'allocations', 'assignment' ) ) );
 		} catch ( Throwable $error ) { return new WP_Error( 'mi_options_preview', $error->getMessage() ); }
@@ -981,7 +990,10 @@ final class MI_Management_Service {
 			}
             $room_before = self::room_demand( $event_id );
 			$booking = self::booking( $locked );
-			if ( ! hash_equals( $booking['version'], (string) $version ) ) throw new InvalidArgumentException( 'I dati sono cambiati: ricarica la scheda prima di salvare.' );
+			if ( ! hash_equals( $booking['version'], (string) $version ) ) {
+				$writes->rollback();
+				return array( 'ok' => true, 'saved' => false, 'rejected' => true, 'conflict' => true, 'message' => 'Iscrizione modificata da un altro operatore.' );
+			}
 			if ( 'request_review' === $operation ) {
 				if ( ! isset( $data['reviewed'] ) || ! is_bool( $data['reviewed'] ) || ! trim( (string) ( $locked['special_requests'] ?? '' ) ) ) throw new InvalidArgumentException( 'Richiesta particolare assente o verifica non valida.' );
 			} elseif ( 'change_options' === $operation ) {

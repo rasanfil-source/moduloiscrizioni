@@ -40,6 +40,10 @@
 <table><thead><tr><th>Iscrizione</th><th>Partecipante</th><th>Campo</th><th>Prima</th><th>Dopo</th></tr></thead><tbody></tbody></table>
 <button type="button" data-apply-sheet>Sincronizza <span data-sheet-count></span> celle</button></template>
 <template data-mi-panel="sheet-row"><tr><td>{{order_code}}</td><td>{{number}}</td><td>{{key}}</td><td>{{before}}</td><td>{{after}}</td></tr></template>
+<template data-mi-panel="common-shares"><fieldset data-common-shares>
+<legend>Ripartizione dei servizi comuni</legend>
+<p>Proposta in parti uguali. Modifica gli importi e conferma nuovamente.</p>
+</fieldset></template>
 <template data-mi-panel="booking-back"><p class="mi-detail-back"><button type="button" data-back>Vai a Elenco partecipanti</button></p></template>
 <template data-mi-panel="booking-detail"><div data-booking-print></div><h3>Scheda iscritto</h3><p data-person-contact></p><div data-person-intro-end></div></template>
 <template data-mi-panel="expiry-warning"><p class="mi-portal-warning" role="status"><strong>Scadenza da verificare:</strong> non è stato possibile attribuire i pagamenti ai singoli partecipanti. Nessuno è decaduto automaticamente; verifica le quote e i versamenti prima di decidere come procedere.</p></template>

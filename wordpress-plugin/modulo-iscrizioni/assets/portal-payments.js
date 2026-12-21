@@ -331,8 +331,15 @@ function init(root) {
         field('importo').focus(); return;
       }
       document.dispatchEvent(new Event('mi:operational-saved'));
+      const registrationId=Number(selected.id);
+      document.dispatchEvent(new CustomEvent('mi:payment-committed',{detail:registrationId}));
+      try {
+        const channel=new BroadcastChannel('mi-payments');
+        channel.postMessage(registrationId);
+        channel.close();
+      } catch { /* Il browser può impedire la comunicazione tra schede. */ }
       pending = null; unlock(); say(data.message); save.hidden = true;
-      try { const updated=await request('detail',{registration_id:selected.id});const r=updated.saldo;el('[data-total]').textContent=money(r.totale);el('[data-paid]').textContent=money(r.versato);el('[data-balance]').textContent=money(r.residuo);showHistory(r.movimenti||[]);showDeposit(r);root.dispatchEvent(new CustomEvent('mi:payment-updated',{bubbles:true,detail:r})); } catch(e) { say(data.message+' Saldo e storico richiedono un aggiornamento.');root.dispatchEvent(new CustomEvent('mi:payment-updated',{bubbles:true,detail:null})); }
+      try { const updated=await request('detail',{registration_id:selected.id});const r=updated.saldo;el('[data-total]').textContent=money(r.totale);el('[data-paid]').textContent=money(r.versato);el('[data-balance]').textContent=money(r.residuo);showHistory(r.movimenti||[]);showReversalSources(r.movimenti||[]);showPeople(r.individual,matchedPeople);showDeposit(r);root.dispatchEvent(new CustomEvent('mi:payment-updated',{bubbles:true,detail:r})); } catch(e) { say(data.message+' Saldo e storico richiedono un aggiornamento.');root.dispatchEvent(new CustomEvent('mi:payment-updated',{bubbles:true,detail:null})); }
        next.hidden = false; next.focus();
     } catch (e) {
       if (e.rejected && !retrying) {

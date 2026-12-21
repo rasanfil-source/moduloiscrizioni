@@ -45,6 +45,12 @@ function miPanelCache(load, { ttl = 30000, limit = 12 } = {}) {
   } };
 }
 
+function bindPanelInvalidation(cache) {
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cache.clear(); });
+  document.addEventListener('mi:operational-saved', cache.clear);
+  window.addEventListener('pageshow', event => { if (event.persisted) cache.clear(); });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-mi-group-links]').forEach(panel => {
     const rows = panel.querySelector('[data-mi-link-rows]'), add = panel.querySelector('[data-mi-add-link]');
@@ -1545,8 +1551,8 @@ document.addEventListener('DOMContentLoaded', () => {
 		if (!panel) throw new Error('event_panel_missing');
 		return panel;
 	  });
-	  document.addEventListener('visibilitychange', () => { if (document.hidden) eventPanelCache.clear(); });
-	  document.addEventListener('mi:operational-saved', () => eventPanelCache.clear());
+
+  bindPanelInvalidation(eventPanelCache);
   const listUrl = new URL(window.location.href);
 	  listUrl.searchParams.set('mi_portal_event', '0');
 	  listUrl.searchParams.delete('mi_portal_event_panel');
@@ -1689,8 +1695,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!detail) throw new Error('detail_missing');
     return detail;
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) detailCache.clear(); });
-  document.addEventListener('mi:operational-saved', () => detailCache.clear());
+
+  bindPanelInvalidation(detailCache);
 
   const parseDetail = (html) => new DOMParser().parseFromString(html, 'text/html').getElementById('mi-portal-booking-detail');
 
@@ -1701,6 +1707,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const showBooking = (detail, url = '', historyMode = '') => {
     content.replaceChildren(detail);
     modal.hidden = false;
+    content.scrollTop = 0;
     document.body.classList.add('mi-portal-modal-open');
     closeButton.focus();
     updateNavigation();
@@ -1767,6 +1774,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (event.target.closest('[data-mi-portal-booking-close]')) closeBooking();
   });
   document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if ('Escape' === event.key && !modal.hidden) closeBooking();
     const editing = event.target.closest('input, textarea, select, [contenteditable="true"]');
     if (!modal.hidden && !editing && 'ArrowLeft' === event.key) { event.preventDefault(); moveBooking(-1); }

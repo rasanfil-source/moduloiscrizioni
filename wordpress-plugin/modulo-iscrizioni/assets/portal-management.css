@@ -625,8 +625,8 @@
 }
 
 /* Presentazione alternativa per i browser senza finestre di dialogo native. */
-.mi-management-confirm-backdrop{position:fixed;inset:0;z-index:500;background:var(--overlay,#17203380)}
-.mi-management-confirm[data-mi-fallback-dialog]{position:fixed;top:50%;left:50%;z-index:600;box-sizing:border-box;transform:translate(-50%,-50%);margin:0;background:var(--surface,#fff)}
+.mi-management-confirm-backdrop{position:fixed;inset:0;z-index:100110;background:var(--overlay,#17203380)}
+.mi-management-confirm[data-mi-fallback-dialog]{position:fixed;top:50%;left:50%;z-index:100120;box-sizing:border-box;transform:translate(-50%,-50%);margin:0;background:var(--surface,#fff)}
 
 /* Nella vista riservata, le due azioni evento condividono lo spazio della barra strumenti. */
 @media screen {
@@ -713,3 +713,6 @@
 .mi-inventory-edit{padding:1rem;background:#edf5fc;color:#163e61;border-radius:12px}
 .mi-inventory-edit label{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:.5rem 0}
 .mi-inventory-edit input{max-width:7rem;min-height:44px;font-size:16px}
+.mi-management [data-common-shares] output {display:block;font-weight:700;margin-block:.6rem}
+.mi-management [data-common-shares] {min-inline-size:0;scroll-margin-block:4rem}
+.mi-management [data-balance-notice] {overflow-wrap:anywhere}

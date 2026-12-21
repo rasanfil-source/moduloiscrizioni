@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$releaseVersion = '3.29.47'
+$releaseVersion = '3.29.53'
 $releaseRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $releaseSource = Join-Path $releaseRoot 'wordpress-plugin/modulo-iscrizioni'
 $releaseDist = Join-Path $releaseRoot 'dist'
@@ -20,6 +20,8 @@ $bootstrap = Get-Content -LiteralPath (Join-Path $releaseSource 'modulo-iscrizio
 if ($bootstrap -notmatch ('Version:\s*' + [regex]::Escape($releaseVersion) + '\b') -or $bootstrap -notmatch "define\( 'MI_VERSION', '$([regex]::Escape($releaseVersion))' \)") { throw 'Versione plugin incoerente.' }
 
 $previousArchives = @(Get-ChildItem -LiteralPath $releaseDist -Filter 'modulo-iscrizioni-*.zip' -File | Get-FileHash -Algorithm SHA256)
+node (Join-Path $releaseSource 'tools/build-mi-management.cjs') --check
+if ($LASTEXITCODE -ne 0) { throw 'Sorgenti di gestione non allineati con portal-management.js.' }
 node (Join-Path $PSScriptRoot 'asset-build/build.cjs') --check
 if ($LASTEXITCODE -ne 0) {
  Push-Location -LiteralPath $assetBuildDirectory
@@ -31,7 +33,9 @@ if ($LASTEXITCODE -ne 0) {
  if ($LASTEXITCODE -ne 0) { throw 'Asset non aggiornati.' }
 }
 
-$releaseFiles = @(Get-ChildItem -LiteralPath $releaseSource -Recurse -File -Force)
+$releaseFiles = @(Get-ChildItem -LiteralPath $releaseSource -Recurse -File -Force | Where-Object {
+ [IO.Path]::GetRelativePath($releaseSource, $_.FullName).Replace('\','/') -notmatch '^(src|tools|tests)/'
+})
 $targets = @(
  (Join-Path $releaseDist "modulo-iscrizioni-$releaseVersion.zip"),
  (Join-Path $releaseDist "modulo-iscrizioni-$releaseVersion-pubblico.zip")

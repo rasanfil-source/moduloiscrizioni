@@ -3876,7 +3876,7 @@ trait MI_Travel_Presentation {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.29.47
+ * Version: 3.29.53
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -3885,7 +3885,7 @@ trait MI_Travel_Presentation {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.29.47' );
+define( 'MI_VERSION', '3.29.53' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -3987,7 +3987,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-Versione corrente: **3.29.47**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
+Versione corrente: **3.29.53**. La gestione iscrizioni invalida le anteprime obsolete e gestisce il recupero dei conflitti di versione su cambi camera e servizi, filtra le camere compatibili con il tipo di alloggio, aggiorna importi e movimenti in seguito a incassi/storni (inclusa la notifica tra schede della stessa origine), migliora l'accessibilità e il layout di modali, quote comuni e saldo pubblico, e riorganizza lo script di gestione in sorgenti modulari compilati in un unico asset.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.
@@ -4377,6 +4377,10 @@ echo '<p class="mi-event-history-link"><a href="' . esc_url( $history_url ) . '"
 <table><thead><tr><th>Iscrizione</th><th>Partecipante</th><th>Campo</th><th>Prima</th><th>Dopo</th></tr></thead><tbody></tbody></table>
 <button type="button" data-apply-sheet>Sincronizza <span data-sheet-count></span> celle</button></template>
 <template data-mi-panel="sheet-row"><tr><td>{{order_code}}</td><td>{{number}}</td><td>{{key}}</td><td>{{before}}</td><td>{{after}}</td></tr></template>
+<template data-mi-panel="common-shares"><fieldset data-common-shares>
+<legend>Ripartizione dei servizi comuni</legend>
+<p>Proposta in parti uguali. Modifica gli importi e conferma nuovamente.</p>
+</fieldset></template>
 <template data-mi-panel="booking-back"><p class="mi-detail-back"><button type="button" data-back>Vai a Elenco partecipanti</button></p></template>
 <template data-mi-panel="booking-detail"><div data-booking-print></div><h3>Scheda iscritto</h3><p data-person-contact></p><div data-person-intro-end></div></template>
 <template data-mi-panel="expiry-warning"><p class="mi-portal-warning" role="status"><strong>Scadenza da verificare:</strong> non è stato possibile attribuire i pagamenti ai singoli partecipanti. Nessuno è decaduto automaticamente; verifica le quote e i versamenti prima di decidere come procedere.</p></template>

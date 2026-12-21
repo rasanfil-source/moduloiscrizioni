@@ -510,7 +510,7 @@
   #calcBtnContainer { margin-bottom: 18px; }
 
   @media (max-width: 900px) {
-    body.has-mobile-cta .page { padding-bottom: 190px; }
+    body.has-mobile-cta .page { padding-bottom: calc(var(--mi-calc-height, 160px) + 30px); }
 
     #calcBtnContainer {
       position: fixed;
@@ -519,7 +519,7 @@
       box-shadow: 0 -4px 12px rgba(0,0,0,.1);
       padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
       margin-bottom: 0;
-      z-index: 2147483647;
+      z-index: 100;
       isolation: isolate;
       transform: translateZ(0);
       will-change: transform;
@@ -636,6 +636,9 @@
     position: fixed;
     inset: 0;
     z-index: 999999;
+    box-sizing: border-box;
+    padding: max(12px,env(safe-area-inset-top)) 0 max(12px,env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
     align-items: flex-start;
     justify-content: center;
     overflow-y: auto;
@@ -649,20 +652,14 @@
     max-width: 440px;
     width: 92%;
     box-shadow: 0 8px 30px rgba(0,0,0,.22);
-    margin: 180px auto 40px;
+    box-sizing: border-box; margin: auto;
   }
 
-  #ibanPopup .popup-box {
-    margin-top: 160px;
-  }
 
   @media (max-width: 500px) {
-    .popup-box { padding: 20px 18px; margin: 120px auto 30px; }
-
-    #ibanPopup .popup-box {
-      margin-top: 105px;
-    }
+    .popup-box { padding: 20px 18px; }
   }
+
 
   .popup-box h3 {
     margin: 0 0 6px;
@@ -818,7 +815,7 @@
 .payment-methods button.secondary,.payment-methods a.secondary{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:36px;padding:7px 12px;text-decoration:none}
 #totalBox{margin-top:14px;padding:16px;border-radius:var(--mi-ui-panel,12px);background:var(--mi-ink);font-size:1.05rem}
 #totalBox #saldoDaVersare{color:#fff;font-size:1.35rem;font-weight:800}
-@media(max-width:900px){.financial-summary,.payment-methods{padding:14px}.financial-row{font-size:.95rem}#totalBox{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:5;box-shadow:0 8px 22px rgba(21,27,56,.2)}}
+@media(max-width:900px){.financial-summary,.payment-methods{padding:14px}.financial-row{font-size:.95rem}}
 
 /* Interfaccia pubblica allineata alla Segreteria eventi. */
 :root{--mi-ink:var(--mi-ui-primary,#151b38);--mi-blue:#337ab7;--mi-paper:#fff;--mi-bg:var(--mi-ui-surface,#f6f8fc);--mi-line:var(--mi-ui-border,#d9e1ec);--mi-muted:var(--mi-ui-muted,#64748b);--mi-success:var(--mi-ui-success,#166534);--mi-danger:var(--mi-ui-danger,#b42318)}
