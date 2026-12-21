@@ -8,7 +8,17 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-management-list.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-payment-ledger.php';
 class MI_Shortcode {static function url_iscrizione($id){return 'https://example.invalid/iscrizione';}}
 function remove_accents($value){return $value;}
-$wpdb=new DatabaseAdapter();
+class ManagementWriteAdapter extends DatabaseAdapter {
+ public $failRequest = false;
+ public function insert($table,$data) {
+  if ($this->failRequest && 'wp_mi_management_requests' === $table) {
+   $this->failRequest = false;
+   return false;
+  }
+  return parent::insert($table,$data);
+ }
+}
+$wpdb=new ManagementWriteAdapter();
 $worker=in_array($argv[1]??'',['worker','auto-worker'],true);
 if(!$worker)$wpdb->query('CREATE DATABASE IF NOT EXISTS mi_ledger_test');
 $wpdb->db->select_db('mi_ledger_test');
@@ -37,6 +47,12 @@ check(false!==$wpdb->query('CREATE TABLE wp_mi_travel ('.$travel_schema[1].') EN
 function inventory_version(){global $wpdb;$method=new ReflectionMethod(MI_Management_Service::class,'rooms');return hash('sha256',wp_json_encode($method->invoke(null,42)));}
 function php_worker_command(array $arguments){$command=[PHP_BINARY];if(PHP_OS_FAMILY==='Windows')array_push($command,'-d','extension_dir='.dirname(PHP_BINARY).'/ext','-d','extension=mbstring','-d','extension=mysqli');return array_merge($command,$arguments);}
 $empty_version=inventory_version();$inventory_data=['code'=>'PRE','name'=>'Prima camera','capacity'=>2];
+$wpdb->failRequest = true;
+$beforeRevision = $wpdb->get_var('SELECT revision FROM wp_mi_management_state WHERE event_id=42');
+$failed = MI_Management_Service::save_event_room(42,'room_save',$inventory_data,$empty_version,'wp_7_12345678-1234-4234-8234-123456789ac1');
+check(is_wp_error($failed) && !$wpdb->failRequest,'Errore finale di registrazione non intercettato');
+check($beforeRevision === $wpdb->get_var('SELECT revision FROM wp_mi_management_state WHERE event_id=42'),'Revisione avanzata dopo rollback');
+check(inventory_version() === $empty_version && !(int)$wpdb->get_var('SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id=42'),'Camera rimasta dopo rollback');
 $r=MI_Management_Service::save_event_room(42,'room_save',$inventory_data,$empty_version,'wp_7_12345678-1234-4234-8234-123456789ac1');check(!empty($r['saved']),'Inventario senza prenotazioni non salvato');
 $r=MI_Management_Service::save_event_room(42,'room_save',$inventory_data,$empty_version,'wp_7_12345678-1234-4234-8234-123456789ac1');check(!empty($r['replayed']),'Retry inventario non idempotente');
 $r=MI_Management_Service::save_event_room(42,'room_save',['code'=>'PRE','name'=>'Sovrascrittura','capacity'=>3],$empty_version,'wp_7_12345678-1234-4234-8234-123456789ac2');check(!empty($r['rejected']),'Versione inventario obsoleta accettata');

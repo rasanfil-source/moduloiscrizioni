@@ -286,3 +286,7 @@ Separate le letture della scheda iscrizione e unificata la lettura degli storici
 ## 3.29.46
 
 Separate le letture di elenco e riepilogo. Prove su 300 partecipanti in [note di rilascio](rilascio-3.29.46.md). Restano le scritture di gestione, gli accessi dati delle email e le verifiche di ambiente.
+
+## 3.29.47
+
+Separate le scritture dirette di MI_Management_Service nella stessa transazione. Verifiche di concorrenza, rollback ed economia nelle note di rilascio. Restano le letture di supporto alle modifiche, gli accessi dati delle email e le verifiche di ambiente.
