@@ -14,6 +14,7 @@ class MI_Registration_Service {
  static function accoda_iscrizione_workspace(...$a){$GLOBALS['wpdb']->syncs++;}
 }
 class AttendanceDB {
+ public $readFailure = '', $locks = 0;
  public $prefix='wp_',$last_error='',$requests=[],$audits=0,$revisions=0,$syncs=0,$fail=false,$snapshot;
  function prepare($sql,...$args){return $sql.'|'.json_encode($args);}
  function query($sql){
@@ -21,13 +22,29 @@ class AttendanceDB {
   if($sql==='ROLLBACK')[$this->requests,$this->audits,$this->revisions]=$this->snapshot;
   return 1;
  }
- function get_row($sql,...$args){$args=json_decode(explode('|',$sql)[1],true);return $this->requests[$args[0]]??null;}
- function get_results(...$args){return [['id'=>1,'registration_id'=>10]];}
+ function get_row($sql,...$args){
+  $this->last_error = 'request' === $this->readFailure ? 'read failed' : '';
+  $args=json_decode(explode('|',$sql)[1],true);
+  return $this->requests[$args[0]]??null;
+ }
+ function get_results($sql,...$args){
+  verify_attendance(str_contains($sql,'ORDER BY r.id,p.id FOR UPDATE'),'Missing attendance lock');
+  $this->locks++;
+  $this->last_error = 'attendance' === $this->readFailure ? 'read failed' : '';
+  return [['id'=>1,'registration_id'=>10]];
+ }
  function insert($table,$data){if($this->fail)return false;$this->requests[$data['request_id']]=$data;return 1;}
 }
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-management-service.php';
 $wpdb=new AttendanceDB();$key='wp_1_12345678-1234-4123-8123-123456789abc';$items=[['id'=>1,'attendance'=>'PRESENT']];
 function verify_attendance($ok,$msg){if(!$ok)throw new RuntimeException($msg);}
+foreach (['request'=>0, 'attendance'=>1] as $stage=>$expectedLocks) {
+ $wpdb->readFailure = $stage;
+ $failed = MI_Management_Service::save_attendance_bulk(42,$items,$key);
+ verify_attendance($failed instanceof WP_Error && $wpdb->locks===$expectedLocks,'Read error ignored at '.$stage);
+ verify_attendance(!$wpdb->requests && !$wpdb->audits && !$wpdb->syncs && !$wpdb->revisions,'Side effects after failed read');
+}
+$wpdb->readFailure = '';
 $first=MI_Management_Service::save_attendance_bulk(42,$items,$key);
 verify_attendance(is_array($first)&&$wpdb->audits===1&&$wpdb->syncs===1,'Initial save failed');
 $second=MI_Management_Service::save_attendance_bulk(42,$items,$key);

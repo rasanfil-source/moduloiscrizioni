@@ -290,3 +290,7 @@ Separate le letture di elenco e riepilogo. Prove su 300 partecipanti in [note di
 ## 3.29.47
 
 Separate le scritture dirette di MI_Management_Service nella stessa transazione. Verifiche di concorrenza, rollback ed economia nelle note di rilascio. Restano le letture di supporto alle modifiche, gli accessi dati delle email e le verifiche di ambiente.
+
+## 3.29.48
+
+Eliminate le letture SQL dirette da MI_Management_Service, mantenendo i blocchi e la verifica delle revisioni. Restano la separazione degli accessi dati in MI_Spedizione_Email e le verifiche di ambiente.

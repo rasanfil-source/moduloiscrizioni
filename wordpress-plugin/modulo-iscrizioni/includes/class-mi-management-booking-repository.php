@@ -1,7 +1,7 @@
 <?php
 defined( 'ABSPATH' ) || exit;
 
-/** Letture della scheda. Il servizio verifica l'accesso prima di caricare i dettagli. */
+/** Letture della scheda e delle modifiche. Il servizio verifica l'accesso prima di caricare i dettagli. */
 final class MI_Management_Booking_Repository {
 	private $db;
 
@@ -12,13 +12,55 @@ final class MI_Management_Booking_Repository {
 	private function read( $sql, $id, $single = false ) {
 		$query = $this->db->prepare( $sql, $id );
 		$result = $single ? $this->db->get_row( $query, ARRAY_A ) : $this->db->get_results( $query, ARRAY_A );
-		if ( $this->db->last_error ) throw new RuntimeException( 'Lettura del registro non disponibile.' );
+		$this->check();
 		return $result;
 	}
 
-	public function registration( $id ) {
+	private function check() {
+		if ( $this->db->last_error ) throw new RuntimeException( 'Lettura del registro non disponibile.' );
+	}
+
+	public function by_order( $event_id, $code, $lock = false ) {
+		$sql = "SELECT * FROM {$this->db->prefix}mi_registrations WHERE event_id=%d AND order_code=%s";
+		if ( $lock ) $sql .= ' FOR UPDATE';
+		$row = $this->db->get_row( $this->db->prepare( $sql, $event_id, $code ), ARRAY_A );
+		$this->check();
+		return $row;
+	}
+
+	public function accommodation_movements( $registration_id, $lock ) {
 		return $this->read(
-			"SELECT * FROM {$this->db->prefix}mi_registrations WHERE id=%d",
+			"SELECT * FROM {$this->db->prefix}mi_payments WHERE registration_id=%d" . ( $lock ? ' FOR UPDATE' : '' ),
+			$registration_id
+		);
+	}
+
+	public function lock_attendance( $event_id, array $participant_ids ) {
+		if ( ! $participant_ids ) return array();
+		$ids = implode( ',', array_map( 'absint', $participant_ids ) );
+		$rows = $this->db->get_results(
+			"SELECT p.id,p.registration_id FROM {$this->db->prefix}mi_participants p
+			 JOIN {$this->db->prefix}mi_registrations r ON r.id=p.registration_id
+			 WHERE p.id IN ({$ids}) AND p.status='ACTIVE' AND r.event_id=" . absint( $event_id ) .
+			" AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY r.id,p.id FOR UPDATE",
+			ARRAY_A
+		);
+		$this->check();
+		return $rows;
+	}
+
+	public function workspace_revision( $id ) {
+		$revision = $this->db->get_var( $this->db->prepare(
+			"SELECT workspace_revision FROM {$this->db->prefix}mi_registrations WHERE id=%d",
+			$id
+		) );
+		$this->check();
+		return $revision;
+	}
+
+	public function registration( $id, $lock = false ) {
+		return $this->read(
+			"SELECT * FROM {$this->db->prefix}mi_registrations WHERE id=%d" . ( $lock ? ' FOR UPDATE' : '' ),
 			$id,
 			true
 		);

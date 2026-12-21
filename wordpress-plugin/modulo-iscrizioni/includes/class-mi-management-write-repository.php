@@ -93,8 +93,11 @@ final class MI_Management_Write_Repository {
 	}
 
 	public function previous_request( $request_id ) {
-		return $this->db->get_row( $this->db->prepare(
+		$row = $this->db->get_row( $this->db->prepare(
 			"SELECT request_hash FROM {$this->db->prefix}mi_management_requests WHERE request_id=%s",
-			$request_id ), ARRAY_A );
+			$request_id
+		), ARRAY_A );
+		if ( $this->db->last_error ) throw new RuntimeException( 'Lettura del registro non disponibile.' );
+		return $row;
 	}
 }

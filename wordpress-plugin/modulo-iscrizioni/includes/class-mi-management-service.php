@@ -39,10 +39,6 @@ final class MI_Management_Service {
 		$result = json_decode( (string) $value, true );
 		return is_array( $result ) ? $result : array();
 	}
-	private static function check_database() {
-		global $wpdb;
-		if ( $wpdb->last_error ) throw new RuntimeException( 'Lettura del registro non disponibile.' );
-	}
 	/** Ricalcola le caparre percentuali sui totali individuali, conservando la precisione al centesimo. */
 	private static function percentage_deposits( array $registration, array $position, array $deltas, $new_total ) {
 		return MI_Payment_People::projected_deposits( $registration, $position, $deltas, $new_total );
@@ -442,7 +438,7 @@ final class MI_Management_Service {
 	}
 	/** Anteprima e conferma usano lo stesso piano calcolato dal server, senza prezzi forniti dal client. */
 	private static function accommodation_plan( $event_id, $data, $lock = false ) {
-		global $wpdb;
+		$reads = self::booking_repository();
 		if ( ! is_array( $data ) || ! is_array( $data['people'] ?? null ) || ! count( $data['people'] ) || count( $data['people'] ) > 100 || ! is_string( $data['reason'] ?? '' ) || mb_strlen( $data['reason'] ?? '' ) > 500 ) throw new InvalidArgumentException( 'Seleziona le persone. Le annotazioni facoltative possono contenere al massimo 500 caratteri.' );
 		$type = self::room_types()[$data['type'] ?? ''] ?? null;
 		$number = $data['number'] ?? '';
@@ -487,13 +483,13 @@ final class MI_Management_Service {
 		}
 		foreach ( $grouped as $code => $numbers ) {
 			sort( $numbers );
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s" . ( $lock ? ' FOR UPDATE' : '' ), $event_id, $code ), ARRAY_A ); self::check_database();
+			$row = $reads->by_order( $event_id, $code, $lock );
 			if ( ! $row || ! in_array( $row['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) ) throw new InvalidArgumentException( 'Iscrizione non ammessa o non accessibile: ' . $code );
 			$booking = self::booking( $row ); $snapshot = self::decode( $row['snapshot_json'] );
 			$definitions = array_column( $snapshot['event']['options'] ?? array(), null, 'code' );
 			$target = $definitions[$data['type']] ?? null;
 			if ( ! $target || ( $target['scope'] ?? '' ) !== 'TICKET' || ! isset( $target['price_cents'] ) || (int) $target['price_cents'] < 0 ) throw new InvalidArgumentException( 'La nuova sistemazione non ha una tariffa valida nell’iscrizione ' . $code . '.' );
-			$movements = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d" . ( $lock ? ' FOR UPDATE' : '' ), $row['id'] ), ARRAY_A ); self::check_database();
+			$movements = $reads->accommodation_movements( $row['id'], $lock );
 			$paid = 0; foreach ( $movements as $movement ) $paid += ( 'REFUND' === $movement['transaction_kind'] ? -1 : 1 ) * (int) $movement['amount_cents'];
 			$fingerprint[] = array( $row, $booking['version'], $paid ); $delta = 0;
 			foreach ( $numbers as $n ) {
@@ -609,7 +605,7 @@ final class MI_Management_Service {
 			if ( false === $writes->begin() ) throw new RuntimeException();
 			if ( $save ) {
 				self::lock_room_event( $event_id );
-				$previous = $writes->previous_request( $request_id ); self::check_database();
+				$previous = $writes->previous_request( $request_id );
 				if ( $previous ) {
 					if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già usato con dati diversi.' );
 					if ( false === $writes->commit() ) throw new RuntimeException();
@@ -671,7 +667,7 @@ final class MI_Management_Service {
 	public static function auto_assign_rooms_locked( $registration_id ) {
 		global $wpdb;
 		$writes = new MI_Management_Write_Repository( $wpdb );
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $registration_id ), ARRAY_A ); self::check_database();
+		$row = self::booking_repository()->registration( $registration_id, true );
 		if ( ! $row || ! in_array( $row['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) ) return;
 		$event_id = (int) $row['event_id']; $booking = self::booking( $row ); $all = $booking['participants']; $rooms = self::rooms( $event_id ); $next = array(); $assignments = array();
 		$room_config = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::config( $event_id ) : array( 'enforced' => false );
@@ -766,7 +762,7 @@ final class MI_Management_Service {
 		if ( false === $writes->begin() ) return new WP_Error( 'mi_room_busy', 'Registro non disponibile.' );
 		try {
 			if ( false === $writes->lock_event( $event_id ) ) throw new RuntimeException();
-			$previous = $writes->previous_request( $request_id ); self::check_database();
+			$previous = $writes->previous_request( $request_id );
 			if ( $previous ) {
 				if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già utilizzato con dati diversi.' );
 			} else {
@@ -832,19 +828,16 @@ final class MI_Management_Service {
 		}
 		ksort( $normalized, SORT_NUMERIC );
 		$hash = hash( 'sha256', wp_json_encode( array( 'attendance_bulk', absint( $event_id ), $normalized ) ) );
-		$ids = implode( ',', array_map( 'absint', array_keys( $normalized ) ) );
 		try {
 			if ( false === $writes->begin() ) throw new RuntimeException( 'Registro non disponibile.' );
 			self::lock_room_event( $event_id );
 			$previous = $writes->previous_request( $request_id );
-			self::check_database();
 			if ( $previous ) {
 				if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già utilizzato con dati diversi.' );
 				if ( false === $writes->commit() ) throw new RuntimeException( 'Conferma non ricevuta.' );
 				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'count' => count( $normalized ), 'message' => 'Presenze già registrate.' );
 			}
-			$rows = $wpdb->get_results( "SELECT p.id,p.registration_id FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id IN ({$ids}) AND p.status='ACTIVE' AND r.event_id=" . absint( $event_id ) . " AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY r.id,p.id FOR UPDATE", ARRAY_A );
-			self::check_database();
+			$rows = self::booking_repository()->lock_attendance( $event_id, array_keys( $normalized ) );
 			if ( count( $rows ) !== count( $normalized ) ) throw new RuntimeException( 'Partecipanti cambiati. Aggiorna l’elenco.' );
 			foreach ( $rows as $row ) if ( ! MI_Registration_Service::append_registration_event( (int) $row['registration_id'], 'MANAGEMENT_attendance', '', '', 'WP#' . get_current_user_id(), array( 'participant_id' => (int) $row['id'], 'attendance' => $normalized[(int) $row['id']] ) ) ) throw new RuntimeException( 'Presenza non registrata.' );
 			foreach ( array_unique( array_column( $rows, 'registration_id' ) ) as $registration_id ) MI_Registration_Service::mark_workspace_changed_locked( (int) $registration_id );
@@ -856,7 +849,6 @@ final class MI_Management_Service {
 	}
 
 	private static function options_plan( $locked, $booking, $data ) {
-		global $wpdb;
 		if ( ! in_array( $locked['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) || ! is_array( $data['options'] ?? null ) || ! is_int( $data['participant_id'] ?? null ) || ! is_string( $data['reason'] ?? null ) || mb_strlen( $data['reason'] ) > 500 ) throw new InvalidArgumentException( 'Indica servizi validi per una prenotazione ammessa. L’annotazione facoltativa può contenere al massimo 500 caratteri.' );
 		$snapshot = self::decode( $locked['snapshot_json'] ); $person = null;
 		if ( $data['participant_id'] ) {
@@ -884,7 +876,7 @@ final class MI_Management_Service {
 		$delta = $free ? 0 : $cost( $options ) - $cost( $current_options );
 		$total = (int) $locked['total_cents'] + $delta;
 		if ( $total < 0 || $total > 100000000 ) throw new InvalidArgumentException( 'Totale non valido dopo la variazione.' );
-		$history = MI_Payment_History::for_registration( $locked['id'] ); self::check_database();
+		$history = MI_Payment_History::checked_for_registration( $locked['id'] );
 		$position = MI_Payment_People::read( $locked, $history );
 		$individual = $person ? ( array_column( $position['people'], null, 'id' )[$person['id']] ?? null ) : null;
 		$deltas = $person ? array( $person['id'] => $delta ) : array();
@@ -979,11 +971,9 @@ final class MI_Management_Service {
 		try {
 			// Coordina le assegnazioni delle camere di questo evento, mantenendo indipendenti gli altri eventi.
 			if ( false === $writes->lock_event( $event_id ) ) throw new RuntimeException( 'Evento non disponibile.' );
-			$locked = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $id ), ARRAY_A );
-			self::check_database();
+			$locked = self::booking_repository()->registration( $id, true );
 			if ( ! $locked || (int) $locked['event_id'] !== $event_id ) throw new InvalidArgumentException( 'Prenotazione non disponibile.' );
 			$previous = $writes->previous_request( $request_id );
-			self::check_database();
 			if ( $previous ) {
 				if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già utilizzato con dati diversi.' );
 				if ( false === $writes->commit() ) throw new RuntimeException( 'Conferma non disponibile.' );
@@ -1018,7 +1008,7 @@ final class MI_Management_Service {
 				if ( ! MI_Portal_Payments::allowed() || ! in_array( $locked['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'CANCELLED', 'EXPIRED' ), true ) || ! in_array( $locked['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) || ! is_int( $data['total_cents'] ?? null ) || $data['total_cents'] < 0 || $data['total_cents'] > 100000000 || ! is_string( $data['reason'] ?? null ) || ! trim( $data['reason'] ) || mb_strlen( $data['reason'] ) > 500 ) throw new InvalidArgumentException( 'Indica un importo valido e il motivo della rettifica. È richiesto il permesso pagamenti.' );
 				$adjustment = array( 'before_total' => (int) $locked['total_cents'], 'before_initial' => (int) $locked['initial_due_cents'], 'before_balance' => (int) $locked['balance_cents'], 'after_total' => $data['total_cents'], 'reason' => sanitize_textarea_field( $data['reason'] ) );
 				if ( ! trim( $adjustment['reason'] ) ) throw new InvalidArgumentException( 'Indica il motivo della rettifica.' );
-				$history = MI_Payment_History::for_registration( $id ); self::check_database();
+				$history = MI_Payment_History::checked_for_registration( $id );
 				$position = MI_Payment_People::read( $locked, $history );
 				if ( empty( $position['quotes_known'] ) ) throw new InvalidArgumentException( 'Verifica le quote individuali prima della rettifica.' );
 				$people = array_column( $position['people'], null, 'id' );
@@ -1075,6 +1065,7 @@ final class MI_Management_Service {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
 		$writes = new MI_Management_Write_Repository( $wpdb );
+		$reads = self::booking_repository();
 		if ( ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( $event_id ) || ! preg_match( '/^wp_' . get_current_user_id() . '_[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $request_id ) || ! is_array( $changes ) ) return new WP_Error( 'mi_sheet_request', 'Richiesta di sincronizzazione non valida.' );
 		if ( ! $changes ) return array( 'ok' => true, 'saved' => true, 'message' => 'Nessuna modifica da sincronizzare.' );
 		$grouped = array();
@@ -1092,7 +1083,6 @@ final class MI_Management_Service {
 		try {
 			if ( false === $writes->lock_event( $event_id ) ) throw new RuntimeException( 'Evento non disponibile.' );
 			$previous = $writes->previous_request( $request_id );
-			self::check_database();
 			if ( $previous ) {
 				if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già utilizzato con dati diversi.' );
 				if ( false === $writes->commit() ) throw new RuntimeException( 'Conferma non disponibile.' );
@@ -1100,8 +1090,7 @@ final class MI_Management_Service {
 			}
             $room_before = self::room_demand( $event_id );
 			foreach ( $grouped as $code => $patches ) {
-				$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s FOR UPDATE", $event_id, $code ), ARRAY_A );
-				self::check_database();
+				$row = $reads->by_order( $event_id, $code, true );
 				if ( ! $row ) throw new InvalidArgumentException( 'Prenotazione non disponibile: ' . $code );
 				$booking = self::booking( $row ); $people = array_column( $booking['participants'], null, 'number' ); $updates = array(); $seen = array();
 				foreach ( $patches as $patch ) {
@@ -1168,19 +1157,18 @@ final class MI_Management_Service {
 	}
 	/** La ricevuta viene emessa solo se MySQL conserva ancora il valore accettato da questa richiesta. */
 	private static function sheet_confirmations( $event_id, array $changes ) {
-		global $wpdb;
+		$reads = self::booking_repository();
 		$bookings = array(); $receipts = array(); $revisions = array();
 		try {
 			foreach ( $changes as $change ) {
 				$code = $change['order_code'];
 				if ( ! isset( $bookings[$code] ) ) {
-					$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s", $event_id, $code ), ARRAY_A );
-					self::check_database(); if ( ! $row ) continue;
+					$row = $reads->by_order( $event_id, $code );
+					if ( ! $row ) continue;
 					$bookings[$code] = self::booking( $row );
 					// La ricevuta identifica la replica che contiene la modifica accettata.
 					// I dati recenti del partecipante restano associati alla loro revisione di iscrizione.
-					$revision = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_revision FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['id'] ) );
-					self::check_database();
+					$revision = $reads->workspace_revision( $row['id'] );
 					if ( null === $revision || (string) $revision !== (string) $row['workspace_revision'] ) return array();
 					$revisions[$code] = (string) $revision;
 				}

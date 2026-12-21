@@ -20228,6 +20228,9 @@ defined( 'ABSPATH' ) || exit;
 /** Collega il motore del modulo all’editor Divi senza renderlo una dipendenza. */
 final class MI_Integrazione_Divi {
 	public static function avvia() {
+		// Il portale autonomo e le sue azioni non costruiscono pagine con il Builder.
+		if ( ! is_admin() && ! empty( $_GET['mi_portal'] ) ) return;
+		if ( wp_doing_ajax() && in_array( $_REQUEST['action'] ?? '', MI_Portal::PORTAL_AJAX_ACTIONS, true ) ) return;
 		add_action( 'et_builder_ready', array( __CLASS__, 'registra_modulo' ) );
 	}
 
@@ -20235,6 +20238,231 @@ final class MI_Integrazione_Divi {
 		if ( ! class_exists( 'ET_Builder_Module' ) || class_exists( 'MI_Divi_Modulo_Iscrizioni' ) ) return;
 		require_once MI_PLUGIN_DIR . 'includes/class-mi-divi-modulo-iscrizioni.php';
 		new MI_Divi_Modulo_Iscrizioni();
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-management-booking-repository.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/** Letture della scheda e delle modifiche. Il servizio verifica l'accesso prima di caricare i dettagli. */
+final class MI_Management_Booking_Repository {
+	private $db;
+
+	public function __construct( $db ) {
+		$this->db = $db;
+	}
+
+	private function read( $sql, $id, $single = false ) {
+		$query = $this->db->prepare( $sql, $id );
+		$result = $single ? $this->db->get_row( $query, ARRAY_A ) : $this->db->get_results( $query, ARRAY_A );
+		$this->check();
+		return $result;
+	}
+
+	private function check() {
+		if ( $this->db->last_error ) throw new RuntimeException( 'Lettura del registro non disponibile.' );
+	}
+
+	public function by_order( $event_id, $code, $lock = false ) {
+		$sql = "SELECT * FROM {$this->db->prefix}mi_registrations WHERE event_id=%d AND order_code=%s";
+		if ( $lock ) $sql .= ' FOR UPDATE';
+		$row = $this->db->get_row( $this->db->prepare( $sql, $event_id, $code ), ARRAY_A );
+		$this->check();
+		return $row;
+	}
+
+	public function accommodation_movements( $registration_id, $lock ) {
+		return $this->read(
+			"SELECT * FROM {$this->db->prefix}mi_payments WHERE registration_id=%d" . ( $lock ? ' FOR UPDATE' : '' ),
+			$registration_id
+		);
+	}
+
+	public function lock_attendance( $event_id, array $participant_ids ) {
+		if ( ! $participant_ids ) return array();
+		$ids = implode( ',', array_map( 'absint', $participant_ids ) );
+		$rows = $this->db->get_results(
+			"SELECT p.id,p.registration_id FROM {$this->db->prefix}mi_participants p
+			 JOIN {$this->db->prefix}mi_registrations r ON r.id=p.registration_id
+			 WHERE p.id IN ({$ids}) AND p.status='ACTIVE' AND r.event_id=" . absint( $event_id ) .
+			" AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY r.id,p.id FOR UPDATE",
+			ARRAY_A
+		);
+		$this->check();
+		return $rows;
+	}
+
+	public function workspace_revision( $id ) {
+		$revision = $this->db->get_var( $this->db->prepare(
+			"SELECT workspace_revision FROM {$this->db->prefix}mi_registrations WHERE id=%d",
+			$id
+		) );
+		$this->check();
+		return $revision;
+	}
+
+	public function registration( $id, $lock = false ) {
+		return $this->read(
+			"SELECT * FROM {$this->db->prefix}mi_registrations WHERE id=%d" . ( $lock ? ' FOR UPDATE' : '' ),
+			$id,
+			true
+		);
+	}
+
+	public function rooms( $event_id ) {
+		return $this->read(
+			"SELECT code,name,capacity FROM {$this->db->prefix}mi_rooms WHERE event_id=%d ORDER BY code",
+			$event_id
+		);
+	}
+
+	public function occupancy( $event_id ) {
+		return $this->read(
+			"SELECT p.room_code,COUNT(*) AS occupied FROM {$this->db->prefix}mi_participants p JOIN {$this->db->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND r.status NOT IN ('CANCELLED','EXPIRED') AND p.status='ACTIVE' AND p.room_code<>'' GROUP BY p.room_code",
+			$event_id
+		);
+	}
+
+	public function participant_history( $registration_id ) {
+		return $this->read(
+			"SELECT event_type,detail_json,actor_label,created_at FROM {$this->db->prefix}mi_registration_events WHERE registration_id=%d AND event_type IN ('MANAGEMENT_attendance','MANAGEMENT_identity_link') ORDER BY id",
+			$registration_id
+		);
+	}
+
+	public function participants( $registration_id ) {
+		return $this->read(
+			"SELECT id,first_name,last_name,extra_json,options_json,ticket_type_code,room_code,status FROM {$this->db->prefix}mi_participants WHERE registration_id=%d ORDER BY id",
+			$registration_id
+		);
+	}
+
+	public function last_review( $registration_id ) {
+		return $this->read(
+			"SELECT id,detail_json,actor_label,created_at FROM {$this->db->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_request_review' ORDER BY id DESC LIMIT 1",
+			$registration_id,
+			true
+		);
+	}
+
+	public function option_changes( $registration_id ) {
+		return $this->read(
+			"SELECT detail_json,actor_label,created_at FROM {$this->db->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_change_options' ORDER BY id DESC",
+			$registration_id
+		);
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-management-list-repository.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/** Letture limitate a un evento. Il chiamante verifica i permessi prima della selezione. */
+final class MI_Management_List_Repository {
+	private $db;
+	private $event_id;
+	private $context;
+	private $individual;
+	private $from;
+	private $where;
+
+	public function __construct( $wpdb, $event_id, array $context = array() ) {
+		$this->db = $wpdb;
+		$this->event_id = $event_id;
+		$this->context = $context;
+	}
+
+	private function prepare_selection() {
+		if ( isset( $this->where ) ) return;
+		$wpdb = $this->db;
+		$event_id = $this->event_id;
+		$context = $this->context;
+		$this->individual = $individual = 'orders' !== ( $context['view'] ?? 'people' );
+		$this->from = $individual
+			? "{$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id"
+			: "{$wpdb->prefix}mi_registrations r";
+		$where = array( $wpdb->prepare( 'r.event_id=%d', $event_id ) );
+		if ( empty( $context['includeClosed'] ) && ! in_array( strtoupper( (string) ( $context['state'] ?? '' ) ), array( 'CANCELLED', 'EXPIRED' ), true ) ) {
+			$where[] = "r.status NOT IN ('CANCELLED','EXPIRED')";
+			if ( $individual ) $where[] = "p.status='ACTIVE'";
+		}
+		$state = strtoupper( sanitize_key( (string) ( $context['state'] ?? '' ) ) );
+		if ( in_array( $state, array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED', 'CANCELLED', 'EXPIRED' ), true ) ) {
+			if ( $individual && 'CANCELLED' === $state ) $where[] = "(p.status='CANCELLED' OR r.status='CANCELLED')";
+			elseif ( $individual && 'EXPIRED' === $state ) $where[] = "(p.status='EXPIRED' OR r.status='EXPIRED')";
+			else $where[] = $wpdb->prepare( 'r.status=%s', $state );
+			if ( $individual && ! in_array( $state, array( 'CANCELLED', 'EXPIRED' ), true ) ) $where[] = "p.status='ACTIVE'";
+		}
+		$this->where = implode( ' AND ', $where );
+	}
+
+	private function check() {
+		if ( $this->db->last_error ) throw new RuntimeException( 'Lettura del registro non disponibile.' );
+	}
+
+	public function chronological( $direction, $offset, $limit ) {
+		$wpdb = $this->db;
+		$this->prepare_selection();
+		$from = $this->from;
+		$where_sql = $this->where;
+		$direction = 'ASC' === $direction ? 'ASC' : 'DESC';
+		$offset = max( 0, (int) $offset );
+		$limit = max( 1, min( 200, (int) $limit ) );
+		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$from} WHERE {$where_sql}" );
+		$this->check();
+		$selected = $this->individual
+			? $wpdb->get_results( "SELECT p.id,r.id registration_id FROM {$from} WHERE {$where_sql} ORDER BY r.created_at {$direction},r.id {$direction},p.id ASC LIMIT {$limit} OFFSET {$offset}", ARRAY_A )
+			: $wpdb->get_results( "SELECT r.id registration_id,r.order_code FROM {$from} WHERE {$where_sql} ORDER BY r.created_at {$direction},r.id {$direction} LIMIT {$limit} OFFSET {$offset}", ARRAY_A );
+		$this->check();
+		return array( $total, $selected );
+	}
+
+	public function chunk( $cursor, $chunk_size ) {
+		$wpdb = $this->db;
+		$this->prepare_selection();
+		$from = $this->from;
+		$where_sql = $this->where;
+		$cursor = (int) $cursor;
+		$chunk_size = max( 1, min( 200, (int) $chunk_size ) );
+		$selected = $this->individual
+			? $wpdb->get_results( "SELECT p.id,r.id registration_id FROM {$from} WHERE {$where_sql} AND p.id>{$cursor} ORDER BY p.id LIMIT {$chunk_size}", ARRAY_A )
+			: $wpdb->get_results( "SELECT r.id registration_id,r.order_code FROM {$from} WHERE {$where_sql} AND r.id>{$cursor} ORDER BY r.id LIMIT {$chunk_size}", ARRAY_A );
+		$this->check();
+		return $selected;
+	}
+
+	public function revisions() {
+		$wpdb = $this->db;
+		$event_id = $this->event_id;
+		$state_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $event_id ) );
+		$this->check();
+		$version = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) total,COALESCE(MAX(id),0) max_id,COALESCE(SUM(workspace_revision),0) revisions FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $event_id ), ARRAY_A );
+		$this->check();
+		return array( $version, (string) $state_revision );
+	}
+
+	public function summary_rows( $registration_ids ) {
+		$wpdb = $this->db;
+		$event_id = $this->event_id;
+		$scope = '';
+		if ( is_array( $registration_ids ) ) {
+			$ids = array_map( 'absint', $registration_ids );
+			$scope = $ids ? ' AND r.id IN (' . implode( ',', $ids ) . ')' : ' AND 1=0';
+		}
+		$orders = $wpdb->get_results( $wpdb->prepare( "SELECT r.* FROM {$wpdb->prefix}mi_registrations r WHERE r.event_id=%d{$scope} ORDER BY r.id", $event_id ), ARRAY_A );
+		$this->check();
+		$people = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.registration_id,p.ticket_type_code,p.first_name,p.last_name,p.extra_json,p.options_json,p.room_code,p.status,p.cancelled_at,p.deposit_due_cents,t.state AS travel_state FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id LEFT JOIN {$wpdb->prefix}mi_travel t ON t.participant_id=p.id AND t.event_id=r.event_id WHERE r.event_id=%d{$scope} ORDER BY p.id", $event_id ), ARRAY_A );
+		$this->check();
+		$payments = $wpdb->get_results( $wpdb->prepare( "SELECT p.* FROM {$wpdb->prefix}mi_payments p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d{$scope} ORDER BY p.registration_id,p.id", $event_id ), ARRAY_A );
+		$this->check();
+		$registration_items = $wpdb->get_results( $wpdb->prepare( "SELECT i.* FROM {$wpdb->prefix}mi_registration_items i JOIN {$wpdb->prefix}mi_registrations r ON r.id=i.registration_id WHERE r.event_id=%d{$scope} ORDER BY i.registration_id,i.id", $event_id ), ARRAY_A );
+		$this->check();
+		$review_rows = $wpdb->get_results( $wpdb->prepare( "SELECT a.* FROM {$wpdb->prefix}mi_registration_events a JOIN {$wpdb->prefix}mi_registrations r ON r.id=a.registration_id WHERE r.event_id=%d{$scope} AND a.event_type='MANAGEMENT_request_review' AND a.id=(SELECT MAX(b.id) FROM {$wpdb->prefix}mi_registration_events b WHERE b.registration_id=a.registration_id AND b.event_type='MANAGEMENT_request_review')", $event_id ), ARRAY_A );
+		$this->check();
+		$attendance_rows = $wpdb->get_results( $wpdb->prepare( "SELECT a.detail_json,a.actor_label,a.created_at FROM {$wpdb->prefix}mi_registration_events a JOIN {$wpdb->prefix}mi_registrations r ON r.id=a.registration_id WHERE r.event_id=%d{$scope} AND a.event_type='MANAGEMENT_attendance' ORDER BY a.id", $event_id ), ARRAY_A );
+		$this->check();
+		return compact( 'orders', 'people', 'payments', 'registration_items', 'review_rows', 'attendance_rows' );
 	}
 }
 
@@ -20475,7 +20703,10 @@ final class MI_Management_People_Repository {
 defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-payment-history.php';
 require_once __DIR__ . '/class-mi-option-rules.php';
+require_once __DIR__ . '/class-mi-management-booking-repository.php';
 require_once __DIR__ . '/class-mi-payment-people.php';
+require_once __DIR__ . '/class-mi-management-list-repository.php';
+require_once __DIR__ . '/class-mi-management-write-repository.php';
 require_once __DIR__ . '/class-mi-management-people-repository.php';
 require_once __DIR__ . '/class-mi-field-schema.php';
 require_once __DIR__ . '/class-mi-registration-timestamps.php';
@@ -20509,10 +20740,6 @@ final class MI_Management_Service {
 		$result = json_decode( (string) $value, true );
 		return is_array( $result ) ? $result : array();
 	}
-	private static function check_database() {
-		global $wpdb;
-		if ( $wpdb->last_error ) throw new RuntimeException( 'Lettura del registro non disponibile.' );
-	}
 	/** Ricalcola le caparre percentuali sui totali individuali, conservando la precisione al centesimo. */
 	private static function percentage_deposits( array $registration, array $position, array $deltas, $new_total ) {
 		return MI_Payment_People::projected_deposits( $registration, $position, $deltas, $new_total );
@@ -20525,10 +20752,12 @@ final class MI_Management_Service {
 		$value = trim( (string) $value );
 		return 'Iscrizione dimostrativa generata dal pannello amministrativo.' === $value ? '' : $value;
 	}
-	private static function registration( $id ) {
+	private static function booking_repository() {
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $id ), ARRAY_A );
-		self::check_database();
+		return new MI_Management_Booking_Repository( $wpdb );
+	}
+	private static function registration( $id ) {
+		$row = self::booking_repository()->registration( $id );
 		if ( ! $row || ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( (int) $row['event_id'] ) ) throw new InvalidArgumentException( 'Prenotazione non accessibile.' );
 		return $row;
 	}
@@ -20551,11 +20780,8 @@ final class MI_Management_Service {
 		return $fields;
 	}
 	private static function rooms( $event_id ) {
-		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT code,name,capacity FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d ORDER BY code", $event_id ), ARRAY_A );
-		self::check_database();
-		$counts = $wpdb->get_results( $wpdb->prepare( "SELECT p.room_code,COUNT(*) AS occupied FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d AND r.status NOT IN ('CANCELLED','EXPIRED') AND p.status='ACTIVE' AND p.room_code<>'' GROUP BY p.room_code", $event_id ), ARRAY_A );
-		self::check_database();
+		$rows = self::booking_repository()->rooms( $event_id );
+		$counts = self::booking_repository()->occupancy( $event_id );
 		$occupied = array_column( $counts, 'occupied', 'room_code' );
 		$double_configs = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::double_configs( $event_id ) : array();
 		foreach ( $rows as &$row ) {
@@ -20567,13 +20793,16 @@ final class MI_Management_Service {
 		return $rows;
 	}
 	private static function booking( $registration ) {
-		global $wpdb;
-		$attendance_rows = $wpdb->get_results( $wpdb->prepare( "SELECT detail_json,actor_label,created_at FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_attendance' ORDER BY id", $registration['id'] ), ARRAY_A );
-		self::check_database(); $attendance = self::attendance_map( $attendance_rows );
-		$identity_rows = $wpdb->get_results( $wpdb->prepare( "SELECT detail_json FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_identity_link' ORDER BY id", $registration['id'] ), ARRAY_A ); self::check_database();
+		$history = self::booking_repository()->participant_history( $registration['id'] );
+		$attendance_rows = array();
+		$identity_rows = array();
+		foreach ( $history as $entry ) {
+			if ( 0 === strcasecmp( $entry['event_type'], 'MANAGEMENT_attendance' ) ) $attendance_rows[] = $entry;
+			else $identity_rows[] = $entry;
+		}
+		$attendance = self::attendance_map( $attendance_rows );
 		$identities = array(); foreach ( $identity_rows as $identity_row ) { $link = self::decode( $identity_row['detail_json'] ); $identities[(int) ( $link['participant_id'] ?? 0 )] = (int) ( $link['target_id'] ?? 0 ); }
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id,first_name,last_name,extra_json,options_json,ticket_type_code,room_code,status FROM {$wpdb->prefix}mi_participants WHERE registration_id=%d ORDER BY id", $registration['id'] ), ARRAY_A );
-		self::check_database();
+		$rows = self::booking_repository()->participants( $registration['id'] );
 		$participants = array();
 		foreach ( $rows as $i => $row ) {
 			$fields = self::decode( $row['extra_json'] );
@@ -20592,9 +20821,7 @@ final class MI_Management_Service {
 		return $map;
 	}
 	private static function request_review( $registration, $row = null ) {
-		global $wpdb;
-		if ( null === $row ) $row = $wpdb->get_row( $wpdb->prepare( "SELECT id,detail_json,actor_label,created_at FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_request_review' ORDER BY id DESC LIMIT 1", $registration['id'] ), ARRAY_A );
-		self::check_database();
+		if ( null === $row ) $row = self::booking_repository()->last_review( $registration['id'] );
 		$detail = self::decode( $row['detail_json'] ?? '' );
 		return array( 'id' => (int) ( $row['id'] ?? 0 ), 'reviewed' => ! empty( $detail['reviewed'] ) && hash_equals( (string) ( $detail['text_hash'] ?? '' ), hash( 'sha256', (string) ( $registration['special_requests'] ?? '' ) ) ), 'actor' => $row['actor_label'] ?? '', 'at' => $row['created_at'] ?? '' );
 	}
@@ -20612,7 +20839,6 @@ final class MI_Management_Service {
 			$booking['movements'] = $economic['saldo']['movimenti'];
 			$booking['individual'] = $economic['saldo']['individual'];
 			foreach ( array( 'deposit_plan', 'deposit_due', 'deposit_missing', 'deposit_covered' ) as $key ) $booking[$key] = $economic['saldo'][$key];
-            global $wpdb;
 			$booking['can_adjust_due'] = MI_Portal_Payments::allowed() && in_array( $saved_registration['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
 			$saved_snapshot = self::decode( $saved_registration['snapshot_json'] );
 			$booking['is_free_event'] = 'ZERO' === strtoupper( (string) ( $saved_snapshot['event']['pricing_mode'] ?? get_post_meta( $booking['event_id'], '_mi_pricing_mode', true ) ) );
@@ -20622,7 +20848,7 @@ final class MI_Management_Service {
 			$booking['option_scope'] = $saved_snapshot['event']['participant_extra_scope'] ?? 'ONE';
 			$group_id = absint( get_post_meta( $booking['event_id'], '_mi_activity_id', true ) );
 			$booking['attendance_enabled'] = $group_id && '1' === get_post_meta( $group_id, '_mi_annual_attendance_report', true );
-            $booking['option_changes'] = $wpdb->get_results( $wpdb->prepare( "SELECT detail_json,actor_label,created_at FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='MANAGEMENT_change_options' ORDER BY id DESC", $id ), ARRAY_A ); self::check_database();
+			$booking['option_changes'] = self::booking_repository()->option_changes( $id );
             foreach ( $booking['option_changes'] as &$option_row ) $option_row['change'] = self::decode( $option_row['detail_json'] );
             $booking['event_title'] = self::event_title( $booking['event_id'] );
 			$booking['payment_url'] = ! $booking['is_free_event'] && MI_Portal_Payments::allowed() ? add_query_arg( array( 'mi_portal_view' => 'payments', 'mi_order' => $booking['order_code'] ), MI_Portal::url() ) : '';
@@ -20670,42 +20896,18 @@ final class MI_Management_Service {
 		$individual = 'orders' !== ( $context['view'] ?? 'people' );
 		$offset = max( 0, (int) $offset );
 		$limit = max( 1, min( 200, (int) $limit ) );
-		$where = array( $wpdb->prepare( 'r.event_id=%d', $event_id ) );
-		if ( empty( $context['includeClosed'] ) && ! in_array( strtoupper( (string) ( $context['state'] ?? '' ) ), array( 'CANCELLED', 'EXPIRED' ), true ) ) {
-			$where[] = "r.status NOT IN ('CANCELLED','EXPIRED')";
-			if ( $individual ) $where[] = "p.status='ACTIVE'";
-		}
-		$state = strtoupper( sanitize_key( (string) ( $context['state'] ?? '' ) ) );
-		if ( in_array( $state, array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLISTED', 'WAITLIST_OFFERED', 'CANCELLED', 'EXPIRED' ), true ) ) {
-			if ( $individual && 'CANCELLED' === $state ) $where[] = "(p.status='CANCELLED' OR r.status='CANCELLED')";
-			elseif ( $individual && 'EXPIRED' === $state ) $where[] = "(p.status='EXPIRED' OR r.status='EXPIRED')";
-			else $where[] = $wpdb->prepare( 'r.status=%s', $state );
-			if ( $individual && ! in_array( $state, array( 'CANCELLED', 'EXPIRED' ), true ) ) $where[] = "p.status='ACTIVE'";
-		}
 		$words = MI_Booking_Search::words( $context['query'] ?? '' );
 		if ( $words ) $advanced = true;
 		// Il selettore normalizza gli accenti e considera gli alias dei partecipanti. Il predicato SQL
 		// LIKE non restituisce necessariamente tutte le corrispondenze con ogni collation;
 		// esamina blocchi limitati per confrontare nomi, alias e conteggi.
-		$where_sql = implode( ' AND ', $where );
 		$sort = in_array( $context['sort'] ?? '', array( 'name', 'buyer', 'code', 'room', 'created_at' ), true ) ? $context['sort'] : 'created_at';
 		$direction = 'desc' === ( $context['direction'] ?? ( 'created_at' === $sort ? 'desc' : 'asc' ) ) ? 'DESC' : 'ASC';
 		// L'ordinamento alfabetico, inclusi i casi di parità, precede LIMIT/OFFSET.
 		if ( 'created_at' !== $sort ) $advanced = true;
-		if ( $individual ) {
-			$from = "{$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id";
-			if ( $advanced ) return self::scan_filtered_page( $event_id, $context, $offset, $limit, true, $from, $where_sql, $source_version );
-			$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$from} WHERE {$where_sql}" );
-			self::check_database();
-			$selected = $wpdb->get_results( "SELECT p.id,r.id registration_id FROM {$from} WHERE {$where_sql} ORDER BY r.created_at {$direction},r.id {$direction},p.id ASC LIMIT {$limit} OFFSET {$offset}", ARRAY_A );
-		} else {
-			$from = "{$wpdb->prefix}mi_registrations r";
-			if ( $advanced ) return self::scan_filtered_page( $event_id, $context, $offset, $limit, false, $from, $where_sql, $source_version );
-			$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$from} WHERE {$where_sql}" );
-			self::check_database();
-			$selected = $wpdb->get_results( "SELECT r.id registration_id,r.order_code FROM {$from} WHERE {$where_sql} ORDER BY r.created_at {$direction},r.id {$direction} LIMIT {$limit} OFFSET {$offset}", ARRAY_A );
-		}
-		self::check_database();
+		$repository = new MI_Management_List_Repository( $wpdb, $event_id, $context );
+		if ( $advanced ) return self::scan_filtered_page( $event_id, $context, $offset, $limit, $individual, $repository, $source_version );
+		list( $total, $selected ) = $repository->chronological( $direction, $offset, $limit );
 		$registration_ids = array_values( array_unique( array_map( 'intval', array_column( $selected, 'registration_id' ) ) ) );
 		$summary = self::summary( $event_id, $registration_ids );
 		if ( is_wp_error( $summary ) ) return $summary;
@@ -20726,25 +20928,18 @@ final class MI_Management_Service {
 	private static function page_fingerprint( $event_id, array $context, $total, $source_version, array $deadline_ids = array() ) {
 		if ( null === $source_version ) {
 			global $wpdb;
-			$state_revision = $wpdb->get_var( $wpdb->prepare( "SELECT revision FROM {$wpdb->prefix}mi_management_state WHERE event_id=%d", $event_id ) );
-			self::check_database();
-			$version = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) total,COALESCE(MAX(id),0) max_id,COALESCE(SUM(workspace_revision),0) revisions FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d", $event_id ), ARRAY_A );
-			self::check_database();
-			$source_version = hash( 'sha256', wp_json_encode( array( $version, (string) $state_revision ) ) );
+			$repository = new MI_Management_List_Repository( $wpdb, $event_id );
+			$source_version = hash( 'sha256', wp_json_encode( $repository->revisions() ) );
 		}
 		return MI_Management_List::fingerprint( $source_version, $context, $total, $deadline_ids );
 	}
 
 	/** Applica i filtri avanzati su blocchi SQL limitati, senza caricare l'intero evento. */
-	private static function scan_filtered_page( $event_id, array $context, $offset, $limit, $individual, $from, $where_sql, $source_version ) {
-		global $wpdb;
+	private static function scan_filtered_page( $event_id, array $context, $offset, $limit, $individual, $repository, $source_version ) {
 		$cursor = 0; $matched = 0; $rows = array(); $chunk_size = 200; $deadline_ids = array();
 		$rooms = null;
 		do {
-			$selected = $individual
-				? $wpdb->get_results( "SELECT p.id,r.id registration_id FROM {$from} WHERE {$where_sql} AND p.id>{$cursor} ORDER BY p.id LIMIT {$chunk_size}", ARRAY_A )
-				: $wpdb->get_results( "SELECT r.id registration_id,r.order_code FROM {$from} WHERE {$where_sql} AND r.id>{$cursor} ORDER BY r.id LIMIT {$chunk_size}", ARRAY_A );
-			self::check_database();
+			$selected = $repository->chunk( $cursor, $chunk_size );
 			if ( ! $selected ) break;
 			$registration_ids = array_values( array_unique( array_map( 'intval', array_column( $selected, 'registration_id' ) ) ) );
 			if ( null === $rooms ) $rooms = self::rooms( $event_id );
@@ -20777,28 +20972,23 @@ final class MI_Management_Service {
 				$cached = MI_Event_Read_Cache::get( $event_id, $cache_state['token'] );
 				if ( is_array( $cached ) ) return $cached;
 			}
-			$scope = '';
 			if ( is_array( $registration_ids ) ) {
 				$registration_ids = array_values( array_filter( array_unique( array_map( 'absint', $registration_ids ) ) ) );
 				if ( ! $registration_ids ) return array( 'ok' => true, 'features' => array(), 'room_types' => array(), 'option_definitions' => array(), 'items' => array(), 'people' => array(), 'field_labels' => array(), 'rooms' => array(), 'updated_at' => gmdate( 'c' ), 'registration_url' => MI_Shortcode::url_iscrizione( $event_id ) );
-				$scope = ' AND r.id IN (' . implode( ',', $registration_ids ) . ')';
 			}
 			$show_timestamps = MI_Registration_Timestamps::enabled( $event_id );
-			$orders = $wpdb->get_results( $wpdb->prepare( "SELECT r.* FROM {$wpdb->prefix}mi_registrations r WHERE r.event_id=%d{$scope} ORDER BY r.id", $event_id ), ARRAY_A );
-			self::check_database();
-			$people = $wpdb->get_results( $wpdb->prepare( "SELECT p.id,p.registration_id,p.ticket_type_code,p.first_name,p.last_name,p.extra_json,p.options_json,p.room_code,p.status,p.cancelled_at,p.deposit_due_cents,t.state AS travel_state FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id LEFT JOIN {$wpdb->prefix}mi_travel t ON t.participant_id=p.id AND t.event_id=r.event_id WHERE r.event_id=%d{$scope} ORDER BY p.id", $event_id ), ARRAY_A );
-			self::check_database();
-			$payments = $wpdb->get_results( $wpdb->prepare( "SELECT p.* FROM {$wpdb->prefix}mi_payments p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id=%d{$scope} ORDER BY p.registration_id,p.id", $event_id ), ARRAY_A );
-			self::check_database();
-			$registration_items = $wpdb->get_results( $wpdb->prepare( "SELECT i.* FROM {$wpdb->prefix}mi_registration_items i JOIN {$wpdb->prefix}mi_registrations r ON r.id=i.registration_id WHERE r.event_id=%d{$scope} ORDER BY i.registration_id,i.id", $event_id ), ARRAY_A );
-			self::check_database();
+			$repository = new MI_Management_List_Repository( $wpdb, $event_id );
+			$data = $repository->summary_rows( $registration_ids );
+			$orders = $data['orders'];
+			$people = $data['people'];
+			$payments = $data['payments'];
+			$registration_items = $data['registration_items'];
 			$paid = array(); $payments_by_registration = array(); $items_by_registration = array();
 			foreach ( $payments as $payment ) { $rid = (int) $payment['registration_id']; $payments_by_registration[$rid][] = $payment; $paid[$rid] = ( $paid[$rid] ?? 0 ) + ( 'REFUND' === $payment['transaction_kind'] ? -1 : 1 ) * (int) $payment['amount_cents']; }
 			foreach ( $registration_items as $item ) $items_by_registration[(int) $item['registration_id']][] = $item;
-			$review_rows = $wpdb->get_results( $wpdb->prepare( "SELECT a.* FROM {$wpdb->prefix}mi_registration_events a JOIN {$wpdb->prefix}mi_registrations r ON r.id=a.registration_id WHERE r.event_id=%d{$scope} AND a.event_type='MANAGEMENT_request_review' AND a.id=(SELECT MAX(b.id) FROM {$wpdb->prefix}mi_registration_events b WHERE b.registration_id=a.registration_id AND b.event_type='MANAGEMENT_request_review')", $event_id ), ARRAY_A );
-			self::check_database(); $reviews = array_column( $review_rows, null, 'registration_id' );
-			$attendance_rows = $wpdb->get_results( $wpdb->prepare( "SELECT a.detail_json,a.actor_label,a.created_at FROM {$wpdb->prefix}mi_registration_events a JOIN {$wpdb->prefix}mi_registrations r ON r.id=a.registration_id WHERE r.event_id=%d{$scope} AND a.event_type='MANAGEMENT_attendance' ORDER BY a.id", $event_id ), ARRAY_A );
-            self::check_database(); $attendance = self::attendance_map( $attendance_rows );
+			$reviews = array_column( $data['review_rows'], null, 'registration_id' );
+			$attendance = self::attendance_map( $data['attendance_rows'] );
+			unset( $data );
 			$grouped = array();
 			foreach ( $people as $person ) $grouped[$person['registration_id']][] = $person;
 			$event_rooms = null === $event_rooms ? self::rooms( $event_id ) : $event_rooms;
@@ -20949,7 +21139,7 @@ final class MI_Management_Service {
 	}
 	/** Anteprima e conferma usano lo stesso piano calcolato dal server, senza prezzi forniti dal client. */
 	private static function accommodation_plan( $event_id, $data, $lock = false ) {
-		global $wpdb;
+		$reads = self::booking_repository();
 		if ( ! is_array( $data ) || ! is_array( $data['people'] ?? null ) || ! count( $data['people'] ) || count( $data['people'] ) > 100 || ! is_string( $data['reason'] ?? '' ) || mb_strlen( $data['reason'] ?? '' ) > 500 ) throw new InvalidArgumentException( 'Seleziona le persone. Le annotazioni facoltative possono contenere al massimo 500 caratteri.' );
 		$type = self::room_types()[$data['type'] ?? ''] ?? null;
 		$number = $data['number'] ?? '';
@@ -20994,13 +21184,13 @@ final class MI_Management_Service {
 		}
 		foreach ( $grouped as $code => $numbers ) {
 			sort( $numbers );
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s" . ( $lock ? ' FOR UPDATE' : '' ), $event_id, $code ), ARRAY_A ); self::check_database();
+			$row = $reads->by_order( $event_id, $code, $lock );
 			if ( ! $row || ! in_array( $row['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) ) throw new InvalidArgumentException( 'Iscrizione non ammessa o non accessibile: ' . $code );
 			$booking = self::booking( $row ); $snapshot = self::decode( $row['snapshot_json'] );
 			$definitions = array_column( $snapshot['event']['options'] ?? array(), null, 'code' );
 			$target = $definitions[$data['type']] ?? null;
 			if ( ! $target || ( $target['scope'] ?? '' ) !== 'TICKET' || ! isset( $target['price_cents'] ) || (int) $target['price_cents'] < 0 ) throw new InvalidArgumentException( 'La nuova sistemazione non ha una tariffa valida nell’iscrizione ' . $code . '.' );
-			$movements = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_payments WHERE registration_id=%d" . ( $lock ? ' FOR UPDATE' : '' ), $row['id'] ), ARRAY_A ); self::check_database();
+			$movements = $reads->accommodation_movements( $row['id'], $lock );
 			$paid = 0; foreach ( $movements as $movement ) $paid += ( 'REFUND' === $movement['transaction_kind'] ? -1 : 1 ) * (int) $movement['amount_cents'];
 			$fingerprint[] = array( $row, $booking['version'], $paid ); $delta = 0;
 			foreach ( $numbers as $n ) {
@@ -21106,41 +21296,42 @@ final class MI_Management_Service {
 	}
 	public static function change_accommodation( $event_id, $data, $version = null, $request_id = '' ) {
 		global $wpdb;
+		$writes = new MI_Management_Write_Repository( $wpdb );
 		if ( ! MI_Portal_Management::allowed() || ! MI_Portal_Payments::allowed() || ! MI_Access::can_access_event( $event_id ) ) return new WP_Error( 'mi_room_change_scope', 'Occorre il permesso di gestione dei pagamenti per cambiare sistemazione e dovuto.' );
 		$save = null !== $version;
 		if ( $save && ! preg_match( '/^wp_' . get_current_user_id() . '_[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $request_id ) ) return new WP_Error( 'mi_room_change_request', 'Identificativo non valido.' );
 		if ( $save && class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id ); if ( is_wp_error( $lease ) ) return $lease; }
 		$hash = hash( 'sha256', wp_json_encode( array( 'CHANGE_ACCOMMODATION', $event_id, $data, $version ) ) );
 		try {
-			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException();
+			if ( false === $writes->begin() ) throw new RuntimeException();
 			if ( $save ) {
 				self::lock_room_event( $event_id );
-				$previous = $wpdb->get_row( $wpdb->prepare( "SELECT request_hash FROM {$wpdb->prefix}mi_management_requests WHERE request_id=%s", $request_id ), ARRAY_A ); self::check_database();
+				$previous = $writes->previous_request( $request_id );
 				if ( $previous ) {
 					if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già usato con dati diversi.' );
-					if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException();
+					if ( false === $writes->commit() ) throw new RuntimeException();
 					return array( 'saved' => true, 'replayed' => true, 'message' => 'Cambio già registrato. Eventuali rimborsi vanno registrati separatamente.' );
 				}
 			}
 			$plan = self::accommodation_plan( $event_id, $data, $save );
-			if ( ! $save ) { $wpdb->query( 'ROLLBACK' ); return $plan; }
+			if ( ! $save ) { $writes->rollback(); return $plan; }
 			if ( ! is_string( $version ) || ! hash_equals( $plan['version'], $version ) ) throw new InvalidArgumentException( 'I dati o i versamenti sono cambiati. Ricalcola l’anteprima prima di confermare.' );
             $room_before = self::room_demand( $event_id );
 			foreach ( $plan['new_rooms'] as $room ) self::save_room( array( 'event_id' => $event_id, 'accommodations' => self::rooms( $event_id ) ), 'room_save', $room );
 			foreach ( (array) ( $plan['room_configs'] ?? array() ) as $rc_code => $rc_cfg ) MI_Room_Availability::set_room_config( $event_id, $rc_code, $rc_cfg );
-			foreach ( $plan['people'] as $person ) if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'options_json' => wp_json_encode( $person['after_options'] ), 'room_code' => $person['after_room'] ), array( 'id' => $person['id'] ) ) ) throw new RuntimeException();
+			foreach ( $plan['people'] as $person ) if ( false === $writes->participant( $person['id'], array( 'options_json' => wp_json_encode( $person['after_options'] ), 'room_code' => $person['after_room'] ) ) ) throw new RuntimeException();
 			foreach ( $plan['orders'] as $order ) {
-				if ( false === $wpdb->update( $wpdb->prefix . 'mi_registrations', $order['changes'], array( 'id' => $order['id'] ) ) ) throw new RuntimeException();
-				foreach ( $order['deposits'] as $person_id => $deposit ) if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'deposit_due_cents' => $deposit ), array( 'id' => $person_id, 'registration_id' => $order['id'] ) ) ) throw new RuntimeException();
+				if ( false === $writes->registration( $order['id'], $order['changes'] ) ) throw new RuntimeException();
+				foreach ( $order['deposits'] as $person_id => $deposit ) if ( false === $writes->deposit( $person_id, $order['id'], $deposit ) ) throw new RuntimeException();
 				MI_Registration_Service::mark_workspace_changed_locked( $order['id'] );
 				$audit = array( 'request_id' => $request_id, 'reason' => $plan['reason'], 'economics' => $order, 'people' => array_values( array_filter( $plan['people'], static function ( $p ) use ( $order ) { return $p['registration_id'] === $order['id']; } ) ) );
 				if ( ! MI_Registration_Service::append_registration_event( $order['id'], 'CHANGE_ACCOMMODATION', '', '', 'WP#' . get_current_user_id(), $audit ) ) throw new RuntimeException();
 			}
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) || false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException();
+			if ( false === $writes->advance_revision( $event_id ) || false === $writes->record_request( $request_id, $event_id, 0, $hash ) ) throw new RuntimeException();
             self::verify_room_change( $event_id, $room_before );
-			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException();
+			if ( false === $writes->commit() ) throw new RuntimeException();
 		} catch ( Throwable $error ) {
-			$wpdb->query( 'ROLLBACK' );
+			$writes->rollback();
 			if ( $error instanceof InvalidArgumentException ) return array( 'saved' => false, 'rejected' => true, 'message' => $error->getMessage() );
 			return new WP_Error( 'mi_room_change_save', 'Operazione non confermata. Riprova la stessa richiesta.' );
 		}
@@ -21170,12 +21361,14 @@ final class MI_Management_Service {
 
     public static function lock_room_event( $event_id ) {
 		global $wpdb;
-		if ( $event_id < 1 || false === $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}mi_management_state (event_id) VALUES (%d) ON DUPLICATE KEY UPDATE event_id=%d", $event_id, $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile per le assegnazioni.' );
+		$writes = new MI_Management_Write_Repository( $wpdb );
+		if ( $event_id < 1 || false === $writes->lock_event( $event_id ) ) throw new RuntimeException( 'Evento non disponibile per le assegnazioni.' );
 	}
 	/** Funzione interna alle transazioni di iscrizione; il chiamante mantiene il lock camere dell'evento. */
 	public static function auto_assign_rooms_locked( $registration_id ) {
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $registration_id ), ARRAY_A ); self::check_database();
+		$writes = new MI_Management_Write_Repository( $wpdb );
+		$row = self::booking_repository()->registration( $registration_id, true );
 		if ( ! $row || ! in_array( $row['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) ) return;
 		$event_id = (int) $row['event_id']; $booking = self::booking( $row ); $all = $booking['participants']; $rooms = self::rooms( $event_id ); $next = array(); $assignments = array();
 		$room_config = class_exists( 'MI_Room_Availability' ) ? MI_Room_Availability::config( $event_id ) : array( 'enforced' => false );
@@ -21245,7 +21438,7 @@ final class MI_Management_Service {
 					$rooms[] = array( 'code' => $room_code, 'name' => $room_code, 'capacity' => $capacity, 'occupied' => 0, 'available' => $capacity );
 				}
 				foreach ( $persons as $person ) {
-					if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'room_code' => $room_code ), array( 'id' => $person['id'] ) ) ) throw new RuntimeException( 'Assegnazione automatica non salvata.' );
+					if ( false === $writes->participant( $person['id'], array( 'room_code' => $room_code ) ) ) throw new RuntimeException( 'Assegnazione automatica non salvata.' );
 					$assignments[] = array( 'participant_id' => $person['id'], 'before' => '', 'after' => $room_code );
 				}
 				foreach ( $rooms as &$room ) if ( $room_code === $room['code'] ) {
@@ -21258,18 +21451,19 @@ final class MI_Management_Service {
 		}
 		if ( ! $assignments ) return;
 		MI_Registration_Service::mark_workspace_changed_locked( $registration_id );
-		if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) || ! MI_Registration_Service::append_registration_event( $registration_id, 'AUTO_ROOM_ASSIGN', '', '', 'SYSTEM', array( 'assignments' => $assignments ) ) ) throw new RuntimeException( 'Assegnazione automatica non tracciata.' );
+		if ( false === $writes->advance_revision( $event_id ) || ! MI_Registration_Service::append_registration_event( $registration_id, 'AUTO_ROOM_ASSIGN', '', '', 'SYSTEM', array( 'assignments' => $assignments ) ) ) throw new RuntimeException( 'Assegnazione automatica non tracciata.' );
 	}
 	/** L'inventario dell'evento è disponibile anche prima della prima iscrizione. */
 	public static function save_event_room( $event_id, $operation, $data, $version, $request_id ) {
 		global $wpdb;
+		$writes = new MI_Management_Write_Repository( $wpdb );
 		if ( ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( $event_id ) || ! in_array( $operation, array( 'room_save', 'room_delete' ), true ) || ! is_array( $data ) || ! preg_match( '/^wp_' . get_current_user_id() . '_[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $request_id ) ) return new WP_Error( 'mi_room_scope', 'Richiesta non consentita.' );
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id ); if ( is_wp_error( $lease ) ) return $lease; }
 		$hash = hash( 'sha256', wp_json_encode( array( 'event_room', $event_id, $operation, $data, $version ) ) );
-		if ( false === $wpdb->query( 'START TRANSACTION' ) ) return new WP_Error( 'mi_room_busy', 'Registro non disponibile.' );
+		if ( false === $writes->begin() ) return new WP_Error( 'mi_room_busy', 'Registro non disponibile.' );
 		try {
-			if ( false === $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}mi_management_state (event_id) VALUES (%d) ON DUPLICATE KEY UPDATE event_id=%d", $event_id, $event_id ) ) ) throw new RuntimeException();
-			$previous = $wpdb->get_row( $wpdb->prepare( "SELECT request_hash FROM {$wpdb->prefix}mi_management_requests WHERE request_id=%s", $request_id ), ARRAY_A ); self::check_database();
+			if ( false === $writes->lock_event( $event_id ) ) throw new RuntimeException();
+			$previous = $writes->previous_request( $request_id );
 			if ( $previous ) {
 				if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già utilizzato con dati diversi.' );
 			} else {
@@ -21286,13 +21480,13 @@ final class MI_Management_Service {
                 } else {
                     self::save_room( array( 'event_id' => $event_id, 'accommodations' => $rooms ), $operation, $data );
                 }
-				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException();
-				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_registrations SET workspace_revision=workspace_revision+1,workspace_status='PENDING',workspace_attempts=0,workspace_next_attempt_at=NULL WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException();
-				if ( false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException();
+				if ( false === $writes->advance_revision( $event_id ) ) throw new RuntimeException();
+				if ( false === $writes->queue_workspace( $event_id ) ) throw new RuntimeException();
+				if ( false === $writes->record_request( $request_id, $event_id, 0, $hash ) ) throw new RuntimeException();
 			}
-			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException();
+			if ( false === $writes->commit() ) throw new RuntimeException();
 		} catch ( Throwable $error ) {
-			$wpdb->query( 'ROLLBACK' );
+			$writes->rollback();
 			if ( $error instanceof InvalidArgumentException ) return array( 'saved' => false, 'rejected' => true, 'message' => $error->getMessage() );
 			return new WP_Error( 'mi_room_save', 'Salvataggio non confermato. Riprova la stessa richiesta.' );
 		}
@@ -21319,6 +21513,7 @@ final class MI_Management_Service {
 
 	public static function save_attendance_bulk( $event_id, $items, $request_id = '' ) {
 		global $wpdb;
+		$writes = new MI_Management_Write_Repository( $wpdb );
 		if ( ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( $event_id ) ) return new WP_Error( 'mi_attendance_access', 'Evento non accessibile.' );
 		if ( ! preg_match( '/^wp_' . get_current_user_id() . '_[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $request_id ) ) return new WP_Error( 'mi_attendance_request', 'Identificativo non valido. Ricarica e riprova.' );
 		if ( ! self::attendance_availability( $event_id )['available'] ) return new WP_Error( 'mi_attendance_start', 'Le presenze si registrano dall’inizio dell’evento, per i gruppi che le richiedono.' );
@@ -21334,31 +21529,27 @@ final class MI_Management_Service {
 		}
 		ksort( $normalized, SORT_NUMERIC );
 		$hash = hash( 'sha256', wp_json_encode( array( 'attendance_bulk', absint( $event_id ), $normalized ) ) );
-		$ids = implode( ',', array_map( 'absint', array_keys( $normalized ) ) );
 		try {
-			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Registro non disponibile.' );
+			if ( false === $writes->begin() ) throw new RuntimeException( 'Registro non disponibile.' );
 			self::lock_room_event( $event_id );
-			$previous = $wpdb->get_row( $wpdb->prepare( "SELECT request_hash FROM {$wpdb->prefix}mi_management_requests WHERE request_id=%s", $request_id ), ARRAY_A );
-			self::check_database();
+			$previous = $writes->previous_request( $request_id );
 			if ( $previous ) {
 				if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già utilizzato con dati diversi.' );
-				if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
+				if ( false === $writes->commit() ) throw new RuntimeException( 'Conferma non ricevuta.' );
 				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'count' => count( $normalized ), 'message' => 'Presenze già registrate.' );
 			}
-			$rows = $wpdb->get_results( "SELECT p.id,p.registration_id FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE p.id IN ({$ids}) AND p.status='ACTIVE' AND r.event_id=" . absint( $event_id ) . " AND r.status IN ('CONFIRMED','PENDING_PAYMENT') ORDER BY r.id,p.id FOR UPDATE", ARRAY_A );
-			self::check_database();
+			$rows = self::booking_repository()->lock_attendance( $event_id, array_keys( $normalized ) );
 			if ( count( $rows ) !== count( $normalized ) ) throw new RuntimeException( 'Partecipanti cambiati. Aggiorna l’elenco.' );
 			foreach ( $rows as $row ) if ( ! MI_Registration_Service::append_registration_event( (int) $row['registration_id'], 'MANAGEMENT_attendance', '', '', 'WP#' . get_current_user_id(), array( 'participant_id' => (int) $row['id'], 'attendance' => $normalized[(int) $row['id']] ) ) ) throw new RuntimeException( 'Presenza non registrata.' );
 			foreach ( array_unique( array_column( $rows, 'registration_id' ) ) as $registration_id ) MI_Registration_Service::mark_workspace_changed_locked( (int) $registration_id );
-			if ( false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException( 'Richiesta non registrata.' );
-			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma delle presenze non disponibile.' );
-		} catch ( Throwable $error ) { $wpdb->query( 'ROLLBACK' ); return new WP_Error( 'mi_attendance_bulk', $error->getMessage() ); }
+			if ( false === $writes->record_request( $request_id, $event_id, 0, $hash ) ) throw new RuntimeException( 'Richiesta non registrata.' );
+			if ( false === $writes->commit() ) throw new RuntimeException( 'Conferma delle presenze non disponibile.' );
+		} catch ( Throwable $error ) { $writes->rollback(); return new WP_Error( 'mi_attendance_bulk', $error->getMessage() ); }
 		foreach ( array_unique( array_column( $rows, 'registration_id' ) ) as $registration_id ) { try { MI_Registration_Service::accoda_iscrizione_workspace( (int) $registration_id ); } catch ( Throwable $error ) { /* Persistent replica queue retains the change. */ } }
 		return array( 'ok' => true, 'saved' => true, 'count' => count( $rows ), 'message' => count( $rows ) . ' presenze aggiornate.' );
 	}
 
 	private static function options_plan( $locked, $booking, $data ) {
-		global $wpdb;
 		if ( ! in_array( $locked['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) || ! is_array( $data['options'] ?? null ) || ! is_int( $data['participant_id'] ?? null ) || ! is_string( $data['reason'] ?? null ) || mb_strlen( $data['reason'] ) > 500 ) throw new InvalidArgumentException( 'Indica servizi validi per una prenotazione ammessa. L’annotazione facoltativa può contenere al massimo 500 caratteri.' );
 		$snapshot = self::decode( $locked['snapshot_json'] ); $person = null;
 		if ( $data['participant_id'] ) {
@@ -21386,7 +21577,7 @@ final class MI_Management_Service {
 		$delta = $free ? 0 : $cost( $options ) - $cost( $current_options );
 		$total = (int) $locked['total_cents'] + $delta;
 		if ( $total < 0 || $total > 100000000 ) throw new InvalidArgumentException( 'Totale non valido dopo la variazione.' );
-		$history = MI_Payment_History::for_registration( $locked['id'] ); self::check_database();
+		$history = MI_Payment_History::checked_for_registration( $locked['id'] );
 		$position = MI_Payment_People::read( $locked, $history );
 		$individual = $person ? ( array_column( $position['people'], null, 'id' )[$person['id']] ?? null ) : null;
 		$deltas = $person ? array( $person['id'] => $delta ) : array();
@@ -21471,23 +21662,22 @@ final class MI_Management_Service {
 	public static function save( $id, $operation, $data, $version, $request_id ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( MI_Event_Deletion::registration_event( $id ) ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
+		$writes = new MI_Management_Write_Repository( $wpdb );
 		if ( ! MI_Portal_Management::allowed() || ! preg_match( '/^wp_' . get_current_user_id() . '_[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $request_id ) || ! is_array( $data ) || ! in_array( $operation, array( 'participant','room_save','room_delete','request_review','attendance','adjust_due','identity_link','change_options' ), true ) ) return new WP_Error( 'mi_management_request', 'Richiesta non valida.' );
 		if ( 'change_options' === $operation && ! MI_Portal_Payments::allowed() ) return new WP_Error( 'mi_options_permission', 'Occorre il permesso di gestione dei pagamenti per modificare servizi e importi.' );
 		try { $registration = self::registration( $id ); } catch ( Throwable $error ) { return new WP_Error( 'mi_management_scope', $error->getMessage() ); }
 		$event_id = (int) $registration['event_id'];
 		$hash = hash( 'sha256', wp_json_encode( array( $id, $operation, $data, $version ) ) );
-		if ( false === $wpdb->query( 'START TRANSACTION' ) ) return new WP_Error( 'mi_management_busy', 'Registro non disponibile.' );
+		if ( false === $writes->begin() ) return new WP_Error( 'mi_management_busy', 'Registro non disponibile.' );
 		try {
 			// Coordina le assegnazioni delle camere di questo evento, mantenendo indipendenti gli altri eventi.
-			if ( false === $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}mi_management_state (event_id) VALUES (%d) ON DUPLICATE KEY UPDATE event_id=%d", $event_id, $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile.' );
-			$locked = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE id=%d FOR UPDATE", $id ), ARRAY_A );
-			self::check_database();
+			if ( false === $writes->lock_event( $event_id ) ) throw new RuntimeException( 'Evento non disponibile.' );
+			$locked = self::booking_repository()->registration( $id, true );
 			if ( ! $locked || (int) $locked['event_id'] !== $event_id ) throw new InvalidArgumentException( 'Prenotazione non disponibile.' );
-			$previous = $wpdb->get_row( $wpdb->prepare( "SELECT request_hash FROM {$wpdb->prefix}mi_management_requests WHERE request_id=%s", $request_id ), ARRAY_A );
-			self::check_database();
+			$previous = $writes->previous_request( $request_id );
 			if ( $previous ) {
 				if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già utilizzato con dati diversi.' );
-				if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
+				if ( false === $writes->commit() ) throw new RuntimeException( 'Conferma non disponibile.' );
 				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'message' => 'Modifica già registrata.' );
 			}
             $room_before = self::room_demand( $event_id );
@@ -21498,16 +21688,14 @@ final class MI_Management_Service {
 			} elseif ( 'change_options' === $operation ) {
 				$option_change = self::options_plan( $locked, $booking, $data );
 				$person_id = $option_change['participant_id'];
-				$table = $wpdb->prefix . ( $person_id ? 'mi_participants' : 'mi_registrations' );
-				$column = $person_id ? 'options_json' : 'order_options_json';
-				if ( false === $wpdb->update( $table, array( $column => wp_json_encode( $option_change['after_options'] ) ), array( 'id' => $person_id ?: $id ) ) ) throw new RuntimeException( 'Servizi non aggiornati.' );
+				if ( false === $writes->options( $id, $person_id, wp_json_encode( $option_change['after_options'] ) ) ) throw new RuntimeException( 'Servizi non aggiornati.' );
 				if ( $option_change['assignment'] ) {
 					$assignment = $option_change['assignment'];
 					if ( ! empty( $assignment['new_room'] ) ) self::save_room( $booking, 'room_save', $assignment['new_room'] );
-					if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'room_code' => $assignment['room'], 'extra_json' => wp_json_encode( $assignment['fields'] ) ), array( 'id' => $person_id ) ) ) throw new RuntimeException( 'Assegnazioni non salvate.' );
+					if ( false === $writes->participant( $person_id, array( 'room_code' => $assignment['room'], 'extra_json' => wp_json_encode( $assignment['fields'] ) ) ) ) throw new RuntimeException( 'Assegnazioni non salvate.' );
 				}
-				if ( false === $wpdb->update( $wpdb->prefix . 'mi_registrations', $option_change['changes'], array( 'id' => $id ) ) ) throw new RuntimeException( 'Importi non aggiornati.' );
-				foreach ( $option_change['deposits'] as $person_id => $deposit ) if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'deposit_due_cents' => $deposit ), array( 'id' => $person_id, 'registration_id' => $id ) ) ) throw new RuntimeException( 'Caparre non aggiornate.' );
+				if ( false === $writes->registration( $id, $option_change['changes'] ) ) throw new RuntimeException( 'Importi non aggiornati.' );
+				foreach ( $option_change['deposits'] as $person_id => $deposit ) if ( false === $writes->deposit( $person_id, $id, $deposit ) ) throw new RuntimeException( 'Caparre non aggiornate.' );
 			} elseif ( 'identity_link' === $operation ) {
 				$person = array_column( $booking['participants'], null, 'id' )[$data['participant_id'] ?? 0] ?? null;
 				if ( ! $person || ! is_int( $data['target_id'] ?? null ) || $data['target_id'] < 0 ) throw new InvalidArgumentException( 'Collegamento personale non valido.' );
@@ -21521,7 +21709,7 @@ final class MI_Management_Service {
 				if ( ! MI_Portal_Payments::allowed() || ! in_array( $locked['status'], array( 'CONFIRMED', 'PENDING_PAYMENT', 'CANCELLED', 'EXPIRED' ), true ) || ! in_array( $locked['economic_mode'], array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) || ! is_int( $data['total_cents'] ?? null ) || $data['total_cents'] < 0 || $data['total_cents'] > 100000000 || ! is_string( $data['reason'] ?? null ) || ! trim( $data['reason'] ) || mb_strlen( $data['reason'] ) > 500 ) throw new InvalidArgumentException( 'Indica un importo valido e il motivo della rettifica. È richiesto il permesso pagamenti.' );
 				$adjustment = array( 'before_total' => (int) $locked['total_cents'], 'before_initial' => (int) $locked['initial_due_cents'], 'before_balance' => (int) $locked['balance_cents'], 'after_total' => $data['total_cents'], 'reason' => sanitize_textarea_field( $data['reason'] ) );
 				if ( ! trim( $adjustment['reason'] ) ) throw new InvalidArgumentException( 'Indica il motivo della rettifica.' );
-				$history = MI_Payment_History::for_registration( $id ); self::check_database();
+				$history = MI_Payment_History::checked_for_registration( $id );
 				$position = MI_Payment_People::read( $locked, $history );
 				if ( empty( $position['quotes_known'] ) ) throw new InvalidArgumentException( 'Verifica le quote individuali prima della rettifica.' );
 				$people = array_column( $position['people'], null, 'id' );
@@ -21541,19 +21729,19 @@ final class MI_Management_Service {
 					$covered = self::covered_after_change( $locked, $position, $deltas, $deposits, $paid, $initial );
 					$changes += MI_Payment_People::payment_deadline_changes( $locked, $covered, 0 !== $delta || $initial !== (int) $locked['initial_due_cents'] );
 				}
-				foreach ( $deposits as $pid => $deposit ) if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', array( 'deposit_due_cents' => $deposit ), array( 'id' => $pid, 'registration_id' => $id ) ) ) throw new RuntimeException( 'Caparra non aggiornata.' );
+				foreach ( $deposits as $pid => $deposit ) if ( false === $writes->deposit( $pid, $id, $deposit ) ) throw new RuntimeException( 'Caparra non aggiornata.' );
 				$adjustment['participant_id'] = $person_id; $adjustment['person_delta'] = $delta;
-				if ( false === $wpdb->update( $wpdb->prefix . 'mi_registrations', $changes, array( 'id' => $id ) ) ) throw new RuntimeException( 'Rettifica non salvata.' );
+				if ( false === $writes->registration( $id, $changes ) ) throw new RuntimeException( 'Rettifica non salvata.' );
 			} elseif ( 'attendance' === $operation ) {
 				if ( ! self::attendance_availability( $event_id )['available'] ) throw new InvalidArgumentException( 'Le presenze si registrano dall’inizio dell’evento, per i gruppi che le richiedono.' );
 				$person = array_column( $booking['participants'], null, 'id' )[$data['participant_id'] ?? 0] ?? null;
 				if ( ! $person || 'ACTIVE' !== $person['status'] || ! in_array( $locked['status'], array( 'CONFIRMED', 'PENDING_PAYMENT' ), true ) || ! in_array( $data['attendance'] ?? '', array( 'UNRECORDED', 'PRESENT', 'ABSENT' ), true ) ) throw new InvalidArgumentException( 'La presenza si registra soltanto per una persona ammessa. Scegli uno stato valido.' );
 			} elseif ( 'participant' === $operation ) self::save_participant( $booking, $data );
 			else self::save_room( $booking, $operation, $data );
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException( 'Versione evento non aggiornata.' );
+			if ( false === $writes->advance_revision( $event_id ) ) throw new RuntimeException( 'Versione evento non aggiornata.' );
 			if ( in_array( $operation, array( 'participant', 'adjust_due', 'change_options', 'attendance' ), true ) ) MI_Registration_Service::mark_workspace_changed_locked( $id );
-			else if ( ! in_array( $operation, array( 'request_review', 'attendance', 'identity_link' ), true ) && false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_registrations SET workspace_revision=workspace_revision+1,workspace_status='PENDING',workspace_attempts=0,workspace_next_attempt_at=NULL WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException( 'Allineamento non accodato.' );
-			if ( false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => $id, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException( 'Richiesta non registrata.' );
+			else if ( ! in_array( $operation, array( 'request_review', 'attendance', 'identity_link' ), true ) && false === $writes->queue_workspace( $event_id ) ) throw new RuntimeException( 'Allineamento non accodato.' );
+			if ( false === $writes->record_request( $request_id, $event_id, $id, $hash ) ) throw new RuntimeException( 'Richiesta non registrata.' );
 			$audit = array( 'request_id' => $request_id );
 			if ( 'request_review' === $operation ) $audit += array( 'reviewed' => $data['reviewed'], 'text_hash' => hash( 'sha256', (string) $locked['special_requests'] ) );
 			if ( 'attendance' === $operation ) $audit += array( 'participant_id' => (int) $person['id'], 'attendance' => $data['attendance'] );
@@ -21562,9 +21750,9 @@ final class MI_Management_Service {
 			if ( 'change_options' === $operation ) $audit += $option_change;
 			if ( ! MI_Registration_Service::append_registration_event( $id, 'MANAGEMENT_' . $operation, '', '', 'WP#' . get_current_user_id(), $audit ) ) throw new RuntimeException( 'Operazione non registrata.' );
             self::verify_room_change( $event_id, $room_before );
-			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma del salvataggio non disponibile.' );
+			if ( false === $writes->commit() ) throw new RuntimeException( 'Conferma del salvataggio non disponibile.' );
 		} catch ( Throwable $error ) {
-			$wpdb->query( 'ROLLBACK' );
+			$writes->rollback();
 			if ( $error instanceof InvalidArgumentException ) return array( 'ok' => true, 'saved' => false, 'rejected' => true, 'message' => $error->getMessage() );
 			return new WP_Error( 'mi_management_save', 'Salvataggio non confermato. Riprova la stessa richiesta.' );
 		}
@@ -21577,6 +21765,8 @@ final class MI_Management_Service {
 	public static function save_sheet( $event_id, $changes, $request_id, $source = 'SHEET_SYNC' ) {
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id ); if ( is_wp_error( $lease ) ) return $lease; }
 		global $wpdb;
+		$writes = new MI_Management_Write_Repository( $wpdb );
+		$reads = self::booking_repository();
 		if ( ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( $event_id ) || ! preg_match( '/^wp_' . get_current_user_id() . '_[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $request_id ) || ! is_array( $changes ) ) return new WP_Error( 'mi_sheet_request', 'Richiesta di sincronizzazione non valida.' );
 		if ( ! $changes ) return array( 'ok' => true, 'saved' => true, 'message' => 'Nessuna modifica da sincronizzare.' );
 		$grouped = array();
@@ -21589,21 +21779,19 @@ final class MI_Management_Service {
 		if ( 'ROOM_ASSIGN' === $source && array_filter( $changes, static function ( $change ) { return 'room' !== $change['key']; } ) ) return new WP_Error( 'mi_room_assign', 'Sono consentite soltanto assegnazioni di camera.' );
 		if ( 'ROOM_SWAP' === $source && ( 2 !== count( $changes ) || array_filter( $changes, static function ( $change ) { return 'room' !== $change['key']; } ) ) ) return new WP_Error( 'mi_room_swap', 'Lo scambio deve riguardare le camere di due persone.' );
 		$hash = hash( 'sha256', wp_json_encode( 'SHEET_SYNC' === $source ? array( $event_id, $changes ) : array( $event_id, $changes, $source ) ) );
-		if ( false === $wpdb->query( 'START TRANSACTION' ) ) return new WP_Error( 'mi_sheet_busy', 'Registro non disponibile.' );
+		if ( false === $writes->begin() ) return new WP_Error( 'mi_sheet_busy', 'Registro non disponibile.' );
 		$ids = array();
 		try {
-			if ( false === $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}mi_management_state (event_id) VALUES (%d) ON DUPLICATE KEY UPDATE event_id=%d", $event_id, $event_id ) ) ) throw new RuntimeException( 'Evento non disponibile.' );
-			$previous = $wpdb->get_row( $wpdb->prepare( "SELECT request_hash FROM {$wpdb->prefix}mi_management_requests WHERE request_id=%s", $request_id ), ARRAY_A );
-			self::check_database();
+			if ( false === $writes->lock_event( $event_id ) ) throw new RuntimeException( 'Evento non disponibile.' );
+			$previous = $writes->previous_request( $request_id );
 			if ( $previous ) {
 				if ( ! hash_equals( $previous['request_hash'], $hash ) ) throw new InvalidArgumentException( 'Identificativo già utilizzato con dati diversi.' );
-				if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
+				if ( false === $writes->commit() ) throw new RuntimeException( 'Conferma non disponibile.' );
 				return array( 'ok' => true, 'saved' => true, 'replayed' => true, 'confirmations' => 'SHEET_SYNC' === $source ? self::sheet_confirmations( $event_id, $changes ) : array(), 'message' => 'Modifiche già sincronizzate.' );
 			}
             $room_before = self::room_demand( $event_id );
 			foreach ( $grouped as $code => $patches ) {
-				$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s FOR UPDATE", $event_id, $code ), ARRAY_A );
-				self::check_database();
+				$row = $reads->by_order( $event_id, $code, true );
 				if ( ! $row ) throw new InvalidArgumentException( 'Prenotazione non disponibile: ' . $code );
 				$booking = self::booking( $row ); $people = array_column( $booking['participants'], null, 'number' ); $updates = array(); $seen = array();
 				foreach ( $patches as $patch ) {
@@ -21656,11 +21844,11 @@ final class MI_Management_Service {
 			}
 			self::verify_room_change( $event_id, $room_before );
             foreach ( self::rooms( $event_id ) as $room ) if ( $room['occupied'] > $room['capacity'] ) throw new InvalidArgumentException( 'Capienza superata per la camera ' . $room['code'] . '. Nessuna modifica applicata.' );
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event_id ) ) ) throw new RuntimeException( 'Versione evento non aggiornata.' );
-			if ( false === $wpdb->insert( $wpdb->prefix . 'mi_management_requests', array( 'request_id' => $request_id, 'event_id' => $event_id, 'registration_id' => 0, 'request_hash' => $hash, 'actor_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ) ) ) ) throw new RuntimeException( 'Richiesta non registrata.' );
-			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
+			if ( false === $writes->advance_revision( $event_id ) ) throw new RuntimeException( 'Versione evento non aggiornata.' );
+			if ( false === $writes->record_request( $request_id, $event_id, 0, $hash ) ) throw new RuntimeException( 'Richiesta non registrata.' );
+			if ( false === $writes->commit() ) throw new RuntimeException( 'Conferma non disponibile.' );
 		} catch ( Throwable $error ) {
-			$wpdb->query( 'ROLLBACK' );
+			$writes->rollback();
 			if ( $error instanceof InvalidArgumentException ) return array( 'ok' => true, 'saved' => false, 'rejected' => true, 'message' => $error->getMessage() );
 			return new WP_Error( 'mi_sheet_save', 'Sincronizzazione non confermata. Riprova la stessa richiesta.' );
 		}
@@ -21670,19 +21858,18 @@ final class MI_Management_Service {
 	}
 	/** La ricevuta viene emessa solo se MySQL conserva ancora il valore accettato da questa richiesta. */
 	private static function sheet_confirmations( $event_id, array $changes ) {
-		global $wpdb;
+		$reads = self::booking_repository();
 		$bookings = array(); $receipts = array(); $revisions = array();
 		try {
 			foreach ( $changes as $change ) {
 				$code = $change['order_code'];
 				if ( ! isset( $bookings[$code] ) ) {
-					$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d AND order_code=%s", $event_id, $code ), ARRAY_A );
-					self::check_database(); if ( ! $row ) continue;
+					$row = $reads->by_order( $event_id, $code );
+					if ( ! $row ) continue;
 					$bookings[$code] = self::booking( $row );
 					// La ricevuta identifica la replica che contiene la modifica accettata.
 					// I dati recenti del partecipante restano associati alla loro revisione di iscrizione.
-					$revision = $wpdb->get_var( $wpdb->prepare( "SELECT workspace_revision FROM {$wpdb->prefix}mi_registrations WHERE id=%d", $row['id'] ) );
-					self::check_database();
+					$revision = $reads->workspace_revision( $row['id'] );
 					if ( null === $revision || (string) $revision !== (string) $row['workspace_revision'] ) return array();
 					$revisions[$code] = (string) $revision;
 				}
@@ -21730,6 +21917,7 @@ final class MI_Management_Service {
 	}
 	private static function save_participant( $booking, $data, $defer_capacity = false ) {
 		global $wpdb;
+		$writes = new MI_Management_Write_Repository( $wpdb );
 		if ( in_array( $booking['status'], array( 'CANCELLED','EXPIRED' ), true ) ) throw new InvalidArgumentException( 'Prenotazione non modificabile.' );
 		$person = null;
 		foreach ( $booking['participants'] as $p ) if ( $p['number'] === ( $data['number'] ?? null ) ) $person = $p;
@@ -21768,10 +21956,11 @@ final class MI_Management_Service {
 			if ( ! isset( $rooms[$room] ) || ( ! $defer_capacity && $rooms[$room]['available'] < 1 && $person['room'] !== $room ) ) throw new InvalidArgumentException( 'Camera non disponibile o al completo.' );
 			if ( $room !== $person['room'] ) self::validate_room_entitlement( $person, $rooms[$room] );
 		}
-		if ( false === $wpdb->update( $wpdb->prefix . 'mi_participants', $names + array( 'extra_json' => wp_json_encode( $fields ), 'room_code' => $room ), array( 'id' => $person['id'] ) ) ) throw new RuntimeException( 'Partecipante non salvato.' );
+		if ( false === $writes->participant( $person['id'], $names + array( 'extra_json' => wp_json_encode( $fields ), 'room_code' => $room ) ) ) throw new RuntimeException( 'Partecipante non salvato.' );
 	}
 	private static function save_room( $booking, $operation, $data ) {
 		global $wpdb;
+		$writes = new MI_Management_Write_Repository( $wpdb );
 		$code = $data['code'] ?? '';
 		if ( ! is_string( $code ) || ! preg_match( '/^[A-Za-z0-9_-]{1,80}$/', $code ) ) throw new InvalidArgumentException( 'Usa un codice camera con lettere, numeri o trattini.' );
 		$rooms = array_column( $booking['accommodations'], null, 'code' );
@@ -21782,7 +21971,7 @@ final class MI_Management_Service {
         }
 		if ( 'room_delete' === $operation ) {
 			if ( $occupied ) throw new InvalidArgumentException( 'Riassegna gli occupanti prima di eliminare la camera.' );
-			$result = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}mi_rooms WHERE event_id=%d AND code=%s", $booking['event_id'], $code ) );
+			$result = $writes->delete_room( $booking['event_id'], $code );
 			if ( false !== $result && class_exists( 'MI_Room_Availability' ) ) {
 				MI_Room_Availability::delete_room_config( $booking['event_id'], $code );
 			}
@@ -21802,9 +21991,114 @@ final class MI_Management_Service {
 				}
 				MI_Room_Availability::set_room_config( $booking['event_id'], $code, $cfg );
 			}
-			$result = $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}mi_rooms (event_id,code,name,capacity) VALUES (%d,%s,%s,%d) ON DUPLICATE KEY UPDATE name=VALUES(name),capacity=VALUES(capacity)", $booking['event_id'], $code, $name, $capacity ) );
+			$result = $writes->store_room( $booking['event_id'], $code, $name, $capacity );
 		}
 		if ( false === $result ) throw new RuntimeException( 'Camera non salvata.' );
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-management-write-repository.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/** Usa la connessione del servizio, che decide i confini della transazione e gestisce gli errori. */
+final class MI_Management_Write_Repository {
+	private $db;
+
+	public function __construct( $db ) {
+		$this->db = $db;
+	}
+
+	public function begin() {
+		return $this->db->query( 'START TRANSACTION' );
+	}
+
+	public function commit() {
+		return $this->db->query( 'COMMIT' );
+	}
+
+	public function rollback() {
+		return $this->db->query( 'ROLLBACK' );
+	}
+
+	public function participant( $id, array $changes ) {
+		return $this->db->update( $this->db->prefix . 'mi_participants', $changes, array( 'id' => $id ) );
+	}
+
+	public function registration( $id, array $changes ) {
+		return $this->db->update( $this->db->prefix . 'mi_registrations', $changes, array( 'id' => $id ) );
+	}
+
+	public function deposit( $person_id, $registration_id, $amount ) {
+		return $this->db->update(
+			$this->db->prefix . 'mi_participants',
+			array( 'deposit_due_cents' => $amount ),
+			array( 'id' => $person_id, 'registration_id' => $registration_id )
+		);
+	}
+
+	public function options( $id, $person_id, $json ) {
+		return $person_id
+			? $this->participant( $person_id, array( 'options_json' => $json ) )
+			: $this->registration( $id, array( 'order_options_json' => $json ) );
+	}
+
+	public function record_request( $request_id, $event_id, $registration_id, $hash ) {
+		return $this->db->insert(
+			$this->db->prefix . 'mi_management_requests',
+			array(
+				'request_id'      => $request_id,
+				'event_id'        => $event_id,
+				'registration_id' => $registration_id,
+				'request_hash'    => $hash,
+				'actor_id'        => get_current_user_id(),
+				'created_at'      => current_time( 'mysql', true ),
+			)
+		);
+	}
+
+	public function lock_event( $event_id ) {
+		return $this->db->query( $this->db->prepare(
+			"INSERT INTO {$this->db->prefix}mi_management_state (event_id) VALUES (%d) ON DUPLICATE KEY UPDATE event_id=%d",
+			$event_id, $event_id
+		) );
+	}
+
+	public function advance_revision( $event_id ) {
+		return $this->db->query( $this->db->prepare(
+			"UPDATE {$this->db->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d",
+			$event_id
+		) );
+	}
+
+	public function queue_workspace( $event_id ) {
+		return $this->db->query( $this->db->prepare(
+			"UPDATE {$this->db->prefix}mi_registrations SET workspace_revision=workspace_revision+1,workspace_status='PENDING',workspace_attempts=0,workspace_next_attempt_at=NULL WHERE event_id=%d",
+			$event_id
+		) );
+	}
+
+	public function delete_room( $event_id, $code ) {
+		return $this->db->query( $this->db->prepare(
+			"DELETE FROM {$this->db->prefix}mi_rooms WHERE event_id=%d AND code=%s",
+			$event_id, $code
+		) );
+	}
+
+	public function store_room( $event_id, $code, $name, $capacity ) {
+		return $this->db->query( $this->db->prepare(
+			"INSERT INTO {$this->db->prefix}mi_rooms (event_id,code,name,capacity) VALUES (%d,%s,%s,%d) ON DUPLICATE KEY UPDATE name=VALUES(name),capacity=VALUES(capacity)",
+			$event_id, $code, $name, $capacity
+		) );
+	}
+
+	public function previous_request( $request_id ) {
+		$row = $this->db->get_row( $this->db->prepare(
+			"SELECT request_hash FROM {$this->db->prefix}mi_management_requests WHERE request_id=%s",
+			$request_id
+		), ARRAY_A );
+		if ( $this->db->last_error ) throw new RuntimeException( 'Lettura del registro non disponibile.' );
+		return $row;
 	}
 }
 
@@ -23545,6 +23839,13 @@ final class MI_Payment_Deadline {
 defined( 'ABSPATH' ) || exit;
 
 final class MI_Payment_History {
+	public static function checked_for_registration( $registration_id ) {
+		global $wpdb;
+		$history = self::for_registration( $registration_id );
+		if ( $wpdb->last_error ) throw new RuntimeException( 'Lettura del registro non disponibile.' );
+		return $history;
+	}
+
 	/** Preserve insertion order for allocation and reversal calculations. */
 	public static function for_registration( $registration_id ) {
 		global $wpdb;
@@ -25561,6 +25862,7 @@ final class MI_Portal {
 	use MI_Portal_Communication_Actions;
 	use MI_Portal_Event_Actions;
 	use MI_Portal_Views;
+	const PORTAL_AJAX_ACTIONS = array( 'mi_portal_payment', 'mi_portal_management', 'mi_wizard_payment_preview', 'mi_communication_events', 'mi_email_progress', 'mi_delete_event' );
 	const SHORTCODE = 'mi_portale_gestione';
 	const CUSTOM_COMMUNICATION_TYPES_OPTION = 'mi_custom_communication_types';
 	private static $event_wizard_request = false;
@@ -25584,7 +25886,7 @@ final class MI_Portal {
 		add_action( 'wp_ajax_mi_wizard_payment_preview', array( __CLASS__, 'ajax_wizard_payment_preview' ) );
 		add_action( 'wp_ajax_mi_communication_events', array( __CLASS__, 'ajax_communication_events' ) );
 		// Dopo il logout, admin-ajax altrimenti restituisce solo "0". Non eseguire operazioni.
-		foreach ( array( 'mi_portal_payment', 'mi_portal_management', 'mi_wizard_payment_preview', 'mi_communication_events', 'mi_email_progress', 'mi_delete_event' ) as $action ) {
+		foreach ( self::PORTAL_AJAX_ACTIONS as $action ) {
 			add_action( 'wp_ajax_nopriv_' . $action, static function () {
 				wp_send_json_error( array( 'code' => 'mi_session_expired', 'message' => 'Sessione scaduta. Accedi di nuovo al portale.' ), 401 );
 			} );
@@ -38956,7 +39258,7 @@ trait MI_Travel_Presentation {
 /**
  * Plugin Name: Modulo Iscrizioni
  * Description: Gestione essenziale di gruppi, eventi, capienza e iscrizioni.
- * Version: 3.29.43
+ * Version: 3.29.48
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: HappyDuck
@@ -38965,7 +39267,7 @@ trait MI_Travel_Presentation {
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MI_VERSION', '3.29.43' );
+define( 'MI_VERSION', '3.29.48' );
 define( 'MI_PLUGIN_FILE', __FILE__ );
 define( 'MI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -39021,9 +39323,16 @@ require_once MI_PLUGIN_DIR . 'includes/class-mi-event-duplicator.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-event-deletion.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-portal-management.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-sheet-open.php';
-require_once MI_PLUGIN_DIR . 'includes/class-mi-management-service.php';
-require_once MI_PLUGIN_DIR . 'includes/class-mi-management-list.php';
-require_once MI_PLUGIN_DIR . 'includes/class-mi-attendance-report.php';
+// Le pagine autonome del portale usano questi servizi solo per alcune viste.
+spl_autoload_register( static function ( $class ) {
+	static $files = array(
+		'mi_management_service' => 'class-mi-management-service.php',
+		'mi_management_list'    => 'class-mi-management-list.php',
+		'mi_attendance_report'  => 'class-mi-attendance-report.php',
+	);
+	$key = strtolower( $class );
+	if ( isset( $files[ $key ] ) ) require_once MI_PLUGIN_DIR . 'includes/' . $files[ $key ];
+} );
 require_once MI_PLUGIN_DIR . 'includes/class-mi-site-performance.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-integrazione-divi.php';
 require_once MI_PLUGIN_DIR . 'includes/class-mi-plugin.php';
@@ -39060,7 +39369,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-Versione corrente: **3.29.43**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
+Versione corrente: **3.29.48**. Le risposte di MODULI AUTONOMO sono verificate con firma e associate alla singola richiesta, mantenendo la compatibilità durante l'aggiornamento della Web App. I contatori di protezione attendono fino a cinque secondi per superare brevi raffiche concorrenti, conservando soglie e finestre configurate. Il registro pagamenti consente di attribuire a una sola persona l'eventuale eccedenza, mantenendola visibile come credito. I rimborsi che fanno scendere una posizione confermata sotto la caparra la riaprono con una scadenza valida. Le ricerche pubbliche per cognome restringono le righe lette nel database prima della verifica normalizzata.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.
