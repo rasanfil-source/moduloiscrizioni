@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-email-job-store.php';
 
 /** Richieste durevoli, preparazione limitata e risveglio indipendente dalle visite. */
 final class MI_Email_Jobs {
@@ -63,10 +64,8 @@ final class MI_Email_Jobs {
 		}
 	}
 	public static function cancel_scheduled( $id ) {
-		global $wpdb;
 		if ( ! preg_match( '/^[a-f0-9]{64}$/D', $id ) ) return false;
-		$lock = 'mi_mail_worker_' . md5( $wpdb->prefix );
-		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) return false;
+		if ( ! MI_Email_Job_Store::acquire() ) return false;
 		try {
 			$key = 'mi_email_job_' . $id;
 			$job = get_option( $key );
@@ -78,13 +77,11 @@ final class MI_Email_Jobs {
 			delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
 			wp_clear_scheduled_hook( 'mi_avvia_comunicazione_programmata', array( $id ) );
 			return true;
-		} finally { $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) ); }
+		} finally { MI_Email_Job_Store::release(); }
 	}
 
 	public static function scheduled_jobs( $owner = 0 ) {
-		global $wpdb;
-		$prefix = $wpdb->esc_like( 'mi_email_scheduled_' . ( $owner ? $owner . '_' : '' ) ) . '%';
-		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name LIKE %s", $prefix ) );
+		$ids = MI_Email_Job_Store::scheduled_ids( $owner );
 		$scheduled = array();
 		foreach ( (array) $ids as $id ) {
 			$job = get_option( 'mi_email_job_' . $id );
@@ -123,19 +120,12 @@ final class MI_Email_Jobs {
 		delete_option( 'mi_email_pending_test_' . $id );
 	}
 	public static function prepare_next() {
-		global $wpdb;
 		// Alterna prove e campagne, con cursori indipendenti e ritorno circolare.
 		$tests_first = ! get_option( 'mi_email_last_was_test', false );
 		foreach ( array( $tests_first, ! $tests_first ) as $test ) {
 			$key_cursor = $test ? 'mi_email_test_cursor' : 'mi_email_job_cursor';
 			$cursor = absint( get_option( $key_cursor, 0 ) );
-			$tests = $wpdb->esc_like( 'mi_email_pending_test_' ) . '%';
-			$prefix = $test ? $tests : $wpdb->esc_like( 'mi_email_pending_' ) . '%';
-			$exclude = $test ? '' : ' AND option_name NOT LIKE %s';
-			$ids = $wpdb->get_results( $wpdb->prepare(
-				"SELECT option_id,option_value FROM {$wpdb->options} WHERE option_name LIKE %s" . $exclude . " ORDER BY (option_id > %d) DESC,option_id LIMIT 101",
-				$test ? array( $prefix, $cursor ) : array( $prefix, $tests, $cursor )
-			), ARRAY_A );
+			$ids = MI_Email_Job_Store::pending( $test, $cursor );
 			if ( ! $ids ) continue;
 			$start = $cursor;
 			foreach ( array_slice( $ids, 0, 100 ) as $entry ) {
@@ -220,25 +210,21 @@ final class MI_Email_Jobs {
 		return array( 'dismiss_after' => $done ? max( 0, $completed_at + self::PROGRESS_RETENTION_SECONDS - time() ) : null, 'total' => $job['total'], 'prepared' => $job['offset'], 'queued' => count( $job['origin_keys'] ), 'excluded' => (int) ( $job['excluded'] ?? 0 ), 'test_sent' => (int) ( $counts['TEST_SENT'] ?? 0 ), 'sent' => $sent, 'failed' => $failed, 'pending' => $pending, 'preview' => $counts['PREVIEW'] ?? 0, 'done' => $done, 'paused' => $paused, 'quota_remaining' => null === get_option( 'mi_email_quota_remaining', null ) ? null : (int) get_option( 'mi_email_quota_remaining' ), 'retry_after' => max( 0, (int) get_option( 'mi_email_retry_after', 0 ) - time() ), 'error' => $job['error'] ?: implode( ' ', array_unique( $errors ) ) );
 	}
 	private static function delivery_state( array $job ) {
-		global $wpdb;
 		$counts = array(); $errors = array();
 		if ( $job['origin_keys'] ) {
-			$placeholders = implode( ',', array_fill( 0, count( $job['origin_keys'] ), '%s' ) );
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT status,COUNT(*) AS total,MAX(last_error) AS last_error FROM {$wpdb->prefix}mi_email_outbox WHERE origin_key IN ({$placeholders}) GROUP BY status", $job['origin_keys'] ), ARRAY_A );
-			if ( $wpdb->last_error || ! is_array( $rows ) ) return false;
+			$rows = MI_Email_Job_Store::delivery( $job['origin_keys'] );
+			if ( false === $rows ) return false;
 			foreach ( $rows as $row ) { $counts[$row['status']] = (int) $row['total']; if ( $row['last_error'] ) $errors[] = sanitize_text_field( $row['last_error'] ); }
 		}
 		return array( $counts, $errors );
 	}
 	/** Elimina solo riepiloghi conclusi; la coda e le ricevute WordPress restano intatte. */
 	public static function cleanup() {
-		global $wpdb;
-		$lock = 'mi_mail_worker_' . md5( $wpdb->prefix );
-		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) return;
+		if ( ! MI_Email_Job_Store::acquire() ) return;
 		try {
 			$cursor = absint( get_option( 'mi_email_cleanup_cursor', 0 ) );
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT option_id,option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND option_id>%d ORDER BY option_id LIMIT 100", $wpdb->esc_like( 'mi_email_job_' ) . '%', $cursor ), ARRAY_A );
-			if ( $wpdb->last_error || ! is_array( $rows ) ) return;
+			$rows = MI_Email_Job_Store::cleanup_candidates( $cursor );
+			if ( false === $rows ) return;
 			foreach ( $rows as $row ) {
 				$cursor = (int) $row['option_id'];
 				if ( preg_match( '/^mi_email_job_completed_([a-f0-9]{64})$/D', $row['option_name'], $orphan ) ) {
@@ -271,7 +257,7 @@ final class MI_Email_Jobs {
 			}
 			update_option( 'mi_email_cleanup_cursor', count( $rows ) === 100 ? $cursor : 0, false );
 			if ( count( $rows ) === 100 && ! wp_next_scheduled( 'mi_pulisci_email_jobs' ) ) wp_schedule_single_event( time() + 30, 'mi_pulisci_email_jobs' );
-		} finally { $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) ); }
+		} finally { MI_Email_Job_Store::release(); }
 	}
 	public static function progress() {
 		if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( 'mi_manage_communications' ) && ! current_user_can( 'manage_options' ) ) ) wp_send_json_error( array( 'message' => 'Accesso non consentito.' ), 403 );

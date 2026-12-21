@@ -302,3 +302,7 @@ Separate le letture della coda, delle ricevute e della singola chiave di origine
 ## 3.29.51
 
 La 3.29.51 include anche il lavoro previsto per la 3.29.50, senza pacchetto intermedio. Separate le letture e le scritture della spedizione email. Verificati recupero e tentativi concorrenti. Restano le prove di ambiente.
+
+## 3.29.52
+
+Separate le query e la gestione del blocco da MI_Email_Jobs. Restano le verifiche di ambiente, in particolare la puntualità del cron e il trasporto effettivo. Ripetere le misure su una macchina con carico stabile prima di trarre conclusioni sulle prestazioni.
