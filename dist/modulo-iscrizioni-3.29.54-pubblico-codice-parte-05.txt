@@ -1911,9 +1911,62 @@ final class MI_Email_Date {
 	}
 }
 
+===== modulo-iscrizioni/includes/class-mi-email-job-store.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+final class MI_Email_Job_Store {
+	public static function scheduled_ids( $owner ) {
+		global $wpdb;
+		$prefix = $wpdb->esc_like( 'mi_email_scheduled_' . ( $owner ? $owner . '_' : '' ) ) . '%';
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name LIKE %s", $prefix ) );
+		return $ids;
+	}
+
+	public static function pending( $test, $cursor ) {
+		global $wpdb;
+		$tests = $wpdb->esc_like( 'mi_email_pending_test_' ) . '%';
+		$prefix = $test ? $tests : $wpdb->esc_like( 'mi_email_pending_' ) . '%';
+		$exclude = $test ? '' : ' AND option_name NOT LIKE %s';
+		$ids = $wpdb->get_results( $wpdb->prepare(
+			"SELECT option_id,option_value FROM {$wpdb->options} WHERE option_name LIKE %s" . $exclude . " ORDER BY (option_id > %d) DESC,option_id LIMIT 101",
+			$test ? array( $prefix, $cursor ) : array( $prefix, $tests, $cursor )
+		), ARRAY_A );
+		return $ids;
+	}
+
+	public static function delivery( array $keys ) {
+		global $wpdb;
+		$placeholders = implode( ',', array_fill( 0, count( $keys ), '%s' ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT status,COUNT(*) AS total,MAX(last_error) AS last_error FROM {$wpdb->prefix}mi_email_outbox WHERE origin_key IN ({$placeholders}) GROUP BY status", $keys ), ARRAY_A );
+		if ( $wpdb->last_error || ! is_array( $rows ) ) return false;
+		return $rows;
+	}
+
+	public static function cleanup_candidates( $cursor ) {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT option_id,option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND option_id>%d ORDER BY option_id LIMIT 100", $wpdb->esc_like( 'mi_email_job_' ) . '%', $cursor ), ARRAY_A );
+		if ( $wpdb->last_error || ! is_array( $rows ) ) return false;
+		return $rows;
+	}
+
+	public static function acquire() {
+		global $wpdb;
+		$lock = 'mi_mail_worker_' . md5( $wpdb->prefix );
+		return 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) );
+	}
+
+	public static function release() {
+		global $wpdb;
+		$lock = 'mi_mail_worker_' . md5( $wpdb->prefix );
+		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+	}
+}
+
 ===== modulo-iscrizioni/includes/class-mi-email-jobs.php =====
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-email-job-store.php';
 
 /** Richieste durevoli, preparazione limitata e risveglio indipendente dalle visite. */
 final class MI_Email_Jobs {
@@ -1977,10 +2030,8 @@ final class MI_Email_Jobs {
 		}
 	}
 	public static function cancel_scheduled( $id ) {
-		global $wpdb;
 		if ( ! preg_match( '/^[a-f0-9]{64}$/D', $id ) ) return false;
-		$lock = 'mi_mail_worker_' . md5( $wpdb->prefix );
-		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) return false;
+		if ( ! MI_Email_Job_Store::acquire() ) return false;
 		try {
 			$key = 'mi_email_job_' . $id;
 			$job = get_option( $key );
@@ -1992,13 +2043,11 @@ final class MI_Email_Jobs {
 			delete_option( 'mi_email_scheduled_' . $job['owner'] . '_' . $id );
 			wp_clear_scheduled_hook( 'mi_avvia_comunicazione_programmata', array( $id ) );
 			return true;
-		} finally { $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) ); }
+		} finally { MI_Email_Job_Store::release(); }
 	}
 
 	public static function scheduled_jobs( $owner = 0 ) {
-		global $wpdb;
-		$prefix = $wpdb->esc_like( 'mi_email_scheduled_' . ( $owner ? $owner . '_' : '' ) ) . '%';
-		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name LIKE %s", $prefix ) );
+		$ids = MI_Email_Job_Store::scheduled_ids( $owner );
 		$scheduled = array();
 		foreach ( (array) $ids as $id ) {
 			$job = get_option( 'mi_email_job_' . $id );
@@ -2037,19 +2086,12 @@ final class MI_Email_Jobs {
 		delete_option( 'mi_email_pending_test_' . $id );
 	}
 	public static function prepare_next() {
-		global $wpdb;
 		// Alterna prove e campagne, con cursori indipendenti e ritorno circolare.
 		$tests_first = ! get_option( 'mi_email_last_was_test', false );
 		foreach ( array( $tests_first, ! $tests_first ) as $test ) {
 			$key_cursor = $test ? 'mi_email_test_cursor' : 'mi_email_job_cursor';
 			$cursor = absint( get_option( $key_cursor, 0 ) );
-			$tests = $wpdb->esc_like( 'mi_email_pending_test_' ) . '%';
-			$prefix = $test ? $tests : $wpdb->esc_like( 'mi_email_pending_' ) . '%';
-			$exclude = $test ? '' : ' AND option_name NOT LIKE %s';
-			$ids = $wpdb->get_results( $wpdb->prepare(
-				"SELECT option_id,option_value FROM {$wpdb->options} WHERE option_name LIKE %s" . $exclude . " ORDER BY (option_id > %d) DESC,option_id LIMIT 101",
-				$test ? array( $prefix, $cursor ) : array( $prefix, $tests, $cursor )
-			), ARRAY_A );
+			$ids = MI_Email_Job_Store::pending( $test, $cursor );
 			if ( ! $ids ) continue;
 			$start = $cursor;
 			foreach ( array_slice( $ids, 0, 100 ) as $entry ) {
@@ -2134,25 +2176,21 @@ final class MI_Email_Jobs {
 		return array( 'dismiss_after' => $done ? max( 0, $completed_at + self::PROGRESS_RETENTION_SECONDS - time() ) : null, 'total' => $job['total'], 'prepared' => $job['offset'], 'queued' => count( $job['origin_keys'] ), 'excluded' => (int) ( $job['excluded'] ?? 0 ), 'test_sent' => (int) ( $counts['TEST_SENT'] ?? 0 ), 'sent' => $sent, 'failed' => $failed, 'pending' => $pending, 'preview' => $counts['PREVIEW'] ?? 0, 'done' => $done, 'paused' => $paused, 'quota_remaining' => null === get_option( 'mi_email_quota_remaining', null ) ? null : (int) get_option( 'mi_email_quota_remaining' ), 'retry_after' => max( 0, (int) get_option( 'mi_email_retry_after', 0 ) - time() ), 'error' => $job['error'] ?: implode( ' ', array_unique( $errors ) ) );
 	}
 	private static function delivery_state( array $job ) {
-		global $wpdb;
 		$counts = array(); $errors = array();
 		if ( $job['origin_keys'] ) {
-			$placeholders = implode( ',', array_fill( 0, count( $job['origin_keys'] ), '%s' ) );
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT status,COUNT(*) AS total,MAX(last_error) AS last_error FROM {$wpdb->prefix}mi_email_outbox WHERE origin_key IN ({$placeholders}) GROUP BY status", $job['origin_keys'] ), ARRAY_A );
-			if ( $wpdb->last_error || ! is_array( $rows ) ) return false;
+			$rows = MI_Email_Job_Store::delivery( $job['origin_keys'] );
+			if ( false === $rows ) return false;
 			foreach ( $rows as $row ) { $counts[$row['status']] = (int) $row['total']; if ( $row['last_error'] ) $errors[] = sanitize_text_field( $row['last_error'] ); }
 		}
 		return array( $counts, $errors );
 	}
 	/** Elimina solo riepiloghi conclusi; la coda e le ricevute WordPress restano intatte. */
 	public static function cleanup() {
-		global $wpdb;
-		$lock = 'mi_mail_worker_' . md5( $wpdb->prefix );
-		if ( 1 !== (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) return;
+		if ( ! MI_Email_Job_Store::acquire() ) return;
 		try {
 			$cursor = absint( get_option( 'mi_email_cleanup_cursor', 0 ) );
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT option_id,option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND option_id>%d ORDER BY option_id LIMIT 100", $wpdb->esc_like( 'mi_email_job_' ) . '%', $cursor ), ARRAY_A );
-			if ( $wpdb->last_error || ! is_array( $rows ) ) return;
+			$rows = MI_Email_Job_Store::cleanup_candidates( $cursor );
+			if ( false === $rows ) return;
 			foreach ( $rows as $row ) {
 				$cursor = (int) $row['option_id'];
 				if ( preg_match( '/^mi_email_job_completed_([a-f0-9]{64})$/D', $row['option_name'], $orphan ) ) {
@@ -2185,7 +2223,7 @@ final class MI_Email_Jobs {
 			}
 			update_option( 'mi_email_cleanup_cursor', count( $rows ) === 100 ? $cursor : 0, false );
 			if ( count( $rows ) === 100 && ! wp_next_scheduled( 'mi_pulisci_email_jobs' ) ) wp_schedule_single_event( time() + 30, 'mi_pulisci_email_jobs' );
-		} finally { $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) ); }
+		} finally { MI_Email_Job_Store::release(); }
 	}
 	public static function progress() {
 		if ( ! is_user_logged_in() || MI_Access::is_suspended() || ( ! current_user_can( 'mi_manage_communications' ) && ! current_user_can( 'manage_options' ) ) ) wp_send_json_error( array( 'message' => 'Accesso non consentito.' ), 403 );
@@ -2201,6 +2239,230 @@ final class MI_Email_Jobs {
 		$state = self::status( $id );
 		if ( ! $state || ( $state['done'] && 0 === $state['dismiss_after'] ) ) return;
 		echo '<p role="status" aria-live="polite" data-mi-email-progress data-job="' . esc_attr( $id ) . '" data-url="' . esc_url( admin_url( 'admin-ajax.php' ) ) . '" data-nonce="' . esc_attr( wp_create_nonce( 'mi_email_progress' ) ) . '">Preparazione e invio in background. Verifica dell’avanzamento…</p>';
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-email-outbox-read.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/** Letture della coda e delle ricevute sulla connessione WordPress corrente. */
+final class MI_Email_Outbox_Read {
+	private $db;
+	private $table;
+
+	public function __construct( $db ) {
+		$this->db = $db;
+		$this->table = $db->prefix . 'mi_email_outbox';
+	}
+
+	public function pending_test() {
+		return (int) $this->db->get_var( "SELECT COUNT(*) FROM {$this->table} WHERE template_type='PORTAL_COMMUNICATION_TEST' AND status IN ('TEST_PENDING','TEST_SENDING') AND attempts < 5" ) > 0;
+	}
+
+	public function first_test_id() {
+		return absint( $this->db->get_var( "SELECT id FROM {$this->table} WHERE template_type='PORTAL_COMMUNICATION_TEST' AND status='TEST_PENDING' AND attempts < 5 ORDER BY id ASC LIMIT 1" ) );
+	}
+
+	public function batch( $status_filter, $cursor ) {
+		$after = $cursor ? $this->db->prepare( ' AND id > %d', $cursor ) : '';
+		return $this->db->get_results( "SELECT id, registration_id, recipient, template_type, payload_json, attempts, status FROM {$this->table} WHERE {$status_filter} AND attempts < 5{$after} ORDER BY id ASC LIMIT 10", ARRAY_A );
+	}
+
+	public function has_runnable( $status_filter ) {
+		return (int) $this->db->get_var( "SELECT COUNT(*) FROM {$this->table} WHERE {$status_filter} AND attempts < 5" ) > 0;
+	}
+
+	public function receipt( $id, $lock = false ) {
+		return $this->db->get_row( $this->db->prepare( "SELECT * FROM {$this->table} WHERE id = %d" . ( $lock ? ' FOR UPDATE' : '' ), $id ), ARRAY_A );
+	}
+
+	public function origin_id( $origin ) {
+		return $this->db->get_var( $this->db->prepare( "SELECT id FROM {$this->table} WHERE origin_key = %s", $origin ) );
+	}
+
+	public function buyers( $event_id ) {
+		return $this->db->get_results( $this->db->prepare(
+			"SELECT buyer_email FROM {$this->db->prefix}mi_registrations WHERE event_id=%d AND status IN ('CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING','WAITLISTED','WAITLIST_OFFERED')",
+			$event_id ), ARRAY_A );
+	}
+
+	public function registrations( $placeholders, $status_filter, $query_args ) {
+		return $this->db->get_results( $this->db->prepare(
+			"SELECT id,order_code,status,economic_mode,buyer_first_name,buyer_last_name,buyer_email,total_qty,total_cents,initial_due_cents,balance_cents,payment_methods_json,payment_deadline_at,snapshot_json FROM {$this->db->prefix}mi_registrations WHERE event_id=%d AND order_code IN ({$placeholders}) AND {$status_filter} ORDER BY id LIMIT 1000",
+			$query_args ), ARRAY_A );
+	}
+
+	public function test_id( $origin_key ) {
+		return $this->db->get_var( $this->db->prepare(
+			"SELECT id FROM {$this->table} WHERE origin_key=%s AND template_type='PORTAL_COMMUNICATION_TEST'",
+			$origin_key ) );
+	}
+
+	public function invite_matches( $order_placeholders, $condition, $group_id, $event_id, $order_codes ) {
+		return $this->db->get_results( $this->db->prepare(
+			"SELECT c.id,r.order_code FROM {$this->db->prefix}mi_group_contacts c JOIN {$this->db->prefix}mi_registrations r ON LOWER(TRIM(c.email))=LOWER(TRIM(r.buyer_email)) WHERE c.group_id=%d AND c.email<>'' AND r.event_id=%d AND r.capacity_released_at IS NULL AND r.order_code IN ({$order_placeholders}) AND " . $condition . " ORDER BY c.id FOR UPDATE", array_merge( array( $group_id, $event_id ), $order_codes ) ), ARRAY_A );
+	}
+
+	public function contacts( $placeholders, $group_id, $contact_ids ) {
+		return $this->db->get_results( $this->db->prepare(
+			"SELECT id,name,email FROM {$this->db->prefix}mi_group_contacts WHERE group_id=%d AND id IN ({$placeholders}) AND email<>'' ORDER BY id FOR UPDATE", array_merge( array( $group_id ), $contact_ids ) ), ARRAY_A );
+	}
+
+	public function legacy_origin( $marks, $legacy_keys ) {
+		return $this->db->get_var( $this->db->prepare(
+			"SELECT origin_key FROM {$this->table} WHERE origin_key IN ({$marks}) LIMIT 1",
+			$legacy_keys ) );
+	}
+
+	public function active_contact( $event_payload ) {
+		return $this->db->get_var( $this->db->prepare(
+			"SELECT id FROM {$this->db->prefix}mi_group_contacts WHERE group_id=%d AND id=%d", absint( $event_payload['group_id'] ?? 0 ), absint( $event_payload['group_contact_id'] ) ) );
+	}
+
+	public function closed_registration( $riga ) {
+		return $this->db->get_row( $this->db->prepare(
+			"SELECT status,buyer_email FROM {$this->db->prefix}mi_registrations WHERE id=%d",
+			$riga['registration_id'] ), ARRAY_A );
+	}
+
+	public function recipient( $riga ) {
+		return $this->db->get_row( $this->db->prepare(
+			"SELECT id,event_id,order_code,buyer_email FROM {$this->db->prefix}mi_registrations WHERE id=%d",
+			$riga['registration_id'] ), ARRAY_A );
+	}
+
+	public function economics( $riga ) {
+		return $this->db->get_row( $this->db->prepare(
+			"SELECT economic_mode,total_cents FROM {$this->db->prefix}mi_registrations WHERE id=%d",
+			$riga['registration_id'] ), ARRAY_A );
+	}
+
+	public function registration( $row ) {
+		return $this->db->get_row( $this->db->prepare(
+			"SELECT * FROM {$this->db->prefix}mi_registrations WHERE id=%d",
+			$row['registration_id'] ), ARRAY_A );
+	}
+}
+
+===== modulo-iscrizioni/includes/class-mi-email-outbox-write.php =====
+<?php
+defined( 'ABSPATH' ) || exit;
+
+/** Scritture e blocchi della coda sulla stessa connessione del chiamante. */
+final class MI_Email_Outbox_Write {
+	private $db;
+	private $table;
+
+	public function __construct( $db ) {
+		$this->db = $db;
+		$this->table = $db->prefix . 'mi_email_outbox';
+	}
+
+	public function update( $data, $where ) {
+		return $this->db->update( $this->table, $data, $where );
+	}
+
+	public function insert( $data ) {
+		return $this->db->insert( $this->table, $data );
+	}
+
+	public function deletion_notice( $recipient, $key, $payload, $status ) {
+		return $this->db->query( $this->db->prepare(
+			"INSERT IGNORE INTO {$this->table} (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (0,%s,'EVENT_DELETED_NOTICE',%s,%s,%s,%s)",
+			$recipient, $key, $payload, $status, current_time( 'mysql', true ) ) );
+	}
+
+	public function deletion_office( $segreteria, $key, $payload, $status ) {
+		return $this->db->query( $this->db->prepare(
+			"INSERT IGNORE INTO {$this->table} (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (0,%s,'EVENT_DELETED_SECRETARIAT',%s,%s,%s,%s)",
+			$segreteria, $key, $payload, $status, current_time( 'mysql', true ) ) );
+	}
+
+	public function cancellation_office( $recipient, $key, $payload, $status ) {
+		return $this->db->query( $this->db->prepare(
+			"INSERT IGNORE INTO {$this->table} (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (0,%s,'EVENT_CANCELLED_SECRETARIAT',%s,%s,%s,%s)",
+			$recipient, $key, $payload, $status, current_time( 'mysql', true ) ) );
+	}
+
+	public function manager_ready( $recipient, $origin_key, $payload_json, $status ) {
+		return $this->db->query( $this->db->prepare(
+			"INSERT IGNORE INTO {$this->table} (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (0,%s,'EVENT_MANAGER_READY',%s,%s,%s,%s)",
+			$recipient, $origin_key, $payload_json, $status, current_time( 'mysql', true ) ) );
+	}
+
+	public function lock_campaign( $lock_name ) {
+		return $this->db->get_var( $this->db->prepare( 'SELECT GET_LOCK(%s, 3)', $lock_name ) );
+	}
+
+	public function enqueue( $outbox_registration_id, $outbox_recipient, $outbox_type, $origin_key, $payload_json, $status, $now ) {
+		return $this->db->query( $this->db->prepare(
+			"INSERT IGNORE INTO {$this->table} (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (%d,%s,%s,%s,%s,%s,%s)",
+			$outbox_registration_id, $outbox_recipient, $outbox_type, $origin_key, $payload_json, $status, $now ) );
+	}
+
+	public function release_lock( $lock_name ) {
+		return $this->db->get_var( $this->db->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+	}
+
+	public function enqueue_contact( $recipient, $type, $origin_key, $json, $status, $now ) {
+		return $this->db->query( $this->db->prepare(
+			"INSERT IGNORE INTO {$this->table} (registration_id,recipient,template_type,origin_key,payload_json,status,created_at) VALUES (0,%s,%s,%s,%s,%s,%s)",
+			$recipient, $type, $origin_key, $json, $status, $now ) );
+	}
+
+	public function retry( $id ) {
+		return $this->db->query( $this->db->prepare(
+			"UPDATE {$this->table} SET status = CASE WHEN status = 'TEST_FAILED' THEN 'TEST_PENDING' ELSE 'PENDING' END, attempts = 0, last_error = NULL, sent_at = NULL, processing_started_at = NULL WHERE id = %d AND status IN ('FAILED', 'TEST_FAILED')",
+			$id ) );
+	}
+
+	public function lock_worker( $lock ) {
+		return $this->db->get_var( $this->db->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) );
+	}
+
+	public function recover_live( $stale ) {
+		return $this->db->query( $this->db->prepare(
+			"UPDATE {$this->table} SET status = 'PENDING', processing_started_at = NULL WHERE status = 'SENDING' AND processing_started_at < %s",
+			$stale ) );
+	}
+
+	public function recover_tests( $stale ) {
+		return $this->db->query( $this->db->prepare(
+			"UPDATE {$this->table} SET status = 'TEST_PENDING', processing_started_at = NULL WHERE status = 'TEST_SENDING' AND processing_started_at < %s",
+			$stale ) );
+	}
+
+	public function expire_live() {
+		return $this->db->query( "UPDATE {$this->table} SET status = 'FAILED', processing_started_at = NULL, last_error = 'Tentativi esauriti; verifica l esito prima di riaccodare.' WHERE status = 'PENDING' AND attempts >= 5" );
+	}
+
+	public function expire_tests() {
+		return $this->db->query( "UPDATE {$this->table} SET status = 'TEST_FAILED', processing_started_at = NULL, last_error = 'Tentativi esauriti; verifica l esito prima di riaccodare.' WHERE status = 'TEST_PENDING' AND attempts >= 5" );
+	}
+
+	public function claim( $stato_invio, $id, $riga ) {
+		return $this->db->query( $this->db->prepare(
+			"UPDATE {$this->table} SET status = %s, attempts = attempts + 1, processing_started_at = %s WHERE id = %d AND status = %s AND attempts = %d AND attempts < 5",
+			$stato_invio, gmdate( 'Y-m-d H:i:s' ), $id, $riga['status'], (int) $riga['attempts'] ) );
+	}
+
+	public function defer( $row, $message, $id, $sending ) {
+		return $this->db->query( $this->db->prepare(
+			"UPDATE {$this->table} SET status=%s, attempts=GREATEST(0,attempts-1), processing_started_at=NULL, last_error=%s WHERE id=%d AND status=%s AND attempts=%d",
+			$row['status'], $message, $id, $sending, (int) $row['attempts'] + 1 ) );
+	}
+
+	public function begin() {
+		return $this->db->query( 'START TRANSACTION' );
+	}
+
+	public function commit() {
+		return $this->db->query( 'COMMIT' );
+	}
+
+	public function rollback() {
+		return $this->db->query( 'ROLLBACK' );
 	}
 }
 
@@ -5991,6 +6253,14 @@ final class MI_Management_Service {
 			$booking = self::booking( $saved_registration );
 			$booking['bus_assignment_enabled'] = '1' === get_post_meta( $booking['event_id'], '_mi_bus_assignment_enabled', true );
 			$booking['room_types'] = self::room_types();
+			$booking['room_required'] = class_exists( 'MI_Room_Availability' ) && ! empty( MI_Room_Availability::config( $booking['event_id'] )['required'] );
+			foreach ( $booking['accommodations'] as &$room ) {
+				$room['compatible_types'] = array();
+				foreach ( $booking['room_types'] as $code => $type ) {
+					if ( self::room_compatible_with_type( $type, $room ) ) $room['compatible_types'][] = $code;
+				}
+			}
+			unset( $room );
 			$economic = MI_Payment_Ledger::detail( $id );
 			if ( is_wp_error( $economic ) ) return $economic;
 			$booking['total_cents'] = $economic['saldo']['totale'];
@@ -6813,7 +7083,8 @@ final class MI_Management_Service {
 		if ( ! MI_Portal_Payments::allowed() ) return new WP_Error( 'mi_options_permission', 'Occorre il permesso di gestione dei pagamenti per modificare servizi e importi.' );
 		try {
 			$registration = self::registration( $id ); $booking = self::booking( $registration );
-			if ( ! is_array( $data ) || ! hash_equals( $booking['version'], (string) $version ) ) throw new InvalidArgumentException( 'I dati sono cambiati: ricarica la scheda.' );
+			if ( ! is_array( $data ) ) throw new InvalidArgumentException( 'Richiesta non valida.' );
+			if ( ! hash_equals( $booking['version'], (string) $version ) ) return new WP_Error( 'mi_booking_conflict', 'I dati sono cambiati. Verifica nuovamente la proposta.', array( 'status' => 409 ) );
 			$plan = self::options_plan( $registration, $booking, $data );
 			return array_intersect_key( $plan, array_flip( array( 'delta', 'before_total', 'after_total', 'credit', 'allocations', 'assignment' ) ) );
 		} catch ( Throwable $error ) { return new WP_Error( 'mi_options_preview', $error->getMessage() ); }
@@ -6842,7 +7113,10 @@ final class MI_Management_Service {
 			}
             $room_before = self::room_demand( $event_id );
 			$booking = self::booking( $locked );
-			if ( ! hash_equals( $booking['version'], (string) $version ) ) throw new InvalidArgumentException( 'I dati sono cambiati: ricarica la scheda prima di salvare.' );
+			if ( ! hash_equals( $booking['version'], (string) $version ) ) {
+				$writes->rollback();
+				return array( 'ok' => true, 'saved' => false, 'rejected' => true, 'conflict' => true, 'message' => 'Iscrizione modificata da un altro operatore.' );
+			}
 			if ( 'request_review' === $operation ) {
 				if ( ! isset( $data['reviewed'] ) || ! is_bool( $data['reviewed'] ) || ! trim( (string) ( $locked['special_requests'] ?? '' ) ) ) throw new InvalidArgumentException( 'Richiesta particolare assente o verifica non valida.' );
 			} elseif ( 'change_options' === $operation ) {

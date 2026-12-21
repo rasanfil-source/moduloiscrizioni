@@ -9,7 +9,11 @@ function home_url( $path ) { return 'https://example.invalid/wp' . $path; }
 function get_option( $key ) { return 'mi_public_slug_cammino' === $key ? 42 : false; }
 function absint( $id ) { return abs( (int) $id ); }
 function add_filter( $hook, $callback, ...$args ) { $GLOBALS['filters'][ $hook ] = $callback; }
+class MI_Event_Post_Type { const EVENT_TYPE = 'mi_event'; }
+$fixture = (object) array( 'ID' => 42, 'post_type' => 'mi_event', 'post_status' => 'publish' );
+function get_post( $id ) { return 42 === $id ? $GLOBALS['fixture'] : null; }
 class RegistrationQuery {
+	public $post, $queried_object, $queried_object_id;
 	public $found_posts = 4, $max_num_pages = 2, $mode;
 	public function is_main_query() { return 'secondary' !== $this->mode; }
 	public function __call( $name, $args ) { return $this->mode === $name; }
@@ -29,11 +33,21 @@ foreach ( array(
 	$_SERVER['REQUEST_URI'] = $url;
 	parse_str( parse_url( $url, PHP_URL_QUERY ) ?: '', $_GET );
 	$before = $_GET;
-	verify_route( ( $skip ? array() : null ) === MI_Shortcode::skip_registration_query( null, $q ) );
+	verify_route( ( $skip ? array( $fixture ) : null ) === MI_Shortcode::skip_registration_query( null, $q ) );
+	if ( $skip ) verify_route( 42 === $q->post->ID && $fixture === $q->queried_object && 42 === $q->queried_object_id );
 	verify_route( $_GET === $before );
 }
 verify_route( $filters['pre_handle_404']( false, $q ) && ! $filters['pre_handle_404']( false, clone $q ) );
 $_GET = array( 'mi_iscrizione' => '42' );
+$_SERVER['REQUEST_URI'] = '/wp/?mi_iscrizione=42';
+foreach ( array( 'draft', 'private', 'trash' ) as $status ) {
+	$fixture->post_status = $status;
+	verify_route( null === MI_Shortcode::skip_registration_query( null, new RegistrationQuery() ) );
+}
+$fixture->post_status = 'publish';
+$fixture->post_type = 'page';
+verify_route( null === MI_Shortcode::skip_registration_query( null, new RegistrationQuery() ) );
+$fixture->post_type = 'mi_event';
 foreach ( array( 'secondary', 'is_preview', 'is_search', 'is_embed', 'is_feed', 'is_paged' ) as $mode ) {
 	$q->mode = $mode;
 	verify_route( null === MI_Shortcode::skip_registration_query( null, $q ) );

@@ -4,7 +4,7 @@ Plugin WordPress per creare e pubblicare moduli di iscrizione e gestire le attiv
 
 ## Funzioni
 
-Versione corrente: **3.29.53**. La gestione iscrizioni invalida le anteprime obsolete e gestisce il recupero dei conflitti di versione su cambi camera e servizi, filtra le camere compatibili con il tipo di alloggio, aggiorna importi e movimenti in seguito a incassi/storni (inclusa la notifica tra schede della stessa origine), migliora l'accessibilità e il layout di modali, quote comuni e saldo pubblico, e riorganizza lo script di gestione in sorgenti modulari compilati in un unico asset.
+Versione corrente: **3.29.54**. La gestione iscrizioni invalida le anteprime obsolete e gestisce il recupero dei conflitti di versione su cambi camera e servizi, filtra le camere compatibili con il tipo di alloggio, aggiorna importi e movimenti in seguito a incassi/storni (inclusa la notifica tra schede della stessa origine), migliora l'accessibilità e il layout di modali, quote comuni e saldo pubblico, e riorganizza lo script di gestione in sorgenti modulari compilati in un unico asset.
 
 - Gruppi ed eventi con identità visiva, date, capienza e condizioni di iscrizione.
 - Moduli configurabili con tipologie, servizi e domande per partecipante.

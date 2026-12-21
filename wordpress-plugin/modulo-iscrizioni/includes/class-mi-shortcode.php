@@ -108,16 +108,23 @@ final class MI_Shortcode {
 		if ( $query->is_feed() || $query->is_preview() || $query->is_search() || $query->is_embed() || $query->is_paged() ) return $posts;
 		// Conserva il percorso ordinario per builder, anteprime e richieste miste.
 		if ( array_diff( array_keys( $_GET ), array( 'mi_iscrizione', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term' ) ) ) return $posts;
-		if ( ! self::registration_event( true ) ) return $posts;
+		$event_id = self::registration_event( true );
+		if ( ! $event_id ) return $posts;
 
-		// Evita che WordPress interpreti il loop vuoto come pagina mancante.
+		// Divi legge il post corrente già durante wp, prima di template_redirect.
+		// Usa solo l'evento pubblico, senza esporre bozze o altri tipi di post.
+		$event = get_post( $event_id );
+		if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type || 'publish' !== $event->post_status ) return $posts;
+		$query->queried_object = $event;
+		$query->queried_object_id = $event->ID;
+		$query->post = $event;
 		// Il renderer decide lo stato 200/404 in base alla disponibilità reale.
 		add_filter( 'pre_handle_404', static function ( $handled, $current ) use ( $query ) {
 			return $current === $query && false === $handled ? true : $handled;
 		}, 10, 2 );
-		$query->found_posts = 0;
-		$query->max_num_pages = 0;
-		return array();
+		$query->found_posts = 1;
+		$query->max_num_pages = 1;
+		return array( $event );
 	}
 
 	private static function registration_event( $strict = false ) {
