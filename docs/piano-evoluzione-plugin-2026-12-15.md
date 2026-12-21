@@ -270,3 +270,7 @@ Separata la gestione dei link personali dei passaggi. Restano le ulteriori lettu
 ## Aggiornamento 3.29.42
 
 Separati gli accessi SQL applicativi di MI_Travel e dei trait di decisione, presentazione e notifica. Schema di installazione invariato. Restano le misure operative e la compatibilità con tema e plugin SEO attivi. ([prove](rilascio-3.29.42.md)).
+
+## 3.29.43
+
+Separata la ricerca trasversale dei partecipanti. Restano da isolare altre query di MI_Management_Service e MI_Spedizione_Email. Da verificare in ambiente dedicato Divi e SEO, cache, compressione, cron, ritardi dei job e costi delle ricerche su traffico reale prima di valutare nuovi indici o migrazioni.

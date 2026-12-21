@@ -2,7 +2,7 @@
 require __DIR__.'/innodb-fixture.php';
 function is_wp_error($v){return $v instanceof WP_Error;}
 function get_post_meta($id,$key,$single){return $GLOBALS['test_event_meta'][$key]??'';}
-function get_the_title($id){return $GLOBALS['test_event_title']??'Pellegrinaggio ad Assisi';}
+function get_the_title($id){$GLOBALS['title_reads'][]=$id;return $GLOBALS['test_event_title']??'Pellegrinaggio ad Assisi';}
 function wp_date($format){return date($format);}
 class MI_Portal_Management {static function allowed(){return true;}}
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-management-service.php';
@@ -47,7 +47,9 @@ $list=MI_Management_Service::all_people([42,43],'Gustavo Lora');check(count($lis
 check(!MI_Management_Service::all_people([43],'')['items'],'scope non rispettato');
 $wpdb->query("UPDATE wp_mi_registrations SET buyer_phone='+39 333 123-4567' WHERE id=1");
 $wpdb->query("UPDATE wp_mi_participants SET extra_json=JSON_SET(COALESCE(NULLIF(extra_json,''),'{}'),'$.mobile','+39 (345) 765.4321') WHERE id=2");
+$GLOBALS['title_reads']=[];
 check(count(MI_Management_Service::all_people([42],'3331234567')['items'])===2,'Telefono referente formattato');
+check(array_map('intval',$GLOBALS['title_reads'])===[42],'Una lettura del titolo per evento nella pagina');
 $phoneRows=MI_Management_Service::all_people([42,43],'3457654321')['items'];
 check(count($phoneRows)===1 && (int)$phoneRows[0]['id']===2,'Telefono personale attribuito a un altro partecipante');
 check(!MI_Management_Service::all_people([43],'3457654321')['items'],'Telefono fuori ambito');
