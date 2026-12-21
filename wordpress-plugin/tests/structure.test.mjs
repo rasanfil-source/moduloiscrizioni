@@ -784,9 +784,10 @@ test('prova e operativo generano sia la conferma iscritto sia la notifica alla s
 
 test('la spedizione usa una coda acquisita atomicamente e tentativi limitati', async () => {
   const sender = await read('includes/class-mi-spedizione-email.php');
+  const outboxRead = await read('includes/class-mi-email-outbox-read.php');
   const activator = await read('includes/class-mi-activator.php');
   assert.match(sender, /status = %s.*status = %s/s);
-  assert.match(sender, /attempts < 5/);
+  assert.match(outboxRead, /attempts < 5/);
   assert.match(sender, /'SENT'/);
   assert.match(sender, /'FAILED'/);
   assert.match(activator, /last_error varchar/);

@@ -294,3 +294,7 @@ Separate le scritture dirette di MI_Management_Service nella stessa transazione.
 ## 3.29.48
 
 Eliminate le letture SQL dirette da MI_Management_Service, mantenendo i blocchi e la verifica delle revisioni. Restano la separazione degli accessi dati in MI_Spedizione_Email e le verifiche di ambiente.
+
+## 3.29.49
+
+Separate le letture di coda, ricevute e chiavi di deduplicazione di MI_Spedizione_Email. Restano le letture delle prenotazioni e dei destinatari, le scritture e le verifiche di ambiente.

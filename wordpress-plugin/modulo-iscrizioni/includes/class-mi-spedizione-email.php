@@ -4,6 +4,7 @@ defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/class-mi-email-date.php';
 require_once __DIR__ . '/class-mi-email-transport.php';
 require_once __DIR__ . '/class-mi-payment-deadline.php';
+require_once __DIR__ . '/class-mi-email-outbox-read.php';
 
 final class MI_Spedizione_Email {
 	const OPZIONE_MODALITA = 'mi_modalita_spedizione_email';
@@ -197,7 +198,7 @@ final class MI_Spedizione_Email {
 	private static function has_portal_test_pending() {
 		global $wpdb;
 		$table = $wpdb->prefix . 'mi_email_outbox';
-		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE template_type='PORTAL_COMMUNICATION_TEST' AND status IN ('TEST_PENDING','TEST_SENDING') AND attempts < 5" ) > 0;
+		return ( new MI_Email_Outbox_Read( $wpdb ) )->pending_test();
 	}
 
 	/** Prepara la comunicazione privata destinata al solo gestore responsabile dell'evento. */
@@ -624,7 +625,7 @@ final class MI_Spedizione_Email {
 		$table = $wpdb->prefix . 'mi_email_outbox';
 		$id = absint( $id );
 		$origin = hash( 'sha256', 'manual-email-regeneration|' . $id );
-		$seed = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ), ARRAY_A );
+		$seed = ( new MI_Email_Outbox_Read( $wpdb ) )->receipt( $id );
 		if ( $wpdb->last_error || ! $seed ) return new WP_Error( 'mi_regeneration_failed', 'Email non disponibile.' );
 		$seed_payload = json_decode( (string) $seed['payload_json'], true );
 		$lease_id = ! empty( $seed['registration_id'] ) ? MI_Event_Deletion::registration_event( $seed['registration_id'] ) : absint( $seed_payload['event_id'] ?? 0 );
@@ -638,13 +639,13 @@ final class MI_Spedizione_Email {
 		}
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Impossibile avviare la rigenerazione.' );
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d FOR UPDATE", $id ), ARRAY_A );
+			$row = ( new MI_Email_Outbox_Read( $wpdb ) )->receipt( $id, true );
 			if ( $wpdb->last_error || ! $row ) throw new RuntimeException( 'Email non disponibile.' );
 			$payload = json_decode( (string) $row['payload_json'], true );
 			if ( ! is_array( $payload ) ) throw new RuntimeException( 'Contenuto email non valido: rigenerazione annullata.' );
 			$event_id = ! empty( $row['registration_id'] ) ? MI_Event_Deletion::registration_event( $row['registration_id'] ) : absint( $payload['event_id'] ?? 0 );
 			if ( ! $event_id || ! MI_Access::can_access_event( $event_id ) ) throw new RuntimeException( 'Evento non accessibile.' );
-			$existing = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE origin_key = %s", $origin ) );
+			$existing = ( new MI_Email_Outbox_Read( $wpdb ) )->origin_id( $origin );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Verifica della consegna precedente non riuscita.' );
 			if ( $existing ) {
 				if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma della rigenerazione non riuscita.' );
@@ -706,7 +707,7 @@ final class MI_Spedizione_Email {
 		$status_filter = $stati ? '(status IN (' . implode( ',', $stati ) . ') OR ' . $portal_test_clause . ')' : $portal_test_clause;
 		$runnable_filter = $status_filter;
 		// La prova mantiene la priorità anche durante una campagna già avviata.
-		if ( ! $portal_test_id && $portal_test_pending ) $portal_test_id = absint( $wpdb->get_var( "SELECT id FROM {$table} WHERE template_type='PORTAL_COMMUNICATION_TEST' AND status='TEST_PENDING' AND attempts < 5 ORDER BY id ASC LIMIT 1" ) );
+		if ( ! $portal_test_id && $portal_test_pending ) $portal_test_id = ( new MI_Email_Outbox_Read( $wpdb ) )->first_test_id();
 		// Una prova esplicita elabora soltanto la propria riga persistente, senza attendere il lotto massivo.
 		if ( $portal_test_id ) $status_filter = $wpdb->prepare( "(id=%d AND status='TEST_PENDING' AND template_type='PORTAL_COMMUNICATION_TEST')", $portal_test_id );
 		// Esamina gli eventi sospesi senza consumare il limite di dieci invii.
@@ -715,8 +716,7 @@ final class MI_Spedizione_Email {
 		$cursor_key = 'mi_email_scan_cursor_' . strtolower( $modalita );
 		$cursor = $portal_test_id ? 0 : absint( get_option( $cursor_key, 0 ) ); $processed = 0; $blocked_events = array();
 		for ( $batch = 0; $batch < 10 && $processed < 10 && microtime( true ) - $started < 10; $batch++ ) {
-		$after = $cursor ? $wpdb->prepare( ' AND id > %d', $cursor ) : '';
-		$righe = $wpdb->get_results( "SELECT id, registration_id, recipient, template_type, payload_json, attempts, status FROM {$table} WHERE {$status_filter} AND attempts < 5{$after} ORDER BY id ASC LIMIT 10", ARRAY_A );
+		$righe = ( new MI_Email_Outbox_Read( $wpdb ) )->batch( $status_filter, $cursor );
 		if ( $wpdb->last_error ) break;
 		if ( ! $righe ) { $cursor = 0; break; }
 		foreach ( $righe as $riga ) {
@@ -930,7 +930,7 @@ final class MI_Spedizione_Email {
 		}
 
 		if ( ! $portal_test_id ) update_option( $cursor_key, $cursor, false );
-		if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE {$runnable_filter} AND attempts < 5" ) > 0 && ( $processed > 0 || $cursor > 0 || ! $blocked_events ) ) {
+		if ( ( new MI_Email_Outbox_Read( $wpdb ) )->has_runnable( $runnable_filter ) && ( $processed > 0 || $cursor > 0 || ! $blocked_events ) ) {
 			self::pianifica_spedizione( $deliveries ? 0 : 30 );
 		}
 		} finally { foreach ( $leases as $event_id => $held ) MI_Event_Deletion::release_delivery( $event_id ); }
