@@ -298,3 +298,7 @@ Eliminate le letture SQL dirette da MI_Management_Service, mantenendo i blocchi 
 ## 3.29.49
 
 Separate le letture della coda, delle ricevute e della singola chiave di origine. Restano le query sulle prove del portale e sulle chiavi storiche degli inviti, le letture delle prenotazioni e dei destinatari, le scritture e le verifiche di ambiente.
+
+## 3.29.51
+
+La 3.29.51 include anche il lavoro previsto per la 3.29.50, senza pacchetto intermedio. Separate le letture e le scritture della spedizione email. Verificati recupero e tentativi concorrenti. Restano le prove di ambiente.

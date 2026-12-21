@@ -786,7 +786,7 @@ test('la spedizione usa una coda acquisita atomicamente e tentativi limitati', a
   const sender = await read('includes/class-mi-spedizione-email.php');
   const outboxRead = await read('includes/class-mi-email-outbox-read.php');
   const activator = await read('includes/class-mi-activator.php');
-  assert.match(sender, /status = %s.*status = %s/s);
+  assert.match(await read('includes/class-mi-email-outbox-write.php'), /status = %s.*status = %s/s);
   assert.match(outboxRead, /attempts < 5/);
   assert.match(sender, /'SENT'/);
   assert.match(sender, /'FAILED'/);
@@ -807,17 +807,17 @@ test('le email fallite possono essere riaccodate con protezione amministrativa',
   const sender = await read('includes/class-mi-spedizione-email.php');
   const admin = await read('includes/class-mi-admin.php');
   assert.match(sender, /admin_post_mi_riaccoda_email/);
-  assert.match(sender, /WHERE id = %d AND status IN \('FAILED', 'TEST_FAILED'\)/);
-  assert.match(sender, /status = CASE WHEN status = 'TEST_FAILED' THEN 'TEST_PENDING' ELSE 'PENDING' END/);
+  assert.match(await read('includes/class-mi-email-outbox-write.php'), /WHERE id = %d AND status IN \('FAILED', 'TEST_FAILED'\)/);
+  assert.match(await read('includes/class-mi-email-outbox-write.php'), /status = CASE WHEN status = 'TEST_FAILED' THEN 'TEST_PENDING' ELSE 'PENDING' END/);
   assert.match(admin, /array\( 'FAILED', 'TEST_FAILED' \)/);
   assert.doesNotMatch(admin, /array\( 'FAILED', 'SENDING', 'TEST_FAILED', 'TEST_SENDING' \)/);
-  assert.match(sender, /attempts = 0/);
+  assert.match(await read('includes/class-mi-email-outbox-write.php'), /attempts = 0/);
   assert.match(sender, /check_admin_referer/);
   assert.match(admin, /mi_riaccoda_email/);
 });
 
 test('la coda recupera le email rimaste in elaborazione', async () => {
-  const sender = await read('includes/class-mi-spedizione-email.php');
+  const sender = await read('includes/class-mi-email-outbox-write.php');
   const activator = await read('includes/class-mi-activator.php');
   assert.match(sender, /processing_started_at < %s/);
   assert.match(sender, /processing_started_at = %s/);
@@ -1902,7 +1902,7 @@ test('i promemoria operativi passano dalla coda protetta e le bozze restano in a
 	assert.match(sender, /allow_operational/);
   assert.match(sender, /communication_id/);
 	assert.match(activator, /UNIQUE KEY origin_key/);
-	assert.match(sender, /INSERT IGNORE INTO/);
+	assert.match(await read('includes/class-mi-email-outbox-write.php'), /INSERT IGNORE INTO/);
   assert.match(model, /crea_istantanea_operativa/);
 });
 

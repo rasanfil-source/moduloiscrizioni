@@ -189,3 +189,23 @@ $wpdb->query("UPDATE wp_mi_email_outbox SET status='TEST_SENDING',attempts=5,pro
 MI_Spedizione_Email::spedisci_coda();
 check($wpdb->get_var('SELECT status FROM wp_mi_email_outbox LIMIT 1')==='TEST_FAILED'&&MI_Workspace_Client::$calls===$before,'Stale proof remained sending in preview mode or was resent');
 echo "PASS: fifth-attempt stale proof becomes visible failure even in preview mode, without resending.\n";
+
+// Due lettori vedono lo stesso tentativo. Dopo il recupero il primo esito è obsoleto.
+$wpdb->query("UPDATE wp_mi_email_outbox SET status='TEST_PENDING',attempts=0");
+$reads = new MI_Email_Outbox_Read($wpdb);
+$writes = new MI_Email_Outbox_Write($wpdb);
+$first = $reads->batch("status='TEST_PENDING'", 0)[0];
+$id = (int)$first['id'];
+check(1 === $writes->claim('TEST_SENDING', $id, $first), 'First claim failed');
+check(0 === $writes->claim('TEST_SENDING', $id, $first), 'Duplicate claim accepted');
+$writes->recover_tests('2099-01-01 00:00:00');
+check(0 === $writes->claim('TEST_SENDING', $id, $first), 'Stale attempt accepted');
+$second = $reads->receipt($id);
+check(1 === $writes->claim('TEST_SENDING', $id, $second), 'Recovery failed');
+$finish = new ReflectionMethod(MI_Spedizione_Email::class, 'registra_esito');
+$finish->setAccessible(true);
+$finish->invoke(null, $first, true);
+check($reads->receipt($id)['status']==='TEST_SENDING', 'Late receipt overwrote current attempt');
+$finish->invoke(null, $second, true);
+check($reads->receipt($id)['status']==='TEST_SENT', 'Current receipt not applied');
+echo "PASS: stale claims and receipts rejected after recovery.\n";
