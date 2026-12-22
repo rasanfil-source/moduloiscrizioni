@@ -31,7 +31,7 @@
         if (!wizardApproved) {
           const removed = savedBusIds.some(id => pricing.value !== 'CALCULATED' || !busEnabled?.checked ||
             ![...form.querySelectorAll('[name="bus_route_id[]"]')].some(field => field.value === id));
-          const changed = form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot();
+          const changed = serverEconomicReview || (form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot());
           if (removed || changed) {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -42,7 +42,10 @@
               if (changed) {
                 const modeImpact = pricing?.value !== 'CALCULATED' && pricing?.querySelector('option[value="CALCULATED"]')?.defaultSelected
                   ? ' Servizi a scelta, tipi di alloggio e tratte del pullman configurati nel wizard non saranno più proposti.' : '';
-                if (!await window.MIDialog.confirm('Hai modificato quote o condizioni di pagamento. Le iscrizioni già salvate mantengono gli importi registrati. Le nuove condizioni si applicheranno alle nuove iscrizioni.' + modeImpact + ' Vuoi salvare?', 'Salva')) return;
+                const warning = serverEconomicReview
+                  ? 'Il server ha segnalato differenze economiche. Se non le hai verificate o volevi cambiare solo il titolo, annulla.'
+                  : 'Hai modificato quote o condizioni di pagamento.';
+                if (!await window.MIDialog.confirm(warning + ' Le iscrizioni già salvate mantengono gli importi registrati. Le nuove condizioni si applicheranno alle nuove iscrizioni.' + modeImpact + ' Vuoi salvare?', 'Salva')) return;
                 if (economicChangeConfirmed) economicChangeConfirmed.value = '1';
               }
               wizardApproved = true;

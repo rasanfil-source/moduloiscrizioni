@@ -96,8 +96,8 @@
   },
   "portal.js": {
     "file": "min/portal.js",
-    "source": "b7397909577457d3c970a33bcd652c325f8bd36157d597015366c09401fd0d00",
-    "hash": "f78c1aa2aa2c936e8e0704346dc0b5489dba8e8d439be19ce01c7946d85e7619"
+    "source": "f4f9105efb9b39573b06c228c82860e0418fbd2138ed03b0c60e2d021493bc0d",
+    "hash": "34f10ac070bbc31ee4469fcada36a987dcf8e3f656ca37fc26c5ab71cdb5b500"
   },
   "public-balance.css": {
     "file": "min/public-balance.css",

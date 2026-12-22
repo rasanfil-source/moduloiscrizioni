@@ -196,6 +196,8 @@ trait MI_Portal_Views {
 				'price' => number_format( absint( $option['price_cents'] ?? 0 ) / 100, 2, ',', '' ),
 			);
 		}
+		$has_accommodations_meta = $configuration_id && metadata_exists( 'post', $configuration_id, '_mi_accommodations' );
+		$has_overnight_meta = $configuration_id && metadata_exists( 'post', $configuration_id, '_mi_overnight_enabled' );
 		$accommodations_selected = (array) $value( '_mi_accommodations', array() );
 		$accommodation_management = strtoupper( (string) $value( '_mi_accommodation_management', $is_editing ? 'PREBOOKED' : 'ON_DEMAND' ) );
 		if ( ! in_array( $accommodation_management, array( 'PREBOOKED', 'ON_DEMAND' ), true ) ) $accommodation_management = 'ON_DEMAND';
@@ -205,6 +207,13 @@ trait MI_Portal_Views {
 		$payment_methods_selected = (array) $value( '_mi_payment_methods', array() );
 		$pricing_mode_saved = strtoupper( (string) $value( '_mi_pricing_mode', 'ZERO' ) );
 		$pricing_mode_selected = 'ZERO' === $pricing_mode_saved ? 'ZERO' : ( 'FIXED' === $pricing_mode_saved ? 'FIXED' : 'CALCULATED' );
+		$overnight_enabled = '1' === (string) $value( '_mi_overnight_enabled', '' );
+		$option_accommodations = array();
+		foreach ( array( 'alloggio-singola' => 'SINGOLA', 'alloggio-doppia-separati' => 'DOPPIA_SEPARATI', 'alloggio-doppia-matrimoniale' => 'DOPPIA_MATRIMONIALE', 'alloggio-tripla' => 'TRIPLA', 'alloggio-multipla' => 'MULTIPLA' ) as $option_code => $accommodation_code ) {
+			if ( isset( $options[ $option_code ] ) ) $option_accommodations[] = $accommodation_code;
+		}
+		if ( ! $has_accommodations_meta && $option_accommodations && ( ! $has_overnight_meta || $overnight_enabled ) ) $accommodations_selected = $option_accommodations;
+		if ( ! $has_overnight_meta && $option_accommodations && 'CALCULATED' === $pricing_mode_selected ) $overnight_enabled = true;
 		$pricing_help = array(
 			'ZERO' => 'Il modulo raccoglie i dati senza calcolare importi. Scegli questa modalità se l’evento è gratuito o se quote e pagamenti si gestiscono fuori dal modulo, per esempio con un’agenzia.',
 			'FIXED' => 'La stessa quota si applica a ogni iscritto. Inserisci l’importo per persona; caparra e modalità di pagamento si configurano separatamente.',

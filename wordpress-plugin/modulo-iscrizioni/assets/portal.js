@@ -475,7 +475,10 @@ document.addEventListener('DOMContentLoaded', () => {
               const total = quotePreview.maximum;
               const due = percentMode ? Math.round(total * percentage / 100) : quotePreview.deposit_fixed;
               lines.push('Caparra per persona: ' + (percentMode ? percentage + '%' : Number.isInteger(due) ? euros(due) : 'Da correggere'));
-              if (Number.isInteger(due) && due >= 0 && due <= total) {
+              const limit = fixed ? quotePreview.base_max : total;
+              if (!percentMode && (!Number.isInteger(due) || due < 1 || due >= limit)) {
+                lines.push('Correggi la caparra fissa prima di salvare. Deve essere positiva e inferiore a ' + euros(limit) + (fixed ? ' (quota senza supplementi).' : ' (quota massima selezionabile).'));
+              } else if (Number.isInteger(due) && due >= 0 && due <= total) {
                 lines.push((variableTotal ? 'Sulla quota massima' : 'Sulla quota per persona') + ': caparra ' + euros(due) + ', saldo ' + euros(total - due));
               }
             }
@@ -541,7 +544,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!wizardApproved) {
           const removed = savedBusIds.some(id => pricing.value !== 'CALCULATED' || !busEnabled?.checked ||
             ![...form.querySelectorAll('[name="bus_route_id[]"]')].some(field => field.value === id));
-          const changed = form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot();
+          const changed = serverEconomicReview || (form.dataset.miHasRegistrations === '1' && initialEconomicSnapshot !== null && initialEconomicSnapshot !== economicSnapshot());
           if (removed || changed) {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -552,7 +555,10 @@ document.addEventListener('DOMContentLoaded', () => {
               if (changed) {
                 const modeImpact = pricing?.value !== 'CALCULATED' && pricing?.querySelector('option[value="CALCULATED"]')?.defaultSelected
                   ? ' Servizi a scelta, tipi di alloggio e tratte del pullman configurati nel wizard non saranno più proposti.' : '';
-                if (!await window.MIDialog.confirm('Hai modificato quote o condizioni di pagamento. Le iscrizioni già salvate mantengono gli importi registrati. Le nuove condizioni si applicheranno alle nuove iscrizioni.' + modeImpact + ' Vuoi salvare?', 'Salva')) return;
+                const warning = serverEconomicReview
+                  ? 'Il server ha segnalato differenze economiche. Se non le hai verificate o volevi cambiare solo il titolo, annulla.'
+                  : 'Hai modificato quote o condizioni di pagamento.';
+                if (!await window.MIDialog.confirm(warning + ' Le iscrizioni già salvate mantengono gli importi registrati. Le nuove condizioni si applicheranno alle nuove iscrizioni.' + modeImpact + ' Vuoi salvare?', 'Salva')) return;
                 if (economicChangeConfirmed) economicChangeConfirmed.value = '1';
               }
               wizardApproved = true;
@@ -1208,7 +1214,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     show();
     const url = new URL(window.location.href);
-    const fieldName = url.searchParams.get('mi_wizard_field');
+    const rejectedName = url.searchParams.get('mi_wizard_field');
+    const serverEconomicReview = wizardRestoreRequested && rejectedName === 'economic_change_confirmed';
+    const fieldName = serverEconomicReview ? 'pricing_mode' : rejectedName;
     const fields = [...form.elements];
     const indexed = fieldName?.match(/^(\w+)\[(\d+)\]$/);
     const rejected = wizardRestoreRequested && (fields.find(field => field.name === fieldName) || (indexed && fields.filter(field => field.name === indexed[1] + '[]')[Number(indexed[2])]));

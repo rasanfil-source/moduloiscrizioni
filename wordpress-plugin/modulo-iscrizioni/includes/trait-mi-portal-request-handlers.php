@@ -172,7 +172,7 @@ trait MI_Portal_Request_Handlers {
 		if ( $collects_payment && 'DEPOSIT_BALANCE' === $portal_economic_mode && 'FIXED' === $portal_deposit_mode ) {
 			if ( is_wp_error( $deposit_fixed ) || $deposit_fixed < 1 ) return self::wizard_field_error( 'deposit_fixed', 'Indica un importo fisso valido per la caparra.' );
 			$deposit_limit_cents = 'FIXED' === $portal_pricing_mode ? $max_ticket_cents : $max_selectable_cents;
-			if ( ! MI_Event_Limits::valid_fixed_deposit( $deposit_fixed, $deposit_limit_cents ) ) return self::wizard_field_error( 'deposit_fixed', 'La caparra fissa deve essere inferiore alla quota massima selezionabile.' );
+			if ( ! MI_Event_Limits::valid_fixed_deposit( $deposit_fixed, $deposit_limit_cents ) ) return self::wizard_field_error( 'deposit_fixed', sprintf( 'La caparra fissa deve essere inferiore a %s € (%s).', number_format( $deposit_limit_cents / 100, 2, ',', '.' ), 'FIXED' === $portal_pricing_mode ? 'quota per persona senza supplementi' : 'quota massima selezionabile' ) );
 		}
 		$full_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['full_payment_deadline_at'] ?? '' ) ) );
 		$deposit_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['deposit_payment_deadline_at'] ?? '' ) ) );
@@ -311,7 +311,13 @@ trait MI_Portal_Request_Handlers {
 			if ( $before !== $after && '1' !== ( $_POST['economic_change_confirmed'] ?? '' ) ) {
 				$has_registrations = self::event_has_registrations( $existing_event_id );
 				if ( is_wp_error( $has_registrations ) ) return self::redirect_result( $has_registrations->get_error_message(), true, $existing_event_id );
-				if ( $has_registrations ) return self::wizard_field_error( 'pricing_mode', 'Conferma l’avviso sulle nuove quote prima di salvare.' );
+				if ( $has_registrations ) {
+					$changes = array();
+					foreach ( array( 'tipo di quota', 'quota fissa', 'quota di partecipazione', 'servizi e opzioni', 'condizioni di pagamento' ) as $index => $label ) {
+						if ( $before[ $index ] !== $after[ $index ] ) $changes[] = $label;
+					}
+					return self::wizard_field_error( 'economic_change_confirmed', 'Differenze rispetto ai dati salvati per ' . implode( ', ', $changes ) . '. Controlla le differenze prima di confermare. Se volevi modificare solo il titolo, interrompi il salvataggio e verifica le quote.' );
+				}
 			}
 		}
 		if ( $existing_event ) {
@@ -554,7 +560,54 @@ trait MI_Portal_Request_Handlers {
 			&& 'CALCULATED' === get_post_meta( $event_id, '_mi_pricing_mode', true );
 	}
 
+	private static function wizard_existing_options_by_code( array $options ) {
+		$by_code = array();
+		foreach ( $options as $option ) {
+			if ( ! is_array( $option ) ) continue;
+			$code = sanitize_key( $option['code'] ?? '' );
+			if ( '' !== $code ) $by_code[ $code ] = $option;
+		}
+		return $by_code;
+	}
+
+	private static function wizard_merge_existing_option( array $existing_by_code, $code, array $defaults, $price_cents, array $overrides = array() ) {
+		$code = sanitize_key( $code );
+		$option = isset( $existing_by_code[ $code ] ) ? $existing_by_code[ $code ] : $defaults;
+		$option['code'] = $code;
+		$option['price_cents'] = $price_cents;
+		foreach ( $defaults as $key => $value ) {
+			if ( ! array_key_exists( $key, $option ) ) $option[ $key ] = $value;
+		}
+		foreach ( $overrides as $key => $value ) {
+			$option[ $key ] = $value;
+		}
+		return $option;
+	}
+
+	private static function wizard_managed_accommodation_codes( $event_id, array $accommodations, array $request ) {
+		$all = array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' );
+		$existing_overnight_enabled = $event_id && '1' === (string) get_post_meta( $event_id, '_mi_overnight_enabled', true );
+		$has_existing_accommodations = $event_id && ( function_exists( 'metadata_exists' ) ? metadata_exists( 'post', $event_id, '_mi_accommodations' ) : is_array( get_post_meta( $event_id, '_mi_accommodations', true ) ) );
+		$existing_accommodations = $has_existing_accommodations
+			? array_map( 'strtoupper', array_map( 'sanitize_key', (array) get_post_meta( $event_id, '_mi_accommodations', true ) ) )
+			: array();
+		$submitted_overnight = '1' === (string) ( $request['overnight'] ?? '0' ) || ! empty( $request['overnight'] );
+		$submitted_accommodations = array_map( 'strtoupper', array_map( 'sanitize_key', $accommodations ) );
+		$codes = array();
+		foreach ( $all as $accommodation_code ) {
+			$selected_now = in_array( $accommodation_code, $submitted_accommodations, true );
+			$selected_before = in_array( $accommodation_code, $existing_accommodations, true );
+			$legacy_overnight = $existing_overnight_enabled && ! $has_existing_accommodations;
+			if ( $selected_now || ( ( $submitted_overnight || $existing_overnight_enabled ) && ( $selected_before || $legacy_overnight ) ) ) {
+				$codes[] = 'alloggio-' . strtolower( str_replace( '_', '-', $accommodation_code ) );
+			}
+		}
+		return $codes;
+	}
+
 	private static function wizard_priced_options( $event_id, $pricing_mode, array $accommodations, array $extra_services, $transport_settings_present, $bus_requested ) {
+		$existing_options = (array) get_post_meta( $event_id, '_mi_options', true );
+		$existing_by_code = self::wizard_existing_options_by_code( $existing_options );
 		$manage_bus_options = self::wizard_manages_bus_options( $event_id, $pricing_mode, $transport_settings_present, isset( $_POST['transport_settings_present'] ) );
 		$service_labels = array( 'colazione' => 'Colazione', 'assicurazione-disdetta' => 'Assicurazione disdetta', 'assicurazione-sanitaria' => 'Assicurazione sanitaria', 'pranzo' => 'Pranzo', 'rimborso-spese' => 'Rimborso spese' );
 		$service_options = array();
@@ -563,7 +616,12 @@ trait MI_Portal_Request_Handlers {
 			$service_price = self::parse_euro_cents( wp_unslash( $_POST['service_price'][ $service_code ] ?? '' ) );
 			if ( is_wp_error( $service_price ) || $service_price < 0 ) continue;
 			$category = 'pranzo' === $service_code ? 'pranzo' : ( in_array( $service_code, array( 'colazione', 'assicurazione-disdetta', 'assicurazione-sanitaria' ), true ) ? 'supplemento' : 'altro' );
-			$service_options[] = array( 'code' => $service_code, 'name' => $service_label, 'scope' => 'TICKET', 'price_cents' => $service_price, 'max_quantity' => 1, 'category' => $category );
+			$service_options[] = self::wizard_merge_existing_option(
+				$existing_by_code,
+				$service_code,
+				array( 'name' => $service_label, 'scope' => 'TICKET', 'max_quantity' => 1, 'category' => $category ),
+				$service_price
+			);
 		}
 		$bus_route_codes  = (array) wp_unslash( $_POST['bus_route_code'] ?? array() );
 		$bus_route_ids    = (array) wp_unslash( $_POST['bus_route_id'] ?? array() );
@@ -584,21 +642,38 @@ trait MI_Portal_Request_Handlers {
 			$route_price = self::parse_euro_cents( $bus_route_prices[ $index ] ?? '' );
 			if ( is_wp_error( $route_price ) || $route_price < 0 ) continue;
 			$known_bus_routes[ $route_code ] = true;
-			$direction = sanitize_key( $bus_directions[$index] ?? '' );
-			$service_options[] = array( 'code' => $route_code, 'direction' => in_array( $direction, array( 'outbound', 'return' ), true ) ? $direction : '', 'name' => 'Pullman' === $route_label ? 'Pullman' : 'Pullman - ' . $route_label, 'scope' => 'TICKET', 'price_cents' => $route_price, 'max_quantity' => 1, 'category' => 'pullman' );
+			$direction_input = sanitize_key( $bus_directions[$index] ?? '' );
+			$direction = in_array( $direction_input, array( 'outbound', 'return' ), true ) ? $direction_input : '';
+			$previous = $existing_by_code[ $route_code ] ?? null;
+			$route_name = 'Pullman' === $route_label ? 'Pullman' : 'Pullman - ' . $route_label;
+			$defaults = array( 'name' => $route_name, 'scope' => 'TICKET', 'max_quantity' => 1, 'category' => 'pullman' );
+			$overrides = array();
+			if ( $previous ) {
+				$previous_label = trim( (string) preg_replace( '/^Pullman\\s*[—-]\\s*/u', '', (string) ( $previous['name'] ?? '' ) ) );
+				if ( $route_label !== $previous_label ) $overrides['name'] = $route_name;
+				if ( '' !== $direction || array_key_exists( 'direction', $previous ) ) $overrides['direction'] = $direction;
+			} else {
+				$defaults['direction'] = $direction;
+			}
+			$service_options[] = self::wizard_merge_existing_option( $existing_by_code, $route_code, $defaults, $route_price, $overrides );
 		}
 		$accommodation_labels = array( 'SINGOLA' => 'Singola', 'DOPPIA_SEPARATI' => 'Doppia con letti separati', 'DOPPIA_MATRIMONIALE' => 'Doppia matrimoniale', 'TRIPLA' => 'Tripla', 'MULTIPLA' => 'Multipla' );
 		$accommodation_options = array();
 		foreach ( $accommodations as $accommodation_code ) {
 			$accommodation_price = self::parse_euro_cents( wp_unslash( $_POST['accommodation_price'][ $accommodation_code ] ?? '' ) );
 			if ( is_wp_error( $accommodation_price ) || $accommodation_price < 0 ) continue;
-			$accommodation_options[] = array( 'code' => 'alloggio-' . strtolower( str_replace( '_', '-', $accommodation_code ) ), 'name' => 'Alloggio: ' . $accommodation_labels[ $accommodation_code ], 'scope' => 'TICKET', 'price_cents' => $accommodation_price, 'max_quantity' => 1, 'category' => 'alloggio' );
+			$option_code = 'alloggio-' . strtolower( str_replace( '_', '-', $accommodation_code ) );
+			$accommodation_options[] = self::wizard_merge_existing_option(
+				$existing_by_code,
+				$option_code,
+				array( 'name' => 'Alloggio: ' . $accommodation_labels[ $accommodation_code ], 'scope' => 'TICKET', 'max_quantity' => 1, 'category' => 'alloggio' ),
+				$accommodation_price
+			);
 		}
-		$existing_options = (array) get_post_meta( $event_id, '_mi_options', true );
 		$managed_option_codes = array_merge(
 			array_keys( $service_labels ),
 			array_values( array_map( 'sanitize_key', $bus_route_ids ) ),
-			array_map( static function ( $code ) { return 'alloggio-' . strtolower( str_replace( '_', '-', $code ) ); }, array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' ) ),
+			self::wizard_managed_accommodation_codes( $event_id, $accommodations, $_POST ),
 			array_column( $extra_services, 'code' )
 		);
 		// Le voci extra appartengono al configuratore del wizard in ogni modalità:
@@ -621,6 +696,8 @@ trait MI_Portal_Request_Handlers {
 	}
 
 	private static function wizard_quote_limits( array $request, $existing_event_id, $portal_pricing_mode, $fixed_price, $participation_price, array $extra_services, $transport_settings_present, $bus_requested ) {
+		$existing_options = (array) get_post_meta( $existing_event_id, '_mi_options', true );
+		$existing_by_code = self::wizard_existing_options_by_code( $existing_options );
 		$max_ticket_cents = 'FIXED' === $portal_pricing_mode && ! is_wp_error( $fixed_price ) ? max( 0, (int) $fixed_price ) : 0;
 		$existing_ticket_types = array_values( array_filter( (array) get_post_meta( $existing_event_id, '_mi_ticket_types', true ), 'is_array' ) );
 		if ( 'CALCULATED' === $portal_pricing_mode ) {
@@ -641,10 +718,13 @@ trait MI_Portal_Request_Handlers {
 			if ( $group ) $exclusive_add_ons[ $group ] = max( $exclusive_add_ons[ $group ] ?? 0, $amount );
 			else $add_on_total_cents += $amount;
 		};
+		$submitted_accommodations = '1' === (string) ( $request['overnight'] ?? '0' )
+			? array_values( array_intersect( array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $request['accommodations'] ?? array() ) ) ) ) )
+			: array();
 		if ( 'CALCULATED' === $portal_pricing_mode ) {
 			foreach ( array( 'colazione', 'assicurazione-disdetta', 'assicurazione-sanitaria', 'pranzo', 'rimborso-spese' ) as $service_code ) {
 				if ( empty( $request['service_enabled'][ $service_code ] ) ) continue;
-				$add_portal_price( array( 'price_cents' => MI_Amount::cents( wp_unslash( $request['service_price'][ $service_code ] ?? '' ) ) ) );
+				$add_portal_price( self::wizard_merge_existing_option( $existing_by_code, $service_code, array( 'max_quantity' => 1 ), MI_Amount::cents( wp_unslash( $request['service_price'][ $service_code ] ?? '' ) ) ) );
 			}
 			$route_codes = (array) wp_unslash( $request['bus_route_code'] ?? array() );
 			$route_ids = (array) wp_unslash( $request['bus_route_id'] ?? array() );
@@ -652,23 +732,20 @@ trait MI_Portal_Request_Handlers {
 			foreach ( array_slice( $route_codes, 0, 12, true ) as $index => $route_label ) {
 				$has_route = $bus_requested || '' !== trim( (string) $route_label ) || '' !== trim( (string) ( $route_ids[ $index ] ?? '' ) ) || '' !== trim( (string) ( $route_prices[ $index ] ?? '' ) );
 				if ( ! $has_route ) continue;
-				$add_portal_price( array( 'price_cents' => MI_Amount::cents( $route_prices[ $index ] ?? '' ) ) );
+				$route_id = sanitize_key( $route_ids[ $index ] ?? '' );
+				$add_portal_price( self::wizard_merge_existing_option( $existing_by_code, $route_id, array( 'max_quantity' => 1 ), MI_Amount::cents( $route_prices[ $index ] ?? '' ) ) );
 			}
-			if ( '1' === (string) ( $request['overnight'] ?? '0' ) ) {
-				foreach ( (array) wp_unslash( $request['accommodations'] ?? array() ) as $accommodation_code ) {
-					$accommodation_code = strtoupper( sanitize_key( $accommodation_code ) );
-					if ( ! in_array( $accommodation_code, array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' ), true ) ) continue;
-					$add_portal_price( array( 'code' => 'alloggio-' . strtolower( str_replace( '_', '-', $accommodation_code ) ), 'price_cents' => MI_Amount::cents( wp_unslash( $request['accommodation_price'][ $accommodation_code ] ?? '' ) ) ) );
-				}
+			foreach ( $submitted_accommodations as $accommodation_code ) {
+				$option_code = 'alloggio-' . strtolower( str_replace( '_', '-', $accommodation_code ) );
+				$add_portal_price( self::wizard_merge_existing_option( $existing_by_code, $option_code, array( 'max_quantity' => 1 ), MI_Amount::cents( wp_unslash( $request['accommodation_price'][ $accommodation_code ] ?? '' ) ) ) );
 			}
 			foreach ( $extra_services as $extra_service ) $add_portal_price( $extra_service );
 		}
 		$manage_bus_options = self::wizard_manages_bus_options( $existing_event_id, $portal_pricing_mode, $transport_settings_present, isset( $request['transport_settings_present'] ) );
-		$existing_options = (array) get_post_meta( $existing_event_id, '_mi_options', true );
 		$managed_option_codes = array_merge(
 			array( 'colazione', 'assicurazione-disdetta', 'assicurazione-sanitaria', 'pranzo', 'rimborso-spese' ),
 			array_map( 'sanitize_key', (array) wp_unslash( $request['bus_route_id'] ?? array() ) ),
-			array_map( static function ( $code ) { return 'alloggio-' . strtolower( str_replace( '_', '-', $code ) ); }, array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' ) ),
+			self::wizard_managed_accommodation_codes( $existing_event_id, $submitted_accommodations, $request ),
 			array_column( $extra_services, 'code' )
 		);
 		foreach ( $existing_options as $option ) {

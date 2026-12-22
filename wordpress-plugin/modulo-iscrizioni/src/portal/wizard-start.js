@@ -9,7 +9,9 @@
     }
     show();
     const url = new URL(window.location.href);
-    const fieldName = url.searchParams.get('mi_wizard_field');
+    const rejectedName = url.searchParams.get('mi_wizard_field');
+    const serverEconomicReview = wizardRestoreRequested && rejectedName === 'economic_change_confirmed';
+    const fieldName = serverEconomicReview ? 'pricing_mode' : rejectedName;
     const fields = [...form.elements];
     const indexed = fieldName?.match(/^(\w+)\[(\d+)\]$/);
     const rejected = wizardRestoreRequested && (fields.find(field => field.name === fieldName) || (indexed && fields.filter(field => field.name === indexed[1] + '[]')[Number(indexed[2])]));

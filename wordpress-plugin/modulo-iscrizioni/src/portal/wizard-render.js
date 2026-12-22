@@ -48,7 +48,10 @@
               const total = quotePreview.maximum;
               const due = percentMode ? Math.round(total * percentage / 100) : quotePreview.deposit_fixed;
               lines.push('Caparra per persona: ' + (percentMode ? percentage + '%' : Number.isInteger(due) ? euros(due) : 'Da correggere'));
-              if (Number.isInteger(due) && due >= 0 && due <= total) {
+              const limit = fixed ? quotePreview.base_max : total;
+              if (!percentMode && (!Number.isInteger(due) || due < 1 || due >= limit)) {
+                lines.push('Correggi la caparra fissa prima di salvare. Deve essere positiva e inferiore a ' + euros(limit) + (fixed ? ' (quota senza supplementi).' : ' (quota massima selezionabile).'));
+              } else if (Number.isInteger(due) && due >= 0 && due <= total) {
                 lines.push((variableTotal ? 'Sulla quota massima' : 'Sulla quota per persona') + ': caparra ' + euros(due) + ', saldo ' + euros(total - due));
               }
             }
