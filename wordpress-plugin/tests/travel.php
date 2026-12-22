@@ -39,6 +39,7 @@ function add_option($key,$value,...$args){if(isset($GLOBALS["travelOptions"][$ke
 function update_option(...$args){return true;}
 function set_transient(...$args){return true;}
 function get_transient(...$args){return 0;}
+function wp_cache_delete($key,$group){return true;}
 function wp_next_scheduled(...$args){return false;}
 $GLOBALS['scheduledEvents']=[];
 function wp_schedule_single_event(...$args){$GLOBALS['scheduledEvents'][]=$args;return true;}

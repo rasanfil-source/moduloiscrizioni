@@ -590,7 +590,7 @@ trait MI_Registration_Lifecycle {
 			$row = self::repository()->lock_registration( $registration_id );
 			if ( ! $row || 'WAITLIST_OFFERED' !== $row['status'] ) throw new RuntimeException( 'Proposta non disponibile.' );
 			// Il cron può avere letto i metadati prima di attendere il lock dell'evento.
-			wp_cache_delete( (int) $row['event_id'], 'post_meta' );
+			if ( function_exists( 'wp_cache_delete' ) ) wp_cache_delete( (int) $row['event_id'], 'post_meta' );
 			if ( get_post_meta( (int) $row['event_id'], '_mi_event_cancellation_job', true ) ) throw new RuntimeException( 'Annullamento evento in corso.' );
 			if ( ! $system_expiry && ( ! preg_match( '/^[a-f0-9]{64}$/', (string) $token ) || ! hash_equals( (string) $row['waitlist_offer_token_hash'], hash( 'sha256', (string) $token ) ) ) ) throw new RuntimeException( 'Collegamento non valido.' );
 			$expires_at = ! empty( $row['waitlist_offer_expires_at'] ) ? strtotime( $row['waitlist_offer_expires_at'] . ' UTC' ) : false;
