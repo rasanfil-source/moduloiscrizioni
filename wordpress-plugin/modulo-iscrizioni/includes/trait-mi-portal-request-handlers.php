@@ -481,9 +481,10 @@ trait MI_Portal_Request_Handlers {
 			update_post_meta( $event_id, '_mi_balance_phone_check', $balance_phone_enabled ? '1' : '0' );
 		}
 		$deposit_mode = $portal_deposit_mode;
+		list( $deposit_percentage_to_save, $deposit_fixed_to_save ) = self::wizard_resolve_deposit_meta( $event_id, $deposit_mode, $_POST, $deposit_fixed );
 		update_post_meta( $event_id, '_mi_deposit_mode', $deposit_mode );
-		update_post_meta( $event_id, '_mi_deposit_percentage', min( 99, max( 1, absint( $_POST['deposit_percentage'] ?? 30 ) ) ) );
-		update_post_meta( $event_id, '_mi_deposit_fixed_cents', 'FIXED' === $deposit_mode && ! is_wp_error( $deposit_fixed ) ? max( 0, $deposit_fixed ) : 0 );
+		update_post_meta( $event_id, '_mi_deposit_percentage', $deposit_percentage_to_save );
+		update_post_meta( $event_id, '_mi_deposit_fixed_cents', $deposit_fixed_to_save );
 		update_post_meta( $event_id, '_mi_payment_methods', in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ? $payment_methods : array() );
 		$cash_payment_place = mb_substr( sanitize_text_field( wp_unslash( $_POST['cash_payment_place'] ?? '' ) ), 0, 180 );
 		if ( isset( $_POST['cash_payment_hours'] ) ) update_post_meta( $event_id, '_mi_cash_payment_hours', mb_substr( sanitize_text_field( wp_unslash( $_POST['cash_payment_hours'] ) ), 0, 180 ) );
@@ -558,6 +559,22 @@ trait MI_Portal_Request_Handlers {
 		if ( $transport_settings_present ) return true;
 		return $wizard_transport_marker && 'CALCULATED' !== $pricing_mode
 			&& 'CALCULATED' === get_post_meta( $event_id, '_mi_pricing_mode', true );
+	}
+
+	private static function wizard_resolve_deposit_meta( $event_id, $deposit_mode, array $request, $deposit_fixed ) {
+		$stored_percentage = $event_id ? absint( get_post_meta( $event_id, '_mi_deposit_percentage', true ) ) : 0;
+		$stored_percentage = $stored_percentage > 0 ? min( 99, max( 1, $stored_percentage ) ) : 30;
+		$stored_fixed = $event_id ? max( 0, (int) get_post_meta( $event_id, '_mi_deposit_fixed_cents', true ) ) : 0;
+		$percentage_submitted = array_key_exists( 'deposit_percentage', $request ) && '' !== trim( (string) $request['deposit_percentage'] );
+		$fixed_submitted = array_key_exists( 'deposit_fixed', $request ) && '' !== trim( (string) $request['deposit_fixed'] );
+		if ( 'FIXED' === $deposit_mode ) {
+			$percentage = $percentage_submitted ? min( 99, max( 1, absint( $request['deposit_percentage'] ) ) ) : $stored_percentage;
+			$fixed = ! is_wp_error( $deposit_fixed ) ? max( 0, (int) $deposit_fixed ) : $stored_fixed;
+			return array( $percentage, $fixed );
+		}
+		$percentage = $percentage_submitted ? min( 99, max( 1, absint( $request['deposit_percentage'] ) ) ) : $stored_percentage;
+		$fixed = $fixed_submitted && ! is_wp_error( $deposit_fixed ) ? max( 0, (int) $deposit_fixed ) : $stored_fixed;
+		return array( $percentage, $fixed );
 	}
 
 	private static function wizard_existing_options_by_code( array $options ) {

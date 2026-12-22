@@ -166,4 +166,29 @@ $_POST = array( 'transport_settings_present' => '1', 'bus_enabled' => '1', 'bus_
 $rebuilt_no_dir = MI_Portal_Option_Preservation_Harness::call( 'wizard_priced_options', array( $event_no_dir, 'CALCULATED', array(), array(), true, true ) );
 check_same( 'bus route without prior direction stays exact', $mi_test_meta[ $event_no_dir ]['_mi_options'], $rebuilt_no_dir );
 
+// 8. Inactive deposit parameters are preserved on save and when switching modes.
+$event_dep = 9006;
+$mi_test_meta[ $event_dep ] = array(
+	'_mi_deposit_mode'        => 'PERCENTAGE',
+	'_mi_deposit_percentage'  => 45,
+	'_mi_deposit_fixed_cents' => 7500,
+);
+// Saving in PERCENTAGE mode without disabled deposit_fixed field preserves 7500.
+$dep_pct = MI_Portal_Option_Preservation_Harness::call( 'wizard_resolve_deposit_meta', array( $event_dep, 'PERCENTAGE', array( 'deposit_percentage' => '45' ), 0 ) );
+check_same( 'PERCENTAGE save preserves inactive fixed deposit 7500', array( 45, 7500 ), $dep_pct );
+// Saving in PERCENTAGE mode with neither field preserves both 45 and 7500.
+$dep_none = MI_Portal_Option_Preservation_Harness::call( 'wizard_resolve_deposit_meta', array( $event_dep, 'PERCENTAGE', array(), 0 ) );
+check_same( 'PERCENTAGE save with omitted fields preserves both', array( 45, 7500 ), $dep_none );
+// Switching to FIXED mode without disabled deposit_percentage field preserves 45.
+$dep_fixed = MI_Portal_Option_Preservation_Harness::call( 'wizard_resolve_deposit_meta', array( $event_dep, 'FIXED', array( 'deposit_fixed' => '60,00' ), 6000 ) );
+check_same( 'FIXED switch preserves inactive percentage 45', array( 45, 6000 ), $dep_fixed );
+// Switching back to PERCENTAGE mode with new percentage 25 preserves fixed 6000.
+$mi_test_meta[ $event_dep ]['_mi_deposit_fixed_cents'] = 6000;
+$mi_test_meta[ $event_dep ]['_mi_deposit_percentage'] = 45;
+$dep_back = MI_Portal_Option_Preservation_Harness::call( 'wizard_resolve_deposit_meta', array( $event_dep, 'PERCENTAGE', array( 'deposit_percentage' => '25' ), 0 ) );
+check_same( 'switching back to PERCENTAGE preserves fixed 6000', array( 25, 6000 ), $dep_back );
+// New event without stored deposit defaults to 30% and 0 fixed.
+$dep_new = MI_Portal_Option_Preservation_Harness::call( 'wizard_resolve_deposit_meta', array( 0, 'PERCENTAGE', array(), 0 ) );
+check_same( 'new event defaults to 30% and 0 fixed', array( 30, 0 ), $dep_new );
+
 exit( $failed > 0 ? 1 : 0 );

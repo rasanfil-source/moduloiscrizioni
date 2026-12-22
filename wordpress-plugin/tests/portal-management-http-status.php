@@ -2,8 +2,9 @@
 define('ABSPATH', __DIR__);
 class PortalJsonResponse extends RuntimeException { public $status; function __construct($status) { $this->status = $status; } }
 class WP_Error {
-	private $message; private $data;
-	function __construct($code, $message, $data = null) { $this->message = $message; $this->data = $data; }
+	private $code; private $message; private $data;
+	function __construct($code, $message, $data = null) { $this->code = $code; $this->message = $message; $this->data = $data; }
+	function get_error_code() { return $this->code; }
 	function get_error_message() { return $this->message; }
 	function get_error_data() { return $this->data; }
 }

@@ -193,7 +193,7 @@ test('domande e tratte conservano identificativi stabili quando cambia il testo'
   assert.match(portal, /custom_domanda_.*wp_generate_uuid4/s);
   assert.match(portal, /name="bus_route_id\[\]"/);
   assert.match(portal, /\$bus_route_ids/);
-  assert.match(portal, /\$service_options\[\] = array\( 'code' => \$route_code/);
+  assert.match(portal, /\$service_options\[\] = self::wizard_merge_existing_option\(\s*\$existing_by_code,\s*\$route_code/);
   assert.doesNotMatch(portal, /'pullman-' \. \$route_slug/);
 });
 
@@ -2012,7 +2012,7 @@ test('ogni sistemazione dispone di un costo che entra nelle opzioni economiche',
   const script = await read('assets/portal.js');
   const css = await read('assets/portal.css');
   assert.match(portal, /name="accommodation_price\[/);
-  assert.match(portal, /\$accommodation_options\[\] = array\([^;]*'scope' => 'TICKET'[^;]*'price_cents' => \$accommodation_price/);
+  assert.match(portal, /\$accommodation_options\[\] = self::wizard_merge_existing_option\(\s*\$existing_by_code,\s*\$option_code,[^;]*'scope' => 'TICKET'[^;]*\$accommodation_price/s);
   assert.match(portal, /\$priced_options = array_merge\( \$unmanaged_options, \$accommodation_options, \$service_options, \$extra_services \)/);
   assert.match(script, /data-mi-accommodation/);
   assert.match(css, /\.mi-accommodation-fee/);
