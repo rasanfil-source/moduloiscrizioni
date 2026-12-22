@@ -20,7 +20,7 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-spedizione-email.php';
 class MI_Workspace_Client {static $fail=true;static $calls=0;static function request($action,$payload){self::$calls++;return self::$fail?new WP_Error('google','Offline'):['ok'=>true,'complete'=>true,'sheet_url'=>''];}}
 function absint($v){return abs((int)$v);}function is_wp_error($v){return $v instanceof WP_Error;}
 function is_user_logged_in(){return true;}function current_user_can($cap){global $allowed;return $allowed;}
-function get_current_user_id(){return 7;}function wp_cache_delete(...$args){}function clean_post_cache($id){}
+function get_current_user_id(){return 7;}function wp_cache_delete(...$args){}function clean_post_cache($id){}function delete_transient($key){return true;}
 function wp_json_encode($v){return json_encode($v);}function maybe_unserialize($v){return $v;}
 function get_option($k,$default=false){global $options;return $options[$k]??$default;}
 function update_option($k,$v,...$args){global $options;$options[$k]=$v;return true;}
