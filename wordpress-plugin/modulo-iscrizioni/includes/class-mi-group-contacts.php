@@ -94,12 +94,14 @@ final class MI_Group_Contacts {
 				$count = self::checked( $wpdb->delete( $contacts_table, array( 'group_id' => $group, 'id' => $id ) ) );
 			}
 			self::checked( $wpdb->query( $count ? 'COMMIT' : 'ROLLBACK' ) );
-			if ( $count ) self::sync_group( $group );
-			return (bool) $count;
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
 			throw $error;
 		}
+		if ( $count ) {
+			try { self::sync_group( $group ); } catch ( Throwable $error ) { /* Revisione locale gia confermata; sincronizzazione ripresa dal cron. */ }
+		}
+		return (bool) $count;
 	}
 
 	private static function delete_tokens( $group, $contact ) {
@@ -166,11 +168,13 @@ final class MI_Group_Contacts {
 			self::delete_tokens( $group, $contact );
 			self::checked( $wpdb->delete( $contacts_table, array( 'group_id' => $group, 'id' => $contact ) ) );
 			self::checked( $wpdb->query( 'COMMIT' ) );
-			return array( 'status' => 'revoked', 'sheet_synced' => self::sync_group( $group ) );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
 			throw $error;
 		}
+		$synced = false;
+		try { $synced = self::sync_group( $group ); } catch ( Throwable $error ) { /* Revisione locale gia confermata; sincronizzazione ripresa dal cron. */ }
+		return array( 'status' => 'revoked', 'sheet_synced' => $synced );
 	}
 
 	public static function snapshot( $group ) {

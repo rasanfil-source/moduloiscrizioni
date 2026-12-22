@@ -155,6 +155,7 @@ jobs:
           php wordpress-plugin/tests/code-image.php
           php wordpress-plugin/tests/registration-failures.php
           php wordpress-plugin/tests/email-transaction-failures.php
+          php wordpress-plugin/tests/post-commit-transaction-audit.php
 
       - name: Verify consolidated audit regressions
         env:

@@ -472,7 +472,7 @@ final class MI_Public_Balance {
 			foreach ( $bundles as $rid => $b ) if ( ! MI_Registration_Service::append_registration_event( $rid, 'public_balance', $b['registration']['status'], '', $key, array( 'hash' => $hash, 'receipt' => $receipt, 'changes' => $changes ) ) ) throw new RuntimeException( 'Conferma non archiviata.' );
 			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event ) ) || false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
 		} catch ( Throwable $error ) { $wpdb->query( 'ROLLBACK' ); throw $error; }
-		MI_Spedizione_Email::pianifica_spedizione();
+		try { MI_Spedizione_Email::pianifica_spedizione(); } catch ( Throwable $error ) { /* Durable outbox will retry. */ }
 		foreach ( $bundles as $rid => $b ) try { MI_Registration_Service::accoda_iscrizione_workspace( $rid ); } catch ( Throwable $error ) { /* Durable workspace queue will retry. */ }
 		return self::public_receipt( $receipt );
 	}

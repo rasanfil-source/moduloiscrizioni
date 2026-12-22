@@ -270,14 +270,16 @@ trait MI_Registration_Lifecycle {
 			}
 			$promoted = ! $expired_after_start && in_array( $status_before_cancellation, array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLIST_OFFERED' ), true ) ? self::promote_waitlisted_locked( $event_id, $now ) : array();
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-			self::accoda_sincronizzazione_workspace( (int) $registration['id'], 'PENDING' );
-			foreach ( $promoted as $promoted_id ) self::accoda_sincronizzazione_workspace( $promoted_id, 'PENDING' );
-			if ( $promoted || MI_Spedizione_Email::email_da_spedire( $secretariat_email_status ) || MI_Spedizione_Email::email_da_spedire( $participant_email_status ) ) self::schedule_email_safely();
-			return 'CANCELLED';
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( 'mi_participant_cancel_failed', 'Non è stato possibile annullare la partecipazione.' );
 		}
+		self::accoda_sincronizzazione_workspace( (int) $registration['id'], 'PENDING' );
+		foreach ( $promoted as $promoted_id ) self::accoda_sincronizzazione_workspace( $promoted_id, 'PENDING' );
+		try {
+			if ( $promoted || MI_Spedizione_Email::email_da_spedire( $secretariat_email_status ) || MI_Spedizione_Email::email_da_spedire( $participant_email_status ) ) self::schedule_email_safely();
+		} catch ( Throwable $error ) { /* Periodic outbox recovery retries. */ }
+		return 'CANCELLED';
 	}
 
 	private static function transition_registration_status( $registration_id, $target_status, $actor_label, $promote_waitlist = true, $notify = false ) {
@@ -291,6 +293,10 @@ trait MI_Registration_Lifecycle {
 		if ( ! in_array( $target_status, array( 'CANCELLED', 'EXPIRED' ), true ) ) {
 			return new WP_Error( 'mi_status_invalid', 'Stato non valido.' );
 		}
+		$post_commit_sync_ids = array();
+		$post_commit_travel_event = 0;
+		$post_commit_email = false;
+		$result_status = null;
 		try {
 			if ( false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'Transazione non disponibile.' );
 			$registration = self::repository()->lock_registration( $registration_id );
@@ -318,30 +324,30 @@ trait MI_Registration_Lifecycle {
 					if ( false === $updated || ! self::append_registration_event( $registration_id, 'PAYMENT_DEADLINE_REVIEW_REQUIRED', 'PENDING_PAYMENT', 'PENDING_PAYMENT', $actor_label, array( 'reason' => 'DEADLINE_SOURCE_UNAVAILABLE' ) ) ) throw new RuntimeException( 'Verifica della scadenza non registrata.' );
 					self::mark_workspace_changed_locked( $registration_id );
 					if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-					self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
-					return 'PENDING_PAYMENT';
-				}
-				if ( ! $deadline_source ) {
+					$post_commit_sync_ids = array( $registration_id );
+					$result_status = 'PENDING_PAYMENT';
+				} elseif ( ! $deadline_source ) {
 					$updated = $wpdb->update( $registrations, array( 'expires_at' => null, 'payment_deadline_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'payment_deadline_removed_no_common_term' ), array( 'id' => $registration_id, 'status' => 'PENDING_PAYMENT' ), array( '%s', '%s', '%s', '%s' ), array( '%d', '%s' ) );
 					if ( false === $updated || ! self::append_registration_event( $registration_id, 'PAYMENT_DEADLINE_CLEARED', 'PENDING_PAYMENT', 'PENDING_PAYMENT', $actor_label, array( 'reason' => 'NO_COMMON_DEADLINE' ) ) ) throw new RuntimeException( 'Rimozione della scadenza non registrata.' );
 					self::mark_workspace_changed_locked( $registration_id );
 					if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-					self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
-					return 'PENDING_PAYMENT';
+					$post_commit_sync_ids = array( $registration_id );
+					$result_status = 'PENDING_PAYMENT';
+				} else {
+					$coverage = self::payment_coverage( $registration );
+					$position = $coverage['position'] ?? array();
+					$individual_coverage_known = ! empty( $position['quotes_known'] ) && ! empty( $position['payments_known'] );
+					if ( 'DEPOSIT_BALANCE' === ( $registration['economic_mode'] ?? '' ) ) $individual_coverage_known = $individual_coverage_known && ! empty( $position['deposits_known'] );
+					if ( $individual_coverage_known && $coverage['covered'] ) {
+						if ( false === $wpdb->update( $registrations, array( 'status' => 'CONFIRMED', 'expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'payment_status_changed' ), array( 'id' => $registration_id ), array( '%s', '%s', '%s', '%s' ), array( '%d' ) ) ) throw new RuntimeException( 'Stato pagamento non aggiornato.' );
+						self::mark_workspace_changed_locked( $registration_id );
+						if ( 'CONFIRMED' !== $registration['status'] && ! self::append_registration_event( $registration_id, 'PAYMENT_STATUS_CHANGED', $registration['status'], 'CONFIRMED', $actor_label, array( 'net_paid_cents' => (int) $coverage['paid'], 'initial_due_cents' => (int) $registration['initial_due_cents'] ) ) ) throw new RuntimeException( 'Audit pagamento non aggiornato.' );
+						if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
+						return 'CONFIRMED';
+					}
+					return self::expire_unpaid_participants_locked( $registration, $coverage, $actor_label, $promote_waitlist );
 				}
-				$coverage = self::payment_coverage( $registration );
-				$position = $coverage['position'] ?? array();
-				$individual_coverage_known = ! empty( $position['quotes_known'] ) && ! empty( $position['payments_known'] );
-				if ( 'DEPOSIT_BALANCE' === ( $registration['economic_mode'] ?? '' ) ) $individual_coverage_known = $individual_coverage_known && ! empty( $position['deposits_known'] );
-				if ( $individual_coverage_known && $coverage['covered'] ) {
-					if ( false === $wpdb->update( $registrations, array( 'status' => 'CONFIRMED', 'expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'payment_status_changed' ), array( 'id' => $registration_id ), array( '%s', '%s', '%s', '%s' ), array( '%d' ) ) ) throw new RuntimeException( 'Stato pagamento non aggiornato.' );
-					self::mark_workspace_changed_locked( $registration_id );
-					if ( 'CONFIRMED' !== $registration['status'] && ! self::append_registration_event( $registration_id, 'PAYMENT_STATUS_CHANGED', $registration['status'], 'CONFIRMED', $actor_label, array( 'net_paid_cents' => (int) $coverage['paid'], 'initial_due_cents' => (int) $registration['initial_due_cents'] ) ) ) throw new RuntimeException( 'Audit pagamento non aggiornato.' );
-					if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-					return 'CONFIRMED';
-				}
-				return self::expire_unpaid_participants_locked( $registration, $coverage, $actor_label, $promote_waitlist );
-			}
+			} else {
 			$event_id = (int) $registration['event_id'];
 			// Riconcilia i passaggi prima che l'annullamento azzeri la scadenza del conducente.
 			if ( 'PENDING_PAYMENT' === $registration['status'] && ! empty( $registration['expires_at'] ) && $registration['expires_at'] <= current_time( 'mysql', true ) && class_exists( 'MI_Travel' ) ) MI_Travel::maintain_locked( $event_id );
@@ -371,17 +377,21 @@ trait MI_Registration_Lifecycle {
 			$promoted = $promote_waitlist && in_array( $status_before_cancellation, array( 'CONFIRMED', 'PENDING_PAYMENT', 'TRAVEL_PENDING', 'WAITLIST_OFFERED' ), true ) ? self::promote_waitlisted_locked( $event_id, $now ) : array();
 			if ( $notify && 'CANCELLED' === $target_status ) self::queue_cancellation_email_locked( $registration );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-			if ( class_exists( 'MI_Travel' ) ) {
-				try { MI_Travel::maintain( $event_id ); } catch ( Throwable $error ) { error_log( 'MI_TRAVEL_POST_COMMIT_RETRY' ); }
+			$post_commit_travel_event = $event_id;
+			$post_commit_sync_ids = array_merge( array( $registration_id ), $promoted );
+			$post_commit_email = (bool) ( $promoted || $notify );
+			$result_status = $target_status;
 			}
-			self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
-			foreach ( $promoted as $promoted_id ) self::accoda_sincronizzazione_workspace( $promoted_id, 'PENDING' );
-			if ( $promoted || $notify ) self::schedule_email_safely();
-			return $target_status;
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( 'mi_status_transition_failed', 'Impossibile aggiornare lo stato dell’iscrizione.' );
 		}
+		if ( $post_commit_travel_event && class_exists( 'MI_Travel' ) ) {
+			try { MI_Travel::maintain( $post_commit_travel_event ); } catch ( Throwable $error ) { error_log( 'MI_TRAVEL_POST_COMMIT_RETRY' ); }
+		}
+		foreach ( $post_commit_sync_ids as $sync_id ) self::accoda_sincronizzazione_workspace( $sync_id, 'PENDING' );
+		if ( $post_commit_email ) self::schedule_email_safely();
+		return $result_status;
 	}
 
 	/** Scade soltanto le persone con pagamento individuale attribuibile; in caso contrario sospende la scadenza per verifica. Va chiamata con la transazione e il lock della prenotazione già aperti. */
@@ -399,7 +409,7 @@ trait MI_Registration_Lifecycle {
 			if ( false === $updated || ! self::append_registration_event( $registration_id, 'PAYMENT_EXPIRY_REVIEW_REQUIRED', 'PENDING_PAYMENT', 'PENDING_PAYMENT', $actor_label, array( 'reason' => 'INDIVIDUAL_PAYMENT_ATTRIBUTION_UNAVAILABLE' ) ) ) throw new RuntimeException( 'Verifica delle quote individuali non registrata.' );
 			self::mark_workspace_changed_locked( $registration_id );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-			self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
+			try { self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' ); } catch ( Throwable $error ) { /* Persistent queue retries. */ }
 			return 'PENDING_PAYMENT';
 		}
 
@@ -416,7 +426,7 @@ trait MI_Registration_Lifecycle {
 			self::mark_workspace_changed_locked( $registration_id );
 			if ( ! self::append_registration_event( $registration_id, 'PAYMENT_STATUS_CHANGED', 'PENDING_PAYMENT', 'CONFIRMED', $actor_label, array( 'net_paid_cents' => (int) $coverage['paid'], 'initial_due_cents' => (int) $registration['initial_due_cents'] ) ) ) throw new RuntimeException( 'Audit pagamento non aggiornato.' );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-			self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
+			try { self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' ); } catch ( Throwable $error ) { /* Persistent queue retries. */ }
 			return 'CONFIRMED';
 		}
 
@@ -476,9 +486,11 @@ trait MI_Registration_Lifecycle {
 		if ( class_exists( 'MI_Travel' ) ) MI_Travel::maintain_locked( $event_id );
 		$promoted = $promote_waitlist ? self::promote_waitlisted_locked( $event_id, $now ) : array();
 		if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-		self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
-		foreach ( $promoted as $promoted_id ) self::accoda_sincronizzazione_workspace( $promoted_id, 'PENDING' );
-		self::schedule_email_safely();
+		try {
+			self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
+			foreach ( $promoted as $promoted_id ) self::accoda_sincronizzazione_workspace( $promoted_id, 'PENDING' );
+			self::schedule_email_safely();
+		} catch ( Throwable $error ) { /* Persistent queues retain committed work. */ }
 		return $next_status;
 	}
 
@@ -724,16 +736,16 @@ trait MI_Registration_Lifecycle {
 			}
 			if ( class_exists( 'MI_Travel' ) ) MI_Travel::maintain_locked( $event_id );
 			if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non ricevuta.' );
-			self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
-			if ( $waiting_parent ) self::accoda_sincronizzazione_workspace( $waiting_parent, 'PENDING' );
-			foreach ( $promoted as $promoted_id ) self::accoda_sincronizzazione_workspace( $promoted_id, 'PENDING' );
-			self::schedule_email_safely();
-			if ( 'TOGETHER' === $decision ) return 'TOGETHER';
-			return 'ACCEPT' === $decision ? 'ACCEPTED' : ( 'DECLINE' === $decision ? 'DECLINED' : 'EXPIRED' );
 		} catch ( Throwable $error ) {
 			$wpdb->query( 'ROLLBACK' );
 			return new WP_Error( 'mi_waitlist_offer_failed', 'Non è stato possibile registrare la scelta. Riprova tra poco.' );
 		}
+		self::accoda_sincronizzazione_workspace( $registration_id, 'PENDING' );
+		if ( $waiting_parent ) self::accoda_sincronizzazione_workspace( $waiting_parent, 'PENDING' );
+		foreach ( $promoted as $promoted_id ) self::accoda_sincronizzazione_workspace( $promoted_id, 'PENDING' );
+		self::schedule_email_safely();
+		if ( 'TOGETHER' === $decision ) return 'TOGETHER';
+		return 'ACCEPT' === $decision ? 'ACCEPTED' : ( 'DECLINE' === $decision ? 'DECLINED' : 'EXPIRED' );
 	}
 
 	private static function release_partial_before_cancellation( &$registration ) {
