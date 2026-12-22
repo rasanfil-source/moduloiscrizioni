@@ -180,6 +180,7 @@ trait MI_Registration_Workspace {
 	}
 
 	public static function sync_pending_workspace() {
+		if ( class_exists( 'MI_Event_Workspace_Sync' ) ) MI_Event_Workspace_Sync::recover_pending();
 		$now = current_time( 'mysql', true );
 		if ( class_exists( 'MI_Event_Projection' ) && class_exists( 'MI_Sheet_Open' ) ) {
 		// L'aggiornamento dell'evento comprende tutte le iscrizioni e le relative operazioni pendenti.
@@ -252,7 +253,9 @@ trait MI_Registration_Workspace {
 		$scheduled = wp_next_scheduled( 'mi_sync_workspace_registration', $args );
 		if ( $scheduled && $scheduled <= $when + 1 ) return;
 		if ( $scheduled ) wp_unschedule_event( $scheduled, 'mi_sync_workspace_registration', $args );
-		wp_schedule_single_event( $when, 'mi_sync_workspace_registration', $args );
+		if ( ! wp_schedule_single_event( $when, 'mi_sync_workspace_registration', $args ) && ! wp_next_scheduled( 'mi_sync_workspace_registration', $args ) ) {
+			error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_sync_workspace_registration' );
+		}
 	}
 
 	private static function sync_workspace_safely( $registration_id ) {

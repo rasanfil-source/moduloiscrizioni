@@ -7,6 +7,7 @@ require dirname( __DIR__, 2 ) . '/includes/class-mi-event-read-cache.php';
 function absint( $n ) { return abs( (int) $n ); }
 function wp_cache_delete( $id, $group ) {}
 function wp_json_encode( $v ) { return json_encode( $v, JSON_THROW_ON_ERROR ); }
+function wp_timezone_string() { return $GLOBALS['test_timezone'] ?? 'UTC'; }
 function get_locale() { return 'it_IT'; }
 function get_post( $id ) { return (object) array( 'post_type' => 'mi_event', 'post_status' => 'publish', 'post_title' => 'Test' ); }
 function get_post_meta( $id ) { return $GLOBALS['metadata']; }
@@ -26,8 +27,8 @@ function verify_cache( $ok, $label ) {
 $wpdb = new class {
     public $prefix = 'test_', $last_error = '', $revision = 0, $travel = array();
     public $rows = array( 'total' => 300, 'max_id' => 300, 'revisions' => 300, 'pending' => 0 );
-    public function prepare( $sql, $id ) { return sprintf( $sql, $id ); }
-    public function get_row( $sql, $mode ) { return $this->rows; }
+    public function prepare( $sql, ...$args ) { return sprintf( $sql, ...$args ); }
+    public function get_row( $sql, $mode ) { verify_cache( false === strpos( $sql, 'expires_at' ), 'Il termine da solo non libera la camera' ); return $this->rows; }
     public function get_var( $sql ) { return str_contains( $sql, 'max_allowed_packet' ) ? 4194304 : $this->revision; }
     public function get_results( $sql, $mode ) { return $this->travel; }
 };
@@ -49,4 +50,13 @@ foreach ( array( 'total', 'max_id', 'revisions', 'revision', 'travel', 'meta', '
     verify_cache( $ignored === ( $old === $new ), $key );
     verify_cache( $ignored === ( null !== MI_Event_Read_Cache::get( 9, $new ) ), $key . ' cache' );
     echo $key . " OK\n";
+}
+
+$wpdb->travel = array();
+foreach ( array( '0', '1' ) as $flag ) {
+    $metadata['_mi_registration_timestamps'] = array( $flag );
+    $test_timezone = 'UTC';
+    $old = MI_Event_Read_Cache::state( 9 )['token'];
+    $test_timezone = 'America/New_York';
+    verify_cache( ( '1' === $flag ) === ( $old !== MI_Event_Read_Cache::state( 9 )['token'] ), 'timezone ' . $flag );
 }

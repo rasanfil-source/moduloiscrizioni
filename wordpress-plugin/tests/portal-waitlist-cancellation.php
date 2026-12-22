@@ -27,8 +27,8 @@ class WaitlistAuditDatabase extends FaultDatabase {
         elseif ($sql==='ROLLBACK' && $this->transaction!==null) { [$this->orders,$this->confirmed,$this->waiting,$this->outbox]=$this->transaction; $this->transaction=null; }
         elseif ($sql==='COMMIT') { $this->commits++; $this->transaction=null; }
         elseif (str_starts_with($sql,'UPDATE wp_mi_event_counters')) {
-            if (str_contains($sql,'confirmed_count = GREATEST(0, confirmed_count - 1)')) $this->confirmed--;
-            if (str_contains($sql,'waitlisted_count = GREATEST')) { $this->confirmed++; $this->waiting--; }
+            if ((str_contains($sql,'confirmed_count=confirmed_count - 1') || str_contains($sql,'confirmed_count = confirmed_count - '))) $this->confirmed--;
+            if (str_contains($sql,'waitlisted_count = waitlisted_count - ')) { $this->confirmed++; $this->waiting--; }
         }
         return 1;
     }
@@ -42,6 +42,7 @@ class WaitlistAuditDatabase extends FaultDatabase {
         return parent::get_row($sql,$mode);
     }
     function get_results($sql,$mode) {
+        if (str_contains($sql,'SELECT id, ticket_type_code, options_json FROM wp_mi_participants')) return [['id'=>2,'ticket_type_code'=>'a','options_json'=>'[]']];
         if (str_contains($sql,'mi_ticket_counters')) return [['ticket_type_code'=>'a','confirmed_count'=>$this->confirmed,'waitlisted_count'=>$this->waiting]];
         if (str_contains($sql,'mi_registrations') && str_contains($sql,"status = 'WAITLISTED'")) { $this->candidateReads++; return array_values(array_filter($this->orders,fn($r)=>$r['status']==='WAITLISTED')); }
         if (str_contains($sql,'mi_participants') && str_contains($sql,'COUNT(*)')) return [['ticket_type_code'=>'a','quantity'=>1]];
@@ -74,7 +75,7 @@ foreach (['portal_ajax','default_service','event_cancel'] as $mode) {
 if ($outputs['portal_ajax'] !== $outputs['default_service']) throw new RuntimeException('Portal and service cancellations differ');
 foreach (['portal_ajax', 'default_service'] as $mode) {
     $result = $outputs[$mode];
-    if ($result['cancelled_status'] !== 'CANCELLED' || $result['waiting_status'] !== 'WAITLIST_OFFERED' || $result['reserved_seats'] !== 1 || $result['candidate_reads'] !== 1 || $result['offer_emails'] !== 1) throw new RuntimeException('Missing waitlist offer: ' . $mode);
+    if ($result['cancelled_status'] !== 'CANCELLED' || $result['waiting_status'] !== 'WAITLIST_OFFERED' || $result['reserved_seats'] !== 1 || $result['candidate_reads'] !== 1 || $result['offer_emails'] !== 1) throw new RuntimeException('Missing waitlist offer: ' . $mode . ' ' . json_encode($result));
 }
 if ($outputs['event_cancel']['waiting_status'] !== 'WAITLISTED' || $outputs['event_cancel']['reserved_seats'] !== 0 || $outputs['event_cancel']['candidate_reads'] !== 0 || $outputs['event_cancel']['offer_emails'] !== 0) throw new RuntimeException('Explicit promotion suppression ignored');
 echo "PASS: portal cancellation offers freed capacity; explicit event-cancellation suppression remains available.\n";

@@ -470,7 +470,7 @@ final class MI_Public_Balance {
 			$receipt['emailQueued'] = self::queue_email( $event, $receipt, $key, (int) array_key_first( $bundles ) );
 			$receipt['versions'] = array(); foreach ( $people as $p ) $receipt['versions'][(int) $p['row']] = self::bundle( $event, (int) $p['row'], true )['version'];
 			foreach ( $bundles as $rid => $b ) if ( ! MI_Registration_Service::append_registration_event( $rid, 'public_balance', $b['registration']['status'], '', $key, array( 'hash' => $hash, 'receipt' => $receipt, 'changes' => $changes ) ) ) throw new RuntimeException( 'Conferma non archiviata.' );
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event ) ) || false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
+			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d", $event ) ) || false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'Conferma non disponibile.' );
 		} catch ( Throwable $error ) { $wpdb->query( 'ROLLBACK' ); throw $error; }
 		MI_Spedizione_Email::pianifica_spedizione();
 		foreach ( $bundles as $rid => $b ) try { MI_Registration_Service::accoda_iscrizione_workspace( $rid ); } catch ( Throwable $error ) { /* Durable workspace queue will retry. */ }

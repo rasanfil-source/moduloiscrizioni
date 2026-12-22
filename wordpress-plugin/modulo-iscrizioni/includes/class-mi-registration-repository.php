@@ -204,13 +204,35 @@ final class MI_Registration_Repository implements MI_Registration_Counts {
 
 	// Scadenze, annullamenti e lista di attesa.
 
-	public function expired_registrations( $now ) {
+	private function expiry_scan_lock_name() {
+		return 'mi_expiry_scan_' . md5( ( defined( 'DB_NAME' ) ? DB_NAME : '' ) . ':' . $this->db->prefix );
+	}
+
+	public function acquire_expiry_scan() {
+		return '1' === (string) $this->db->get_var( $this->db->prepare( 'SELECT GET_LOCK(%s, 0)', $this->expiry_scan_lock_name() ) );
+	}
+
+	public function release_expiry_scan() {
+		$this->db->get_var( $this->db->prepare( 'SELECT RELEASE_LOCK(%s)', $this->expiry_scan_lock_name() ) );
+	}
+
+	public function read_failed() {
+		return (bool) $this->db->last_error;
+	}
+
+	public function expired_registration_ceiling( $now ) {
 		$wpdb = $this->db;
-		return $wpdb->get_col(
-			$wpdb->prepare(
+		return (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COALESCE(MAX(id),0) FROM {$wpdb->prefix}mi_registrations
+			 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s", $now ) );
+	}
+
+	public function expired_registrations( $now, $after = 0, $through = PHP_INT_MAX ) {
+		$wpdb = $this->db;
+		return $wpdb->get_col( $wpdb->prepare(
 			"SELECT id FROM {$wpdb->prefix}mi_registrations
 			 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s
-			 ORDER BY id LIMIT 50", $now ) );
+			 AND id > %d AND id <= %d ORDER BY id LIMIT 50", $now, $after, $through ) );
 	}
 
 	public function cancellation_person( $participant_id ) {

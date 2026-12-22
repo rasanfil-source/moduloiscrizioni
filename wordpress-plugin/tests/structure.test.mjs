@@ -581,7 +581,7 @@ test('ogni partecipante dispone di annullamento individuale confermato e auditab
   assert.match(service, /random_bytes\( 32 \)/);
   assert.match(service, /hash\( 'sha256', \$cancel_token \)/);
   assert.match(service, /PARTICIPANT_CANCELLED/);
-  assert.match(service, /GREATEST\(0,\{\$counter_field\}-1\)/);
+  assert.match(service, /\{\$counter_field\} >= 1/);
   assert.match(service, /remaining_participants/);
 	assert.match(service, /'total_qty' => \$remaining/);
 	assert.match(service, /'status' => \$target_status, 'total_qty' => 0/);
@@ -1196,7 +1196,7 @@ test('scadenza e annullamento liberano una sola volta tutti i contatori', async 
   const activator = await read('includes/class-mi-activator.php');
   assert.match(service, /expire_due_registrations/);
   assert.match(service, /capacity_released_at IS NULL/);
-  assert.match(service, /GREATEST\(0, \{\$counter_field\} - %d\)/);
+  assert.match(service, /\{\$counter_field\} >= %d/);
   assert.match(service, /cancel_registration/);
   assert.match(plugin, /mi_expire_registrations/);
   assert.match(activator, /wp_schedule_event[\s\S]+mi_expire_registrations/);

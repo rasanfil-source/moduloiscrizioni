@@ -287,6 +287,13 @@
             const result=await loadPanel('rooms');if(ticket!==generation)return;
             roomPeople=result.people;admitted=roomPeople.filter(p=>['CONFIRMED','PENDING_PAYMENT','TRAVEL_PENDING'].includes(p.status));rooms=result.rooms||[];data.room_summary=result.room_summary;data.rooms=rooms;data.rooms_version=result.rooms_version;data.room_types=result.room_types||{};booking={version:result.rooms_version||''};
             renderRoomPanels();
+            const checkEvent = event;
+            const diagnostics = roomDiagnostics(
+              () => request('room_diagnostics', {event_id:checkEvent}),
+              () => generation === ticket && event === checkEvent && roomSection.open
+            );
+            roomSection.addEventListener('toggle', () => { if (!roomSection.open) diagnostics.open = false; });
+            roomSection.append(diagnostics);
           const planner=content.querySelector('[data-room-planner]');if(planner){planner.querySelector('h3')?.remove();roomSection.append(planner);}
           for(const selector of ['[data-room-inventory]','[data-room-occupants]']){const panel=content.querySelector(selector);if(panel&&!panel.hidden)roomSection.append(panel);}
           });

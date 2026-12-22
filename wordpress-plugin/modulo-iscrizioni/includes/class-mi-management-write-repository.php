@@ -65,10 +65,12 @@ final class MI_Management_Write_Repository {
 	}
 
 	public function advance_revision( $event_id ) {
-		return $this->db->query( $this->db->prepare(
+		$changed = $this->db->query( $this->db->prepare(
 			"UPDATE {$this->db->prefix}mi_management_state SET revision=revision+1 WHERE event_id=%d",
 			$event_id
 		) );
+		// La chiave evento è univoca. Zero righe indica che la revisione non è avanzata.
+		return 1 === $changed ? 1 : false;
 	}
 
 	public function queue_workspace( $event_id ) {

@@ -1,0 +1,372 @@
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-activator.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-activator.php
+index e570d36..444691d 100644
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-activator.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-activator.php
+@@ -10,6 +10,9 @@ final class MI_Activator {
+ 	}
+ 
+ 	public static function deactivate() {
++		wp_unschedule_hook( 'mi_avvia_comunicazione_programmata' );
++		wp_unschedule_hook( 'mi_prepare_email_banner' );
++		wp_unschedule_hook( 'mi_promote_available_places' );
+ 		wp_unschedule_hook( 'mi_sync_workspace_pending' );
+ 		wp_unschedule_hook( 'mi_sync_workspace_registration' );
+ 		wp_unschedule_hook( 'mi_spedisci_email_in_coda' );
+@@ -81,14 +84,23 @@ final class MI_Activator {
+ 			wp_clear_scheduled_hook( 'mi_sync_workspace_pending' );
+ 		}
+ 		if ( ! wp_next_scheduled( 'mi_sync_workspace_pending' ) ) {
+-			wp_schedule_event( time() + 1, 'mi_five_minutes', 'mi_sync_workspace_pending' );
++			if ( ! wp_schedule_event( time() + 1, 'mi_five_minutes', 'mi_sync_workspace_pending' ) && ! wp_next_scheduled( 'mi_sync_workspace_pending' ) ) {
++				error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_sync_workspace_pending' );
++			}
+ 		}
+ 		if ( wp_next_scheduled( 'mi_expire_registrations' ) && 'mi_five_minutes' !== wp_get_schedule( 'mi_expire_registrations' ) ) wp_clear_scheduled_hook( 'mi_expire_registrations' );
+ 		if ( ! wp_next_scheduled( 'mi_expire_registrations' ) ) {
+-			wp_schedule_event( time() + 300, 'mi_five_minutes', 'mi_expire_registrations' );
++			if ( ! wp_schedule_event( time() + 300, 'mi_five_minutes', 'mi_expire_registrations' ) && ! wp_next_scheduled( 'mi_expire_registrations' ) ) {
++				error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_expire_registrations' );
++			}
++		}
++		if ( wp_next_scheduled( 'mi_pulisci_bozze_cestinate' ) && 'daily' !== wp_get_schedule( 'mi_pulisci_bozze_cestinate' ) ) {
++			wp_clear_scheduled_hook( 'mi_pulisci_bozze_cestinate' );
+ 		}
+ 		if ( ! wp_next_scheduled( 'mi_pulisci_bozze_cestinate' ) ) {
+-			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'mi_pulisci_bozze_cestinate' );
++			if ( ! wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'mi_pulisci_bozze_cestinate' ) && ! wp_next_scheduled( 'mi_pulisci_bozze_cestinate' ) ) {
++				error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_pulisci_bozze_cestinate' );
++			}
+ 		}
+ 	}
+ 
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-event-workspace-sync.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-event-workspace-sync.php
+index f8f0f58..3c6e6ec 100644
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-event-workspace-sync.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-event-workspace-sync.php
+@@ -15,7 +15,43 @@ final class MI_Event_Workspace_Sync {
+ 	public static function schedule( $event_id, $delay ) {
+ 		$args = array( absint( $event_id ) );
+ 		if ( ! wp_next_scheduled( 'mi_sync_workspace_event', $args ) ) {
+-			wp_schedule_single_event( time() + $delay, 'mi_sync_workspace_event', $args );
++			if ( ! wp_schedule_single_event( time() + $delay, 'mi_sync_workspace_event', $args ) && ! wp_next_scheduled( 'mi_sync_workspace_event', $args ) ) {
++				error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_sync_workspace_event' );
++			}
++		}
++	}
++
++	/** Riprende anche eventi pubblicati senza iscrizioni dopo un richiamo consumato. */
++	public static function recover_pending() {
++		global $wpdb;
++		$lock = 'mi_event_recovery_' . md5( DB_NAME . ':' . $wpdb->prefix );
++		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) return;
++		try {
++			$scan = get_option( 'mi_workspace_event_recovery', array() );
++			$after = absint( $scan['after'] ?? 0 );
++			$ceiling = absint( $scan['ceiling'] ?? 0 );
++			$base = " FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id=p.ID
++			 WHERE p.post_type=%s AND p.post_status='publish' AND m.meta_key='_mi_workspace_event_pending' AND m.meta_value<>''";
++			if ( ! $ceiling || $after >= $ceiling ) {
++				$after = 0;
++				$ceiling = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(p.ID)' . $base, MI_Event_Post_Type::EVENT_TYPE ) );
++				if ( $wpdb->last_error ) { error_log( 'MI_CRON_EVENT_RECOVERY_READ_FAILED' ); return; }
++			}
++			if ( ! $ceiling ) return;
++			$ids = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT p.ID' . $base . ' AND p.ID>%d AND p.ID<=%d ORDER BY p.ID LIMIT 10', MI_Event_Post_Type::EVENT_TYPE, $after, $ceiling ) );
++			if ( $wpdb->last_error ) { error_log( 'MI_CRON_EVENT_RECOVERY_READ_FAILED' ); return; }
++			foreach ( $ids as $id ) {
++				$id = (int) $id;
++				if ( wp_next_scheduled( 'mi_sync_workspace_event', array( $id ) ) ) continue;
++				$attempts = absint( get_post_meta( $id, '_mi_workspace_event_attempts', true ) );
++				self::schedule( $id, min( 3600, 30 * ( 2 ** min( $attempts, 7 ) ) ) );
++			}
++			$next = count( $ids ) === 10 && (int) end( $ids ) < $ceiling
++				? array( 'after' => (int) end( $ids ), 'ceiling' => $ceiling )
++				: array( 'after' => 0, 'ceiling' => 0 );
++			if ( $next !== $scan ) update_option( 'mi_workspace_event_recovery', $next, false );
++		} finally {
++			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+ 		}
+ 	}
+ 
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-repository.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-repository.php
+index f6618c9..4bb9acd 100644
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-repository.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-registration-repository.php
+@@ -204,13 +204,35 @@ final class MI_Registration_Repository implements MI_Registration_Counts {
+ 
+ 	// Scadenze, annullamenti e lista di attesa.
+ 
+-	public function expired_registrations( $now ) {
++	private function expiry_scan_lock_name() {
++		return 'mi_expiry_scan_' . md5( ( defined( 'DB_NAME' ) ? DB_NAME : '' ) . ':' . $this->db->prefix );
++	}
++
++	public function acquire_expiry_scan() {
++		return '1' === (string) $this->db->get_var( $this->db->prepare( 'SELECT GET_LOCK(%s, 0)', $this->expiry_scan_lock_name() ) );
++	}
++
++	public function release_expiry_scan() {
++		$this->db->get_var( $this->db->prepare( 'SELECT RELEASE_LOCK(%s)', $this->expiry_scan_lock_name() ) );
++	}
++
++	public function read_failed() {
++		return (bool) $this->db->last_error;
++	}
++
++	public function expired_registration_ceiling( $now ) {
++		$wpdb = $this->db;
++		return (int) $wpdb->get_var( $wpdb->prepare(
++			"SELECT COALESCE(MAX(id),0) FROM {$wpdb->prefix}mi_registrations
++			 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s", $now ) );
++	}
++
++	public function expired_registrations( $now, $after = 0, $through = PHP_INT_MAX ) {
+ 		$wpdb = $this->db;
+-		return $wpdb->get_col(
+-			$wpdb->prepare(
++		return $wpdb->get_col( $wpdb->prepare(
+ 			"SELECT id FROM {$wpdb->prefix}mi_registrations
+ 			 WHERE status = 'PENDING_PAYMENT' AND capacity_released_at IS NULL AND expires_at IS NOT NULL AND expires_at <= %s
+-			 ORDER BY id LIMIT 50", $now ) );
++			 AND id > %d AND id <= %d ORDER BY id LIMIT 50", $now, $after, $through ) );
+ 	}
+ 
+ 	public function cancellation_person( $participant_id ) {
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-travel.php b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-travel.php
+index 41aa513..484f042 100644
+--- a/wordpress-plugin/modulo-iscrizioni/includes/class-mi-travel.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/class-mi-travel.php
+@@ -736,14 +736,19 @@ class MI_Travel {
+ 	public static function tick() {
+ 		$events = self::repository()->due_events();
+ 		foreach ( (array) $events as $event ) {
++			$guard = class_exists( 'MI_Event_Deletion' );
++			$borrowed = $guard && MI_Event_Deletion::has_lease( $event );
+ 			try {
+-				self::maintain( $event );
++				if ( $guard && is_wp_error( MI_Event_Deletion::enter( $event ) ) ) continue;
++				if ( is_wp_error( self::maintain( $event ) ) ) continue;
+ 				$config = self::config( $event );
+ 				if ( ! $config['enabled'] || ! self::local_timestamp( $config['deadline'] ) || self::local_timestamp( $config['deadline'] ) > time() ) continue;
+ 				$pending = self::repository()->due_people( $event );
+ 				foreach ( (array) $pending as $id ) MI_Registration_Service::cancel_participant( $id, 'TRAVEL_DEADLINE' );
++			} catch ( Throwable $error ) {
++				error_log( 'MI_TRAVEL_TICK_FAILED event=' . absint( $event ) );
+ 			} finally {
+-				if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event );
++				if ( $guard && ! $borrowed ) MI_Event_Deletion::release( $event );
+ 			}
+ 		}
+ 	}
+@@ -754,7 +759,7 @@ class MI_Travel {
+ 				$already_held = MI_Event_Deletion::has_lease( $event_id );
+ 				$lease = MI_Event_Deletion::enter( $event_id );
+ 				$owns_event_lease = ! $already_held && MI_Event_Deletion::has_lease( $event_id );
+-				if ( is_wp_error( $lease ) ) return;
++				if ( is_wp_error( $lease ) ) return $lease;
+ 			}
+ 			self::repository()->begin();
+ 			MI_Management_Service::lock_room_event( $event_id );
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php b/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php
+index 0cc9dae..c17561c 100644
+--- a/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php
+@@ -6,13 +6,47 @@ defined( 'ABSPATH' ) || exit;
+ trait MI_Registration_Lifecycle {
+ 	public static function expire_due_registrations() {
+ 		$now = current_time( 'mysql', true );
+-		// La riconciliazione migliora la coerenza con Workspace, ma un endpoint GAS
+-		// temporaneamente non aggiornato non deve sospendere le scadenze WordPress.
+-		// I pagamenti autorevoli sono locali: Google non interviene nelle scadenze.
+-		$ids = self::repository()->expired_registrations( $now );
+-		foreach ( $ids as $registration_id ) {
+-			try { self::transition_registration_status( (int) $registration_id, 'EXPIRED', 'SYSTEM_CRON' ); }
+-			finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( MI_Event_Deletion::registration_event( $registration_id ) ); }
++		if ( ! self::repository()->acquire_expiry_scan() ) return;
++		try {
++			$scan = get_option( 'mi_payment_expiry_scan', array() );
++			$after = absint( $scan['after'] ?? 0 );
++			$ceiling = absint( $scan['ceiling'] ?? 0 );
++			if ( ! $ceiling || $after >= $ceiling ) {
++				$after = 0;
++				$ceiling = self::repository()->expired_registration_ceiling( $now );
++				if ( self::repository()->read_failed() ) { error_log( 'MI_CRON_EXPIRY_READ_FAILED' ); return; }
++			}
++			if ( ! $ceiling ) return;
++			$ids = self::repository()->expired_registrations( $now, $after, $ceiling );
++			if ( self::repository()->read_failed() ) { error_log( 'MI_CRON_EXPIRY_READ_FAILED' ); return; }
++			$until = microtime( true ) + 12;
++			$busy = array(); $visited = 0; $last = $after; $errors = 0;
++			foreach ( $ids as $registration_id ) {
++				if ( $visited && microtime( true ) >= $until ) break;
++				$last = (int) $registration_id;
++				++$visited;
++				$event_id = class_exists( 'MI_Event_Deletion' ) ? MI_Event_Deletion::registration_event( $last ) : 0;
++				if ( isset( $busy[ $event_id ] ) ) continue;
++				$borrowed = $event_id && MI_Event_Deletion::has_lease( $event_id );
++				try {
++					$result = self::transition_registration_status( $last, 'EXPIRED', 'SYSTEM_CRON' );
++					if ( is_wp_error( $result ) ) {
++						++$errors;
++						if ( $event_id && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_event_deleting' ), true ) ) $busy[ $event_id ] = true;
++					}
++				} catch ( Throwable $error ) {
++					++$errors;
++				} finally {
++					if ( $event_id && ! $borrowed ) MI_Event_Deletion::release( $event_id );
++				}
++			}
++			// Una frontiera fissa conclude il giro anche mentre arrivano nuovi ordini.
++			$more = $visited < count( $ids ) || ( 50 === $visited && $last < $ceiling );
++			$next = $more ? array( 'after' => $last, 'ceiling' => $ceiling ) : array( 'after' => 0, 'ceiling' => 0 );
++			if ( $next !== $scan ) update_option( 'mi_payment_expiry_scan', $next, false );
++			if ( $errors ) error_log( 'MI_CRON_EXPIRY_ERRORS count=' . $errors );
++		} finally {
++			self::repository()->release_expiry_scan();
+ 		}
+ 	}
+ 
+@@ -824,8 +858,9 @@ trait MI_Registration_Lifecycle {
+ 			$start = self::event_start_timestamp( $offer['event_id'] );
+ 			if ( $start ) $offer_expires = min( $start, $offer_expires );
+ 			if ( $offer_expires && $now_timestamp && $offer_expires <= $now_timestamp ) {
++				$borrowed = class_exists( 'MI_Event_Deletion' ) && MI_Event_Deletion::has_lease( (int) $offer['event_id'] );
+ 				try { self::respond_waitlist_offer( (int) $offer['id'], '', 'EXPIRE', true ); }
+-				finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( (int) $offer['event_id'] ); }
++				finally { if ( ! $borrowed && class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( (int) $offer['event_id'] ); }
+ 			}
+ 		}
+ 		update_option( 'mi_waitlist_expiry_cursor', count( $offers ) === 200 ? (int) end( $offers )['id'] : 0, false );
+diff --git a/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-workspace.php b/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-workspace.php
+index 1d22cfe..64241e8 100644
+--- a/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-workspace.php
++++ b/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-workspace.php
+@@ -180,6 +180,7 @@ trait MI_Registration_Workspace {
+ 	}
+ 
+ 	public static function sync_pending_workspace() {
++		if ( class_exists( 'MI_Event_Workspace_Sync' ) ) MI_Event_Workspace_Sync::recover_pending();
+ 		$now = current_time( 'mysql', true );
+ 		if ( class_exists( 'MI_Event_Projection' ) && class_exists( 'MI_Sheet_Open' ) ) {
+ 		// L'aggiornamento dell'evento comprende tutte le iscrizioni e le relative operazioni pendenti.
+@@ -252,7 +253,9 @@ trait MI_Registration_Workspace {
+ 		$scheduled = wp_next_scheduled( 'mi_sync_workspace_registration', $args );
+ 		if ( $scheduled && $scheduled <= $when + 1 ) return;
+ 		if ( $scheduled ) wp_unschedule_event( $scheduled, 'mi_sync_workspace_registration', $args );
+-		wp_schedule_single_event( $when, 'mi_sync_workspace_registration', $args );
++		if ( ! wp_schedule_single_event( $when, 'mi_sync_workspace_registration', $args ) && ! wp_next_scheduled( 'mi_sync_workspace_registration', $args ) ) {
++			error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_sync_workspace_registration' );
++		}
+ 	}
+ 
+ 	private static function sync_workspace_safely( $registration_id ) {
+diff --git a/wordpress-plugin/modulo-iscrizioni/modulo-iscrizioni.php b/wordpress-plugin/modulo-iscrizioni/modulo-iscrizioni.php
+index 1e786e5..928f9c7 100644
+--- a/wordpress-plugin/modulo-iscrizioni/modulo-iscrizioni.php
++++ b/wordpress-plugin/modulo-iscrizioni/modulo-iscrizioni.php
+@@ -85,6 +85,7 @@ register_activation_hook( __FILE__, array( 'MI_Activator', 'activate' ) );
+ register_deactivation_hook( __FILE__, array( 'MI_Activator', 'deactivate' ) );
+ 
+ add_action( 'mi_promote_available_places', static function ( $event_id ) {
++	$borrowed = MI_Event_Deletion::has_lease( $event_id );
+ 	try {
+ 		$lease = MI_Event_Deletion::enter( $event_id );
+ 		if ( is_wp_error( $lease ) ) {
+@@ -94,6 +95,8 @@ add_action( 'mi_promote_available_places', static function ( $event_id ) {
+ 		MI_Registration_Service::promote_available_places( $event_id );
+ 	} catch ( Throwable $error ) {
+ 		wp_schedule_single_event( time() + 60, 'mi_promote_available_places', array( $event_id ) );
++	} finally {
++		if ( ! $borrowed ) MI_Event_Deletion::release( $event_id );
+ 	}
+ } );
+ MI_Plugin::instance()->boot();
+diff --git a/wordpress-plugin/tests/audit-275-email-waitlist.php b/wordpress-plugin/tests/audit-275-email-waitlist.php
+index 181875b..59ea8d3 100644
+--- a/wordpress-plugin/tests/audit-275-email-waitlist.php
++++ b/wordpress-plugin/tests/audit-275-email-waitlist.php
+@@ -42,6 +42,7 @@ function wp_remote_retrieve_response_code($r) { return $r['status']; }
+ function wp_remote_retrieve_body($r) { return ''; }
+ class MI_Access { static function is_suspended(...$args){return false;} static function can_access_event(...$args){return true;} }
+ class MI_Event_Deletion {
++    static function has_lease($id) { return false; }
+  static function delivery_lock($id){return true;}
+  static function release_delivery($id){}
+     static function release($id){$GLOBALS['released'][]=$id;}
+diff --git a/wordpress-plugin/tests/wp-cron-expiry.php b/wordpress-plugin/tests/wp-cron-expiry.php
+new file mode 100644
+index 0000000..c5ea4b4
+--- /dev/null
++++ b/wordpress-plugin/tests/wp-cron-expiry.php
+@@ -0,0 +1,71 @@
++<?php
++// Prova isolata della rotazione. I lock reali sono verificati nei test di integrazione.
++define('ABSPATH', __DIR__ . '/');
++require __DIR__ . '/../modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php';
++function absint($v) { return abs((int)$v); }
++function current_time($f, $gmt) { return '2026-12-22 12:00:00'; }
++function get_option($k, $d) { return $GLOBALS['opts'][$k] ?? $d; }
++function update_option($k, $v, $autoload) { $GLOBALS['opts'][$k] = $v; }
++function is_wp_error($v) { return $v instanceof WP_Error; }
++class WP_Error {
++    private $code;
++    function __construct($code) { $this->code = $code; }
++    function get_error_code() { return $this->code; }
++}
++class MI_Event_Deletion {
++    static $leases = [2 => true];
++    static function registration_event($id) { return $id <= 50 ? 1 : 2; }
++    static function has_lease($id) { return isset(self::$leases[$id]); }
++    static function release($id) { unset(self::$leases[$id]); }
++}
++class ScanRepository {
++    public $ids, $locked = false, $failed = false;
++    function __construct() { $this->ids = range(1, 300); }
++    function acquire_expiry_scan() { if ($this->locked) return false; return $this->locked = true; }
++    function release_expiry_scan() { $this->locked = false; }
++    function read_failed() { return $this->failed; }
++    function expired_registration_ceiling($now) { return max($this->ids ?: [0]); }
++    function expired_registrations($now, $after, $through) {
++        return array_slice(array_values(array_filter($this->ids, fn($i) => $i > $after && $i <= $through)), 0, 50);
++    }
++}
++class ScanRunner {
++    use MI_Registration_Lifecycle;
++    static $repo, $seen = [], $busy = true, $slow = false;
++    static function repository() { return self::$repo; }
++    static function transition_registration_status($id, $target, $actor) {
++        if ($target !== 'EXPIRED' || $actor !== 'SYSTEM_CRON') throw new Exception('transizione');
++        self::$seen[] = $id;
++        if (self::$slow) { self::$slow = false; usleep(12100000); }
++        if ($id <= 50 && self::$busy) return new WP_Error('mi_event_busy');
++        self::$repo->ids = array_values(array_diff(self::$repo->ids, [$id]));
++        return 'EXPIRED';
++    }
++}
++function verify($ok, $label) { if (!$ok) throw new Exception($label); echo "OK $label\n"; }
++ScanRunner::$repo = $r = new ScanRepository;
++ScanRunner::expire_due_registrations();
++$key = 'mi_payment_expiry_scan';
++verify(ScanRunner::$seen === [1] && $opts[$key] === ['after'=>50,'ceiling'=>300], 'evento occupato e frontiera');
++$r->failed = true;
++ScanRunner::expire_due_registrations();
++verify($opts[$key]['after'] === 50 && ScanRunner::$seen === [1], 'errore lettura conserva cursore');
++$r->failed = false;
++$r->ids = array_merge($r->ids, range(301, 400));
++ScanRunner::expire_due_registrations();
++verify(ScanRunner::$seen === array_merge([1], range(51, 100)) && $opts[$key]['after'] === 100, 'secondo lotto raggiunge ordine 51');
++for ($i=0; $i<4; ++$i) ScanRunner::expire_due_registrations();
++verify($opts[$key] === ['after'=>0,'ceiling'=>0] && min($r->ids) === 1 && max($r->ids) === 400, 'nuovi arrivi non estendono il giro');
++ScanRunner::$busy = false;
++ScanRunner::expire_due_registrations();
++verify(in_array(1, ScanRunner::$seen, true) && !in_array(1, $r->ids, true), 'recupero evento sbloccato');
++verify(MI_Event_Deletion::$leases === [2=>true] && !$r->locked, 'rilascio solo dei lock propri');
++$r->locked = true;
++$before = ScanRunner::$seen;
++ScanRunner::expire_due_registrations();
++verify(ScanRunner::$seen === $before && $r->locked, 'secondo worker escluso');
++$r->locked = false;
++$opts[$key] = ['after'=>0,'ceiling'=>0];
++ScanRunner::$slow = true;
++ScanRunner::expire_due_registrations();
++verify($opts[$key]['after'] > 0 && $opts[$key]['after'] < 400 && !$r->locked, 'limite morbido e ripresa');

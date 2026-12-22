@@ -277,7 +277,11 @@ final class MI_Management_Service {
 				$cache_state = MI_Event_Read_Cache::state( $event_id );
 				$read_token = $cache_state['token'];
 				$cached = MI_Event_Read_Cache::get( $event_id, $cache_state['token'] );
-				if ( is_array( $cached ) ) return $cached;
+				if ( is_array( $cached ) ) {
+					// L'URL dipende anche da home_url e dal proprietario dell'alias.
+					$cached['registration_url'] = MI_Shortcode::url_iscrizione( $event_id );
+					return $cached;
+				}
 			}
 			if ( is_array( $registration_ids ) ) {
 				$registration_ids = array_values( array_filter( array_unique( array_map( 'absint', $registration_ids ) ) ) );

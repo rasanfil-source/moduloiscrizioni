@@ -1,4 +1,6 @@
 <?php
+function wp_cache_delete($key, $group = '') { return true; }
+
 // Simula errori nel servizio applicativo delle iscrizioni, senza servizi remoti o dati personali.
 define('ABSPATH', __DIR__); define('ARRAY_A', 'ARRAY_A'); define('MI_VERSION', 'test');
 define('DAY_IN_SECONDS',86400); define('HOUR_IN_SECONDS',3600);

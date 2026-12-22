@@ -141,6 +141,7 @@
     };
   }
   // @include management-rooms.js
+  // @include management-room-diagnostics.js
 
   function notifyPayment(id){
     if(!Number.isSafeInteger(id)||id<1)return;

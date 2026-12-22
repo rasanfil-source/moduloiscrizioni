@@ -10,6 +10,9 @@ final class MI_Activator {
 	}
 
 	public static function deactivate() {
+		wp_unschedule_hook( 'mi_avvia_comunicazione_programmata' );
+		wp_unschedule_hook( 'mi_prepare_email_banner' );
+		wp_unschedule_hook( 'mi_promote_available_places' );
 		wp_unschedule_hook( 'mi_sync_workspace_pending' );
 		wp_unschedule_hook( 'mi_sync_workspace_registration' );
 		wp_unschedule_hook( 'mi_spedisci_email_in_coda' );
@@ -81,14 +84,23 @@ final class MI_Activator {
 			wp_clear_scheduled_hook( 'mi_sync_workspace_pending' );
 		}
 		if ( ! wp_next_scheduled( 'mi_sync_workspace_pending' ) ) {
-			wp_schedule_event( time() + 1, 'mi_five_minutes', 'mi_sync_workspace_pending' );
+			if ( ! wp_schedule_event( time() + 1, 'mi_five_minutes', 'mi_sync_workspace_pending' ) && ! wp_next_scheduled( 'mi_sync_workspace_pending' ) ) {
+				error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_sync_workspace_pending' );
+			}
 		}
 		if ( wp_next_scheduled( 'mi_expire_registrations' ) && 'mi_five_minutes' !== wp_get_schedule( 'mi_expire_registrations' ) ) wp_clear_scheduled_hook( 'mi_expire_registrations' );
 		if ( ! wp_next_scheduled( 'mi_expire_registrations' ) ) {
-			wp_schedule_event( time() + 300, 'mi_five_minutes', 'mi_expire_registrations' );
+			if ( ! wp_schedule_event( time() + 300, 'mi_five_minutes', 'mi_expire_registrations' ) && ! wp_next_scheduled( 'mi_expire_registrations' ) ) {
+				error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_expire_registrations' );
+			}
+		}
+		if ( wp_next_scheduled( 'mi_pulisci_bozze_cestinate' ) && 'daily' !== wp_get_schedule( 'mi_pulisci_bozze_cestinate' ) ) {
+			wp_clear_scheduled_hook( 'mi_pulisci_bozze_cestinate' );
 		}
 		if ( ! wp_next_scheduled( 'mi_pulisci_bozze_cestinate' ) ) {
-			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'mi_pulisci_bozze_cestinate' );
+			if ( ! wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'mi_pulisci_bozze_cestinate' ) && ! wp_next_scheduled( 'mi_pulisci_bozze_cestinate' ) ) {
+				error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_pulisci_bozze_cestinate' );
+			}
 		}
 	}
 

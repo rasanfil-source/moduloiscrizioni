@@ -34,6 +34,13 @@ final class MI_Portal_Management {
 		}
 		$event_id = absint( $_POST['event_id'] ?? 0 );
 		if ( ! $event_id || ! MI_Access::can_access_event( $event_id ) ) wp_send_json_error( array( 'message' => 'Evento non accessibile.' ), 403 );
+		if ( 'room_diagnostics' === $operation ) {
+			require_once __DIR__ . '/class-mi-room-diagnostics.php';
+			try { $report = MI_Room_Diagnostics::read( $event_id ); }
+			catch ( Throwable $error ) { wp_send_json_error( array( 'message' => 'Verifica camere non disponibile. Riprova.' ), 503 ); }
+			if ( is_wp_error( $report ) ) wp_send_json_error( array( 'message' => $report->get_error_message() ), 'mi_room_diagnostics_scope' === $report->get_error_code() ? 403 : 409 );
+			wp_send_json_success( $report );
+		}
 		if ( 'travel_crews' === $operation ) {
 			if ( ! class_exists( 'MI_Travel' ) || ! MI_Travel::config( $event_id )['enabled'] ) wp_send_json_error( array( 'message' => 'Passaggi auto non attivi per questo evento.' ), 400 );
 			if ( ! class_exists( 'MI_Travel_Crews', false ) ) require_once __DIR__ . '/class-mi-travel-crews.php';

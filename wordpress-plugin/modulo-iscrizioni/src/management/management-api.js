@@ -17,6 +17,6 @@
       }
       const sheetLink=root.querySelector('[data-open-sheet]');
       if(sheetLink&&Object.hasOwn(json.data||{},'sheet_url')){const url=json.data?.sheet_url||'';let valid=false;try{const link=new URL(url,location.href);valid=!!url&&link.origin===location.origin&&link.searchParams.has('mi_open_sheet');}catch(error){}sheetLink.hidden=!valid;if(!sheetLink.hidden)sheetLink.href=url;else sheetLink.removeAttribute('href');}
-      if(['participant','room_save','room_delete','change_options','change_accommodation','identity_link','adjust_due','attendance','attendance_bulk','request_review','cancel','sheet_save','room_swap','room_assign','event_room_save','event_room_delete'].includes(operation)&&json.data?.saved!==false)document.dispatchEvent(new Event('mi:operational-saved'));
+      if(['participant','room_save','room_delete','change_options','change_accommodation','identity_link','adjust_due','attendance','attendance_bulk','request_review','cancel','cancel_registration','travel_move','travel_crew_action','travel_mode','travel_link_replace','sheet_save','room_swap','room_assign','event_room_save','event_room_delete'].includes(operation)&&json.data?.saved!==false)document.dispatchEvent(new Event('mi:operational-saved'));
       return json.data;}finally{clearTimeout(timeout);}
     }

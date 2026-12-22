@@ -15,7 +15,43 @@ final class MI_Event_Workspace_Sync {
 	public static function schedule( $event_id, $delay ) {
 		$args = array( absint( $event_id ) );
 		if ( ! wp_next_scheduled( 'mi_sync_workspace_event', $args ) ) {
-			wp_schedule_single_event( time() + $delay, 'mi_sync_workspace_event', $args );
+			if ( ! wp_schedule_single_event( time() + $delay, 'mi_sync_workspace_event', $args ) && ! wp_next_scheduled( 'mi_sync_workspace_event', $args ) ) {
+				error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_sync_workspace_event' );
+			}
+		}
+	}
+
+	/** Riprende anche eventi pubblicati senza iscrizioni dopo un richiamo consumato. */
+	public static function recover_pending() {
+		global $wpdb;
+		$lock = 'mi_event_recovery_' . md5( DB_NAME . ':' . $wpdb->prefix );
+		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) return;
+		try {
+			$scan = get_option( 'mi_workspace_event_recovery', array() );
+			$after = absint( $scan['after'] ?? 0 );
+			$ceiling = absint( $scan['ceiling'] ?? 0 );
+			$base = " FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id=p.ID
+			 WHERE p.post_type=%s AND p.post_status='publish' AND m.meta_key='_mi_workspace_event_pending' AND m.meta_value<>''";
+			if ( ! $ceiling || $after >= $ceiling ) {
+				$after = 0;
+				$ceiling = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(p.ID)' . $base, MI_Event_Post_Type::EVENT_TYPE ) );
+				if ( $wpdb->last_error ) { error_log( 'MI_CRON_EVENT_RECOVERY_READ_FAILED' ); return; }
+			}
+			if ( ! $ceiling ) return;
+			$ids = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT p.ID' . $base . ' AND p.ID>%d AND p.ID<=%d ORDER BY p.ID LIMIT 10', MI_Event_Post_Type::EVENT_TYPE, $after, $ceiling ) );
+			if ( $wpdb->last_error ) { error_log( 'MI_CRON_EVENT_RECOVERY_READ_FAILED' ); return; }
+			foreach ( $ids as $id ) {
+				$id = (int) $id;
+				if ( wp_next_scheduled( 'mi_sync_workspace_event', array( $id ) ) ) continue;
+				$attempts = absint( get_post_meta( $id, '_mi_workspace_event_attempts', true ) );
+				self::schedule( $id, min( 3600, 30 * ( 2 ** min( $attempts, 7 ) ) ) );
+			}
+			$next = count( $ids ) === 10 && (int) end( $ids ) < $ceiling
+				? array( 'after' => (int) end( $ids ), 'ceiling' => $ceiling )
+				: array( 'after' => 0, 'ceiling' => 0 );
+			if ( $next !== $scan ) update_option( 'mi_workspace_event_recovery', $next, false );
+		} finally {
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 		}
 	}
 

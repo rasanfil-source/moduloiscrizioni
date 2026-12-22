@@ -6,13 +6,47 @@ defined( 'ABSPATH' ) || exit;
 trait MI_Registration_Lifecycle {
 	public static function expire_due_registrations() {
 		$now = current_time( 'mysql', true );
-		// La riconciliazione migliora la coerenza con Workspace, ma un endpoint GAS
-		// temporaneamente non aggiornato non deve sospendere le scadenze WordPress.
-		// I pagamenti autorevoli sono locali: Google non interviene nelle scadenze.
-		$ids = self::repository()->expired_registrations( $now );
-		foreach ( $ids as $registration_id ) {
-			try { self::transition_registration_status( (int) $registration_id, 'EXPIRED', 'SYSTEM_CRON' ); }
-			finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( MI_Event_Deletion::registration_event( $registration_id ) ); }
+		if ( ! self::repository()->acquire_expiry_scan() ) return;
+		try {
+			$scan = get_option( 'mi_payment_expiry_scan', array() );
+			$after = absint( $scan['after'] ?? 0 );
+			$ceiling = absint( $scan['ceiling'] ?? 0 );
+			if ( ! $ceiling || $after >= $ceiling ) {
+				$after = 0;
+				$ceiling = self::repository()->expired_registration_ceiling( $now );
+				if ( self::repository()->read_failed() ) { error_log( 'MI_CRON_EXPIRY_READ_FAILED' ); return; }
+			}
+			if ( ! $ceiling ) return;
+			$ids = self::repository()->expired_registrations( $now, $after, $ceiling );
+			if ( self::repository()->read_failed() ) { error_log( 'MI_CRON_EXPIRY_READ_FAILED' ); return; }
+			$until = microtime( true ) + 12;
+			$busy = array(); $visited = 0; $last = $after; $errors = 0;
+			foreach ( $ids as $registration_id ) {
+				if ( $visited && microtime( true ) >= $until ) break;
+				$last = (int) $registration_id;
+				++$visited;
+				$event_id = class_exists( 'MI_Event_Deletion' ) ? MI_Event_Deletion::registration_event( $last ) : 0;
+				if ( isset( $busy[ $event_id ] ) ) continue;
+				$borrowed = $event_id && MI_Event_Deletion::has_lease( $event_id );
+				try {
+					$result = self::transition_registration_status( $last, 'EXPIRED', 'SYSTEM_CRON' );
+					if ( is_wp_error( $result ) ) {
+						++$errors;
+						if ( $event_id && in_array( $result->get_error_code(), array( 'mi_event_busy', 'mi_event_deleting' ), true ) ) $busy[ $event_id ] = true;
+					}
+				} catch ( Throwable $error ) {
+					++$errors;
+				} finally {
+					if ( $event_id && ! $borrowed ) MI_Event_Deletion::release( $event_id );
+				}
+			}
+			// Una frontiera fissa conclude il giro anche mentre arrivano nuovi ordini.
+			$more = $visited < count( $ids ) || ( 50 === $visited && $last < $ceiling );
+			$next = $more ? array( 'after' => $last, 'ceiling' => $ceiling ) : array( 'after' => 0, 'ceiling' => 0 );
+			if ( $next !== $scan ) update_option( 'mi_payment_expiry_scan', $next, false );
+			if ( $errors ) error_log( 'MI_CRON_EXPIRY_ERRORS count=' . $errors );
+		} finally {
+			self::repository()->release_expiry_scan();
 		}
 	}
 
@@ -126,8 +160,8 @@ trait MI_Registration_Lifecycle {
 			if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
 			if ( ! self::repository()->lock_ticket_counter( $event_id, $participant['ticket_type_code'] ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			$now = current_time( 'mysql', true );
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET {$counter_field}=GREATEST(0,{$counter_field}-1),updated_at=%s WHERE event_id=%d", $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET {$counter_field}=GREATEST(0,{$counter_field}-1),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $now, $event_id, $participant['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore quota non aggiornato.' );
+			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET {$counter_field}={$counter_field} - 1,updated_at=%s WHERE event_id=%d AND {$counter_field} >= 1", $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
+			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET {$counter_field}={$counter_field} - 1,updated_at=%s WHERE event_id=%d AND ticket_type_code=%s AND {$counter_field} >= 1", $now, $event_id, $participant['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore quota non aggiornato.' );
 			$actor_label = substr( sanitize_text_field( $actor_label ), 0, 120 );
 			$participant_updated = $wpdb->query( $wpdb->prepare( "UPDATE {$participants} SET status='CANCELLED',cancelled_at=%s,cancellation_actor=%s,cancellation_token_hash=NULL WHERE id=%d AND status='ACTIVE'", $now, $actor_label, $participant_id ) );
 			if ( 1 !== $participant_updated ) throw new RuntimeException( 'Partecipante non aggiornato.' );
@@ -322,9 +356,9 @@ trait MI_Registration_Lifecycle {
 				if ( ! self::repository()->lock_ticket_counter( $event_id, $item['ticket_type_code'] ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
 			}
 			$now = current_time( 'mysql', true );
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET {$counter_field} = GREATEST(0, {$counter_field} - %d), updated_at = %s WHERE event_id = %d", $remaining_qty, $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
+			if ( $remaining_qty > 0 && 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET {$counter_field} = {$counter_field} - %d, updated_at = %s WHERE event_id = %d AND {$counter_field} >= %d", $remaining_qty, $now, $event_id, $remaining_qty ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
 			foreach ( $items as $item ) {
-				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET {$counter_field} = GREATEST(0, {$counter_field} - %d), updated_at = %s WHERE event_id = %d AND ticket_type_code = %s", $item['quantity'], $now, $event_id, $item['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore quota non aggiornato.' );
+				if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET {$counter_field} = {$counter_field} - %d, updated_at = %s WHERE event_id = %d AND ticket_type_code = %s AND {$counter_field} >= %d", $item['quantity'], $now, $event_id, $item['ticket_type_code'], $item['quantity'] ) ) ) throw new RuntimeException( 'Contatore quota non aggiornato.' );
 			}
 			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$participants} SET cancellation_token_hash=NULL WHERE registration_id=%d AND cancellation_token_hash IS NOT NULL", $registration_id ) )
 				|| false === $wpdb->query( $wpdb->prepare( "DELETE t FROM {$wpdb->prefix}mi_cancellation_tokens t JOIN {$participants} p ON p.id=t.participant_id WHERE p.registration_id=%d", $registration_id ) ) ) throw new RuntimeException( 'Collegamenti di cancellazione non revocati.' );
@@ -432,8 +466,8 @@ trait MI_Registration_Lifecycle {
 			array( '%d', '%s' )
 		);
 		if ( 1 !== $updated ) throw new RuntimeException( 'Scadenza della prenotazione non registrata.' );
-		if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d", count( $unpaid ), $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
-		foreach ( $expired_by_ticket as $ticket_code => $quantity ) if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $quantity, $now, $event_id, $ticket_code ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
+		if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET confirmed_count=confirmed_count - %d,updated_at=%s WHERE event_id=%d AND confirmed_count >= %d", count( $unpaid ), $now, $event_id, count( $unpaid ) ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
+		foreach ( $expired_by_ticket as $ticket_code => $quantity ) if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=confirmed_count - %d,updated_at=%s WHERE event_id=%d AND ticket_type_code=%s AND confirmed_count >= %d", $quantity, $now, $event_id, $ticket_code, $quantity ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
 		$event_type = $remaining_qty > 0 ? 'PAYMENT_PARTICIPANTS_EXPIRED' : 'EXPIRED';
 		self::queue_expiry_notices( $registration, $unpaid, $now );
 		$detail = array( 'expired_participants' => array_keys( $unpaid ), 'released_places' => count( $unpaid ), 'removed_quote_cents' => $removed_total, 'removed_initial_due_cents' => $removed_initial );
@@ -555,17 +589,27 @@ trait MI_Registration_Lifecycle {
 			if ( class_exists( 'MI_Management_Service' ) ) MI_Management_Service::lock_room_event( $room_event_id );
 			$row = self::repository()->lock_registration( $registration_id );
 			if ( ! $row || 'WAITLIST_OFFERED' !== $row['status'] ) throw new RuntimeException( 'Proposta non disponibile.' );
+			// Il cron può avere letto i metadati prima di attendere il lock dell'evento.
+			wp_cache_delete( (int) $row['event_id'], 'post_meta' );
 			if ( get_post_meta( (int) $row['event_id'], '_mi_event_cancellation_job', true ) ) throw new RuntimeException( 'Annullamento evento in corso.' );
 			if ( ! $system_expiry && ( ! preg_match( '/^[a-f0-9]{64}$/', (string) $token ) || ! hash_equals( (string) $row['waitlist_offer_token_hash'], hash( 'sha256', (string) $token ) ) ) ) throw new RuntimeException( 'Collegamento non valido.' );
 			$expires_at = ! empty( $row['waitlist_offer_expires_at'] ) ? strtotime( $row['waitlist_offer_expires_at'] . ' UTC' ) : false;
 			$event_id = (int) $row['event_id'];
 			$common_deadline_timestamp = self::common_payment_deadline_timestamp( array( 'payment_deadline_at' => get_post_meta( $event_id, '_mi_payment_deadline_at', true ) ) );
-			if ( false === $common_deadline_timestamp || ( null !== $common_deadline_timestamp && $common_deadline_timestamp <= time() ) ) $system_expiry = true;
-			if ( null !== $common_deadline_timestamp && false !== $common_deadline_timestamp ) $expires_at = $expires_at ? min( $expires_at, $common_deadline_timestamp ) : $common_deadline_timestamp;
+			$invalid_common = false === $common_deadline_timestamp;
+			if ( null !== $common_deadline_timestamp && ! $invalid_common ) $expires_at = $expires_at ? min( $expires_at, $common_deadline_timestamp ) : $common_deadline_timestamp;
 			$start = self::event_start_timestamp( $event_id );
 			if ( $start ) $expires_at = min( $start, $expires_at );
-			if ( 'EXPIRE' === $decision && $expires_at && $expires_at > time() && ! $system_expiry ) throw new RuntimeException( 'Proposta non ancora scaduta.' );
-			if ( ! $expires_at || $expires_at <= time() || $system_expiry ) $decision = 'EXPIRE';
+			// La selezione iniziale del cron è solo indicativa. Decide la proposta sotto lock.
+			$checked_at = time();
+			if ( $invalid_common || ( null !== $common_deadline_timestamp && $common_deadline_timestamp <= $checked_at ) ) $system_expiry = true;
+			$due = $invalid_common || ! $expires_at || $expires_at <= $checked_at;
+			if ( $system_expiry && ! $due ) {
+				if ( false === $wpdb->query( 'ROLLBACK' ) ) throw new RuntimeException( 'Verifica della proposta non conclusa.' );
+				return 'SKIPPED';
+			}
+			if ( 'EXPIRE' === $decision && ! $due ) throw new RuntimeException( 'Proposta non ancora scaduta.' );
+			if ( $due ) $decision = 'EXPIRE';
 			$now = current_time( 'mysql', true );
 			$items = self::repository()->active_quantities( $registration_id );
 			if ( $wpdb->last_error ) throw new RuntimeException( 'Partecipanti non disponibili.' );
@@ -669,8 +713,8 @@ trait MI_Registration_Lifecycle {
 			} else {
 				if ( ! self::repository()->lock_event_counter( $event_id ) ) throw new RuntimeException( 'Contatore evento non disponibile.' );
 				foreach ( $items as $item ) if ( ! self::repository()->lock_ticket_counter( $event_id, $item['ticket_type_code'] ) ) throw new RuntimeException( 'Contatore tipologia non disponibile.' );
-				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d", $active_qty, $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
-				foreach ( $items as $item ) if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=GREATEST(0,confirmed_count-%d),updated_at=%s WHERE event_id=%d AND ticket_type_code=%s", $item['quantity'], $now, $event_id, $item['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
+				if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET confirmed_count=confirmed_count - %d,updated_at=%s WHERE event_id=%d AND confirmed_count >= %d", $active_qty, $now, $event_id, $active_qty ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
+				foreach ( $items as $item ) if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET confirmed_count=confirmed_count - %d,updated_at=%s WHERE event_id=%d AND ticket_type_code=%s AND confirmed_count >= %d", $item['quantity'], $now, $event_id, $item['ticket_type_code'], $item['quantity'] ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
 				$target = 'DECLINE' === $decision ? 'CANCELLED' : 'EXPIRED';
 				$closed = $wpdb->update( $registrations, array( 'status' => $target, 'capacity_released_at' => $now, 'waitlist_offer_token_hash' => null, 'waitlist_offer_expires_at' => null, 'expires_at' => null, 'workspace_status' => 'PENDING', 'workspace_last_error' => 'waitlist_offer_closed' ), array( 'id' => $registration_id, 'status' => 'WAITLIST_OFFERED' ), array( '%s', '%s', '%s', '%s', '%s', '%s', '%s' ), array( '%d', '%s' ) );
 				if ( 1 !== $closed || ! self::append_registration_event( $registration_id, 'DECLINE' === $decision ? 'WAITLIST_DECLINED' : 'WAITLIST_OFFER_EXPIRED', 'WAITLIST_OFFERED', $target, $system_expiry ? 'SYSTEM_CRON' : 'PUBLIC_LINK' ) ) throw new RuntimeException( 'Chiusura proposta non salvata.' );
@@ -814,8 +858,9 @@ trait MI_Registration_Lifecycle {
 			$start = self::event_start_timestamp( $offer['event_id'] );
 			if ( $start ) $offer_expires = min( $start, $offer_expires );
 			if ( $offer_expires && $now_timestamp && $offer_expires <= $now_timestamp ) {
+				$borrowed = class_exists( 'MI_Event_Deletion' ) && MI_Event_Deletion::has_lease( (int) $offer['event_id'] );
 				try { self::respond_waitlist_offer( (int) $offer['id'], '', 'EXPIRE', true ); }
-				finally { if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( (int) $offer['event_id'] ); }
+				finally { if ( ! $borrowed && class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( (int) $offer['event_id'] ); }
 			}
 		}
 		update_option( 'mi_waitlist_expiry_cursor', count( $offers ) === 200 ? (int) end( $offers )['id'] : 0, false );
@@ -877,6 +922,7 @@ trait MI_Registration_Lifecycle {
 			$remaining = (int) $event['capacity'] - (int) $counter['confirmed_count'];
 			if ( $remaining <= 0 ) break;
 			if ( ! $active_qty ) continue;
+			$candidate_size = $active_qty;
 			$fits = $active_qty <= $remaining;
 			$available_types = array();
 			foreach ( $items as $item ) {
@@ -895,6 +941,10 @@ trait MI_Registration_Lifecycle {
 			$partial_offer_meta = array();
 			if ( class_exists( 'MI_Room_Availability' ) ) {
 				$cand_rows = self::repository()->candidate_people( $candidate['id'] );
+				// Una lettura incompleta non deve apparire come assenza di richieste di alloggio.
+				if ( $wpdb->last_error || ! is_array( $cand_rows ) || count( $cand_rows ) !== $candidate_size ) {
+					throw new RuntimeException( 'Partecipanti della proposta non verificabili.' );
+				}
 				$room_snap = MI_Room_Availability::snapshot( $event_id, true );
 				if ( $partial_type ) {
 					$eligible_by_opt = array();
@@ -940,10 +990,10 @@ trait MI_Registration_Lifecycle {
 			if ( 1 !== $updated_offer ) throw new RuntimeException( 'Proposta lista d’attesa non salvata.' );
 			if ( $partial_type && false === $wpdb->update( $registrations, array( 'waitlist_partial_type' => $partial_type ), array( 'id' => $candidate['id'] ) ) ) throw new RuntimeException( 'Riserva del posto singolo non salvata.' );
 			self::mark_workspace_changed_locked( (int) $candidate['id'] );
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET waitlisted_count = GREATEST(0, waitlisted_count - %d), confirmed_count = confirmed_count + %d, updated_at = %s WHERE event_id = %d", $active_qty, $active_qty, $now, $event_id ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
+			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$counters} SET waitlisted_count = waitlisted_count - %d, confirmed_count = confirmed_count + %d, updated_at = %s WHERE event_id = %d AND waitlisted_count >= %d", $active_qty, $active_qty, $now, $event_id, $active_qty ) ) ) throw new RuntimeException( 'Contatore evento non aggiornato.' );
 			$counter['confirmed_count'] += $active_qty;
 			foreach ( $items as $item ) {
-				if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET waitlisted_count = GREATEST(0, waitlisted_count - %d), confirmed_count = confirmed_count + %d, updated_at = %s WHERE event_id = %d AND ticket_type_code = %s", $item['quantity'], $item['quantity'], $now, $event_id, $item['ticket_type_code'] ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
+				if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$ticket_counters} SET waitlisted_count = waitlisted_count - %d, confirmed_count = confirmed_count + %d, updated_at = %s WHERE event_id = %d AND ticket_type_code = %s AND waitlisted_count >= %d", $item['quantity'], $item['quantity'], $now, $event_id, $item['ticket_type_code'], $item['quantity'] ) ) ) throw new RuntimeException( 'Contatore tipologia non aggiornato.' );
 				$type_counts[ $item['ticket_type_code'] ]['confirmed_count'] = (int) ( $type_counts[ $item['ticket_type_code'] ]['confirmed_count'] ?? 0 ) + (int) $item['quantity'];
 			}
 			if ( ! self::append_registration_event( (int) $candidate['id'], 'WAITLIST_OFFERED', 'WAITLISTED', 'WAITLIST_OFFERED', 'SYSTEM', array_merge( array( 'expires_at' => $offer_expires ), $partial_offer_meta ) ) ) throw new RuntimeException( 'Audit proposta non aggiornato.' );

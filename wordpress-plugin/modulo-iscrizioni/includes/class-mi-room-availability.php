@@ -258,7 +258,6 @@ final class MI_Room_Availability {
 		$config                  = self::config( $event_id );
 		$double_configs          = self::double_configs( $event_id );
 		$lock_sql                = $for_update ? ' FOR UPDATE' : '';
-		$now                     = gmdate( 'Y-m-d H:i:s' );
 
 		$room_rows = $wpdb->get_results(
 			$wpdb->prepare(
@@ -271,6 +270,8 @@ final class MI_Room_Availability {
 			throw new RuntimeException( 'Impossibile leggere l’inventario camere.' );
 		}
 
+		// La scadenza avvia la verifica del pagamento. Fino al rilascio effettivo
+		// restano impegnati anche i posti attivi ancora privi di camera assegnata.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT p.id, p.registration_id, p.ticket_type_code, p.first_name, p.last_name, p.room_code, p.options_json,
@@ -280,13 +281,9 @@ final class MI_Room_Availability {
 				 WHERE r.event_id = %d
 				   AND p.status = 'ACTIVE'
 				   AND r.capacity_released_at IS NULL
-				   AND (
-				     r.status IN ('CONFIRMED', 'TRAVEL_PENDING', 'WAITLIST_OFFERED')
-				     OR (r.status = 'PENDING_PAYMENT' AND (r.expires_at IS NULL OR r.expires_at > %s))
-				   )
+				   AND r.status IN ('CONFIRMED', 'TRAVEL_PENDING', 'WAITLIST_OFFERED', 'PENDING_PAYMENT')
 				 ORDER BY r.created_at ASC, p.id ASC{$lock_sql}",
-				$event_id,
-				$now
+				$event_id
 			),
 			ARRAY_A
 		);
@@ -677,7 +674,7 @@ final class MI_Room_Availability {
 				self::delete_meta_locked( $event_id, self::META_INVENTORY_MODE );
 			}
 
-			if ( false === $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision = revision + 1 WHERE event_id = %d", $event_id ) ) ) {
+			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision = revision + 1 WHERE event_id = %d", $event_id ) ) ) {
 				throw new RuntimeException( 'Impossibile aggiornare la versione dell’inventario.' );
 			}
 			if ( false === $wpdb->query( $nested ? 'RELEASE SAVEPOINT mi_inventory' : 'COMMIT' ) ) {

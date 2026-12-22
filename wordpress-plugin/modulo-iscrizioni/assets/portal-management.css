@@ -716,3 +716,23 @@
 .mi-management [data-common-shares] output {display:block;font-weight:700;margin-block:.6rem}
 .mi-management [data-common-shares] {min-inline-size:0;scroll-margin-block:4rem}
 .mi-management [data-balance-notice] {overflow-wrap:anywhere}
+
+/* Controlli su richiesta nella gestione camere */
+.mi-management .mi-room-check{margin:14px 16px;min-width:0;border:1px solid #cad9e3;border-radius:12px;background:#fff;color:#20384b;overflow-wrap:anywhere}
+.mi-management .mi-room-check>summary{cursor:pointer;padding:14px 16px;font-weight:700;color:#164971}
+.mi-management .mi-room-check>div{padding:0 16px 14px}
+.mi-management .mi-room-check .mi-rc-bar,.mi-management .mi-room-check li{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.mi-management .mi-room-check p{margin:0 0 12px;padding:0;line-height:1.45}
+.mi-management .mi-room-check ul{margin:0;padding:0;list-style:none}
+.mi-management .mi-room-check li,.mi-management .mi-room-check p[class^=mi-rc-]:not(.mi-rc-note){border-left:4px solid var(--rc-color);background:var(--rc-bg);padding:12px;margin:0 0 10px;border-radius:6px}
+.mi-management .mi-room-check .mi-rc-critical{--rc-color:#b72832;--rc-bg:#fff0f1}
+.mi-management .mi-room-check .mi-rc-check{--rc-color:#ad6004;--rc-bg:#fff7e6}
+.mi-management .mi-room-check .mi-rc-info{--rc-color:#25608b;--rc-bg:#eff6fc}
+.mi-management .mi-room-check li>div{min-width:0;flex:1 1 14rem;line-height:1.45}
+.mi-management .mi-room-check li :is(strong,b,span){display:block}
+.mi-management .mi-room-check :is(.mi-rc-note,li span,.mi-rc-bar span){font-size:.92em;color:#3e5567}
+.mi-management .mi-room-check :is(button,select){max-width:100%;min-height:44px;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+.mi-management .mi-room-check select{width:100%;margin-bottom:10px;font-size:16px}
+.mi-management .mi-room-check button[hidden]{display:none}
+@media(max-width:520px){.mi-management .mi-room-check{margin:10px 0}.mi-management .mi-room-check>div{padding:0 10px 10px}.mi-management .mi-room-check button{width:100%}}
+@media print{.mi-management .mi-room-check{display:none}}

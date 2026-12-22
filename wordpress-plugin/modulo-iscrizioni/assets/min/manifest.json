@@ -56,13 +56,13 @@
   },
   "portal-management.css": {
     "file": "min/portal-management.css",
-    "source": "dc2106dfb6495d1ccb7033c767f121c28f41a278dcfa9442807a59d95937ac89",
-    "hash": "5d597d92153d49be36b0cc44ab2363f4aeb51fd58107ce4c88015a73b8067945"
+    "source": "3274e114511693eb76946aa8c47f4a6e226d557eda44da52fd7af00777659497",
+    "hash": "5ddb7438b5aa380854e0c0f6b20e07e7c0781f07229288af6ff3719628b09e29"
   },
   "portal-management.js": {
     "file": "min/portal-management.js",
-    "source": "1acd74e48cac663e4d09a82eea783360003169f06b52b783f830ade33f159b9e",
-    "hash": "78be2b84ee6f14e3f350be8c968a7f1036c357d84f18e287d9118b43e9262b55"
+    "source": "eda316d4d6d8b2d86497de17980ddd7c76d0e5c12e62ed0ff5c0389e0280e540",
+    "hash": "acd7db41da3420ee99d248d215e64994352f236e51d8cbe00b3ddbc6ce09574f"
   },
   "portal-payments.css": {
     "file": "min/portal-payments.css",

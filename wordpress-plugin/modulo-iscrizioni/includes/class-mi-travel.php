@@ -736,14 +736,19 @@ class MI_Travel {
 	public static function tick() {
 		$events = self::repository()->due_events();
 		foreach ( (array) $events as $event ) {
+			$guard = class_exists( 'MI_Event_Deletion' );
+			$borrowed = $guard && MI_Event_Deletion::has_lease( $event );
 			try {
-				self::maintain( $event );
+				if ( $guard && is_wp_error( MI_Event_Deletion::enter( $event ) ) ) continue;
+				if ( is_wp_error( self::maintain( $event ) ) ) continue;
 				$config = self::config( $event );
 				if ( ! $config['enabled'] || ! self::local_timestamp( $config['deadline'] ) || self::local_timestamp( $config['deadline'] ) > time() ) continue;
 				$pending = self::repository()->due_people( $event );
 				foreach ( (array) $pending as $id ) MI_Registration_Service::cancel_participant( $id, 'TRAVEL_DEADLINE' );
+			} catch ( Throwable $error ) {
+				error_log( 'MI_TRAVEL_TICK_FAILED event=' . absint( $event ) );
 			} finally {
-				if ( class_exists( 'MI_Event_Deletion' ) ) MI_Event_Deletion::release( $event );
+				if ( $guard && ! $borrowed ) MI_Event_Deletion::release( $event );
 			}
 		}
 	}
@@ -754,7 +759,7 @@ class MI_Travel {
 				$already_held = MI_Event_Deletion::has_lease( $event_id );
 				$lease = MI_Event_Deletion::enter( $event_id );
 				$owns_event_lease = ! $already_held && MI_Event_Deletion::has_lease( $event_id );
-				if ( is_wp_error( $lease ) ) return;
+				if ( is_wp_error( $lease ) ) return $lease;
 			}
 			self::repository()->begin();
 			MI_Management_Service::lock_room_event( $event_id );

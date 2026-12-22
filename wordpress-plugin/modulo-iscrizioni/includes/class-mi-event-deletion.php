@@ -268,6 +268,8 @@ final class MI_Event_Deletion {
 				$job['stage'] = 'wordpress'; self::save_job( $id, $job );
 			}
 			if ( 'wordpress' === $job['stage'] ) {
+				// Fase successiva al commit SQL, ripetibile anche dopo una interruzione.
+				delete_transient( 'mi_read_267_' . absint( $id ) );
 				$users = get_users( array( 'meta_key' => '_mi_event_scope', 'fields' => 'ID' ) );
 				foreach ( $users as $user_id ) {
 					$scope = array_map( 'absint', (array) get_user_meta( $user_id, '_mi_event_scope', true ) );

@@ -85,6 +85,7 @@ register_activation_hook( __FILE__, array( 'MI_Activator', 'activate' ) );
 register_deactivation_hook( __FILE__, array( 'MI_Activator', 'deactivate' ) );
 
 add_action( 'mi_promote_available_places', static function ( $event_id ) {
+	$borrowed = MI_Event_Deletion::has_lease( $event_id );
 	try {
 		$lease = MI_Event_Deletion::enter( $event_id );
 		if ( is_wp_error( $lease ) ) {
@@ -94,6 +95,8 @@ add_action( 'mi_promote_available_places', static function ( $event_id ) {
 		MI_Registration_Service::promote_available_places( $event_id );
 	} catch ( Throwable $error ) {
 		wp_schedule_single_event( time() + 60, 'mi_promote_available_places', array( $event_id ) );
+	} finally {
+		if ( ! $borrowed ) MI_Event_Deletion::release( $event_id );
 	}
 } );
 MI_Plugin::instance()->boot();
