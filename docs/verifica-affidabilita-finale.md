@@ -8,15 +8,15 @@ Ambiente di collaudo locale: PHP `8.3.33` + `7.4.33`, MariaDB `11.4.8` su `127.0
 
 ## 1. Esito della CI e allineamento `main`
 
-- **Commit `8e0007f`**: aggiunto lo stub `delete_transient()` in [event-deletion-innodb.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/tests/event-deletion-innodb.php#L23) per `MI_Event_Deletion` (`class-mi-event-deletion.php:272`). Superate le tre suite InnoDB (`event-deletion-innodb.php`, `audit-275-innodb.php`, `travel-token-innodb.php`).
-- **Commit `1a2fcfd`**: protetta la chiamata `wp_cache_delete()` con `function_exists('wp_cache_delete')` in [trait-mi-registration-lifecycle.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php) e spostato lo stub `wp_cache_delete()` prima del `require` in [travel.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/tests/travel.php#L42).
+- **Commit `8e0007f`**: aggiunto lo stub `delete_transient()` in [event-deletion-innodb.php](../wordpress-plugin/tests/event-deletion-innodb.php#L23) per `MI_Event_Deletion` (`class-mi-event-deletion.php:272`). Superate le tre suite InnoDB (`event-deletion-innodb.php`, `audit-275-innodb.php`, `travel-token-innodb.php`).
+- **Commit `1a2fcfd`**: protetta la chiamata `wp_cache_delete()` con `function_exists('wp_cache_delete')` in [trait-mi-registration-lifecycle.php](../wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php) e spostato lo stub `wp_cache_delete()` prima del `require` in [travel.php](../wordpress-plugin/tests/travel.php#L42).
 - **Esito CI verificato su `1a2fcfd`**: entrambi i workflow su `codex/moduli-portale-saldo` (run `51052346143`) e su `main` (run `51052696693`) hanno concluso con `status=success` su tutti e 4 i job (`compatibilita-php74`, `tests`, `sanitization`, `economic-innodb`).
 - **Verifiche locali aggiornate dopo le correzioni post-commit**:
   - `node --test workspace-apps-script/tests/*.test.mjs wordpress-plugin/tests/*.test.mjs`: **518/518 PASS** (`fail=0`).
   - `node tools/asset-build/build.cjs --check` e `node tools/asset-build/verify.cjs`: **OK** (`28` asset, `7/7 PASS` cache suite).
   - Lint sintattico PHP (`php -l`) su tutti i file di plugin e test: **`php_lint_errors=0`**.
-  - Suite unitaria PHP 8.3 (tutti i **105** file del job `tests`, incluso il nuovo [post-commit-transaction-audit.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/tests/post-commit-transaction-audit.php)): **105/105 PASS**.
-  - [post-commit-transaction-audit.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/tests/post-commit-transaction-audit.php) verificato anche su **PHP 7.4.33**: **15/15 asserzioni PASS**.
+  - Suite unitaria PHP 8.3 (tutti i **105** file del job `tests`, incluso il nuovo [post-commit-transaction-audit.php](../wordpress-plugin/tests/post-commit-transaction-audit.php)): **105/105 PASS**.
+  - [post-commit-transaction-audit.php](../wordpress-plugin/tests/post-commit-transaction-audit.php) verificato anche su **PHP 7.4.33**: **15/15 asserzioni PASS**.
 
 ---
 
@@ -42,16 +42,16 @@ Eseguite **107 ripetizioni** (103 iterazioni uniche `1..107`) del caso 03 su `in
 ### Difetti confermati e riprodotti
 Nei seguenti percorsi le operazioni successive al `COMMIT` (pianificazione email, accodamento sincronizzazione Workspace, `MI_Sheet_Open::enqueue`, `MI_Travel::maintain`) erano eseguite **all'interno** del blocco `try { ... } catch (Throwable) { $wpdb->query('ROLLBACK'); ... }`:
 
-1. **[trait-mi-registration-lifecycle.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php)**:
+1. **[trait-mi-registration-lifecycle.php](../wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php)**:
    - `transition_registration_status()`: in caso di eccezione dopo `COMMIT` eseguiva `ROLLBACK` su transazione già committata e restituiva `WP_Error('mi_status_transition_failed', ...)`.
    - `expire_unpaid_participants_locked()`: chiamata dentro il `try` di `transition_registration_status()`, eseguiva `accoda_sincronizzazione_workspace` e `schedule_email_safely()` prima del ritorno al chiamante; un'eccezione non gestita nei percorsi di uscita (`COMMIT` + `accoda` / `schedule_email_safely`) risaliva al `catch` di `transition_registration_status()`.
    - `cancel_participant()`: eseguiva `accoda_sincronizzazione_workspace()` e `schedule_email_safely()` (inclusa `MI_Spedizione_Email::email_da_spedire()`) dentro il `try/catch`, rischiando `ROLLBACK` post-commit e `WP_Error('mi_participant_cancel_failed', ...)`.
    - `respond_waitlist_offer()`: eseguiva `accoda_sincronizzazione_workspace()` e `schedule_email_safely()` dentro il `try/catch`, rischiando `ROLLBACK` post-commit e `WP_Error('mi_waitlist_offer_failed', ...)`.
-2. **[class-mi-public-balance.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-public-balance.php#L475)**:
+2. **[class-mi-public-balance.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-public-balance.php#L475)**:
    - `MI_Spedizione_Email::pianifica_spedizione()` dopo `COMMIT` non era protetto da `try/catch`: un errore del cron avrebbe fatto propagare l'eccezione dopo il salvataggio del riepilogo.
-3. **[class-mi-management-service.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-management-service.php#L1075)**:
+3. **[class-mi-management-service.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-management-service.php#L1075)**:
    - `MI_Sheet_Open::enqueue($event_id)` in `save()` non era racchiuso in `try/catch` (a differenza delle righe adiacenti).
-4. **[class-mi-group-contacts.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-group-contacts.php)**:
+4. **[class-mi-group-contacts.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-group-contacts.php)**:
    - `revoke()` e `revoke_by_token()` eseguivano `self::sync_group($group)` dentro il `try/catch` dopo `COMMIT`; un errore in `sync_group()` tentava un `ROLLBACK` post-commit e rilanciava l'eccezione al chiamante nonostante la revoca già committata.
 
 ### Percorsi già isolati correttamente
@@ -63,7 +63,7 @@ Nei seguenti percorsi le operazioni successive al `COMMIT` (pianificazione email
 
 ### Correzioni applicate e test di regressione
 - Spostate tutte le attività post-commit fuori dai rispettivi `try/catch` transazionali nei 4 file sopra elencati e protette le chiamate ai servizi di coda/cron/sync in modo che un guasto post-commit non possa mai tentare `ROLLBACK` né mascherare un `COMMIT` riuscito.
-- Aggiunta la suite permanente [post-commit-transaction-audit.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/tests/post-commit-transaction-audit.php) (integrata nel job `tests` della CI in [.github/workflows/sanitization.yml](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/.github/workflows/sanitization.yml)) che verifica con iniezione di errori pre-commit e post-commit:
+- Aggiunta la suite permanente [post-commit-transaction-audit.php](../wordpress-plugin/tests/post-commit-transaction-audit.php) (integrata nel job `tests` della CI in [.github/workflows/sanitization.yml](../.github/workflows/sanitization.yml)) che verifica con iniezione di errori pre-commit e post-commit:
   1. Errore pre-commit in `transition_registration_status(EXPIRED)` -> `ROLLBACK` pulito e `mi_status_transition_failed`.
   2. Errore post-commit in `expire_unpaid_participants_locked()` -> nessun `ROLLBACK` post-commit, ritorno `EXPIRED`, contatori decrementati, retry successivo idempotente (nessun doppio decremento o duplicazione outbox).
   3. Errore post-commit in `cancel_registration()`, `cancel_participant()`, `respond_waitlist_offer(DECLINE)` e `MI_Group_Contacts::revoke_by_token()` -> nessun `ROLLBACK` post-commit, stato persistito e ritorno positivo coerente.
@@ -72,7 +72,7 @@ Nei seguenti percorsi le operazioni successive al `COMMIT` (pianificazione email
 
 ## 4. Stato aggiornato dei 30 scenari WP-Cron (completamento dei 12 parziali)
 
-I 18 scenari già completi in [verifica-wp-cron.md](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/docs/verifica-wp-cron.md) (`D01, D02, D04, D05, D06, D08, D09, D12, D17, D18, D19, D21, D24, D25, D26, D27, D28` più `D23` parziale invariato su modifica contatto remota) mantengono l'esito già accertato. Di seguito lo stato aggiornato dei **12 scenari** oggetto di approfondimento su `mi_cron_test`:
+I 18 scenari già completi in [verifica-wp-cron.md](verifica-wp-cron.md) (`D01, D02, D04, D05, D06, D08, D09, D12, D17, D18, D19, D21, D24, D25, D26, D27, D28` più `D23` parziale invariato su modifica contatto remota) mantengono l'esito già accertato. Di seguito lo stato aggiornato dei **12 scenari** oggetto di approfondimento su `mi_cron_test`:
 
 | Caso | Stato precedente | Stato aggiornato | Evidenza locale osservata |
 | --- | --- | --- | --- |
@@ -93,7 +93,7 @@ I 18 scenari già completi in [verifica-wp-cron.md](file:///C:/Users/romolo/OneD
 
 ## 5. Analisi approfondita D22 — Idempotenza invii WordPress ↔ Apps Script
 
-Esaminati [class-mi-spedizione-email.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-spedizione-email.php), [class-mi-email-transport.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-email-transport.php), [class-mi-email-outbox-write.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-email-outbox-write.php), [class-mi-web-push.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-web-push.php), [Email.gs](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/workspace-apps-script/src/Email.gs), [WebApp.gs](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/workspace-apps-script/src/WebApp.gs) e la suite [email-delivery.test.mjs](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/workspace-apps-script/tests/email-delivery.test.mjs) (**22/22 PASS**):
+Esaminati [class-mi-spedizione-email.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-spedizione-email.php), [class-mi-email-transport.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-email-transport.php), [class-mi-email-outbox-write.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-email-outbox-write.php), [class-mi-web-push.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-web-push.php), [Email.gs](../workspace-apps-script/src/Email.gs), [WebApp.gs](../workspace-apps-script/src/WebApp.gs) e la suite [email-delivery.test.mjs](../workspace-apps-script/tests/email-delivery.test.mjs) (**22/22 PASS**):
 
 ### Garanzie presenti
 1. **Chiave di consegna stabile per riga outbox**: `MI_Spedizione_Email` calcola `delivery_key = sha256(home_url() . '|outbox|' . $id . $delivery_revision)`. Tutti i retry automatici e il pulsante amministrativo `riaccoda_email` mantengono invariata `delivery_key`; solo `rigenera_consegna` (dopo verifica umana su riga `FAILED`/`TEST_FAILED`) crea una nuova riga `mi_email_outbox` con nuovo ID.
@@ -114,11 +114,11 @@ Esaminati [class-mi-spedizione-email.php](file:///C:/Users/romolo/OneDrive/Docum
 ## 6. Diff effettivi e regressioni
 
 Modifiche applicate al codice operativo e ai test:
-- [trait-mi-registration-lifecycle.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php): spostate fuori dai `try/catch` transazionali le chiamate post-commit in `cancel_participant()`, `transition_registration_status()`, `expire_unpaid_participants_locked()` e `respond_waitlist_offer()`.
-- [class-mi-public-balance.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-public-balance.php): protetto `MI_Spedizione_Email::pianifica_spedizione()` post-commit con `try/catch`.
-- [class-mi-management-service.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-management-service.php): protetto `MI_Sheet_Open::enqueue()` post-commit in `save()` con `try/catch`.
-- [class-mi-group-contacts.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/modulo-iscrizioni/includes/class-mi-group-contacts.php): spostato `self::sync_group()` fuori dai `try/catch` transazionali in `revoke()` e `revoke_by_token()` con `try/catch` dedicato.
-- [post-commit-transaction-audit.php](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/wordpress-plugin/tests/post-commit-transaction-audit.php) e [.github/workflows/sanitization.yml](file:///C:/Users/romolo/OneDrive/Documenti/SCRIPT/MODULO%20ISCRIZIONI/.github/workflows/sanitization.yml): aggiunta e integrazione CI dei test di regressione pre-commit e post-commit.
+- [trait-mi-registration-lifecycle.php](../wordpress-plugin/modulo-iscrizioni/includes/trait-mi-registration-lifecycle.php): spostate fuori dai `try/catch` transazionali le chiamate post-commit in `cancel_participant()`, `transition_registration_status()`, `expire_unpaid_participants_locked()` e `respond_waitlist_offer()`.
+- [class-mi-public-balance.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-public-balance.php): protetto `MI_Spedizione_Email::pianifica_spedizione()` post-commit con `try/catch`.
+- [class-mi-management-service.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-management-service.php): protetto `MI_Sheet_Open::enqueue()` post-commit in `save()` con `try/catch`.
+- [class-mi-group-contacts.php](../wordpress-plugin/modulo-iscrizioni/includes/class-mi-group-contacts.php): spostato `self::sync_group()` fuori dai `try/catch` transazionali in `revoke()` e `revoke_by_token()` con `try/catch` dedicato.
+- [post-commit-transaction-audit.php](../wordpress-plugin/tests/post-commit-transaction-audit.php) e [.github/workflows/sanitization.yml](../.github/workflows/sanitization.yml): aggiunta e integrazione CI dei test di regressione pre-commit e post-commit.
 
 Nessuna regressione rilevata nei **518** test JS, nei **7** test asset cache, nel lint PHP (`0` errori) e nei **105** test unitari PHP.
 
