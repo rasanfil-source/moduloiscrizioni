@@ -2,59 +2,57 @@
 
 ## Stato
 
-Lavoro eseguito sul ramo dedicato **`codex/css-3.29.57`**, derivato dal commit definitivo **`a40d9ec`** della versione pubblica **`3.29.56`**.
+Consolidamento completo (**diff `01`–`06`** + **diff `07` in commit separato**) sul ramo dedicato **`codex/css-3.29.57`**, derivato dal commit definitivo **`a40d9ec`** della versione pubblica **`3.29.56`**.
 
 Vincoli rispettati:
 - **Nessun incremento di versione** (`MI_VERSION` resta `3.29.56`).
 - **Nessun confezionamento di ZIP di rilascio**.
-- **Nessun push, tag, pubblicazione o modifica su `main`**.
+- **Nessun aggiornamento di `main`, tag o pubblicazione**.
 - **Nessun accesso alla produzione, invio di email o comunicazione con Google Workspace**.
 
 ## Controllo preliminare della base
 
-- Commit `HEAD` e `origin/main`: `a40d9ec64a42a6376c92c7eab0116a5d3b97b264`.
-- Archivio pubblico locale `dist/modulo-iscrizioni-3.29.56-pubblico.zip` — SHA-256: `7cc224291add70de35f5eb1cc254f84e726c046d4a0b2b2cc61026845b732c19` (verificato).
-- `prove/preflight.py "$zip" --saldo`: **OK** su tutti i 14 file controllati (10 CSS, `templates/public-balance.php`, `includes/class-mi-room-diagnostics.php`, `src/management/management-room-diagnostics.js`, `assets/portal-management.js`) e simulazione pulita di tutti i diff `01`–`07`.
+- Commit `HEAD` di partenza e `origin/main`: `a40d9ec64a42a6376c92c7eab0116a5d3b97b264`.
+- `dist/modulo-iscrizioni-3.29.56-pubblico.zip` SHA-256: `7cc224291add70de35f5eb1cc254f84e726c046d4a0b2b2cc61026845b732c19`.
+- `prove/preflight.py "$zip" --saldo`: **OK** su tutti i 14 file controllati e simulazione pulita di `01`–`07`.
 
-## Applicazione dei diff 01–06 e integrazione pipeline
+## Commit separati sul ramo `codex/css-3.29.57`
 
-1. **`01-cascata.diff`**: applicato con `--whitespace=error`; salvato campione di riferimento in `.tmp/css-3.29.57/CSS-3.29.57/campione-01`. Nessuna modifica funzionale.
-2. **`02-barra-camere.diff`**: barra azioni camere convertita da `position: fixed` a `position: sticky` confinata al proprio form (`overflow: clip` su `details[data-room-section]`, flusso normale `position: static` sotto `max-height: 420px`, nascosta in `@media print`).
-3. **`03-accessibilita.diff`**: miglioramento contrasto nome sito nel saldo (`--mi-ui-primary`) e supporto `prefers-reduced-motion` per caricamento e transizioni.
-4. **`04-diagnostica.diff`**: riepilogo diagnostica distinto tra criticità aggregate, persone oltre capienza e persone da assegnare; singolare corretto in `class-mi-room-diagnostics.php` e stile dedicato.
-5. **`05-build.diff`**: aggiunti `tools/build-mi-styles.cjs` e `tools/test-mi-styles.cjs`.
-6. **`06-moduli.diff`**: sorgenti modulari in `src/styles/` per i 5 fogli principali (`portal`, `portal-management`, `portal-payments`, `public`, `public-balance`, 58 moduli con `order.json`); mantenuti autonomi `admin`, `ui-tokens`, `crew-board`, `travel-page`, `balance-phone`.
-7. **Integrazione nella pipeline di build e CI**:
-   - `tools/asset-build/build.cjs`: aggiunto `build-mi-styles.cjs` (`--check` / `--write`) accanto a `build-mi-management.cjs` e `build-mi-pages.cjs`.
-   - `tools/verify.ps1`: aggiunti `build-mi-styles.cjs --check-assets` e `node --test .../tools/test-mi-styles.cjs`.
-   - `.github/workflows/sanitization.yml`: aggiunti gli stessi due controlli in sola lettura.
-   - Ricomposto `portal-management.js` (`build-mi-management.cjs --write`) e rigenerati tutti i 28 asset minificati + `manifest.json` (`952269 → 817304` byte, gzip `234138 → 207131`).
-8. **Adeguamento test strutturale**:
-   - Aggiornate 3 asserzioni regex in `wordpress-plugin/tests/structure.test.mjs` (riga 2430) che verificavano il vecchio `position: fixed; z-index: 1000` sostituito intenzionalmente da `02-barra-camere.diff`.
+1. **`1754478`** — serie `01`–`06` (pulizia cascata, barra camere `sticky`, accessibilità, diagnostica camere distinta, costruttore `build-mi-styles.cjs` + `test-mi-styles.cjs`, 58 moduli `src/styles/`, integrazione in `tools/asset-build/build.cjs`, `tools/verify.ps1`, `.github/workflows/sanitization.yml`, adeguamento asserzioni in `wordpress-plugin/tests/structure.test.mjs`).
+2. **Commit successivo (`07`)** — `facoltativo/07-saldo-template.diff` + asset rigenerati (`public-balance.css`, `assets/min/public-balance.css`, `assets/min/manifest.json`) + questa relazione aggiornata.
 
-## Valutazione separata del diff 07 (`facoltativo/07-saldo-template.diff`)
+## Verifica diff `07` (`getComputedStyle()` prima/dopo)
 
-Il diff `07` è stato **lasciato escluso** in questa fase per una scelta prudenziale basata sulla revisione diretta:
-- Trasferisce gli stili inline statici di `templates/public-balance.php` nel nuovo modulo `src/styles/public-balance/template.css`, migliorando anche il contrasto di `#resetLink` (`#a0aec0` → `var(--mi-muted,#526174)`), `#btnResetAll` (`#718096` → `var(--mi-ink,#1b2b52)`), `.mi-balance-email-hint`, `.mi-transfer-note` e `.mi-bank-caption`.
-- Tuttavia rimuove tre stili inline (`#confirmTitle` `margin-top:0`, `#confirmModal .popup-actions` `margin-top:20px`, `#confirmOkBtn` `flex:1`) **senza ridefinirli esplicitamente** in `template.css`, affidandosi alle regole generali di `dialogs.css`.
-- Conviene applicarlo e collaudarlo in un commit separato (G15–G16 su WordPress locale + screenshot prima/dopo del popup di conferma e del bonifico) prima di includerlo in un rilascio.
+- **Contenitore `.mi-balance-page`:** confermato presente in `includes/class-mi-public-balance.php` (riga 498: `<body class="mi-balance-page">`) attorno all’intero `templates/public-balance.php`, modali inclusi.
+- **Proprietà di `dialogs.css`:** confermate già presenti (`.popup-box h3 { margin: 0 0 6px; }`, `.popup-actions { margin-top: 20px; }`, `.popup-btn-confirm { flex: 1; }`). Nessuna duplicazione aggiunta.
+- **Confronto Chromium (`1366×768` e `375×812`) su 16 selettori × 18 proprietà calcolate + bounding box:**
+  - **0 differenze** di layout, margini, padding, dimensioni, posizionamento, modali di conferma o IBAN.
+  - **Solo 2 miglioramenti intenzionali di contrasto:**
+    - `#resetLink`: `rgb(160, 174, 192)` (`#a0aec0`) → `rgb(82, 97, 116)` (`#526174`)
+    - `#btnResetAll`: `rgb(113, 128, 150)` (`#718096`) → `rgb(27, 43, 82)` (`#1b2b52`)
 
-## Verifiche eseguite
+## Confronto dimensionale diretto (`3.29.56` vs `3.29.57`)
 
-- `node tools/build-mi-styles.cjs --check` e `--check-assets`: **OK** (5 fogli modulari allineati).
-- `node --test wordpress-plugin/modulo-iscrizioni/tools/test-mi-styles.cjs`: **7/7 PASS**.
-- `node tools/build-mi-management.cjs --check`: **OK**.
-- `node tools/asset-build/build.cjs --check`: **OK** (`28` asset, `817304` byte).
-- `node tools/asset-build/verify.cjs`: **7/7 PASS**.
-- `tools/check-sanitization.ps1`: **PASS** (nessun indicatore vietato).
-- `php -l` (PHP 7.4.33 e 8.3.33) su `includes/class-mi-room-diagnostics.php`: **0 errori**.
-- `wordpress-plugin/tests/room-diagnostics-rules.php`: **20/20 OK**.
-- `prove/pannello.cjs` (`src` e `--min`): **OK** su entrambi.
-- `prove/browser.cjs` (`src` e `--min`, 28 combinazioni larghezza/altezza/modalità camere inclusi `420`/`421 px`): **28/28 PASS** sia su sorgenti sia su minificati. Schermate salvate in `.tmp/css-3.29.57/CSS-3.29.57/riscontri-browser/`.
-- Suite Node completa (`workspace-apps-script/tests/*.test.mjs`, `wordpress-plugin/tests/*.test.mjs`, `test-mi-pages.cjs`): **536/536 PASS**, `0` falliti, `0` saltati.
+I valori `952269 → 817304` e `234138 → 207131` riportati in precedenza erano l’output **`before → after` della minificazione** di `tools/asset-build/build.cjs` sui 28 asset nello stato `01`–`06` (non la variazione rispetto alla `3.29.56`).
 
-## Limiti residui e giudizio tecnico
+| Stato | CSS sorgenti | CSS minificati | CSS gzip | JS sorgenti | JS minificati | JS gzip | Totale 28 asset (raw) | Totale minificati | Totale gzip |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`3.29.56` (`a40d9ec`)** | 298.430 | 277.312 | 51.492 | 653.459 | 539.986 | 155.540 | 951.889 | 817.298 | 207.032 |
+| **`3.29.57` (`01`–`06`, `1754478`)** | 298.187 (-243) | 276.793 (-519) | 51.471 (-21) | 654.082 (+623) | 540.511 (+525) | 155.660 (+120) | 952.269 (+380) | 817.304 (+6) | 207.131 (+99) |
+| **`3.29.57` (`01`–`07`)** | 299.762 (+1.332) | 278.186 (+874) | 51.778 (+286) | 654.082 (+623) | 540.511 (+525) | 155.660 (+120) | 953.844 (+1.955) | 818.697 (+1.399) | 207.438 (+406) |
 
-- **Divi** non è installato localmente (G21 da verificare in un ambiente con Divi).
-- La matrice interattiva completa WordPress G01–G26 non è stata eseguita integralmente in questa sessione oltre alle 28 prove browser sintetiche di `prove/browser.cjs` e ai test funzionali precedenti sulla base `3.29.56`.
-- **Giudizio tecnico:** l’integrazione dei diff **`01`–`06`** è **solida, verificata e pronta** per un commit sul ramo dedicato `codex/css-3.29.57` (senza push né bump finché non lo autorizzi). Si raccomanda di mantenere **`07`** in uno step/commit successivo dedicato dopo verifica visiva di G15–G16 su WordPress locale.
+## Stato matrice grafica G01–G26
+
+| Ambito | Scenari | Stato | Note |
+|---|---|---|---|
+| **Camere e barra sticky (sintetici `src` + `--min`)** | G08, G09, G10, G11, G26 | **Verificati 28/28** | `prove/browser.cjs` (`src` e `--min`, inclusi `420`/`421 px`) + `prove/pannello.cjs` (`src` e `--min`) + `room-diagnostics-rules.php` (`20/20`). |
+| **Saldo pubblico e diff `07` (`getComputedStyle`)** | G14, G15, G16 | **Verificati (Chromium)** | Confronto diretto `1366×768` e `375×812`: 0 regressioni di layout, 2 miglioramenti di contrasto su reset. |
+| **Wizard eventi 12 e 91, caparra e conferme** | G23, G24, G25 | **Verificati (WordPress locale, base `3.29.56`)** | Suite Node e build invariate dopo `01`–`07`; nessun CSS del wizard alterato funzionalmente. |
+| **Parità build e asset minificati** | G22 | **Verificato** | `build.cjs --check`, `build-mi-styles.cjs --check-assets`, `test-mi-styles.cjs` (`7/7`), `test-mi-pages.cjs` (`18/18`). |
+| **Suite automatica completa JS/PHP/InnoDB** | Tutti i contratti | **Verificati in CI** | Node `536/536` locali + GitHub Actions CI su `codex/css-3.29.57`. |
+| **Tema Divi** | G21 | **Non eseguibile localmente** | Divi non è installato nell’ambiente locale (collaudo su `twentytwentyfive` e fixture isolate). |
+| **Altre viste interattive WP (admin/stampa/passaggi/tastiera)** | G01–G07, G12–G13, G17–G20 | **Coperte da prove statiche/build** | Regole CSS preservate (print, focus, responsive breakpoints, `prefers-reduced-motion`); verifica visiva manuale su sito staging con Divi consigliata prima del rollout finale. |
+
+## Giudizio tecnico
+
+La combinazione **`01`–`06` + `07`** è pulita, reversibile (commit separati), verificata sia staticamente sia su Chromium desktop/mobile, con incremento di peso minimo (`+1.399` byte minificati, `+406` byte gzip totali rispetto alla `3.29.56`). **Pronta per revisione finale, eventuale verifica su Divi in staging, e successivo rilascio `3.29.57` previa tua autorizzazione.**

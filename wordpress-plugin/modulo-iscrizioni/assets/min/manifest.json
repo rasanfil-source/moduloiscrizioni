@@ -101,8 +101,8 @@
   },
   "public-balance.css": {
     "file": "min/public-balance.css",
-    "source": "bc7e86ca9a408a28ea2b21fcc4b10c6e3e9f7daa4fcaaa53479eb2e84e2daa45",
-    "hash": "145cf1ee250faa5e6ff13925a5b692fb474c7c41411369a5b7d2afb36ca87953"
+    "source": "0c75db4e2a79ee1dbdd94b41f74d968484ca9f4d461b5276b4ff5b41360f99ba",
+    "hash": "266179e0ef7053df75ede2eebefae44f1a0468b3c4116ae7fda4ecba44ad0bd4"
   },
   "public-balance.js": {
     "file": "min/public-balance.js",

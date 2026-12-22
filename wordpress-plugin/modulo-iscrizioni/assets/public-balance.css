@@ -863,3 +863,27 @@ button.secondary:hover:not(:disabled){background:#f8fafc;border-color:var(--mi-u
   font-variant-numeric: tabular-nums;
 }
 .financial-summary .financial-row strong { text-align: end; font-variant-numeric: tabular-nums; }
+
+/* Presentazione statica del saldo. La visibilità iniziale resta nel modello. */
+.mi-balance-page :where(#resetLink) { text-align:center; margin-top:8px; font-size:.8rem; color:var(--mi-muted,#526174) }
+.mi-balance-page :where(#btnResetAll) { color:var(--mi-ink,#1b2b52); text-decoration:underline dotted }
+.mi-balance-page .mi-summary-heading { margin-top:0 }
+.mi-balance-page :where(#emailSection) { margin-top:14px }
+.mi-balance-email-hint { font-size:.75rem; color:var(--mi-muted,#526174); margin-top:4px }
+.mi-balance-page :where(#actionSection) { margin-top:12px }
+.mi-balance-page .mi-search-spacer { visibility:hidden }
+.transfer-heading .section-label {
+  margin-top:20px; font-size:1rem; font-weight:600; color:#2d3748; text-transform:none;
+}
+.mi-transfer-note { font-size:.85rem; color:var(--mi-muted,#526174); margin-bottom:14px }
+.mi-balance-page :where(#confirmModal) .popup-box { max-width:450px }
+.mi-balance-page :where(#confirmBody), .mi-balance-page :where(#ibanIntro) { color:#4a5568; line-height:1.55 }
+.mi-balance-page :where(#confirmBody) { margin:14px 0; text-align:left }
+.mi-balance-page :where(#ibanIntro) { margin-bottom:18px }
+.mi-balance-page :where(#bankDetails) { background:#f7fafc; border-radius:var(--mi-ui-control,8px); padding:14px; margin-bottom:16px }
+.mi-bank-caption {
+  font-size:.8rem; font-weight:600; color:var(--mi-muted,#526174);
+  text-transform:uppercase; letter-spacing:.4px; margin-bottom:10px;
+}
+.mi-balance-page :where(#ibanPopup) .popup-actions { margin-top:16px }
+.mi-balance-page :where(#ibanCloseBtn) { width:100% }

@@ -54,10 +54,9 @@
       <!-- Scorciatoia di calcolo per schermi ampi -->
       <div id="desktopCalcShortcut">
         <button class="primary" id="calcBtnDesktop" type="button">Conferma le tue scelte</button>
-        <div id="resetLink" style="display:none; text-align:center; margin-top:8px; font-size:.8rem; color:#a0aec0;">
+        <div id="resetLink" style="display:none;">
           Vuoi ricominciare?
           <a href="#" id="btnResetAll"
-             style="color:#718096; text-decoration:underline; text-decoration-style:dotted;"
              onclick="event.preventDefault(); resetAll();">Reimposta tutto</a>
         </div>
       </div>
@@ -65,7 +64,7 @@
       <!-- Stato prenotazione -->
       <div id="bookingStatus" role="status" aria-live="polite"></div>
 
-      <h2 style="margin-top:0;">Riepilogo</h2>
+      <h2 class="mi-summary-heading">Riepilogo</h2>
 
       <div id="summaryBox" aria-live="polite">Inserisci cognome per iniziare</div>
 
@@ -106,11 +105,11 @@
       </section>
 
       <!-- Indirizzo email per il riepilogo, visibile dopo il caricamento della prenotazione -->
-      <div id="emailSection" style="display:none; margin-top:14px;">
+      <div id="emailSection" style="display:none;">
         <label for="emailInput">La tua email</label>
         <input type="email" id="emailInput" placeholder="email@example.invalid"
                autocomplete="email" inputmode="email">
-        <div style="font-size:.75rem; color:#718096; margin-top:4px;">
+        <div class="mi-balance-email-hint">
           Riceverai il riepilogo e le modalità di pagamento
         </div>
       </div>
@@ -119,7 +118,7 @@
       <div id="globalStatus" class="status" role="status" aria-live="polite" aria-atomic="true"></div>
 
       <!-- Azioni dopo la conferma: pagamento con carta -->
-      <div id="actionSection" style="display:none; margin-top:12px;">
+      <div id="actionSection" style="display:none;">
         <button class="secondary" id="payBtn" type="button" disabled>
           Paga con carta
         </button>
@@ -174,7 +173,7 @@
         </div>
 
         <div class="field-col">
-          <label style="visibility:hidden;" aria-hidden="true">Azioni</label>
+          <label class="mi-search-spacer" aria-hidden="true">Azioni</label>
           <button type="button" class="primary btn-search-person btn-cerca">🔍 Trova</button>
           <div class="field-hint" aria-hidden="true"> </div>
         </div>
@@ -192,8 +191,8 @@
 
       <!-- Riquadro delle opzioni non modificabili -->
       <div class="promemoria-bozza"></div>
-      <div class="transfer-heading"><div class="section-label" style="margin-top:20px;font-size:1rem;font-weight:600;color:#2d3748;text-transform:none;">🚌 Vuoi aggiungere un trasferimento?</div>
-      <div style="font-size:.85rem;color:#718096;margin-bottom:14px;">Seleziona solo i transfer che vuoi aggiungere. Il costo sarà incluso nel saldo.</div></div>
+      <div class="transfer-heading"><div class="section-label">🚌 Vuoi aggiungere un trasferimento?</div>
+      <div class="mi-transfer-note">Seleziona solo i transfer che vuoi aggiungere. Il costo sarà incluso nel saldo.</div></div>
       <div class="transfer-grid"></div>
     </div>
   </div>
@@ -230,11 +229,11 @@
 <!-- ═══════════════════ FINESTRA DI CONFERMA PERSONALIZZATA ═══════════════════ -->
 <div class="popup-overlay" id="confirmModal"
      role="dialog" aria-modal="true" aria-labelledby="confirmTitle" tabindex="-1">
-  <div class="popup-box" role="document" style="max-width:450px;">
-    <h3 id="confirmTitle" style="margin-top:0;">Conferma prenotazione</h3>
-    <div id="confirmBody" style="margin:14px 0; color:#4a5568; line-height:1.55; text-align:left;"></div>
-    <div class="popup-actions" style="margin-top:20px;">
-      <button type="button" class="popup-btn-confirm" id="confirmOkBtn" style="flex:1;">
+  <div class="popup-box" role="document">
+    <h3 id="confirmTitle">Conferma prenotazione</h3>
+    <div id="confirmBody"></div>
+    <div class="popup-actions">
+      <button type="button" class="popup-btn-confirm" id="confirmOkBtn">
         Conferma e procedi
       </button>
       <button type="button" class="popup-btn-dismiss" id="confirmCancelBtn">Annulla</button>
@@ -247,15 +246,14 @@
      role="dialog" aria-modal="true" aria-labelledby="ibanTitle" tabindex="-1">
   <div class="popup-box" role="document">
     <h3 id="ibanTitle">✅ Prenotazione aggiornata</h3>
-    <p id="ibanIntro" style="color:#4a5568; margin-bottom:18px; line-height:1.55;">
+    <p id="ibanIntro">
       Le tue scelte sono state registrate.<br>
       Tra pochi secondi riceverai una email con il riepilogo della prenotazione
       e le istruzioni per il pagamento.
     </p>
 
-    <div id="bankDetails" style="background:#f7fafc; border-radius:8px; padding:14px; margin-bottom:16px;">
-      <div style="font-size:.8rem; font-weight:600; color:#718096; text-transform:uppercase;
-                  letter-spacing:.4px; margin-bottom:10px;">Coordinate per il bonifico</div>
+    <div id="bankDetails">
+      <div class="mi-bank-caption">Coordinate per il bonifico</div>
       <div class="popup-field">
         <span class="popup-field-label">IBAN</span>
         <span class="popup-field-value popup-iban" id="ibanValue">
@@ -269,8 +267,8 @@
       </div>
     </div>
 
-    <div class="popup-actions" style="margin-top:16px;">
-      <button type="button" class="popup-btn-dismiss" id="ibanCloseBtn" style="width:100%;">
+    <div class="popup-actions">
+      <button type="button" class="popup-btn-dismiss" id="ibanCloseBtn">
         Chiudi
       </button>
     </div>

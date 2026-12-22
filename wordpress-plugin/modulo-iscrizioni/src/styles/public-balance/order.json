@@ -10,5 +10,6 @@
   "recalculation.css",
   "dialogs.css",
   "focus-amounts.css",
-  "balance-theme.css"
+  "balance-theme.css",
+  "template.css"
 ]
