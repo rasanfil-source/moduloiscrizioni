@@ -1,0 +1,83 @@
+
+  /* ── Pulsante di calcolo fisso su schermi piccoli ── */
+  #calcBtnContainer { margin-bottom: 18px; }
+
+  @media (max-width: 900px) {
+    body.has-mobile-cta .page { padding-bottom: calc(var(--mi-calc-height, 160px) + 30px); }
+
+    #calcBtnContainer {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: #fff;
+      box-shadow: 0 -4px 12px rgba(0,0,0,.1);
+      padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+      margin-bottom: 0;
+      z-index: 100;
+      isolation: isolate;
+      transform: translateZ(0);
+      will-change: transform;
+      display: none;
+    }
+
+    #calcBtnContainer.active { display: block !important; }
+    #calcBtn { max-width: 600px; margin: 0 auto; }
+  }
+
+  /* ── Stepper ── */
+  .stepper {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+  }
+
+  .step {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .step-dot {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #cbd5e0;
+    color: #4a5568;
+    font-weight: 700;
+    font-size: .9rem;
+    flex-shrink: 0;
+    transition: background .2s, border-color .2s, color .2s;
+  }
+
+  .step-label { display: flex; flex-direction: column; min-width: 0; }
+
+  .step-title {
+    font-weight: 700;
+    font-size: .92rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .step-desc {
+    font-size: .78rem;
+    color: #718096;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .step.is-done   .step-dot  { border-color: #38a169; background: #c6f6d5; color: var(--mi-ui-success,#276749); }
+  .step.is-stale  .step-dot  { border-color: #dd6b20; background: #fffaf0; color: #9c4221; }
+
+  .step-sep { width: 22px; height: 1px; background: #e2e8f0; flex-shrink: 0; }
+
+  @media (max-width: 600px) {
+    /* Rimosso stepper su mobile (nascondeva le didascalie rendendolo inutile/confuso) */
+    .stepper { display: none !important; }
+    .mobile-hide-icon { display: none; }
+  }

@@ -16,6 +16,10 @@ try {
     } finally { Pop-Location }
     node wordpress-plugin/modulo-iscrizioni/tools/build-mi-pages.cjs --check-assets
     if ($LASTEXITCODE -ne 0) { throw 'Controllo moduli portale/saldo non superato.' }
+    node wordpress-plugin/modulo-iscrizioni/tools/build-mi-styles.cjs --check-assets
+    if ($LASTEXITCODE -ne 0) { throw 'Controllo moduli CSS non superato.' }
+    node --test wordpress-plugin/modulo-iscrizioni/tools/test-mi-styles.cjs
+    if ($LASTEXITCODE -ne 0) { throw 'Test costruttore CSS non superati.' }
     node tools/asset-build/build.cjs --check
     if ($LASTEXITCODE -ne 0) { throw 'Asset minificati non aggiornati.' }
     node tools/asset-build/verify.cjs

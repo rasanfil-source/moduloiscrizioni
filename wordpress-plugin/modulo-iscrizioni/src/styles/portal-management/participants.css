@@ -1,0 +1,61 @@
+
+/* Elenco dei partecipanti e dettaglio personale; la stampa mantiene il proprio impaginato. */
+@media screen {
+  .mi-management .mi-management-summary>h3,
+  .mi-management [data-participant-heading] { margin:24px 0 12px; font-size:20px; line-height:1.35; color:var(--ink,#172033); }
+  .mi-management .mi-management-actionbar [data-event-actions] { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+  .mi-management .mi-management-actionbar [data-management-status] { flex-basis:100%; margin:0; }
+  .mi-management .mi-management-actionbar [data-event-actions]>button { min-height:44px; height:auto; border-radius:var(--radius-control,10px); }
+  .mi-management .mi-summary-card { box-sizing:border-box; }
+  .mi-management .mi-summary-card>span { font-weight:600; line-height:1.5; }
+  .mi-management .mi-summary-card>strong { line-height:1.2; }
+  .mi-management .mi-summary-card>small { line-height:1.5; }
+  .mi-management .mi-filter-heading { flex-wrap:wrap; }
+  .mi-management .mi-filter-heading h3 { margin:0; }
+  .mi-management .mi-filter-heading [role=status] { color:var(--muted,#657084); }
+  .mi-management [data-participant-filters]>.mi-management-search { display:flex; align-items:flex-end; gap:8px; max-width:620px; }
+  .mi-management [data-participant-filters]>.mi-management-search>label { flex:1; min-width:0; margin:0; font-weight:600; }
+  .mi-management [data-run-query] { border-radius:var(--radius-control,10px); }
+  .mi-management .mi-search-input input { background:#fff; padding-right:48px; }
+  .mi-management .mi-search-input button { width:44px; border-radius:var(--radius-control,10px); }
+  .mi-management .mi-advanced-filters { margin:16px 0 0; border-top:1px solid var(--line,#d7dde6); }
+  .mi-management .mi-advanced-filters>summary { color:var(--navy,#17224a); }
+  .mi-management .mi-participant-filters { gap:16px; padding:4px 0 8px; }
+  .mi-management .mi-participant-filters>label { flex:1 1 180px; font-size:14px; font-weight:600; }
+  .mi-management .mi-participant-filters select { padding:9px 12px; background:#fff; }
+  .mi-management .mi-include-closed { font-size:14px; }
+  .mi-management .mi-participant-scroll { border-radius:var(--mi-ui-panel,12px); }
+  .mi-management [data-list] button[data-open] { min-height:44px; background:#fff; border-radius:var(--radius-control,10px); font-weight:600; }
+  .mi-management [data-list] button[data-open]:hover { background:var(--bg,#f5f7fa); color:var(--navy,#17224a); }
+  .mi-management .mi-row-attention { font-size:13px; line-height:1.45; }
+  .mi-management [data-management-content]>[data-back]+h3 { margin:24px 0 8px; color:var(--ink,#172033); font-size:clamp(24px,3vw,32px); line-height:1.25; overflow-wrap:anywhere; }
+  .mi-management [data-person-contact] { margin:0 0 16px; color:var(--muted,#657084); overflow-wrap:anywhere; }
+  .mi-management .mi-person-economic { padding:20px; margin:24px 0; background:var(--bg,#f5f7fa); }
+  .mi-management .mi-person-economic>p { margin:0 0 16px; font-size:14px; line-height:1.5; color:var(--muted,#657084); }
+  .mi-management .mi-person-economic>p strong { color:var(--ink,#172033); }
+  .mi-management .mi-person-economic dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+  .mi-management .mi-person-economic dl>div { min-width:0; padding-left:16px; border-left:1px solid var(--line,#d7dde6); }
+  .mi-management .mi-person-economic dl>div:first-child { padding-left:0; border-left:0; }
+  .mi-management .mi-person-economic dt { font-size:14px; font-weight:600; }
+  .mi-management .mi-person-economic dd { font-size:clamp(20px,2.4vw,28px); line-height:1.3; overflow-wrap:anywhere; color:var(--ink,#172033); }
+  .mi-management form[data-person] fieldset { min-width:0; padding:20px; border-color:var(--line,#d7dde6); border-radius:var(--radius-card,14px); }
+  .mi-management form[data-person] legend { font-size:18px; color:var(--ink,#172033); }
+  .mi-management form[data-person] .mi-management-grid { gap:16px 24px; align-items:end; }
+  .mi-management form[data-person] label { margin:0; gap:8px; font-size:14px; font-weight:600; color:var(--ink,#172033); }
+  .mi-management form[data-person] :is(input,select,textarea) { font-size:16px; }
+  .mi-management form[data-person]>fieldset>p { margin:16px 0; font-size:14px; line-height:1.5; }
+  .mi-management form[data-person] button { margin-top:8px; border-radius:var(--radius-control,10px); font-weight:600; }
+  .mi-management [data-person-services-editor] { padding:16px 20px; border:1px solid var(--line,#d7dde6); border-radius:var(--radius-card,14px); }
+  .mi-management [data-person-services-editor]>summary { min-height:44px; align-content:center; font-weight:600; }
+}
+@media screen and (max-width:600px) {
+  .mi-management [data-participant-filters],.mi-management .mi-person-economic,.mi-management form[data-person] fieldset { padding:16px; }
+  .mi-management .mi-filter-heading { gap:8px; }
+  .mi-management .mi-filter-heading [role=status] { text-align:left; }
+  .mi-management .mi-participant-filters>label { flex-basis:100%; }
+  .mi-management .mi-person-economic dl { grid-template-columns:1fr; gap:12px; }
+  .mi-management .mi-person-economic dl>div { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:12px 0 0; border-left:0; border-top:1px solid var(--line,#d7dde6); }
+  .mi-management .mi-person-economic dl>div:first-child { padding-top:0; border-top:0; }
+  .mi-management .mi-person-economic dd { margin:0; text-align:right; }
+  .mi-management form[data-person] button { width:100%; }
+}

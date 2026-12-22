@@ -1,0 +1,26 @@
+/* Prenotazioni che si organizzano diversamente */
+.mi-portal .mi-travel-crew .mi-crew-people{display:flex;flex-wrap:wrap;gap:16px 40px;margin:0;padding:12px 16px}
+.mi-portal .mi-crew-group strong{font-size:.875rem;color:var(--muted,#657084)}
+.mi-portal .mi-crew-group ul{margin:4px 0 0;padding:0;list-style:none}
+.mi-portal .mi-crew-group li{margin:2px 0}
+.mi-portal .mi-travel-crew>h4{padding:16px 16px 0}
+.mi-portal .mi-crew-call{display:inline-flex;gap:8px;max-width:100%}
+@media (max-width:420px){.mi-portal .mi-crew-call,.mi-portal .mi-crew-contact:not(.mi-crew-contact--icon){flex:1 1 100%}.mi-portal .mi-crew-call>.mi-crew-contact:not(.mi-crew-contact--icon){flex:1 1 auto}}
+@media print{.mi-portal .mi-travel-crew{break-inside:avoid}}
+.mi-portal .mi-crew-section{margin:0 0 20px}.mi-portal .mi-crew-section h3{margin:0 0 10px;font-size:1rem}.mi-portal .mi-crew-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:12px}.mi-portal .mi-crew-grid .mi-travel-crew{margin:0}.mi-portal .mi-crew-price{font-size:1rem}.mi-portal .mi-crew-call{flex-wrap:wrap}@media(max-width:420px){.mi-portal .mi-crew-avatar{display:none}}
+
+.mi-room-overview{max-width:100%;overflow-x:auto;grid-column:1/-1}
+.mi-room-overview table{width:100%;border-collapse:collapse}
+.mi-room-overview td,.mi-room-overview th{padding:.55rem;border-bottom:1px solid #d5e4ef;text-align:left}
+.mi-inventory-edit{padding:1rem;background:#edf5fc;color:#163e61;border-radius:12px}
+.mi-inventory-edit label{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:.5rem 0}
+.mi-inventory-edit input{max-width:7rem;min-height:44px;font-size:16px}
+.mi-management [data-common-shares] output {display:block;font-weight:700;margin-block:.6rem}
+.mi-management [data-common-shares] {min-inline-size:0;scroll-margin-block:4rem}
+.mi-management [data-balance-notice] {overflow-wrap:anywhere}
+
+@media (prefers-reduced-motion: reduce) {
+  .mi-management :is(.mi-scroll-hint,.mi-participant-row,.mi-participant-chevron,.mi-room-section-chevron,.mi-all-person--openable) {
+    transition: none;
+  }
+}

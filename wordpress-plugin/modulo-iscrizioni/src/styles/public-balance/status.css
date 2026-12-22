@@ -1,0 +1,52 @@
+
+  /* ── Status badges ── */
+  .status {
+    font-size: .9rem;
+    margin-top: 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    text-align: center;
+  }
+
+  .status:empty { display: none; }
+  .status.loading { color: #744210; background: #fefcbf; }
+
+  /* Spinner */
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(116,66,16,.3);
+    border-top-color: #744210;
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+
+  /* Animazione del riscontro positivo */
+  @keyframes popIn {
+    0%   { transform: scale(0); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  .success-check {
+    display: inline-block;
+    animation: popIn .45s cubic-bezier(.175,.885,.32,1.275);
+  }
+
+  /* ── Warm-up badge ── */
+  #warmupBadge {
+    font-size: .75rem;
+    text-align: center;
+    padding: 4px 8px;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    background: #fefcbf;
+    color: #744210;
+    display: none;
+  }
+
+  #warmupBadge.ready { background: #c6f6d5; color: var(--mi-ui-success,#276749); }

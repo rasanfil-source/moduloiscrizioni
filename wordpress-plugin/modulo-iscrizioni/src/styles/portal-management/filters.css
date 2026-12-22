@@ -1,0 +1,93 @@
+
+/* Gerarchia operativa con filtri, colonne dei report e controlli condizionali. */
+@media screen {
+  .mi-management { padding:24px; border-radius:var(--mi-ui-control,10px); margin:20px 0; }
+  .mi-management>h2 { margin:0 0 18px; }
+  .mi-management :is(input,select,textarea):where(:not([type=checkbox]):not([type=radio]):not([type=hidden])) { border-color:var(--field-border); }
+  .mi-management :is(input,select,textarea)[aria-invalid=true] { border-color:var(--danger); }
+  .mi-management .mi-management-event-context { margin:0 0 18px; border:0; }
+  .mi-management .mi-management-event-selectors,
+  .mi-management [data-summary-details] { margin:0; }
+  .mi-management [data-summary-details]>summary { display:none; }
+  .mi-management .mi-management-summary>h3 { margin:16px 0 8px; font-size:16px; }
+  .mi-management .mi-management-summary-cards { gap:0; margin:0; padding:12px 0; border-block:1px solid var(--line); }
+  .mi-management .mi-summary-card { min-height:0; padding:0 16px; border:0; border-left:1px solid var(--line); border-radius:0; background:transparent; }
+  .mi-management .mi-summary-card:first-child { border-left:0; padding-left:0; }
+  .mi-management .mi-summary-card>strong { margin-top:4px; font-size:24px; color:var(--ink); }
+  .mi-management .mi-summary-card>small { margin-top:4px; font-size:13px; }
+  .mi-management .mi-summary-card--attention>strong { color:var(--warning); }
+  .mi-management .mi-management-actionbar { border:0; padding:12px 0; margin:0 0 12px; align-items:center; }
+  .mi-management [data-management-content] { overflow-x:visible; }
+  .mi-management [data-participant-filters] { border:0; border-block:1px solid var(--line); border-radius:0; background:var(--work-filter,#f5f6f8); padding:16px; }
+  .mi-management .mi-filter-heading { margin-bottom:10px; }
+  .mi-management .mi-filter-heading h3 { font-size:16px; }
+  .mi-management [data-run-query] { background:var(--surface,#fff); color:var(--navy); border:1px solid var(--field-border); }
+  .mi-management .mi-advanced-filters { margin-top:8px; }
+  .mi-management .mi-advanced-filters>summary { padding:8px 0; }
+  .mi-management .mi-participant-table .mi-participant-name { color:var(--ink); }
+  .mi-management .mi-participant-table tbody td { padding-block:10px; }
+  .mi-management .mi-participant-contacts { gap:8px; }
+  .mi-management .mi-contact-icon { width:44px; height:44px; min-height:44px; padding:10px; border:0; border-radius:11px; background:var(--action-soft,#e7edf7); color:var(--navy); }
+  .mi-management .mi-contact-icon svg { width:22px; height:22px; stroke-width:1.8; }
+  .mi-management .mi-contact-icon:hover { background:#dce5f6; color:var(--navy); }
+  .mi-management .mi-participant-table tbody tr:nth-child(even) { background:var(--work-filter,#f5f6f8); }
+  .mi-management section[data-participant-reports] { border:1px solid var(--line); border-radius:var(--mi-ui-control,8px); padding:16px; margin-top:24px; }
+  .mi-management [data-export-settings] { margin:12px 0; }
+  .mi-management .mi-report-columns { gap:8px 20px; }
+  .mi-management [data-export-settings] label { min-height:44px; margin:0; padding:6px 0; font-size:15px; }
+  .mi-management :is(details[data-room-section],[data-attendance-panel])>summary { background:var(--work-filter,#f5f6f8); color:var(--ink); }
+}
+@media screen and (max-width:760px) {
+  .mi-management:not(.mi-management--compact) { padding:0; border:0; background:transparent; margin:20px 0 0; }
+  .mi-management>h2 { font-size:24px; margin:0 0 14px; }
+  .mi-management .mi-management-event-context { padding:10px 12px; margin:0 0 12px; border:1px solid var(--line); border-radius:var(--mi-ui-control,8px); background:var(--surface,#fff); }
+  .mi-management-event-caption { display:none; }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-event-context .mi-management-event-selectors { margin:0; }
+  .mi-management .mi-management-event-selectors { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .mi-management [data-new-registration] { margin:0 0 8px; }
+  .mi-management .mi-new-registration { width:100%; margin:0; min-height:44px; font-size:16px; white-space:normal; }
+  .mi-management .mi-management-summary>h3 { display:none; }
+  .mi-management [data-summary-details]>summary { display:list-item; min-height:44px; padding:10px 0; font-size:14px; font-weight:600; cursor:pointer; }
+  .mi-management [data-summary-details]>summary.mi-summary-alert { color:var(--warning); }
+  .mi-management .mi-management-summary-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:12px; background:var(--surface,#fff); border:1px solid var(--line); border-radius:var(--mi-ui-control,8px); }
+  .mi-management .mi-summary-card,.mi-management .mi-summary-card:first-child { padding:0; border:0; }
+  .mi-management .mi-summary-card>strong { font-size:22px; }
+  .mi-management .mi-management-actionbar { margin:0 0 12px; padding:0; gap:8px; }
+  .mi-management .mi-management-actionbar [data-event-actions] { width:100%; }
+  .mi-management .mi-management-actionbar .mi-event-toolbar { gap:8px; }
+  .mi-management .mi-management-actionbar [data-management-status] { text-align:left; font-size:13px; }
+  .mi-management [data-participant-filters] { margin:12px 0 16px; padding:12px; border-radius:var(--mi-ui-control,8px); }
+  .mi-management .mi-filter-heading h3 { display:none; }
+  .mi-management .mi-filter-heading { margin-bottom:4px; }
+  .mi-management [data-participant-filters]>.mi-management-search { flex-wrap:nowrap; width:100%; }
+  .mi-management [data-participant-filters]>.mi-management-search>label { width:auto; }
+  .mi-management [data-participant-heading] { font-size:18px; margin:16px 0 8px; }
+  .mi-management .mi-report-columns { grid-template-columns:minmax(0,1fr); }
+  .mi-management [data-list] table.mi-participant-table { display:block; width:100%; min-width:0; margin:0; table-layout:auto; overflow:visible; }
+  .mi-management .mi-participant-table :is(thead,tbody) { display:block; width:100%; }
+  .mi-management .mi-participant-table thead tr { display:flex; flex-wrap:wrap; background:var(--work-filter,#f5f6f8); }
+  .mi-management .mi-participant-table thead th { position:static; width:auto; max-width:none; border:0; padding:4px; }
+  .mi-management .mi-participant-table thead th:not(.mi-sortable-heading) { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
+  .mi-management .mi-participant-table tbody tr { display:grid; grid-template-columns:24px minmax(0,1fr) 96px; align-items:center; gap:6px 8px; height:auto; padding:10px 8px; border-bottom:1px solid var(--line); background:var(--surface,#fff); }
+  .mi-management .mi-participant-table tbody td { display:block; width:auto; min-width:0; max-width:none; padding:0; border:0; font-size:15px; line-height:1.45; }
+  .mi-management .mi-participant-table tbody .mi-progressive-number { grid-column:1; grid-row:1; width:auto; min-width:0; max-width:none; text-align:left; font-size:12px; }
+  .mi-management .mi-participant-table tbody .mi-participant-name { grid-column:2; grid-row:1; }
+  .mi-management .mi-participant-open-label { display:inline; overflow-wrap:anywhere; }
+  .mi-management .mi-participant-table tbody .mi-participant-contacts-cell { grid-column:3; grid-row:1; }
+  .mi-management .mi-participant-table tbody :is(.mi-participant-status,.mi-participant-room-code,.mi-attendance-cell,.mi-participant-missing) { grid-column:2/-1; display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:14px; }
+  .mi-management .mi-participant-table tbody td.mi-participant-missing { width:auto; max-width:none; color:var(--warning); }
+  .mi-management .mi-participant-table tbody td.mi-participant-missing:empty { display:none; }
+  .mi-management .mi-participant-table .mi-row-attention { display:none; }
+  .mi-management tbody .mi-participant-room-code::before { content:'Stanza:'; color:var(--muted); }
+  .mi-management tbody .mi-participant-status::before { content:'Stato:'; color:var(--muted); }
+  .mi-management tbody .mi-attendance-cell::before { content:'Presente:'; color:var(--muted); }
+  .mi-management tbody .mi-participant-missing::before { content:'Dati mancanti:'; color:var(--warning); }
+  .mi-management .mi-participant-table .mi-attendance-cell input { margin:10px 0; }
+  .mi-management .mi-participant-scroll { max-height:55vh!important; overflow:auto; scrollbar-gutter:auto; border:1px solid var(--line); touch-action:pan-y; }
+  .mi-management .mi-scroll-hint { display:none!important; }
+  .mi-management [data-list] { max-width:100%; overflow:visible; }
+}
+
+@media screen and (min-width:761px) {
+  /* La tipografia della navigazione è definita in portal.css. */
+}

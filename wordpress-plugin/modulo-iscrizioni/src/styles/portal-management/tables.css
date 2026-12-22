@@ -1,0 +1,30 @@
+
+/* Presentazione dei dati: titoli discreti, numeri chiari e totali senza aspetto da pulsante. */
+.mi-management table.mi-management-summary{background:var(--surface,#fff);border-top:0;border:1px solid var(--line,#d7dde6);table-layout:fixed}
+.mi-management-summary caption{font-size:1.125rem;font-weight:var(--fw-bold,700);padding-bottom:12px}
+.mi-management .mi-management-summary .mi-summary-section th{width:auto;padding:10px 14px;background:var(--bg,#f5f7fa);color:var(--muted,#657084);font-size:.8125rem;font-weight:var(--fw-medium,600);letter-spacing:.035em;text-align:left}
+.mi-management .mi-management-summary tbody+tbody{border-top:2px solid var(--line,#d7dde6)}
+.mi-management-summary tr:nth-child(even){background:transparent}
+.mi-management .mi-management-summary tr:not(.mi-summary-section) th{font-weight:var(--fw-regular,400);line-height:1.45}
+.mi-management .mi-management-summary td{font-size:1.0625rem;font-weight:var(--fw-bold,700);white-space:nowrap}
+.mi-management-summary th small{display:block;margin-top:3px;color:var(--muted,#657084);font-size:.8125rem;font-weight:var(--fw-regular,400)}
+.mi-management .mi-management-summary .mi-summary-attention td{color:var(--warning,#765500)}
+.mi-management [data-list] thead th,.mi-room-planner thead th,.mi-management [data-booking-history] thead th{background:var(--bg,#f5f7fa);color:var(--muted,#657084);font-size:.8125rem;font-weight:var(--fw-medium,600);line-height:1.4}
+.mi-management [data-list] tbody tr:nth-child(even){background:var(--bg,#f5f7fa)}
+.mi-management [data-list] tbody td{line-height:1.5;vertical-align:top}
+.mi-management [data-accommodation-preview] td,.mi-management [data-booking-history] td:nth-child(3){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mi-management [data-accommodation-preview] th:not(:first-child){text-align:right}
+.mi-management .mi-room-planner .mi-room-group th{background:var(--info-light,#e8f0fe);color:var(--info,#164b85);font-weight:var(--fw-medium,600)}
+@media(max-width:600px){.mi-management table.mi-management-summary{display:table}.mi-management .mi-management-summary .mi-summary-section th{padding:9px 8px}.mi-management .mi-management-summary td{font-size:1rem}}
+@media print{.mi-management .mi-management-summary .mi-summary-attention td{color:#000}.mi-management [data-list] thead th{color:#000}}
+.mi-management [data-list] tbody td,.mi-management [data-booking-history] tbody td{padding-top:12px;padding-bottom:12px}
+.mi-management [data-list] tbody td:first-child{font-weight:var(--fw-medium,600);color:var(--ink,#172033)}
+.mi-management [data-list] tbody td:nth-child(2),.mi-management [data-list] tbody td:nth-child(4),.mi-management table small{color:var(--muted,#657084);font-weight:var(--fw-regular,400)}
+.mi-management [data-list] tbody td:nth-child(4){font-size:.875rem}
+.mi-management form{margin-block:24px}.mi-management>p,.mi-room-planner>p{max-width:72ch}
+
+
+.mi-management :is([data-refresh],[data-print],[data-open-sheet],[data-movements-report],[data-export]){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:48px;min-height:48px;padding:0 14px;font-size:1rem;line-height:1.25;vertical-align:middle}
+
+.mi-management .mi-participant-filters{display:flex;flex-wrap:wrap;align-items:flex-end}.mi-management .mi-participant-filters>label{max-width:100%;margin:0}.mi-management .mi-participant-filters select{max-width:100%}.mi-management .mi-participant-filters .mi-management-search{display:flex;flex:0 1 auto;align-items:flex-end;margin:0;max-width:100%}.mi-management .mi-participant-filters .mi-management-search label{margin:0;max-width:100%}.mi-management [data-participant-filters]{margin:18px 0 24px}
+.mi-management .mi-management-event-selectors{display:grid;grid-template-columns:minmax(180px,.45fr) minmax(280px,1fr);gap:12px 16px;align-items:end;margin:18px 0}.mi-management .mi-management-event-selectors label{margin:0}.mi-management .mi-management-event-selectors select{width:100%}@media(max-width:640px){.mi-management .mi-management-event-selectors{grid-template-columns:1fr}}

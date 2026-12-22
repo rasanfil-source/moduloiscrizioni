@@ -1,0 +1,40 @@
+
+/* Navigazione leggibile con tutti i collegamenti autorizzati accessibili dal menu mobile. */
+@media screen {
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-switcher a { font-size:16px; line-height:1.25; min-height:44px; padding:10px 12px; white-space:normal; }
+}
+@media screen and (max-width:760px) {
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-switcher.is-open { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:none; height:auto; overflow:visible; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-switcher.is-open a { display:flex; min-width:0; margin:0; }
+}
+
+/* La tessera evento chiusa conserva i token grafici ereditati. */
+[data-mi-portal-scope="reserved"] .mi-event-card {--muted:var(--mi-ui-muted,#657084);--success:var(--mi-ui-success,#126b38);--success-light:#dff6e9;--warning:#765500;--warning-light:#fff3cd;--danger:var(--mi-ui-danger,#9f1930);--danger-light:#fdecef;--info:#164b85;--info-light:#e8f0fe;--focus:var(--mi-ui-focus,#244fc2);--bg:var(--mi-ui-surface,#f5f7fa);--ink:var(--mi-ui-ink,#172033);--navy:var(--mi-ui-primary,#17224a);--line:var(--mi-ui-border,#d7dde6);--surface:#fff;--fw-regular:400;--fw-medium:600;--fw-bold:700;--space-xs:8px;--space-sm:12px;--space-md:16px;--space-lg:20px;--space-xl:24px;--space-2xs:4px;--space-2xl:32px;--space-3xl:40px;--space-4xl:48px;--radius-control:10px;--radius-card:14px;--radius-panel:16px;--radius-pill:999px;--field-border:#aeb8c5;--line-strong:#c9d3e1;--overlay:#17203380;}
+
+@media screen {
+  dialog.mi-management-confirm--danger[data-mi-portal-scope="reserved"] button[value="accept"] { background:var(--portal-danger); color:#fff; border-color:var(--portal-danger); }
+  dialog.mi-management-confirm--danger[data-mi-portal-scope="reserved"] button[value="accept"]:hover { background:var(--portal-danger-hover); }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(button,input,select,textarea):disabled { background:var(--portal-neutral-surface); color:var(--portal-disabled-text); border-color:var(--portal-border-strong); opacity:1; }
+}
+.mi-portal label.mi-group-contact-field{display:flex;flex-direction:column;gap:8px;margin:16px 0;font-weight:var(--fw-medium,600)}
+.mi-portal .mi-group-contact-field>input:is([type=email],[type=text]){display:block;box-sizing:border-box;width:100%;min-height:44px;margin:0;padding:12px;border:1px solid var(--field-border,#aeb8c5);border-radius:var(--mi-ui-control,9px);background:#fff;color:var(--ink);font:inherit}
+.mi-portal .mi-group-contact-field small{color:var(--muted,#657084);font-size:13px;font-weight:var(--fw-regular,400);line-height:1.5}
+
+/* Installazione e identità dell'app: stessi controlli del portale online. */
+.mi-portal .mi-pwa-install{margin:0 0 20px;padding:0 14px;border:1px solid var(--line);border-radius:var(--mi-ui-panel,12px);background:var(--surface,#fff)}
+.mi-portal .mi-pwa-install>summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}
+.mi-portal .mi-pwa-install p{max-width:65ch;font-size:14px}
+.mi-portal .mi-pwa-preview{display:flex;align-items:center;gap:12px;margin:12px 0}
+.mi-portal .mi-pwa-preview img{flex:0 0 48px;border-radius:var(--mi-ui-control,10px)}
+.mi-portal .mi-pwa-group-choice{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;margin:16px 0}
+.mi-portal .mi-pwa-group-choice label{flex:1 1 220px;min-width:0;margin:0}
+.mi-portal .mi-pwa-group-choice select{display:block;width:100%;min-height:44px;margin-top:6px;padding:8px 10px;border:1px solid var(--field-border,#aeb8c5);border-radius:var(--mi-ui-control,9px);background:#fff;color:var(--ink);font:inherit}
+.mi-portal .mi-pwa-icon-form{max-width:540px;margin:20px 0;padding-top:12px;border-top:1px solid var(--line)}
+.mi-portal .mi-pwa-icon-form>label{display:block;margin:12px 0}
+.mi-portal .mi-pwa-icon-form input[type=file]{display:block;width:100%;max-width:100%;min-height:44px;margin:6px 0;font:inherit}
+.mi-portal .mi-pwa-icon-form small{display:block}
+.mi-portal .mi-pwa-icon-form .mi-check{display:flex;align-items:center;gap:8px}
+.mi-portal .mi-pwa-install [hidden]{display:none!important}
+@media print{.mi-portal .mi-pwa-install{display:none!important}}
+[data-mi-portal-scope="reserved"] .mi-event-wizard .mi-booking-limit>.mi-check{display:flex;align-items:flex-start;gap:.6rem;line-height:1.45}
+[data-mi-portal-scope="reserved"] .mi-event-wizard .mi-booking-limit>.mi-check>input[type=radio]{position:static;display:block;flex:0 0 18px;width:18px;height:18px;margin:.12rem 0 0;transform:none}

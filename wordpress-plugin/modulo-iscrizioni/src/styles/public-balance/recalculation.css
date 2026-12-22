@@ -1,0 +1,41 @@
+
+  /* ── Banner ricalcolo necessario ── */
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .recalc-banner {
+    display: none;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--mi-ui-control,10px);
+    background: #fffaf0;
+    border: 2px solid #fbd38d;
+    color: #7b341e;
+    font-size: .88rem;
+    box-shadow: 0 2px 8px rgba(245,158,11,.2);
+  }
+
+  .recalc-banner.active {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    animation: slideIn .25s ease-out;
+  }
+
+  .recalc-icon { font-size: 1rem; flex-shrink: 0; }
+  .recalc-text { flex: 1; font-weight: 600; }
+
+  .recalc-banner button {
+    border: 1px solid #f6ad55;
+    background: #fff;
+    color: #7b341e;
+    border-radius: var(--mi-ui-control,8px);
+    padding: 6px 10px;
+    font-weight: 700;
+    width: auto;
+  }
+
+  .recalc-banner button:hover { background: #fffbeb; }

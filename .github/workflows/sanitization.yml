@@ -61,6 +61,8 @@ jobs:
           php wordpress-plugin/tests/public-registration-query.php
           php wordpress-plugin/tests/travel-registration-repository.php
           node wordpress-plugin/modulo-iscrizioni/tools/build-mi-pages.cjs --check-assets
+          node wordpress-plugin/modulo-iscrizioni/tools/build-mi-styles.cjs --check-assets
+          node --test wordpress-plugin/modulo-iscrizioni/tools/test-mi-styles.cjs
           node tools/asset-build/build.cjs --check
           node tools/asset-build/verify.cjs
       - name: Verify public balance workflow and actual payments

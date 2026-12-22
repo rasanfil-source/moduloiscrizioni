@@ -1,0 +1,54 @@
+/* Salvataggio confinato al proprio modulo, anche con la diagnostica aperta. */
+.mi-management .mi-room-sticky-actions {
+  position: sticky;
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  z-index: 10;
+  display: flex;
+  box-sizing: border-box;
+  width: min(720px, 100%);
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px auto 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line,#d7dde6);
+  border-radius: var(--mi-ui-panel,12px);
+  background: #fff;
+  box-shadow: 0 -5px 22px #17203324;
+}
+.mi-management .mi-room-sticky-actions > span {
+  min-width: 0;
+  margin-right: auto;
+  color: var(--muted,#657084);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+.mi-management .mi-room-sticky-actions button {
+  min-width: 0;
+  min-height: var(--mi-ui-target,44px);
+  max-width: 100%;
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mi-management .mi-room-sticky-actions .mi-primary { background:var(--navy,#17224a); color:#fff }
+.mi-management .mi-room-operation-panel :is(input,select,textarea,button) {
+  scroll-margin-bottom: calc(9rem + env(safe-area-inset-bottom,0px));
+}
+@media (max-width:600px) {
+  .mi-management .mi-room-sticky-actions {
+    bottom: 0;
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(0,1.4fr);
+    gap: 8px;
+    padding: 9px 10px max(9px,env(safe-area-inset-bottom,0px));
+  }
+  .mi-management .mi-room-sticky-actions > span { grid-column:1/-1; margin:0; text-align:center }
+  .mi-management .mi-room-sticky-actions button { width:100% }
+}
+@media (max-height:420px) {
+  .mi-management .mi-room-sticky-actions { position:static }
+}
+@media print { .mi-management .mi-room-sticky-actions { display:none } }

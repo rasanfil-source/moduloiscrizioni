@@ -1,0 +1,36 @@
+
+/* Presentazione alternativa per i browser senza finestre di dialogo native. */
+.mi-management-confirm-backdrop{position:fixed;inset:0;z-index:100110;background:var(--overlay,#17203380)}
+.mi-management-confirm[data-mi-fallback-dialog]{position:fixed;top:50%;left:50%;z-index:100120;box-sizing:border-box;transform:translate(-50%,-50%);margin:0;background:var(--surface,#fff)}
+
+/* Nella vista riservata, le due azioni evento condividono lo spazio della barra strumenti. */
+@media screen {
+  [data-mi-portal-scope="reserved"] .mi-management .mi-event-toolbar { width:100%; }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-event-toolbar > :is(button,a) { flex:1 1 0; width:auto; min-width:0; }
+}
+@media screen and (max-width:760px) {
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-event-selectors { grid-template-columns:minmax(0,1fr); }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-event-toolbar > :is(button,a) { flex:1 1 0; width:auto; }
+}
+@media screen and (min-width:761px) {
+  /* La tipografia della navigazione è definita in portal.css. */
+}
+.mi-management .mi-event-toolbar .mi-sheet-menu{position:relative;margin:0 0 0 auto}
+.mi-management .mi-sheet-menu>summary{list-style:none;cursor:pointer;margin:0}
+.mi-management .mi-sheet-menu>summary::-webkit-details-marker{display:none}
+.mi-management .mi-sheet-menu[open] .mi-sheet-chevron{transform:rotate(180deg)}
+.mi-management .mi-sheet-menu__panel{position:absolute;top:calc(100% + 8px);right:0;z-index:30;display:flex;gap:8px;padding:10px;width:max-content;max-width:calc(100vw - 48px);box-sizing:border-box;background:var(--surface,#fff);border:1px solid var(--line,#d7dde6);border-radius:var(--mi-ui-panel,12px);box-shadow:0 8px 24px #17203326}
+.mi-management .mi-sheet-menu__panel .mi-sheet-button{margin:0}
+.mi-management .mi-sheet-menu__panel :is(a,button){white-space:nowrap}
+@media(max-width:480px){.mi-management .mi-sheet-menu__panel{flex-direction:column;width:260px}.mi-management .mi-event-toolbar .mi-sheet-menu__panel :is(a,button){width:100%;height:auto;white-space:normal}}
+@media print{.mi-management .mi-sheet-menu{display:none}}@media screen{[data-mi-portal-scope="reserved"] .mi-management .mi-event-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}[data-mi-portal-scope="reserved"] .mi-management .mi-event-toolbar>[data-refresh],[data-mi-portal-scope="reserved"] .mi-management .mi-event-toolbar>.mi-sheet-menu{width:100%;min-width:0;margin:0}[data-mi-portal-scope="reserved"] .mi-management .mi-event-toolbar>.mi-sheet-menu{padding:0;border:0}[data-mi-portal-scope="reserved"] .mi-management .mi-sheet-menu>summary{width:100%}}
+
+/* La barra riserva lo spazio del comando di iscrizione prima di distribuire gli altri comandi. */
+@media screen and (min-width:761px) {
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-actionbar { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-actionbar>[data-event-actions] { width:auto; min-width:0; }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-actionbar .mi-event-toolbar { display:flex; width:100%; flex-wrap:wrap; }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-actionbar .mi-event-toolbar>:is([data-refresh],.mi-sheet-menu) { flex:0 1 auto; width:auto; min-width:0; }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-actionbar>[data-new-registration] { margin:0; align-self:start; }
+}
+.mi-portal .mi-travel-crews{margin:24px 0;padding:24px;border:1px solid var(--line,#d7dde6);border-radius:var(--mi-ui-panel,14px)}

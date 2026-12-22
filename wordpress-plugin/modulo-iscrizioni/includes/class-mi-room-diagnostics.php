@@ -111,7 +111,10 @@ final class MI_Room_Diagnostics {
 		}
 		foreach ( $occupants as $code => $ids ) {
 			if ( ! isset( $inventory[$code] ) || count( $ids ) <= (int) $inventory[$code] ) continue;
-			$text = 'Camera ' . $code . ' · ' . count( $ids ) . ' persone per ' . (int) $inventory[$code] . ' posti.';
+			$assigned = count( $ids );
+			$capacity = (int) $inventory[$code];
+			$text = 'Camera ' . $code . ' · ' . $assigned . ( 1 === $assigned ? ' persona assegnata' : ' persone assegnate' )
+				. ' · capienza ' . $capacity . ( 1 === $capacity ? ' posto.' : ' posti.' );
 			$alerts[] = array( 'level' => 'critical', 'text' => $text );
 			foreach ( $ids as $id ) $people[$id]['issues']['capacity'] = 'Capienza superata';
 		}

@@ -1,0 +1,61 @@
+
+/* Gestione iscrizioni: contesto evento e rapporti con la gerarchia del riferimento visivo. */
+@media screen {
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-event-selectors {
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:12px;
+    margin:0 0 20px;
+    padding:18px 20px 20px;
+    border-radius:var(--mi-ui-panel,12px);
+    background:var(--portal-primary,#1B2B52);
+  }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-event-selectors label {
+    color:#fff;
+    font-weight:600;
+  }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-event-selectors select {
+    margin-top:2px;
+    border-color:#fff;
+    background:#fff;
+    color:var(--ink,#172033);
+  }
+  [data-mi-portal-scope="reserved"] .mi-management [data-participant-heading] {
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:16px;
+  }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-participant-count {
+    flex:0 0 auto;
+    color:var(--muted,#667085);
+    font-size:14px;
+    font-weight:500;
+  }
+  [data-mi-portal-scope="reserved"] .mi-management [data-participant-reports] {
+    max-width:none;
+    padding:18px;
+    border:1px solid var(--line,#d7dce5);
+    border-radius:var(--mi-ui-panel,12px);
+    background:var(--surface,#fff);
+  }
+  [data-mi-portal-scope="reserved"] .mi-management [data-participant-reports] .mi-report-heading h3 {
+    margin:0 0 14px;
+    font-size:20px;
+  }
+}
+@media screen and (max-width:760px) {
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-event-selectors { padding:14px; }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-event-selectors label { font-size:13px; }
+  [data-mi-portal-scope="reserved"] .mi-management [data-participant-heading] { gap:8px; }
+  [data-mi-portal-scope="reserved"] .mi-management [data-participant-heading] .mi-participant-heading-label { min-width:0; }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-participant-count { font-size:13px; white-space:nowrap; }
+}
+@media print { .mi-management-event-context { display:none!important; } }
+
+/* Due indicatori occupano sempre due colonne uguali, senza una terza colonna vuota. */
+@media screen {
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-summary-cards:has(>.mi-summary-card:nth-child(2):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media screen and (min-width:761px) {
+  [data-mi-portal-scope="reserved"] .mi-management .mi-management-summary-cards:has(>.mi-summary-card:nth-child(2):last-child)>.mi-summary-card { padding-inline:16px; text-align:center; }
+}

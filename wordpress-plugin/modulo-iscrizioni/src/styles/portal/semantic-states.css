@@ -1,0 +1,51 @@
+
+/* Contrasto e stati semantici nella sola interfaccia riservata. */
+@media screen {
+  body.mi-portal-standalone:has(.mi-portal[data-mi-portal-scope="reserved"]) { background:#F5F3EE; }
+  [data-mi-portal-scope="reserved"] :is(input:not([type=hidden]),select,textarea) { border-color:var(--portal-border-strong); font-size:16px; }
+  [data-mi-portal-scope="reserved"] :is(input,textarea)::placeholder { color:var(--portal-text-secondary); opacity:1; }
+  [data-mi-portal-scope="reserved"] :is(input,select,textarea)[aria-invalid=true] { border-color:var(--portal-danger); }
+  [data-mi-portal-scope="reserved"] :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid var(--portal-focus); outline-offset:2px; }
+  [data-mi-portal-scope="reserved"] .mi-portal-eyebrow { color:var(--portal-accent-strong); font-weight:600; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-switcher a.is-active { background:var(--portal-selected); color:var(--portal-primary); border-color:var(--portal-border); font-weight:700; box-shadow:inset 0 -3px 0 var(--portal-accent); }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-switcher a.is-active:hover { background:var(--portal-tools); color:var(--portal-primary); }
+  [data-mi-portal-scope="reserved"] :is(.mi-secondary,button:not(.mi-primary):not(.mi-danger)) { border-color:var(--portal-border-strong); }
+  [data-mi-portal-scope="reserved"] .mi-primary:active { background:var(--portal-primary-hover); }
+  [data-mi-portal-scope="reserved"] :is(.mi-secondary,button:not(.mi-primary):not(.mi-danger)):active { background:var(--portal-selected); }
+  [data-mi-portal-scope="reserved"] :is(.mi-danger,.mi-text-danger) { color:var(--portal-danger); background:var(--portal-surface); border:1px solid var(--portal-danger); }
+  [data-mi-portal-scope="reserved"] :is(.mi-danger,.mi-text-danger):hover { background:var(--portal-danger-surface); color:var(--portal-danger-hover); }
+  [data-mi-portal-scope="reserved"] :is(.mi-danger,.mi-text-danger):active { background:var(--portal-danger-surface); border-color:var(--portal-danger-hover); }
+  [data-mi-portal-scope="reserved"] :is(button,input,select,textarea):disabled { background:var(--portal-neutral-surface); color:var(--portal-disabled-text); border-color:var(--portal-border-strong); opacity:1; cursor:not-allowed; }
+  [data-mi-portal-scope="reserved"] button[aria-busy=true] { cursor:progress; }
+  [data-mi-portal-scope="reserved"] .mi-status-pill { border:1px solid transparent; font-weight:600; }
+  [data-mi-portal-scope="reserved"] :is(.mi-status-pill.is-success,.mi-status-pill--confirmed) { background:var(--portal-success-surface); color:var(--portal-success); }
+  [data-mi-portal-scope="reserved"] .mi-status-pill.is-success-subtle { background:var(--portal-surface); color:var(--portal-success); border-color:var(--portal-success); }
+  [data-mi-portal-scope="reserved"] :is(.mi-status-pill.is-warning,.mi-status-pill--pending,.mi-status-pill--offered) { background:var(--portal-warning-surface); color:var(--portal-warning); }
+  [data-mi-portal-scope="reserved"] .mi-status-pill.is-danger { background:var(--portal-danger-surface); color:var(--portal-danger); }
+  [data-mi-portal-scope="reserved"] :is(.mi-status-pill.is-info,.mi-status-pill--waitlist) { background:var(--portal-info-surface); color:var(--portal-primary); }
+  [data-mi-portal-scope="reserved"] :is(.mi-status-pill.is-neutral,.mi-status-pill--neutral,.mi-status-pill--cancelled,.mi-status-pill--expired) { background:var(--portal-neutral-surface); color:var(--portal-text-closed); }
+  [data-mi-portal-scope="reserved"] .mi-event-free { background:var(--portal-info-surface); color:var(--portal-primary); }
+  [data-mi-portal-scope="reserved"] .mi-event-card__capacity i { background:var(--portal-tools); }
+  [data-mi-portal-scope="reserved"] .mi-event-card__capacity b { background:var(--portal-primary); }
+  [data-mi-portal-scope="reserved"] .mi-event-card.is-cancelled { box-shadow:inset 3px 0 0 var(--portal-danger); }
+  [data-mi-portal-scope="reserved"] .mi-event-card.is-expired .mi-event-card__status strong { color:var(--portal-text-closed); }
+  [data-mi-portal-scope="reserved"] .mi-event-card-shell.is-selected>.mi-event-card { background:var(--portal-selected); box-shadow:inset 3px 0 0 var(--portal-primary); border-color:var(--portal-primary); }
+  [data-mi-portal-scope="reserved"] :is(.mi-portal-notice,.mi-portal-error,.mi-status-success,.mi-status-warning,.mi-management-status--error,.mi-management-status--success) { border-inline-start:4px solid currentColor; }
+  [data-mi-portal-scope="reserved"] :is(.mi-portal-error,.mi-management-status--error) { color:var(--portal-danger); background:var(--portal-danger-surface); }
+  [data-mi-portal-scope="reserved"] .mi-management-summary .mi-summary-card--missing:not(.mi-summary-card--attention)>strong { color:var(--portal-success); }
+  [data-mi-portal-scope="reserved"] :is(.mi-payment-totals,.mi-person-economic,.mi-payment-report__totals) { font-variant-numeric:tabular-nums; }
+  [data-mi-portal-scope="reserved"] .mi-payments .mi-payment-totals p:last-child strong { color:var(--portal-text); }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-participant-table tbody tr:nth-child(even),
+  [data-mi-portal-scope="reserved"] .mi-payment-report__table tbody tr:nth-child(even) { background:var(--portal-surface); }
+  [data-mi-portal-scope="reserved"] .mi-management .mi-participant-table tbody tr:hover,
+  [data-mi-portal-scope="reserved"] .mi-payment-report__table tbody tr:hover { background:var(--portal-tools); }
+  [data-mi-portal-scope="reserved"] :is(.mi-participant-table,.mi-payment-report__table table) th { background:var(--portal-tools); }
+  dialog[data-mi-portal-scope="reserved"]::backdrop,
+  [data-mi-portal-scope="reserved"] dialog::backdrop { background:rgba(27,43,82,.55); }
+  [data-mi-portal-scope="reserved"] .mi-portal-modal__backdrop,
+  .mi-management-confirm-backdrop[data-mi-portal-scope="reserved"] { background:rgba(27,43,82,.55); }
+}
+@media print {
+  .mi-portal[data-mi-portal-scope="reserved"], .mi-portal[data-mi-portal-scope="reserved"] :is(section,article,table,tr,th,td,.mi-status-pill) { background:#fff!important; color:#000!important; box-shadow:none!important; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-status-pill { border:1px solid #777; }
+}

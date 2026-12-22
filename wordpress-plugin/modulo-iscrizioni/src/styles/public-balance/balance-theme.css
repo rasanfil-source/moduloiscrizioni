@@ -1,0 +1,49 @@
+
+/* Interfaccia pubblica allineata alla Segreteria eventi. */
+:root{--mi-ink:var(--mi-ui-primary,#151b38);--mi-blue:#337ab7;--mi-paper:#fff;--mi-bg:var(--mi-ui-surface,#f6f8fc);--mi-line:var(--mi-ui-border,#d9e1ec);--mi-muted:var(--mi-ui-muted,#64748b);--mi-success:var(--mi-ui-success,#166534);--mi-danger:var(--mi-ui-danger,#b42318)}
+body{background:var(--mi-bg);color:var(--mi-ui-ink,#111827);font-family:var(--mi-ui-font,system-ui)}
+.page{max-width:1180px;padding:32px 20px 72px}
+.balance-header{text-align:left;margin:0 0 22px;padding:0 2px}
+.balance-header .balance-eyebrow{display:block;color:var(--mi-ui-primary,#1b2b52);font-size:.76rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.balance-header h1{margin:7px 0 5px;text-align:left;color:var(--mi-ink);font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.08}
+.balance-header p{margin:0;color:var(--mi-muted);font-size:1rem}
+.layout{grid-template-columns:minmax(0,1.7fr) minmax(300px,.8fr);gap:22px;align-items:start}
+.stepper{margin:0 0 22px;border-color:var(--mi-line);border-radius:var(--mi-ui-panel,14px);box-shadow:none;padding:13px 16px}
+.step-dot{border-color:var(--mi-ui-field,#b8c5d6)}.step.is-active .step-dot{border-color:var(--mi-blue);background:#edf5fc;color:var(--mi-ink)}
+.person-card,aside{border:1px solid var(--mi-line);border-radius:var(--mi-ui-card,16px);box-shadow:0 8px 24px rgba(21,27,56,.06)}
+.person-card{padding:22px;margin-bottom:16px}.card-title,aside h2{color:var(--mi-ink)}
+aside{top:18px;padding:22px}
+input[type="text"],input[type="email"]{min-height:44px;border-color:var(--mi-ui-field,#b8c5d6);border-radius:var(--mi-ui-control,9px);color:var(--mi-ui-ink,#111827)}
+input[type="text"]:focus,input[type="email"]:focus{border-color:var(--mi-blue);box-shadow:0 0 0 3px rgba(51,122,183,.16)}
+button{min-height:var(--mi-ui-target,44px);border-radius:var(--mi-ui-control,9px);font-weight:700}
+button.primary,.popup-btn-confirm{background:var(--mi-ink);border-color:var(--mi-ink)}
+button.primary:hover,.popup-btn-confirm:hover{background:#252d58;border-color:#252d58}
+button.secondary{color:var(--mi-ink);border-color:#aab8ca;background:#fff}
+button.secondary:hover:not(:disabled){background:#f8fafc;border-color:var(--mi-ui-field,#94a3b8)}
+#btnAddPerson{color:var(--mi-blue);border:1px solid var(--mi-blue);background:#fff}
+#totalBox{border-top-color:var(--mi-ink);color:#fff}
+.promemoria-bozza,#breakdownBox{background:#f8fafc;border-color:var(--mi-line)}
+.status.ok{color:var(--mi-success);background:#ecfdf3}.status.error{color:var(--mi-danger);background:#fef3f2}
+.popup-overlay{background:rgba(15,23,42,.58)}.popup-box{border:1px solid var(--mi-line);border-radius:var(--mi-ui-card,16px);box-shadow:0 24px 70px rgba(15,23,42,.24)}
+:focus-visible{outline:3px solid var(--mi-ui-focus,#244fc2);outline-offset:3px}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.page{padding:22px 14px 150px}aside{position:static}.balance-header{padding:0}.person-card{padding:18px}}
+
+.financial-summary #totalBox {
+  margin: .35rem 0 0;
+  padding: .8rem 0 .25rem;
+  border: 0;
+  border-top: 1px solid var(--mi-ui-border,#dfe4e8);
+  border-radius: 0;
+  background: transparent;
+  color: var(--mi-ink,#172433);
+  box-shadow: none;
+  gap: .75rem;
+  align-items: baseline;
+}
+.financial-summary #totalBox #saldoDaVersare {
+  color: var(--mi-ink,#172433);
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.financial-summary .financial-row strong { text-align: end; font-variant-numeric: tabular-nums; }

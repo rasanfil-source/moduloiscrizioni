@@ -393,7 +393,6 @@
     font-size: 0.9rem;
     border: 1px solid #e2e8f0;
     border-radius: var(--mi-ui-control,8px);
-    background: #f8fafc;
   }
 
   #breakdownBox summary {
@@ -651,7 +650,6 @@
     padding: 26px 28px;
     max-width: 440px;
     width: 92%;
-    box-shadow: 0 8px 30px rgba(0,0,0,.22);
     box-sizing: border-box; margin: auto;
   }
 
@@ -822,7 +820,7 @@
 body{background:var(--mi-bg);color:var(--mi-ui-ink,#111827);font-family:var(--mi-ui-font,system-ui)}
 .page{max-width:1180px;padding:32px 20px 72px}
 .balance-header{text-align:left;margin:0 0 22px;padding:0 2px}
-.balance-header .balance-eyebrow{display:block;color:var(--mi-blue);font-size:.76rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.balance-header .balance-eyebrow{display:block;color:var(--mi-ui-primary,#1b2b52);font-size:.76rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
 .balance-header h1{margin:7px 0 5px;text-align:left;color:var(--mi-ink);font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.08}
 .balance-header p{margin:0;color:var(--mi-muted);font-size:1rem}
 .layout{grid-template-columns:minmax(0,1.7fr) minmax(300px,.8fr);gap:22px;align-items:start}

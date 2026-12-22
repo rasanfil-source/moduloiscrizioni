@@ -31,7 +31,7 @@
 .post-type-mi_event .mi-booking-facts small { display: block; margin-top: .25rem; color: #646970; }
 .post-type-mi_event .mi-booking-code { font-weight: 700; text-decoration: none; }
 .post-type-mi_event .mi-status-pill { display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 .65rem; border-radius: 999px; background: #f0f0f1; color: #2c3338; white-space: nowrap; }
-.post-type-mi_event .mi-status-travel_pending { background: #fff5d7; color: #704b00; }
+.post-type-mi_event .mi-status-travel_pending,
 .post-type-mi_event .mi-status-pending_payment { background: #fff5d7; color: #704b00; }
 .post-type-mi_event .mi-status-cancelled,
 .post-type-mi_event .mi-status-expired { background: #fbeaea; color: var(--mi-ui-danger,#8a2424); }

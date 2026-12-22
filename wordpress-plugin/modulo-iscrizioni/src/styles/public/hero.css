@@ -1,0 +1,11 @@
+.mi-registration__hero { position: relative; min-height: 320px; display: flex; align-items: end; background: linear-gradient(135deg,#eef2f5,#fff); }
+.mi-registration__cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mi-registration__hero--with-image::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg,rgba(10,20,30,.88) 0%,rgba(10,20,30,.68) 55%,rgba(10,20,30,.55)); }
+.mi-registration__hero-content { position: relative; z-index: 1; width: min(700px,100%); padding: clamp(1.5rem,5vw,3.5rem); }
+.mi-registration__hero--with-image .mi-registration__hero-content, .mi-registration__hero--with-image .mi-registration__title, .mi-registration__hero--with-image .mi-registration__lead, .mi-registration__hero--with-image .mi-registration__eyebrow { color: #fff; }
+.mi-registration__logo { display: block; max-width: 150px; max-height: 64px; width: auto; height: auto; margin-bottom: 1rem; object-fit: contain; }
+.mi-registration__eyebrow { margin: 0 0 .5rem; color: var(--mi-primary-dark); font-weight: 750; letter-spacing: .03em; }
+.mi-registration__title { margin: 0; color: var(--mi-ink); font-size: clamp(2rem,5vw,3.5rem); line-height: 1.04; letter-spacing: -.035em; }
+.mi-registration__lead { max-width: 62ch; margin: 1rem 0 0; color: var(--mi-muted); font-size: 1.05rem; line-height: 1.55; }
+.mi-registration__facts { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 1.25rem 0 0; }
+.mi-registration__facts div { display: grid; gap: .1rem; }.mi-registration__facts dt { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .09em; opacity: .75; }.mi-registration__facts dd { margin: 0; font-weight: 700; }

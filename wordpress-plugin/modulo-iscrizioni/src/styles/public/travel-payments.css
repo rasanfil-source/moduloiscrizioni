@@ -1,0 +1,46 @@
+
+.mi-registration__travel { grid-column: 1 / -1; min-width: 0; padding: 16px; border: 1px solid var(--mi-ui-border,#d5dce5); border-radius: var(--mi-ui-control,8px); }
+.mi-registration__travel > div { display: grid; gap: 12px; }
+.mi-registration__travel [hidden] { display: none !important; }
+.mi-registration__travel p { white-space: pre-line; font-size: .92em; }
+.mi-registration__travel input[type="checkbox"] { width: auto; }
+.mi-registration__travel-checkbox { display: flex; align-items: center; gap: .6rem; }
+.mi-registration__travel-offer { padding: 10px 12px; border: 1px solid var(--mi-ui-border,#d5dce5); border-radius: 6px; background: #fff; }
+.mi-registration__travel-checkbox input[type="checkbox"] { display: block; width: 1.2rem; min-width: 1.2rem; min-height: 1.2rem; height: 1.2rem; margin: 0; padding: 0; flex: 0 0 auto; }
+.mi-registration__capacity-choice{margin-top:1.25rem;padding:1rem;border:1px solid #bd8429;border-radius:var(--mi-ui-control,10px);background:#fff8e8;color:#4d3714}.mi-registration__capacity-choice[hidden]{display:none}.mi-registration__capacity-choice p:first-child,.mi-registration__waitlist-summary{font-weight:700}.mi-registration__capacity-choice button{max-width:100%;border:1px solid #806027;background:#fff;color:#4d3714}.mi-registration__capacity-choice small{display:block;margin-top:.75rem}.mi-registration__capacity-choice .mi-registration__consent{margin:1rem 0}.mi-registration__capacity-choice [hidden]{display:none!important}
+
+.mi-registration__answers-grid textarea{min-height:60px;resize:vertical}.mi-registration__participant-service-heading{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:.45rem;margin:.75rem 0 .1rem;text-align:center;font-size:1.12rem;color:var(--mi-ink,#172334)}.mi-registration__participant-service-icon{width:1.15em;height:1.15em;flex:none}.mi-registration__pay-now-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.7rem 1.15rem;border-radius:var(--mi-ui-control,9px);background:var(--mi-primary);color:#fff!important;font-weight:800;text-decoration:none}.mi-registration__pay-now-link:focus-visible{outline:3px solid var(--mi-ink);outline-offset:3px}@media(max-width:767px){.mi-registration__completion-actions .mi-registration__finish,.mi-registration__completion-actions .mi-registration__pay-now-link{align-self:stretch;text-align:center}}.mi-registration__service-groups{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:start;gap:.85rem}.mi-registration__service-groups .mi-registration__service-group{grid-column:auto;margin:0;padding:.8rem;border:1px solid #ccd7e1;border-radius:var(--mi-ui-panel,12px)}.mi-registration__service-groups .mi-registration__service-group>legend{padding:0 .4rem}.mi-registration__service-groups .mi-registration__service-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.6rem}@media(max-width:640px){.mi-registration__service-groups{grid-template-columns:1fr}}
+.mi-registration__next,.mi-registration__submit,.mi-registration__finish,.mi-registration__payment-link,.mi-registration__pay-now-link{color:var(--mi-primary-contrast,#fff)!important}@media(max-width:640px){.mi-registration__action-bar{gap:.35rem;padding:.4rem .55rem}.mi-registration__action-bar>div:first-child{line-height:1.2}.mi-registration__action-bar small{font-size:.72rem}.mi-registration__action-bar strong{font-size:.82rem}.mi-registration__actions button{min-height:var(--mi-ui-target,44px);padding:.45rem .65rem}}
+
+.mi-registration__action-bar:has(.mi-registration__pay-later-group:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mi-registration__action-bar:has(.mi-registration__pay-later-group:not([hidden])) > div:first-child {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+}
+.mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) .mi-registration__pay-later-group {
+  grid-column: 2;
+  grid-row: 1;
+}
+.mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) [data-mi-back] {
+  grid-column: 1;
+  grid-row: 2;
+}
+.mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) .mi-registration__pay-now {
+  grid-column: 2;
+  grid-row: 2;
+}
+@media (max-width: 640px) {
+  .mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) {
+    flex-basis: 100%;
+  }
+
+}

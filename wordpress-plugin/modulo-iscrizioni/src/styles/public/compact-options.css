@@ -1,0 +1,65 @@
+
+.mi-registration__step-count { margin: .75rem 0 0; text-align: center; color: var(--mi-muted); font-size: .875rem; }
+.mi-registration--compact .mi-registration__hero { min-height: 0; background: #f4f7f9; }
+.mi-registration--compact .mi-registration__hero-content { padding: 1.15rem clamp(1rem, 5vw, 2rem); color: var(--mi-ink); }
+.mi-registration--compact .mi-registration__cover,
+.mi-registration--compact .mi-registration__logo,
+.mi-registration--compact .mi-registration__hero::after { display: none; }
+.mi-registration--compact .mi-registration__title { font-size: clamp(1.35rem, 4vw, 1.75rem); color: var(--mi-ink); }
+.mi-registration--compact .mi-registration__eyebrow,
+.mi-registration--compact .mi-registration__lead { color: var(--mi-muted); }
+.mi-registration--compact .mi-registration__facts { margin-top: .5rem; gap: .35rem 1rem; }
+.mi-registration__programme { margin-top: .75rem; }
+.mi-registration__programme summary,
+.mi-registration__participant-identity summary { cursor: pointer; min-height: 44px; padding-block: .6rem; font-weight: 650; }
+.mi-registration__participant-identity { grid-column: 1 / -1; }
+.mi-registration__quantity { flex-direction: row; align-items: center; gap: .35rem; }
+.mi-registration .mi-registration__quantity-button { min-width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--mi-border); background: #fff; color: var(--mi-primary-dark); }
+.mi-registration__service-options .mi-registration__option-choice { cursor: pointer; }
+.mi-registration__service-options .mi-registration__option-choice:has(input:checked) { border-color: var(--mi-primary); background: color-mix(in srgb,var(--mi-primary) 7%,white); }
+.mi-registration__price-preview { margin-top: 1.25rem; }
+.mi-registration__price-preview ul { padding: 0; list-style: none; }
+.mi-registration__price-preview li { display: flex; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--mi-border); }
+.mi-registration__price-preview li strong { white-space: nowrap; }
+.mi-registration__step h2 { font-size: clamp(1.5rem, 4vw, 1.75rem); }
+.mi-registration__step h3 { font-size: 1.18rem; }
+@media (max-width: 390px) {
+  .mi-registration__ticket { flex-wrap: wrap; }
+  .mi-registration__action-bar { position: static; }
+  .mi-registration__grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.mi-registration__draft-notice { padding: .65rem .85rem; border-radius: var(--mi-ui-control,8px); background: #edf5fb; line-height: 1.5; }
+
+.mi-registration__quantity output { min-width: 2ch; text-align: center; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+.mi-registration__service-options .mi-registration__option-choice--with-caption {
+  align-items: start;
+}
+.mi-registration__option-choice--with-caption .mi-registration__option-price {
+  line-height: 1.25;
+}
+.mi-registration__service-options .mi-registration__option-choice--with-caption input:is([type="checkbox"], [type="radio"]) {
+  margin-top: .08em;
+}
+
+.mi-registration__participant > legend { max-width: 100%; color: var(--mi-ink,#172334); overflow-wrap: anywhere; }
+
+.mi-registration__confirmation-summary p > span:last-child,
+.mi-registration__confirmation-summary p > strong:last-child { font-variant-numeric: tabular-nums; }
+
+.mi-registration__participant-contact-hint { grid-column: 1 / -1; margin: 0; }
+
+.mi-registration__step[data-mi-step="2"] > .mi-registration__participants { margin-top: 4px; }
+
+
+.mi-registration__next:hover,.mi-registration__submit:hover,.mi-registration__finish:hover,.mi-registration__payment-link:hover,.mi-registration__pay-now-link:hover { background:var(--mi-primary-dark); color:#fff!important; }
+@media (max-width:640px) {
+  .mi-registration__action-bar:has(.mi-registration__pay-later-group:not([hidden])) { position:static; }
+  .mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .mi-registration__actions:has(.mi-registration__pay-later-group:not([hidden])) .mi-registration__pay-later-group { grid-column:1 / -1; }
+}
+
+.mi-registration__sold-out-badge{display:block;color:#833720;font-weight:600}
+.mi-registration .is-sold-out{background:#f1f5f9}
+.mi-registration [data-mi-rooms-sold-out],.mi-registration [data-mi-matrimonial-pair-notice]{padding:.75rem;color:#153e64;background:#eef6ff;border-radius:.6rem}

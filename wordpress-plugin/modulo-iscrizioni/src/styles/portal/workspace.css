@@ -1,0 +1,58 @@
+
+/* Impaginato operativo condiviso dalle schede della segreteria, visibile a schermo. */
+@media screen {
+  .mi-portal[data-mi-portal-scope="reserved"] { --field-border:var(--portal-border-strong); --work-filter:var(--portal-tools); --action-soft:var(--portal-info-surface); padding:24px; background:var(--bg); }
+  [data-mi-portal-scope="reserved"] .mi-portal-header { gap:12px; }
+  [data-mi-portal-scope="reserved"] h2 { font-size:22px; line-height:1.3; }
+  [data-mi-portal-scope="reserved"] h3 { line-height:1.4; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher { position:static; margin:20px 0 24px; padding:6px; box-shadow:none; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a { flex:1 1 150px; min-width:0; }
+  [data-mi-portal-scope="reserved"] .mi-portal-menu-toggle { display:none; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-event-wizard,.mi-portal-communications>form,.mi-portal-filter,.mi-payments) { padding:20px; border:1px solid var(--line); border-radius:var(--mi-ui-control,10px); background:var(--surface); }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-event-management,.mi-group-card,.mi-group-create,.mi-operator-card,.mi-operator-create,.mi-output-card) { border-color:var(--line); border-radius:var(--mi-ui-control,10px); box-shadow:none; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-group-card,.mi-group-create,.mi-operator-card,.mi-operator-create)>summary { padding:14px 16px; background:var(--work-filter); }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-group-card,.mi-operator-card)[open]>summary { border-bottom:1px solid var(--line); }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-group-form-grid,.mi-operator-grid) { gap:8px 20px; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-group-form-grid,.mi-operator-grid) small { font-size:13px; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-groups__heading,.mi-operators__heading) { margin:24px 0 16px; align-items:start; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-groups__heading,.mi-operators__heading) p { color:var(--muted); font-size:14px; text-align:left; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(input,select,textarea):where(:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=color])) { font-size:16px; border-color:var(--field-border); }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(input,textarea)::placeholder { color:var(--muted); opacity:1; }
+  .mi-portal[data-mi-portal-scope="reserved"] input:is([type=checkbox],[type=radio]) { accent-color:var(--navy); }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-primary,.mi-secondary,.mi-danger) { font-size:15px; border-radius:var(--mi-ui-control,8px); }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-secondary { background:var(--surface); border:1px solid var(--line); color:var(--navy); }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-secondary:hover { background:var(--work-filter); color:var(--navy); }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-event-management details>summary { background:var(--work-filter); }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-communications form { gap:18px; max-width:850px; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-communications > form { grid-template-columns:minmax(0,1fr); }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-communications label { grid-template-columns:minmax(0,1fr); overflow:hidden; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-communications :is(input,select,textarea) { width:100%; min-width:0; max-width:100%; box-sizing:border-box; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-communications select { overflow:hidden; text-overflow:ellipsis; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-communication-types form { padding:0; border:0; background:transparent; }
+}
+@media screen and (max-width:760px) {
+  .mi-portal[data-mi-portal-scope="reserved"] { box-sizing:border-box; width:100%; margin:0 auto; padding:16px; }
+  [data-mi-portal-scope="reserved"] .mi-portal-header { align-items:center; flex-wrap:nowrap; padding-bottom:12px; border-bottom:1px solid var(--line); }
+  [data-mi-portal-scope="reserved"] .mi-portal-header h1 { font-size:18px; }
+  [data-mi-portal-scope="reserved"].mi-portal--responsive-nav .mi-portal-header .mi-portal-eyebrow { display:none; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-menu-toggle { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:5px; min-height:44px; max-width:clamp(146px,48vw,220px); padding:8px 10px; border:1px solid var(--line); border-radius:var(--mi-ui-control,8px); background:var(--surface); color:var(--navy); font:600 15px/1.4 system-ui,sans-serif; cursor:pointer; }
+  [data-mi-portal-scope="reserved"] .mi-portal-menu-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  [data-mi-portal-scope="reserved"] .mi-portal-menu-toggle:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher { position:static; display:flex; flex-wrap:wrap; margin:12px 0; overflow:visible; box-shadow:none; }
+  [data-mi-portal-scope="reserved"].mi-portal--responsive-nav .mi-portal-switcher:not(.is-open) { display:none; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a { flex:1 1 140px; min-width:0; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher .mi-portal-logout { margin:0; border:0; border-radius:var(--mi-ui-control,8px); box-shadow:none; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher .mi-portal-logout::before { display:none; }
+  .mi-portal[data-mi-portal-scope="reserved"]>h2,.mi-portal[data-mi-portal-scope="reserved"]>section>h2 { margin-top:20px; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-event-wizard,.mi-portal-communications>form,.mi-portal-filter,.mi-payments) { padding:16px; margin-top:16px; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-communication-types form { padding:0; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-group-form-grid,.mi-operator-grid) { grid-template-columns:minmax(0,1fr); gap:4px; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-groups__heading,.mi-operators__heading) { display:block; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-groups__heading,.mi-operators__heading) p { margin-top:8px; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-wizard-actions { gap:8px; }
+}
+@media screen and (max-width:420px) {
+  [data-mi-portal-scope="reserved"] .mi-portal-header { gap:8px; }
+  .mi-portal[data-mi-portal-scope="reserved"] .mi-portal-menu-toggle { max-width:clamp(164px,48vw,220px); padding-inline:8px; font-size:14px; }
+}
+@media print { [data-mi-portal-scope="reserved"] .mi-portal-menu-toggle { display:none!important; } }

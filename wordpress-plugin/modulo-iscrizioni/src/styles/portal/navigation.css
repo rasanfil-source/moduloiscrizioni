@@ -1,0 +1,93 @@
+
+/* Rifinitura visiva: identità, immagini e loghi delle tessere restano invariati. */
+[data-mi-portal-scope="reserved"] {
+  --portal-primary:var(--mi-ui-primary,#1B2B52);
+  --portal-primary-hover:#14213F;
+  --portal-accent:#B08D3F;
+  --portal-accent-text:#83682F;
+  --portal-background:#F5F3EE;
+  --portal-surface:#FFFFFF;
+  --portal-tools:#F3F5F8;
+  --portal-text:var(--mi-ui-ink,#172033);
+  --portal-text-secondary:var(--mi-ui-muted,#5A657A);
+  --portal-border:var(--mi-ui-border,#D7DCE5);
+  --portal-success:var(--mi-ui-success,#287A5B);
+  --portal-success-surface:#EAF5F0;
+  --portal-warning:#8A5A00;
+  --portal-warning-surface:#FFF4D6;
+  --portal-danger:var(--mi-ui-danger,#B42318);
+  --portal-danger-hover:#8F1D14;
+  --portal-danger-surface:#FDECEA;
+  --portal-border-strong:var(--mi-ui-field,#7C8496);
+  --portal-text-closed:#434C5E;
+  --portal-info-surface:#E9EDF6;
+  --portal-neutral-surface:#EEF0F4;
+  --portal-selected:#EEF1F8;
+  --portal-disabled-text:#6B7385;
+  --portal-accent-surface:#F6EEDC;
+  --portal-accent-strong:#6F5726;
+  --portal-success-strong:#1F6B4E;
+  --portal-focus:var(--mi-ui-focus,#244fc2);
+  --field-border:var(--portal-border-strong);
+  --danger-light:var(--portal-danger-surface);
+  --info:var(--portal-primary);
+  --info-light:var(--portal-info-surface);
+  --overlay:rgba(27,43,82,.55);
+  color-scheme:light;
+  accent-color:var(--portal-primary);
+  --work-filter:var(--portal-tools);
+  --action-soft:#e7edf7;
+  --line-soft:#e2e6ec;
+  --portal-radius-panel:12px;
+  --portal-radius-control:10px;
+  --portal-space-1:4px;
+  --portal-space-2:8px;
+  --portal-space-3:12px;
+  --portal-space-4:16px;
+  --portal-space-5:24px;
+  --ink:var(--portal-text);
+  --navy:var(--portal-primary);
+  --muted:var(--portal-text-secondary);
+  --bg:var(--portal-background);
+  --surface:var(--portal-surface);
+  --line:var(--portal-border);
+  --focus:var(--portal-primary);
+  --success:var(--portal-success);
+  --success-light:var(--portal-success-surface);
+  --warning:var(--portal-warning);
+  --warning-light:var(--portal-warning-surface);
+  --danger:var(--portal-danger);
+  --radius-panel:var(--portal-radius-panel);
+  --radius-control:var(--portal-radius-control);
+}
+@media screen {
+  .mi-portal[data-mi-portal-scope="reserved"] { --line-soft: #e2e6ec; }
+  [data-mi-portal-scope="reserved"] h1 { letter-spacing: -.025em; }
+  .mi-portal[data-mi-portal-scope="reserved"] > h2 { font-size: 20px; line-height: 1.35; margin: 28px 0 16px; }
+  [data-mi-portal-scope="reserved"] .mi-portal-eyebrow { font-size: 12px; letter-spacing: .1em; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher { gap: 6px; border: 1px solid var(--line-soft); border-radius: var(--mi-ui-panel,14px); background: var(--surface); }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a { display: flex; align-items: center; justify-content: flex-start; gap: 10px; border-color: transparent; border-radius: var(--mi-ui-control,10px); text-align: left; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a:not(.is-active) { color: var(--muted); background: transparent; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a:not(.is-active):hover { color: var(--navy); background: var(--bg); }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a::before { content: ""; display: block; flex: 0 0 18px; width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--mi-nav-icon) center / contain no-repeat; mask: var(--mi-nav-icon) center / contain no-repeat; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a { --mi-nav-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%229%22%20cy%3D%228%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M3%2021v-3a6%206%200%200%201%2012%200v3M16%205a3%203%200%200%201%200%206M21%2021v-3a6%206%200%200%200-3-5%22%2F%3E%3C%2Fsvg%3E"); }
+[data-mi-portal-scope="reserved"] .mi-portal-switcher a[href*="mi_portal_view=manage"]:not([href*="mi_portal_view=management"]) { --mi-nav-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M16%203v4M8%203v4M3%2011h18M8%2015h2M14%2015h2%22%2F%3E%3C%2Fsvg%3E"); }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a[href*="mi_portal_view=create"] { --mi-nav-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%205v14M5%2012h14%22%2F%3E%3C%2Fsvg%3E"); }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a[href*="mi_portal_view=registrations"] { --mi-nav-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2210%22%20r%3D%226%22%2F%3E%3Cpath%20d%3D%22m15%2015%206%206%22%2F%3E%3C%2Fsvg%3E"); }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a[href*="mi_portal_view=payments"] { --mi-nav-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2215%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M3%209h18M7%2015h4%22%2F%3E%3C%2Fsvg%3E"); }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a[href*="mi_portal_view=communications"] { --mi-nav-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2214%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22m3%206%209%207%209-7%22%2F%3E%3C%2Fsvg%3E"); }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a[href*="mi_portal_view=groups"] { --mi-nav-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%226%22%20r%3D%223%22%2F%3E%3Ccircle%20cx%3D%225%22%20cy%3D%2215%22%20r%3D%223%22%2F%3E%3Ccircle%20cx%3D%2219%22%20cy%3D%2215%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M8%209%206%2012M16%209l2%203M8%2016h8%22%2F%3E%3C%2Fsvg%3E"); }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a[href*="mi_portal_view=operators"] { --mi-nav-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%224%22%20y%3D%223%22%20width%3D%2216%22%20height%3D%2218%22%20rx%3D%222%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%229%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M8%2018v-1a4%204%200%200%201%208%200v1%22%2F%3E%3C%2Fsvg%3E"); }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-group-card, .mi-operator-card, .mi-output-card) { border-color: var(--line-soft); }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-group-card, .mi-operator-card) > summary { padding-block: 18px; }
+  .mi-portal[data-mi-portal-scope="reserved"] :is(.mi-primary, .mi-secondary) { border-radius: var(--radius-control); }
+}
+@media screen and (max-width: 600px) {
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher { padding: 6px; box-shadow: 0 3px 10px #1720330a; }
+
+}
+@media (forced-colors: active) {
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a::before { background: LinkText; }
+  [data-mi-portal-scope="reserved"] .mi-portal-switcher a.is-active { outline: 1px solid Highlight; }
+}

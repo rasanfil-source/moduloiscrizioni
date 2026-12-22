@@ -2427,9 +2427,9 @@ test('camere, stampa e filtri seguono la nuova gerarchia operativa', async () =>
   assert.ok(confirmationBinding < script.indexOf("content.querySelector('[data-list]').insertAdjacentHTML('beforebegin','<details data-room-inventory>"));
   assert.equal(script.match(/confirmButton\.onclick=/g)?.length, 1);
   assert.match(panels, /data-preview-accommodation[\s\S]*data-confirm-accommodation hidden/);
-  assert.match(css, /\.mi-room-sticky-actions\{position:fixed;z-index:1000/);
-  assert.match(css, /bottom:max\(10px,env\(safe-area-inset-bottom,0px\)\)/);
-  assert.match(css, /form:has\(>\.mi-room-sticky-actions\)\{padding-bottom:88px\}/);
+  assert.match(css, /\.mi-management \.mi-room-sticky-actions \{[\s\S]*position: sticky;[\s\S]*bottom: max\(10px, env\(safe-area-inset-bottom, 0px\)\);/);
+  assert.match(css, /@media \(max-height:420px\) \{\s*\.mi-management \.mi-room-sticky-actions \{ position:static \}/);
+  assert.match(css, /details\[data-room-section\]\{overflow:visible;overflow:clip\}/);
   assert.match(css, /details\[data-room-section\]\{[^}]*border-left:5px solid var\(--navy/);
   assert.match(css, /\.mi-room-section-chevron/);
   assert.match(service, /foreach \( self::room_types\(\) as \$code => \$type \)[\s\S]*\$selected = array_values\( array_filter\( \$all/);

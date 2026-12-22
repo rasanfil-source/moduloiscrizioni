@@ -1,0 +1,50 @@
+
+/* Baseline della sola applicazione: le altre pagine del sito non cambiano. */
+.mi-portal,.mi-portal *{scrollbar-color:var(--muted, #657084) var(--bg, #f5f7fa);scrollbar-width:auto;scrollbar-gutter:stable}.mi-portal ::-webkit-scrollbar{width:12px;height:12px}.mi-portal ::-webkit-scrollbar-thumb{background:var(--muted, #657084);border:3px solid var(--bg, #f5f7fa);border-radius:var(--mi-ui-control,8px)}.mi-portal ::-webkit-scrollbar-thumb:hover{background:var(--navy, #17224a)}.mi-portal ::-webkit-scrollbar-thumb:active{background:var(--ink, #172033)}.mi-portal ::-webkit-scrollbar-track{background:var(--bg, #f5f7fa)}@media(forced-colors:active){.mi-portal,.mi-portal *{scrollbar-color:auto}}
+
+.mi-extra-service{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;padding:16px;margin:12px 0;background:var(--bg,#f5f7fa);border:1px solid var(--line,#d7dde6);border-radius:var(--radius-card,14px)}.mi-extra-service label{min-width:0}.mi-extra-service input,.mi-extra-service select{width:100%;box-sizing:border-box}.mi-accommodation-fee,.mi-service-fee,.mi-bus-route{background:var(--bg,#f5f7fa)}
+
+/* Avviso condiviso di operazione in corso e allineamento servizi. */
+.mi-action-progress{background:var(--info-light, #e8f0fe);color:var(--info, #164b85);border:1px solid var(--info, #164b85);border-radius:var(--mi-ui-control,8px);padding:12px 16px}
+.mi-extra-service{align-items:end}.mi-extra-service>label{display:flex;flex-direction:column;justify-content:flex-end;align-self:stretch}.mi-extra-service>label>input,.mi-extra-service>label>select{margin-top:auto;min-height:44px}
+.mi-event-card-menu>div>a{display:block;padding:.55rem .7rem;border-radius:var(--mi-ui-control,8px);font-weight:var(--fw-bold, 700);text-decoration:none;text-align:center;margin-top:.5rem}.mi-event-card-menu>div>form+form{margin-top:.5rem}.mi-portal-card:has([data-mi-delete-form]){max-width:760px;margin:1rem auto;padding:1.5rem;border:1px solid var(--line);border-radius:var(--mi-ui-panel,12px);background:#fff}.mi-portal-card dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem 1rem}.mi-portal-card dd{margin:0;font-weight:var(--fw-medium, 600)}.mi-portal-card [data-mi-delete-form]>label{display:block;margin:1rem 0}.mi-portal-card [data-mi-delete-form] fieldset{margin:1rem 0}.mi-portal-card [data-mi-delete-form] input[name=confirm_title]{display:block;width:100%;margin-top:.5rem}
+
+
+/* Tessere evento con indicazione esplicita della gratuità e senza contrassegno per gli eventi a pagamento. */
+.mi-event-card__identity .mi-event-free{display:inline-block;align-self:flex-start;width:fit-content;margin-top:4px;padding:2px 8px;border-radius:999px;background:var(--success-light);color:var(--success);font-size:.75rem;font-weight:var(--fw-medium, 600);line-height:1.4}
+.mi-event-card__date-row{display:flex;align-items:center;gap:8px;width:100%;min-width:0}
+.mi-event-card__date-row>small{min-width:0;overflow-wrap:anywhere}
+.mi-event-card__date-row .mi-event-free{flex-shrink:0;align-self:center;margin:0 0 0 auto}
+.mi-portal .mi-booking-card__content>strong,.mi-portal .mi-booking-detail article strong{color:var(--ink,#172033);font-weight:var(--fw-medium,600)}
+.mi-portal .mi-booking-card__content>small{color:var(--muted,#657084);font-weight:var(--fw-regular,400);line-height:1.5;margin-top:4px}
+.mi-portal .mi-booking-detail article{border-radius:var(--mi-ui-panel,14px);border-color:var(--line,#d7dde6);box-shadow:none;padding:20px;margin:24px 0}
+.mi-portal .mi-booking-detail article p{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;color:var(--muted,#657084);font-size:.875rem;padding-top:12px}
+.mi-portal .mi-booking-detail article p strong{font-size:1rem;line-height:1.5}
+.mi-portal .mi-booking-detail__contacts{gap:12px 24px}
+.mi-portal .mi-event-card,.mi-portal .mi-booking-card,.mi-portal .mi-output-card{box-shadow:none}
+.mi-portal .mi-event-card:hover,.mi-portal .mi-booking-card:hover{box-shadow:none;transform:none;border-color:var(--navy,#17224a)}
+.mi-portal .mi-event-card-shell.is-selected>.mi-event-card{border-color:var(--navy,#17224a);box-shadow:inset 4px 0 0 var(--navy,#17224a);background:var(--bg,#f5f7fa)}
+.mi-portal .mi-status-pill{font-family:inherit;font-size:.75rem;line-height:1.4;font-weight:var(--fw-medium,600);letter-spacing:.01em}
+.mi-bus-routes__heading{display:flex;align-items:center;flex-wrap:wrap;gap:16px}.mi-bus-routes__heading small{margin-top:4px}
+.mi-bus-routes__heading .mi-bus-title{margin:0}.mi-bus-routes__heading [data-mi-add-bus-route]{white-space:nowrap;flex-shrink:0}.mi-bus-routes__heading>.mi-check{flex-basis:100%;margin:0}
+
+/* Identità discreta del gruppo nella fascia data, senza coprire la foto. */
+.mi-event-card__date{position:relative}.mi-event-card__date .mi-event-card__group-logo{position:absolute;left:50%;padding:2px;border:1px solid #ffffff80;border-radius:50%;background:#fff;object-fit:contain;box-shadow:0 2px 8px #1720332b;transform:translateX(-50%)}.mi-event-card.is-cancelled .mi-event-card__group-logo{display:none}
+
+/* La foto riempie sempre il riquadro; cover ritaglia solo l'eccedenza, senza deformarla. */
+[data-mi-portal-scope="reserved"] .mi-event-card{scrollbar-gutter:auto}
+.mi-event-card__image{position:relative;align-self:stretch;flex:0 0 105px;line-height:0;scrollbar-gutter:auto}.mi-event-card__image>img:not(.mi-event-card__group-logo){position:absolute;inset:0;display:block;width:100%!important;height:100%!important;max-width:none;object-fit:cover;object-position:center}
+.mi-event-card__date .mi-event-card__group-logo{bottom:12px;z-index:1;width:30px;height:30px}
+.mi-accommodation-management{margin:1rem 0;padding:.75rem 1rem;border:1px solid var(--line,#d7dde6);border-radius:var(--mi-ui-control,10px)}.mi-accommodation-management .mi-check{display:grid;grid-template-columns:auto 1fr;column-gap:.55rem;margin:.65rem 0}.mi-accommodation-management strong,.mi-accommodation-management small{grid-column:2}.mi-accommodation-management small{color:var(--muted,#657084)}
+.mi-email-appearance{margin:24px 0;padding:0;border:1px solid #d8dee9;border-radius:var(--mi-ui-panel,12px);background:#f8fafc;overflow:hidden}
+.mi-email-appearance>summary{padding:16px 18px;font-weight:700;cursor:pointer;background:#fff}
+.mi-email-appearance[open]>summary{border-bottom:1px solid #d8dee9}
+.mi-email-appearance>p,.mi-email-appearance>label,.mi-email-appearance>div{margin-left:18px;margin-right:18px}
+.mi-email-appearance>.mi-check{display:flex;margin-top:22px;margin-bottom:12px;padding:13px 14px;gap:10px;align-items:center;background:#fff;border:1px solid #d8dee9;border-radius:var(--mi-ui-control,9px)}
+.mi-email-appearance+.mi-check{display:flex;margin-top:28px;margin-bottom:12px;padding-top:20px;gap:10px;align-items:center;border-top:1px solid #d8dee9}
+.mi-portal .mi-sheet-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-left:auto;height:48px;min-height:48px;padding:0 14px;box-sizing:border-box;border:1px solid var(--line);border-radius:var(--mi-ui-control,8px);background:var(--bg, #f5f7fa);color:var(--navy);font-size:1rem;line-height:1.25;vertical-align:middle;text-decoration:none}.mi-portal .mi-sheet-button svg{flex:none}.mi-portal .mi-sheet-button:hover{background:var(--navy);color:#fff}@media print{.mi-portal .mi-sheet-button{display:none}}
+.mi-event-management__toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0}.mi-event-management__toolbar>.mi-sheet-button{margin-left:auto}
+.mi-event-management__dates{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-start}
+.mi-event-management__dates>label{flex:0 1 240px;min-width:0;max-width:100%}
+.mi-event-management__dates>label:last-child{flex-basis:150px}
+.mi-event-management__dates input{width:100%;min-width:0;box-sizing:border-box}

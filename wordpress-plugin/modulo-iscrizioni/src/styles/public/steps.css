@@ -1,0 +1,13 @@
+.mi-registration__progress { max-width: 700px; margin: 0 auto; padding: 2rem 2rem 0; }
+.mi-registration__progress ol { display: grid; grid-template-columns: repeat(3,1fr); margin: 0; padding: 0; list-style: none; }
+.mi-registration__progress li { position: relative; display: grid; justify-items: center; gap: .45rem; color: #536170; font-size: .82rem; font-weight: 700; text-align: center; }
+.mi-registration__progress li::before { content: ""; position: absolute; z-index: 0; top: 15px; right: 50%; width: 100%; border-top: 2px solid var(--mi-border); }.mi-registration__progress li:first-child::before { display: none; }
+.mi-registration__progress li span { z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; border: 2px solid var(--mi-border); border-radius: 50%; background: #fff; }
+.mi-registration__progress li[aria-current="step"] { color: var(--mi-primary-dark); }.mi-registration__progress li[aria-current="step"] span { border-color: var(--mi-primary); background: var(--mi-primary); color: var(--mi-primary-contrast,#fff); }
+.mi-registration__progress li.is-complete { color: var(--mi-ink); }.mi-registration__progress li.is-complete span { border-color: var(--mi-primary); color: var(--mi-primary-dark); }
+.mi-registration__form { max-width: 760px; margin: auto; padding: 2rem clamp(1rem,4vw,2rem) 7rem; }
+.mi-registration__step { margin: 0; padding: 0; border: 0; }.mi-registration__step h2 { margin: 0; letter-spacing: -.02em; }.mi-registration__intro { margin: .5rem 0 1.5rem; color: var(--mi-muted); }
+.mi-registration__tickets, .mi-registration__participants { display: grid; gap: 1rem; }
+.mi-registration__ticket { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; border: 1px solid var(--mi-border); border-radius: var(--mi-ui-panel,14px); background: #fff; }
+.mi-registration__ticket.is-selected { border-color: var(--mi-primary); box-shadow: 0 0 0 2px color-mix(in srgb,var(--mi-primary) 16%,transparent),0 5px 18px rgba(23,36,51,.06); }
+.mi-registration__ticket > span:first-child { display: grid; gap: .25rem; }.mi-registration__ticket strong { font-size: 1.05rem; }.mi-registration__ticket small { color: var(--mi-primary-dark); font-weight: 750; }

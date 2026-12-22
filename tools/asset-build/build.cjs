@@ -7,6 +7,7 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
  const manifest={};let before=0,after=0,gzipBefore=0,gzipAfter=0;
  const check=process.argv.includes('--check');
  execFileSync(process.execPath,[path.join(pluginRoot,'tools/build-mi-management.cjs'),...(check?['--check']:[])],{stdio:'inherit'});
+ execFileSync(process.execPath,[path.join(pluginRoot,'tools/build-mi-styles.cjs'),check?'--check':'--write'],{stdio:'inherit'});
  execFileSync(process.execPath,[path.join(pluginRoot,'tools/build-mi-pages.cjs'),check?'--check':'--write'],{stdio:'inherit'});
  for(const name of fs.readdirSync(root).filter(n=>/\.(js|css)$/.test(n)).sort()){
   // Git conserva gli asset testuali con LF: l'hash deve essere identico anche

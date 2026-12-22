@@ -1,0 +1,105 @@
+
+  /* ── Griglia ricerca (Cognome | Nome | Carica) ── */
+  .input-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    align-items: end;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .input-row .field-col { min-width: 0; }
+
+  .field-hint {
+    font-size: 0.75rem;
+    color: #718096;
+    margin-top: 4px;
+    min-height: 1.1em;
+  }
+
+  @media (max-width: 500px) {
+    .input-row {
+      grid-template-columns: 1fr;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .field-hint { display: none; }
+    .page { padding-left: 8px; padding-right: 8px; }
+    .person-card { padding: 14px; }
+  }
+
+  /* ── Sezione dati caricati ── */
+  .loaded-data-section {
+    display: none;
+    margin-top: 16px;
+  }
+
+  .section-label {
+    font-size: .85rem;
+    font-weight: 600;
+    color: #718096;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    margin-top: 16px;
+    margin-bottom: 6px;
+  }
+
+  .promemoria-bozza {
+    background: #f9fafb;
+    padding: 12px;
+    border-radius: var(--mi-ui-control,8px);
+    border: 1px solid #e2e8f0;
+  }
+
+  /* ── Checkbox opzioni ── */
+  .options {
+    display: grid;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .options.readonly { opacity: .7; }
+
+  .options label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: normal;
+    cursor: pointer;
+    padding: 2px 0;
+  }
+
+  .options input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: #3182ce;
+    flex-shrink: 0;
+  }
+
+  /* Badge "già incluso" */
+  .badge-preselected {
+    font-size: 0.65rem;
+    background: #c6f6d5;
+    color: #22543d;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 700;
+    text-transform: uppercase;
+    margin-left: 4px;
+  }
+
+  /* Griglia transfer */
+  .transfer-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px;
+  }
+
+  .transfer-group-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #2d3748;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 6px;
+  }

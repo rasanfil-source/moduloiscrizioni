@@ -1,0 +1,59 @@
+
+/* Riepilogo mobile compatto, riscontri leggibili e pannelli operativi coerenti. */
+/* Varianti delle azioni: il passaggio del puntatore mantiene riconoscibile il ruolo di ogni controllo. */
+.mi-management button{border-radius:var(--radius-control,10px)}
+.mi-management button:is([type=submit],.mi-primary,[data-run-query]):hover:not(:disabled){background:var(--navy,#17224a);color:#fff;border-color:var(--focus,#244fc2)}
+.mi-management button.mi-danger:hover:not(:disabled){background:var(--danger-light,#fdecef);color:var(--danger,#9f1930);border-color:var(--danger,#9f1930)}
+.mi-management-confirm{box-sizing:border-box;color:var(--ink,#172033);border-radius:var(--radius-panel,16px)}
+.mi-management-confirm h2{margin:0 0 12px;font-size:20px;line-height:1.3}
+.mi-management-confirm button{border:1px solid var(--line,#d7dde6);border-radius:var(--radius-control,10px);font:inherit;font-weight:600;background:var(--surface,#fff);color:var(--navy,#17224a);margin:4px 4px 0 0;padding:10px 16px}
+.mi-management-confirm button[value=accept]{background:var(--navy,#17224a);color:#fff}
+.mi-management-confirm--danger button[value=accept]{background:var(--danger,#9f1930);border-color:var(--danger,#9f1930);color:#fff}
+.mi-management-confirm button[value=cancel]:hover{background:var(--bg,#f5f7fa)}
+@media screen {
+  .mi-management [data-management-status]:empty { display:none; }
+  .mi-management [data-management-status]:is(.mi-management-status--busy,.mi-management-status--error,.mi-management-status--success) { box-sizing:border-box; min-height:0; padding:12px 16px; border:1px solid var(--line,#d7dde6); border-left-width:4px; border-radius:var(--radius-control,10px); font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+  .mi-management [data-management-status].mi-management-status--busy { background:var(--info-light,#e8f0fe); border-left-color:var(--info,#164b85); color:var(--info,#164b85); }
+  .mi-management [data-management-status].mi-management-status--error { background:var(--danger-light,#fdecef); border-left-color:var(--danger,#9f1930); color:var(--danger,#9f1930); }
+  .mi-management [data-management-status].mi-management-status--success { background:var(--success-light,#dff6e9); border-left-color:var(--success,#126b38); color:var(--success,#126b38); }
+  .mi-management [data-list] .mi-list-empty { padding:20px; border:1px dashed var(--line,#d7dde6); border-radius:var(--mi-ui-panel,12px); background:var(--bg,#f5f7fa); color:var(--ink,#172033); line-height:1.5; }
+  .mi-management :is(details[data-room-section],[data-attendance-panel],[data-participant-reports]) { margin-top:24px; border:1px solid var(--line,#d7dde6); border-radius:var(--radius-card,14px); background:#fff; }
+  .mi-management [data-participant-reports] { padding:20px; border:1px solid #8eb3dc; }
+  .mi-management [data-participant-reports] [data-export-settings]>summary { background:var(--bg,#f5f7fa); border-radius:7px; }
+  .mi-management [data-participant-reports] [data-export-settings][open]>summary { border-radius:7px 7px 0 0; }
+  .mi-management :is(details[data-room-section],[data-attendance-panel])>summary { box-sizing:border-box; min-height:56px; padding:16px 20px; border-radius:var(--radius-card,14px); font-size:16px; font-weight:600; line-height:1.5; }
+  .mi-management :is(details[data-room-section],[data-attendance-panel])[open]>summary { border-bottom:1px solid var(--line,#d7dde6); border-radius:var(--radius-card,14px) 14px 0 0; }
+  .mi-management details[data-room-section]>.mi-room-planner { padding:20px; }
+  .mi-management details[data-room-section]>:is([data-room-inventory],[data-room-occupants]) { margin:16px 20px; }
+  .mi-management :is([data-room-inventory],[data-room-occupants],[data-service-summary]) { overflow-wrap:anywhere; }
+  .mi-management [data-room-inventory] form { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px 16px; align-items:end; }
+  .mi-management [data-room-inventory] form label { margin:0; }
+  .mi-management [data-room-inventory] li { padding:12px 0; border-bottom:1px solid var(--line,#d7dde6); line-height:1.6; }
+  .mi-management [data-room-inventory] li button { margin:4px; }
+  .mi-management [data-attendance-panel]>p,.mi-management [data-attendance-panel]>.mi-attendance-actions,.mi-management [data-attendance-panel]>form { margin-left:20px; margin-right:20px; }
+  .mi-management [data-attendance-panel] thead th { background:var(--bg,#f5f7fa); color:var(--muted,#657084); font-size:14px; font-weight:600; }
+  .mi-management [data-attendance-panel] td { padding:12px; }
+  .mi-management [data-service-summary]>:not(summary) { margin-left:16px; margin-right:16px; }
+  .mi-management .mi-room-operation-panel { border-color:var(--line,#d7dde6); border-radius:var(--mi-ui-panel,12px); }
+}
+@media screen and (max-width:600px) {
+  .mi-management .mi-management-summary-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:12px; }
+  .mi-management .mi-summary-card { min-height:0; padding:12px; border-radius:var(--mi-ui-panel,12px); }
+  .mi-management .mi-summary-card>span { font-size:13px; }
+  .mi-management .mi-summary-card>strong { font-size:22px; overflow-wrap:anywhere; margin-top:6px; }
+  .mi-management .mi-summary-card>small { font-size:12px; margin-top:4px; }
+  .mi-management .mi-management-summary>h3 { margin-top:16px; }
+  .mi-management .mi-management-actionbar { gap:8px; padding:12px 0; margin-bottom:16px; }
+  .mi-management .mi-management-actionbar [data-event-actions] { gap:6px; flex:1 1 100%; }
+  .mi-management .mi-management-actionbar [data-event-actions]>button { padding-inline:10px; font-size:14px; }
+  .mi-management .mi-management-actionbar [data-new-registration] { margin:0 0 0 auto; }
+  .mi-management [data-participant-filters] { margin:12px 0 16px; padding:12px; }
+  .mi-management .mi-filter-heading { margin-bottom:12px; }
+  .mi-management :is(details[data-room-section],[data-attendance-panel],[data-participant-reports]) { margin-top:16px; }
+  .mi-management [data-participant-reports],.mi-management details[data-room-section]>.mi-room-planner { padding:12px; }
+  .mi-management .mi-room-filters { flex-direction:column; gap:8px; }
+  .mi-management .mi-room-filters>label { flex:auto; margin:0; width:100%; }
+  .mi-management .mi-room-filters select { padding:8px; }
+  .mi-management :is(details[data-room-section],[data-attendance-panel])>summary { padding:12px; min-height:48px; }
+  .mi-management [data-attendance-panel]>p,.mi-management [data-attendance-panel]>.mi-attendance-actions,.mi-management [data-attendance-panel]>form { margin-left:12px; margin-right:12px; }
+}

@@ -1,0 +1,42 @@
+
+/* Azioni operative compatte e relazione più chiara tra camera e nome. */
+.mi-management .mi-management-actionbar{align-items:flex-end}
+.mi-management .mi-participant-table .mi-participant-room-code{padding-right:3px}
+.mi-management .mi-participant-table .mi-participant-room-code+td{padding-left:3px}
+.mi-management .mi-refresh-icon{display:none}
+@media(max-width:640px){
+  .mi-management .mi-management-actionbar{align-items:flex-end;flex-direction:row;gap:8px}
+  .mi-management .mi-management-actionbar [data-new-registration]{text-align:right}
+  .mi-management .mi-management-actionbar .mi-new-registration{width:auto;padding-inline:12px;white-space:nowrap}
+  .mi-management .mi-management-actionbar [data-refresh]:has(.mi-refresh-icon){width:44px;padding:0}
+  .mi-management .mi-management-actionbar .mi-refresh-label{display:none}
+  .mi-management .mi-management-actionbar .mi-refresh-icon{display:inline;font-size:1.45rem;line-height:1}
+}
+
+/* Scheda partecipante: più contrasto e ritmo, senza introdurre profondità visiva. */
+.mi-management form[data-person]{margin-block:18px}
+.mi-management form[data-person]+form[data-person]{padding-top:18px;border-top:1px solid #dce3ec}
+.mi-management form[data-person] fieldset{padding:16px;border:1px solid #c9d3e1;border-radius:var(--radius-control,10px);background:#fff;box-shadow:none}
+.mi-management form[data-person] legend{padding:0 6px;color:var(--mi-ui-ink,#111827);font-weight:600}
+.mi-management form[data-person] .mi-management-grid{gap:10px 14px}
+.mi-management .mi-person-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0 16px}
+.mi-management .mi-person-option-group{min-width:0;margin:0;padding:12px 14px;border:1px solid var(--line,#d7dde6);border-radius:var(--radius-control,10px);background:var(--bg,#f5f7fa)}
+.mi-management .mi-person-option-group :is(h4,legend){margin:0 0 5px;color:var(--navy,#17224a);font-size:.875rem;font-weight:600}
+.mi-management .mi-person-option-group p{margin:0;overflow-wrap:anywhere}
+.mi-management form[data-change-options] .mi-person-option-group{margin:10px 0}
+.mi-management form[data-person] label{gap:4px;margin:4px 0;color:var(--mi-ui-ink,#111827);font-weight:500}
+.mi-management form[data-person] :is(input,select,textarea){min-height:44px;border:1px solid #c9d3e1;border-radius:var(--radius-control,10px);background:#fff;box-shadow:none;font-weight:400}
+.mi-management form[data-person] textarea{min-height:88px}
+.mi-management form[data-person] :is(input,select,textarea):hover{border-color:#aebacb}
+.mi-management form[data-person] :is(input,select,textarea):focus{border-color:var(--focus,#244fc2)}
+.mi-management form[data-person] :is(input,select,textarea):focus-visible{outline:3px solid var(--focus,#244fc2);outline-offset:3px;box-shadow:none}
+.mi-management form[data-person]>fieldset>p{margin:10px 0;color:var(--muted,#657084)}
+
+/* I filtri secondari possono chiudersi lasciando visibile la ricerca principale. */
+.mi-management .mi-advanced-filters { margin-top:12px; }
+.mi-management .mi-advanced-filters > summary { min-height:44px; cursor:pointer; padding:12px; font-weight:600; }
+.mi-management .mi-row-attention { display:block; max-width:220px; margin-top:8px; color:var(--warning,#765500); }
+.mi-management .mi-person-economic { margin:16px 0; padding:16px; border:1px solid var(--line,#d7dde6); border-radius:var(--radius-card,14px); }
+.mi-management .mi-person-economic dl { display:flex; flex-wrap:wrap; gap:24px; margin:0; }
+.mi-management .mi-person-economic dt { color:var(--muted,#657084); }
+.mi-management .mi-person-economic dd { margin:4px 0 0; font-weight:700; font-size:20px; font-variant-numeric:tabular-nums; }

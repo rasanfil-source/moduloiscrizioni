@@ -25,6 +25,14 @@
     function render(data) {
       const {people, alerts} = data;
       if (!Array.isArray(people) || !Array.isArray(alerts)) throw new Error('Dati incompleti.');
+      const critical = alerts.filter(alert => alert.level === 'critical').length;
+      const over = people.filter(p => p.issues.capacity).length;
+      const missing = people.filter(p => p.issues.unassigned).length;
+      const totals = [];
+      if (critical) totals.push(critical + ' criticità');
+      if (over) totals.push(over + (over === 1 ? ' persona in camera oltre capienza' : ' persone in camere oltre capienza'));
+      if (missing) totals.push(missing + (missing === 1 ? ' persona da assegnare' : ' persone da assegnare'));
+      if (totals.length) body.append(make('p',totals.join(' · '),'mi-rc-summary'));
       for (const alert of alerts) {
         const label = alert.level === 'critical' ? 'Criticità' : 'Da verificare';
         body.append(make('p', label + ' · ' + alert.text, 'mi-rc-' + alert.level));

@@ -1,0 +1,114 @@
+
+  /* ── Sidebar: Totale parziale ── */
+  /* ── Sidebar: Desktop shortcut calcola ── */
+  #desktopCalcShortcut {
+    display: none;
+    margin-bottom: 14px;
+  }
+
+  /* ── Sidebar: Summary ── */
+  #summaryBox {
+    background: #f7fafc;
+    padding: 12px;
+    border-radius: var(--mi-ui-control,8px);
+    min-height: 60px;
+    font-size: .85rem;
+    line-height: 1.6;
+    color: #718096;
+  }
+
+  #summaryBox .summary-line {
+    padding: 4px 0;
+    border-bottom: 1px solid #e2e8f0;
+    color: #2d3748;
+  }
+
+  #summaryBox .summary-line:last-child { border-bottom: none; }
+
+  /* ── Flash valore cambiato ── */
+  @keyframes flashValue {
+    0%   { background: #bee3f8; border-radius: 4px; }
+    100% { background: transparent; }
+  }
+  .value-flash { animation: flashValue .35s ease-out; }
+
+  /* ── Stato prenotazione badge ── */
+  #bookingStatus {
+    display: none;
+    font-size: .8rem;
+    font-weight: 600;
+    padding: 7px 12px;
+    border-radius: var(--mi-ui-control,8px);
+        margin-bottom: 12px;
+    letter-spacing: .2px;
+    line-height: 1.4;
+  }
+  #bookingStatus.editing  { background: #fefcbf; color: #744210; border-left: 3px solid #f6ad55; }
+  #bookingStatus.confirmed{ background: #c6f6d5; color: #22543d; border-left: 3px solid #48bb78; }
+
+  /* ── Sidebar: Breakdown ── */
+  #breakdownBox {
+    display: none;
+    margin-top: 12px;
+    font-size: 0.9rem;
+    border: 1px solid #e2e8f0;
+    border-radius: var(--mi-ui-control,8px);
+  }
+
+  #breakdownBox summary {
+    cursor: pointer;
+    padding: 10px 12px;
+    color: #475569;
+    font-size: .82rem;
+    font-weight: 700;
+    list-style-position: inside;
+  }
+
+  #breakdownBox summary:hover { color: #1e293b; }
+  #breakdownBox summary:focus-visible { outline: 3px solid var(--mi-ui-focus,#244fc2); outline-offset: 2px; }
+  #breakdownBox[open] summary { border-bottom: 1px solid #e2e8f0; }
+
+  .breakdown-content {
+    padding: 8px 12px 10px;
+  }
+
+  .breakdown-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+  }
+
+  .breakdown-row.total {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #e2e8f0;
+    font-weight: 600;
+  }
+
+  .breakdown-row.caparra {
+    margin-top: 4px;
+    color: #38a169;
+    font-size: .88rem;
+  }
+
+  .breakdown-row.caparra span:first-child { color: #718096; }
+  .breakdown-row.caparra span:last-child  { color: #38a169; font-weight: 600; }
+
+  /* ── Sidebar: Saldo totale ── */
+  #totalBox {
+    font-weight: 700;
+    padding-top: 12px;
+    border-top: 2px solid #cbd5e0;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px;
+    transition: opacity .2s;
+  }
+
+  #totalBox #saldoDaVersare {
+    white-space: nowrap;
+  }
+
+  #totalBox.stale { opacity: .35; }

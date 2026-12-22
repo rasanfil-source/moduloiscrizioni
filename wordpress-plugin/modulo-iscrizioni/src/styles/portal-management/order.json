@@ -1,0 +1,20 @@
+[
+  "base.css",
+  "tables.css",
+  "scroll-rooms.css",
+  "room-actions.css",
+  "rooms-inventory-reports.css",
+  "tools.css",
+  "compact-actions.css",
+  "participants.css",
+  "summary.css",
+  "cards-print.css",
+  "filters.css",
+  "search-sort.css",
+  "report-layout.css",
+  "responsive.css",
+  "dialogs-navigation.css",
+  "crew.css",
+  "other-bookings-motion.css",
+  "room-diagnostics.css"
+]
