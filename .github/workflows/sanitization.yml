@@ -46,7 +46,9 @@ jobs:
       - name: Install build and test dependencies
         run: npm ci --prefix tools/asset-build
       - name: Verify Workspace and WordPress behavior
-        run: node --test workspace-apps-script/tests/*.test.mjs wordpress-plugin/tests/*.test.mjs
+        run: |
+          node --test workspace-apps-script/tests/*.test.mjs wordpress-plugin/tests/*.test.mjs wordpress-plugin/modulo-iscrizioni/tools/test-mi-pages.cjs
+          (cd wordpress-plugin/modulo-iscrizioni && node --test tests/mi-audit/logic.cjs)
       - name: Verify signed Workspace responses
         run: |
           php wordpress-plugin/tests/workspace-response-signature.php
@@ -57,6 +59,7 @@ jobs:
           php wordpress-plugin/tests/assets.php
           php wordpress-plugin/tests/public-registration-query.php
           php wordpress-plugin/tests/travel-registration-repository.php
+          node wordpress-plugin/modulo-iscrizioni/tools/build-mi-pages.cjs --check-assets
           node tools/asset-build/build.cjs --check
           node tools/asset-build/verify.cjs
       - name: Verify public balance workflow and actual payments

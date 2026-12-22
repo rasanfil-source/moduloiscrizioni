@@ -7,8 +7,15 @@ try {
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
         throw 'Node.js non disponibile. Installare Node.js 22 o successivo.'
     }
-    node --test workspace-apps-script/tests/*.test.mjs wordpress-plugin/tests/*.test.mjs
+    node --test workspace-apps-script/tests/*.test.mjs wordpress-plugin/tests/*.test.mjs wordpress-plugin/modulo-iscrizioni/tools/test-mi-pages.cjs
     if ($LASTEXITCODE -ne 0) { throw 'Suite Node non superata.' }
+    Push-Location wordpress-plugin/modulo-iscrizioni
+    try {
+        node --test tests/mi-audit/logic.cjs
+        if ($LASTEXITCODE -ne 0) { throw 'Suite audit gestione non superata.' }
+    } finally { Pop-Location }
+    node wordpress-plugin/modulo-iscrizioni/tools/build-mi-pages.cjs --check-assets
+    if ($LASTEXITCODE -ne 0) { throw 'Controllo moduli portale/saldo non superato.' }
     node tools/asset-build/build.cjs --check
     if ($LASTEXITCODE -ne 0) { throw 'Asset minificati non aggiornati.' }
     node tools/asset-build/verify.cjs
