@@ -265,8 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let previewId = 0;
     let paymentIssues = [];
     let quotePreview = null;
-    const refreshPayments = async () => {
-      const requestId = ++previewId;
+    const refreshPayments = async (requestId) => {
       quotePreview = null;
       if (form.elements.namedItem('pricing_mode')?.value === 'ZERO') {
         skipPayments = true;
@@ -297,7 +296,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     };
     const goTo = async (target, direction = 1) => {
-      if (target >= paymentStep) await refreshPayments();
+      // Anche un ritorno senza anteprima rende obsoleta la navigazione in sospeso.
+      const navigationId = ++previewId;
+      if (target >= paymentStep) await refreshPayments(navigationId);
+      if (navigationId !== previewId) return;
       index = skipPayments && target === paymentStep ? target + direction : target;
       validateWizardRelations();
       show();
@@ -567,7 +569,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	  }
       event.preventDefault();
       const invalidStep = steps.findIndex((step) => step.contains(invalid));
-      if (invalidStep >= 0) index = invalidStep;
+      if (invalidStep >= 0) { ++previewId; index = invalidStep; }
       invalid.closest('details')?.setAttribute('open', '');
       show();
       invalid.reportValidity();
@@ -580,6 +582,7 @@ document.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => { firstInvalidField = null; }, 0);
       const invalidStep = steps.findIndex((step) => step.contains(event.target));
       if (invalidStep < 0) return;
+      ++previewId;
       index = invalidStep;
       event.target.closest('details')?.setAttribute('open', '');
       show();

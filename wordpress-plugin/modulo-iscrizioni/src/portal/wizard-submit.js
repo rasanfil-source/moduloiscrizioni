@@ -59,7 +59,7 @@
 	  }
       event.preventDefault();
       const invalidStep = steps.findIndex((step) => step.contains(invalid));
-      if (invalidStep >= 0) index = invalidStep;
+      if (invalidStep >= 0) { ++previewId; index = invalidStep; }
       invalid.closest('details')?.setAttribute('open', '');
       show();
       invalid.reportValidity();
@@ -72,6 +72,7 @@
       setTimeout(() => { firstInvalidField = null; }, 0);
       const invalidStep = steps.findIndex((step) => step.contains(event.target));
       if (invalidStep < 0) return;
+      ++previewId;
       index = invalidStep;
       event.target.closest('details')?.setAttribute('open', '');
       show();
