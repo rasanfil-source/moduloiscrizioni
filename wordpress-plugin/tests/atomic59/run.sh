@@ -35,7 +35,7 @@ check59($group,'group');
 $ids=[];
 foreach(['canonical','aggregate','fresh'] as $fixture){
  $base=$fixture==='fresh'?'aggregate':$fixture;
- $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>"Lab $base",'post_author'=>1],true);
+ $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
  check59($id,"event $base");
  $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
  foreach(['activity_id'=>$group,'economic_mode'=>'PRICE_ONLY','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>310,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
@@ -85,6 +85,35 @@ wp eval-file "$RUNNER_TEMP/rooms.php" --user=lab
 cd "$RUNNER_TEMP"
 npm install --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
 cd wordpress
+cat > wp-content/mu-plugins/observe.php <<'PHP'
+<?php
+if(PHP_SAPI!=='cli-server'||empty($_POST['event_id']))return;
+$case=$_POST['lab_case']??'title';
+$id=(int)$_POST['event_id'];
+$hit=false;
+add_filter('update_post_metadata',static function($pre,$post,$key)use($case,$id,&$hit){
+ if($post==$id && $key=== (['version'=>'_mi_portal_edit_version','meta'=>'_mi_event_location','rev'=>'_mi_published_revision_id','token'=>'_mi_workspace_event_pending'][$case]??'-')){
+  $hit=true;return false;
+ }
+ return $pre;
+},PHP_INT_MAX,3);
+add_filter('query',static function($q)use($case,&$hit){
+ if(!$hit && (($case==='commit' && $q==='COMMIT')||($case==='room' && strpos($q,'UPDATE wp_mi_management_state SET revision = revision + 1')===0))){
+  $hit=true;
+  if($case==='room')return 'UPDATE wp_mi_management_state SET revision=revision WHERE 0';
+  throw new RuntimeException('lab');
+ }
+ return $q;
+});
+add_filter('wp_redirect',static function($url)use(&$hit,$id){
+ global $wpdb;
+ $idle=$wpdb->get_var('SELECT @@in_transaction');
+ $title=$wpdb->get_var($wpdb->prepare("SELECT post_title FROM wp_posts WHERE ID=%d",$id));
+ $cache=$title===get_post_field('post_title',$id,'raw');
+ header('X-Lab: '.(int)$hit.'-'.$idle.'-'.(int)$cache);
+ return $url;
+});
+PHP
 wp option update home https://127.0.0.1:8059
 wp option update siteurl https://127.0.0.1:8059
 echo '<?php if (PHP_SAPI==="cli-server") $_SERVER["HTTPS"]="on";' > wp-content/mu-plugins/tls.php
@@ -109,7 +138,7 @@ function snapshot(id){
  const out=require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',sql],{encoding:'utf8'});
  let [rows,rest]=out.split('id\troom_code\toptions_json\n'),[people,meta]=rest.split('post_title\n');
  console.log('LAB sql',id,rows.trim().split('\n').length-1,meta.slice(0,350).replaceAll('\n',' '));
- return {rows,people,meta}
+ return {rows,people,meta,all:require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',`SELECT * FROM wp_posts WHERE ID=${id};SELECT * FROM wp_postmeta WHERE post_id=${id} ORDER BY meta_id;SELECT * FROM wp_mi_management_state WHERE event_id=${id}`],{encoding:'utf8'})}
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--disable-background-networking']});
@@ -118,11 +147,12 @@ function snapshot(id){
  await page.route('**/*',route=>route.request().url().startsWith(url+'/')?route.continue():route.abort());
  let [name,value]=JSON.parse(fs.readFileSync('../auth.json'));
  await page.context().addCookies([{name,value:encodeURIComponent(value),url}]);
+ let failed=0;
  for(let id of JSON.parse(fs.readFileSync('../ids.json'))){
  for(let i=1;i<=3;i++){
  let res=await page.goto(url+'/?mi_portal=1&mi_portal_view=create&mi_portal_edit='+id);
  let form=page.locator('form:has(input[name="mi_portal_action"][value="create_event"])').first();
- if(!await form.count()){console.log('LAB no form',res.status(),(await page.locator('body').innerText()).slice(0,200));break}
+ if(!await form.count()){console.log('LAB no form',res.status(),(await page.locator('body').innerText()).slice(0,200));failed++;break}
  await page.waitForTimeout(500);
  let data=await form.evaluate(f=>{let d=new FormData(f);return [...d].filter(([k,v])=>typeof v==='string')});
  let fields=new URLSearchParams(data);
@@ -137,9 +167,33 @@ function snapshot(id){
  if(before.people!==after.people|| (before.rows.split('\n').length>250 && before.rows!==after.rows))throw Error('inventory changed');
  let dest=new URL((await result.allHeaders()).location||url,url);
  console.log('LAB response',result.status(),dest.searchParams.get('mi_portal_message'),dest.searchParams.get('mi_portal_error'));
- if(dest.searchParams.get('mi_portal_error')!=='0')break;
+ if(dest.searchParams.get('mi_portal_error')!=='0'){failed++;break;}
  }
  }
+for (const mode of ['wizard','quick']){
+ const id=JSON.parse(fs.readFileSync('../ids.json'))[0];
+ const wizard=mode==='wizard';
+ for(const key of ['stale','version','meta',...(wizard?['room','w05']:[]),'rev','token','commit','ok','replay']){
+ await page.goto(url+'/?mi_portal=1&mi_portal_view='+(wizard?'create&mi_portal_edit=':'manage&mi_portal_event=')+id);
+ await page.waitForTimeout(300);
+ let form=page.locator('form:has(input[name="mi_portal_action"][value="'+(wizard?'create_event':'update_event')+'"])').first();
+ if(!await form.count()){console.log('LAB missing',mode);failed++;break}
+ let data=await form.evaluate(f=>[...new FormData(f)].filter(([k,v])=>typeof v==='string'));
+ let fields=new URLSearchParams(data);
+ fields.set('title','Test '+mode+' '+key);fields.set('location','Place '+key+mode);fields.set('lab_case',key);
+ if(key==='stale'||key==='replay')fields.set('event_edit_version',String(+fields.get('event_edit_version')-1));
+ if(key==='w05')fields.delete('overnight');
+ let before=snapshot(id);
+ let result=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
+ let after=snapshot(id),h=result.headers(),d=new URL(h.location||url,url).searchParams;
+ let ok=key==='ok',hit=!['stale','replay','w05','ok'].includes(key);
+ let pass=h['x-lab']===(hit?'1':'0')+'-0-1' && d.get('mi_portal_error')===(ok?'0':'1') && (ok?after.meta.startsWith(fields.get('title')+'\n'):JSON.stringify(before)===JSON.stringify(after));
+ if(key==='w05')pass=pass&&/impegn/i.test(d.get('mi_portal_message'));
+ console.log('LAB case',mode,key,pass?'PASS':'FAIL',h['x-lab'],d.get('mi_portal_message'));
+ if(!pass)failed++;
+ }
+}
+if(failed)throw Error('failed checks '+failed);
  }finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})
 JS
