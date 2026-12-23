@@ -10,14 +10,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        width: [375]
-        net: [0]
-        redis: [0]
+        group: [a,b]
+        width: [375,1366]
+        net: [0,1]
+        redis: [0,1]
     env:
+      GROUP: ${{ matrix.group }}
       WIDTH: ${{ matrix.width }}
       NET: ${{ matrix.net }}
       REDIS: ${{ matrix.redis }}
-      REPS: '1'
+      REPS: '20'
     timeout-minutes: 55
     services:
       db:
@@ -64,7 +66,7 @@ jobs:
             wp eval 'if(!wp_using_ext_object_cache()) exit(1);'
           fi
           cat >> wp-content/mu-plugins/lab.php <<'PHP'
-          if(PHP_SAPI==='cli-server'){ add_action('template_redirect',function(){if(isset($_GET['mi_status'])){ $id=(int)$_GET['evento'];header("X-State: $id ".get_post_status($id).' '.get_post_type($id).' '.get_post_meta($id,'_mi_event_cancelled_at',true));}},-999); $_SERVER['HTTPS']='on';
+          if(PHP_SAPI==='cli-server'){ $_SERVER['HTTPS']='on';
             if(empty($_GET['mi_status']) && empty($_GET['mi_public_balance']))add_filter('determine_current_user',fn()=>1,100);
             ob_start();
             header_register_callback(function(){header('Server-Timing: php;dur='.round(1000*(microtime(true)-$_SERVER['REQUEST_TIME_FLOAT']),2));});
@@ -104,7 +106,7 @@ jobs:
           $group=wp_insert_post(['post_type'=>MI_Event_Post_Type::GROUP_TYPE,'post_status'=>'publish','post_title'=>'Lab Group','post_author'=>1],true);
           check59($group,'group');
           
-          $urls=[];foreach([20] as $size){
+          $urls=[];foreach([20,50,100,300,1500] as $size){
            $base='canonical';
            $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
            check59($id,"event $base");
@@ -151,44 +153,48 @@ jobs:
           wp eval-file ../probe.php --user=1
           openssl req -x509 -newkey rsa:2048 -nodes -keyout ../key.pem -out ../cert.pem -subj /CN=127.0.0.1
           node -e "const fs=require('fs');require('https').createServer({key:fs.readFileSync('../key.pem'),cert:fs.readFileSync('../cert.pem')},(q,s)=>{let r=require('http').request({host:'127.0.0.1',port:8060,path:q.url,method:q.method,headers:q.headers},a=>{s.writeHead(a.statusCode,a.headers);a.pipe(s)});r.on('error',()=>s.end());q.pipe(r)}).listen(8059,'127.0.0.1')" &
-          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8060 > ../http.log 2>&1 &
-          node <<'JS' | tee ../results.log
+          PHP_CLI_SERVER_WORKERS=4 php -d memory_limit=1024M -S 127.0.0.1:8060 > ../http.log 2>&1 &
+          node <<'JS' > ../results.log
           const {chromium}=require('playwright'),fs=require('fs'),{execFileSync}=require('child_process');
           (async()=>{
           const browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
           const width=+process.env.WIDTH,mobile=+process.env.NET;
-          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<+process.env.REPS;i++){
+          for(const f of JSON.parse(fs.readFileSync('../urls.json')).filter(x=>process.env.GROUP==='a'?x.n<=100:x.n>100))for(let i=0;i<(f.n>100?6:+process.env.REPS);i++){
           execFileSync('wp',['transient','delete','mi_read_267_'+f.id],{stdio:'ignore'});
           const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:width===375?812:768},serviceWorkers:'block'});
           const p=await c.newPage(), d=await c.newCDPSession(p);
-          p.setDefaultTimeout(3000);
+          p.setDefaultTimeout(12000);
           await d.send('Network.enable');await d.send('Performance.enable');
           if(mobile)await d.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:1250000,uploadThroughput:250000,connectionType:'cellular4g'});
           let requests={},start,op,rows=[],warm;
           d.on('Network.requestWillBeSent',e=>{
           if(!e.request.url.startsWith('https:'))return;const r=e.request,body=r.postData||'',name=body.match(/(?:name="operation"\s+|operation=)([\w_]+)/)?.[1]||new URL(r.url).pathname.split('/').pop()||'doc';
           requests[e.requestId]={op,name,t:e.timestamp,via:e.initiator.stack?.callFrames[0]?.functionName||e.initiator.type};rows.push(requests[e.requestId])});
-          d.on('Network.responseReceived',e=>{let r=requests[e.requestId];if(r&&r.op==="balance")console.log("state",e.response.headers["X-State"]);if(r)Object.assign(r,{code:e.response.status,ttfb:Math.round((e.timestamp-r.t)*1000),php:e.response.headers['Server-Timing']||e.response.headers['server-timing']})});
+          d.on('Network.responseReceived',e=>{let r=requests[e.requestId];if(r)Object.assign(r,{code:e.response.status,ttfb:Math.round((e.timestamp-r.t)*1000),php:e.response.headers['Server-Timing']||e.response.headers['server-timing']})});
           d.on('Network.loadingFinished',e=>{let r=requests[e.requestId];if(r)Object.assign(r,{bytes:e.encodedDataLength,ms:Math.round((e.timestamp-r.t)*1000)})});
           const metrics=async()=>Object.fromEntries((await d.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
           const loc=s=>p.locator(s).first(),click=s=>loc(s).click(),ready=async s=>{await loc(s).waitFor();await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))};
-          for(warm of [0]){
+          for(warm of [0,1]){
           rows=[];let out={n:f.n,i,warm},base=(await metrics()).Timestamp;
           async function step(name,fn){op=name;let a=await metrics();await fn();let b=await metrics();out[name]=[Math.round(1000*(b.Timestamp-a.Timestamp)),Math.round(1000*(b.ScriptDuration-(['portal','management','balance','wizard0','wizard1'].includes(name)?0:a.ScriptDuration)))]}
-          try{
-          }catch(e){out.error=[op,e.message.slice(0,95),(await p.locator('body').innerText()).slice(0,180)]}
-          try{
-          await step('balance',async()=>{await p.goto(f.balance,{waitUntil:'commit'});await ready('body.mi-balance-page input:visible, .mi-balance-page button:visible')})
-          }catch(e){console.log('balance',p.url(),await p.title());out.balanceError=(await loc('body').innerText()).slice(0,120)}
-          for(const cover of [0,1])try{
+          for(const cover of (i%2?[1,0]:[0,1]))try{
           let url=new URL(f.home);url.searchParams.set('mi_portal_view','create');url.searchParams.set('mi_portal_edit',f.id);
-          op='setup';await p.goto(url.href);await p.waitForTimeout(450);console.log('wizard',await p.evaluate(()=>[document.body.innerText.slice(0,600),[...document.querySelectorAll('input:invalid,textarea:invalid,select:invalid')].map(e=>[e.name,e.validationMessage]),document.querySelector('[data-mi-next]')?.outerHTML]));await loc('[data-mi-step=review]').waitFor({state:'attached'});
+          op='setup'+cover;await p.goto(url.href);await p.waitForTimeout(120);await loc('[data-mi-step=review]').waitFor({state:'attached'});
           if(cover)await loc('[name=cover_image]').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:Buffer.from(await p.evaluate(()=>{let c=document.createElement('canvas');c.width=1200;c.height=630;let x=c.getContext('2d');x.fillStyle='#13579b';x.fillRect(0,0,1200,630);return c.toDataURL().split(',')[1]}),'base64')});
-          for(let k=0;k<15;k++){if(await loc('[data-mi-step=review]').isVisible())break;await click('[data-mi-next]');await p.waitForTimeout(170)}
-          console.log('controls',await p.evaluate(()=>[...document.querySelectorAll('button')].filter(e=>e.innerText.includes('Salva')).map(e=>e.outerHTML)));await step('wizard'+cover,async()=>{await p.getByRole('button',{name:'Salva modifiche',exact:true}).last().click();await p.waitForURL(/mi_portal_error=0/,{timeout:3500});await ready('.mi-portal-success')})
-          }catch(e){console.log('problem',p.url().slice(0,320),(await loc('body').innerText()).slice(0,450));out.wizardError=[(await loc('body').innerText()).slice(-180),e.message.slice(0,400),await p.evaluate(()=>[document.querySelector(':invalid:not(form)')?.name,document.querySelector('.mi-portal-error')?.textContent?.slice(0,100)])];break}
+          for(let k=0;k<15;k++){if(await loc('[data-mi-step=review]').isVisible())break;await click('[data-mi-next]');await p.waitForTimeout(70)}
+          await step('wizard'+cover,async()=>{await p.getByRole('button',{name:'Salva modifiche',exact:true}).last().click();await p.waitForURL(/mi_portal_error=0/,{timeout:12000});await ready('.mi-portal-success')})
+          }catch(e){out.wizardError=[(await loc('body').innerText({timeout:500}).catch(()=>'' )).slice(-180),e.message.slice(0,400),null];break}
           console.log('RESULT '+JSON.stringify({...out,rows:rows.map(r=>({...r,t:Math.round(1000*(r.t-base))}))}));
           }
           await c.close()}
           await browser.close()})()
           JS
+          python - <<'PY'
+          import json,base64,gzip
+          rows=[json.loads(l[7:]) for l in open('../results.log') if l.startswith('RESULT ')]
+          print('COUNT',len(rows))
+          for r in rows:
+              if not r['i']: print('CHECK', {k:v for k,v in r.items() if k!='rows'})
+          body=base64.b64encode(gzip.compress(json.dumps(rows,separators=(',',':')).encode())).decode()
+          for n in range(0,len(body),4096):print('B64DATA',body[n:n+4096])
+          PY
