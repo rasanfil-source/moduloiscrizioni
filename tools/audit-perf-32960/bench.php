@@ -137,18 +137,41 @@ if ($mode === 'seed') {
     exit(0);
 }
 
-// Measure mode
+// Measure mode with mandatory preconditions
+if (!current_user_can('manage_options')) {
+    fwrite(STDERR, "PRECONDITION FAIL: user lacks manage_options\n");
+    exit(66);
+}
 $event_id = (int)$wpdb->get_var("SELECT ID FROM {$wpdb->posts} WHERE post_type='" . MI_Event_Post_Type::EVENT_TYPE . "' AND post_status='publish' ORDER BY ID DESC LIMIT 1");
-$reg_id   = (int)$wpdb->get_var("SELECT id FROM {$wpdb->prefix}mi_registrations WHERE event_id={$event_id} ORDER BY id ASC LIMIT 1");
+if (!$event_id) {
+    fwrite(STDERR, "PRECONDITION FAIL: no published event found\n");
+    exit(67);
+}
+$actual_regs = (int)$wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}mi_registrations WHERE event_id={$event_id}");
+$actual_parts = (int)$wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}mi_participants p JOIN {$wpdb->prefix}mi_registrations r ON r.id=p.registration_id WHERE r.event_id={$event_id} AND p.status='ACTIVE'");
+$actual_rooms = (int)$wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}mi_rooms WHERE event_id={$event_id}");
+if ($actual_regs !== $size || $actual_parts !== $size || $actual_rooms !== $size) {
+    fwrite(STDERR, "PRECONDITION FAIL: ver={$version} size={$size} regs={$actual_regs} parts={$actual_parts} rooms={$actual_rooms}\n");
+    exit(68);
+}
+$reg_row = $wpdb->get_row("SELECT id, order_code FROM {$wpdb->prefix}mi_registrations WHERE event_id={$event_id} ORDER BY id ASC LIMIT 1", ARRAY_A);
+$reg_id  = (int)($reg_row['id'] ?? 0);
+$order_code = (string)($reg_row['order_code'] ?? '');
+if (!$reg_id || !$order_code) {
+    fwrite(STDERR, "PRECONDITION FAIL: missing reg_id/order_code\n");
+    exit(69);
+}
 
 $run_one = static function (string $scenario, callable $fn) use ($wpdb) {
     $wpdb->queries = [];
-    $mem0 = memory_get_usage(false);
     $t0   = hrtime(true);
     $ok   = true;
     $err  = '';
     try {
-        $fn();
+        $res = $fn();
+        if (is_wp_error($res) || $res === null || $res === false) {
+            throw new RuntimeException('Invalid return value for ' . $scenario);
+        }
     } catch (Throwable $e) {
         $ok  = false;
         $err = $e->getMessage();
@@ -174,37 +197,43 @@ $run_one = static function (string $scenario, callable $fn) use ($wpdb) {
 };
 
 $context = ['status' => '', 'query' => '', 'sort' => 'created_at'];
+$expectedLastRows = $size % 30 === 0 ? 30 : $size % 30;
 $scenarios = [
     'L01_list_page_1' => static function () use ($event_id, $context) {
-        if (class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'page')) {
-            MI_Management_Service::page($event_id, $context, 0, 30);
+        $r = MI_Management_Service::page($event_id, $context, 0, 30);
+        if (!is_array($r) || count($r['rows'] ?? $r['items'] ?? $r) < 1) {
+            throw new RuntimeException('L01 empty page 1');
         }
+        return $r;
     },
-    'L04_list_page_last' => static function () use ($event_id, $size, $context) {
+    'L04_list_page_last' => static function () use ($event_id, $size, $context, $expectedLastRows) {
         $lastOffset = max(0, ((int)ceil($size / 30) - 1) * 30);
-        if (class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'page')) {
-            MI_Management_Service::page($event_id, $context, $lastOffset, 30);
+        $r = MI_Management_Service::page($event_id, $context, $lastOffset, 30);
+        if (!is_array($r) || (count($r['rows'] ?? $r['items'] ?? $r) < 1 && $expectedLastRows > 0)) {
+            throw new RuntimeException('L04 empty last page');
         }
+        return $r;
     },
     'L02_event_summary' => static function () use ($event_id) {
-        if (class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'summary')) {
-            MI_Management_Service::summary($event_id);
-        }
+        return MI_Management_Service::summary($event_id);
     },
     'L03_detail' => static function () use ($reg_id) {
-        if ($reg_id && class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'detail')) {
-            MI_Management_Service::detail($reg_id);
-        }
+        return MI_Management_Service::detail($reg_id);
     },
-    'C01_room_snapshot' => static function () use ($event_id) {
-        if (class_exists('MI_Room_Availability') && method_exists('MI_Room_Availability', 'snapshot')) {
-            MI_Room_Availability::snapshot($event_id, false);
+    'C01_room_snapshot' => static function () use ($event_id, $size) {
+        $snap = MI_Room_Availability::snapshot($event_id, false);
+        $committed = (int)array_sum($snap['committed_by_option'] ?? []);
+        if ($committed !== $size) {
+            throw new RuntimeException("C01 committed={$committed} expected={$size}");
         }
+        return $snap;
     },
     'C01_room_config' => static function () use ($event_id) {
-        if (class_exists('MI_Room_Availability') && method_exists('MI_Room_Availability', 'config')) {
-            MI_Room_Availability::config($event_id);
+        $cfg = MI_Room_Availability::config($event_id);
+        if (empty($cfg['enforced'])) {
+            throw new RuntimeException('C01 config not enforced');
         }
+        return $cfg;
     },
 ];
 
