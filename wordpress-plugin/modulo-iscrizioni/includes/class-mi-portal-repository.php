@@ -19,27 +19,6 @@ final class MI_Portal_Repository {
 		return (bool) $this->db->last_error;
 	}
 
-	/** Avvia una transazione o un savepoint annidato. Restituisce 0/1 se attiva, null in caso di errore DB. */
-	public function begin_savepoint( $name ) {
-		if ( ! is_object( $this->db ) || ! method_exists( $this->db, 'get_var' ) || ! method_exists( $this->db, 'query' ) ) {
-			return null;
-		}
-		$nested = $this->db->get_var( 'SELECT @@in_transaction' );
-		if ( null === $nested ) return null;
-		$sql = $nested ? 'SAVEPOINT ' . $name : 'START TRANSACTION';
-		return false === $this->db->query( $sql ) ? null : (int) $nested;
-	}
-
-	public function commit_savepoint( $nested, $name ) {
-		$sql = $nested ? 'RELEASE SAVEPOINT ' . $name : 'COMMIT';
-		return false !== $this->db->query( $sql );
-	}
-
-	public function rollback_savepoint( $nested, $name ) {
-		$sql = $nested ? 'ROLLBACK TO SAVEPOINT ' . $name : 'ROLLBACK';
-		return false !== $this->db->query( $sql );
-	}
-
 	public function registration_exists( $event_id ) {
 		$wpdb = $this->db;
 		return $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id=%d LIMIT 1", absint( $event_id ) ) );

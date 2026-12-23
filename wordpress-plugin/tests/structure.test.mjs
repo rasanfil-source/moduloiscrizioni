@@ -1718,7 +1718,8 @@ test('la scheda rapida apre il wizard completo per modificare lo stesso evento a
   assert.match(portal, /Immagine attuale/);
   assert.match(portal, /if \( \$is_editing \)[\s\S]*?>Salva modifiche</);
   assert.match(portal, /Modifiche salvate\./);
-  assert.match(portal, /ensure_published_revision\( \$event_id, true \)/);
+  assert.match(portal, /\$save->revision\(\)/);
+  assert.match(await read('includes/class-mi-portal-event-save.php'), /ensure_published_revision\( \$this->id, true \)/);
   assert.match(portal, /\$result = self::prepare\( \$event_id, 'PUBBLICATO' \)/);
   assert.match(portal, /<summary>Dettagli principali<\/summary>/);
   assert.match(portal, /Link per le iscrizioni/);
@@ -2549,7 +2550,8 @@ test('il wizard distingue salvataggio, anteprima e pubblicazione', async () => {
 	assert.match(portal, />Pubblica evento</);
 	assert.match(portal, /prepara_produzioni_workspace\( \$event_id, 'BOZZA' \)/);
 	assert.match(portal, /\$result = self::prepare\( \$event_id, 'PUBBLICATO' \)/);
-  assert.match(portal, /ensure_published_revision\( \$event_id, true \)/);
+  assert.match(portal, /\$save->revision\(\)/);
+  assert.match(await read('includes/class-mi-portal-event-save.php'), /ensure_published_revision\( \$this->id, true \)/);
   assert.match(activator, /mi_registration_manager[\s\S]*mi_publish_events/);
 });
 

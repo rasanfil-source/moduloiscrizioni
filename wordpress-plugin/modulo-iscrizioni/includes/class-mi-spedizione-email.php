@@ -77,7 +77,7 @@ final class MI_Spedizione_Email {
 		self::registra_esito_pubblicazione( $event_id, $result );
 	}
 
-	private static function registra_esito_pubblicazione( $event_id, $result ) {
+	public static function registra_esito_pubblicazione( $event_id, $result ) {
 		update_post_meta( $event_id, '_mi_publication_notification_error', is_wp_error( $result ) ? $result->get_error_message() : '' );
 		if ( ! is_wp_error( $result ) ) { update_post_meta( $event_id, '_mi_publication_notified', '1' ); update_post_meta( $event_id, '_mi_publication_notification_pending', '' ); }
 	}

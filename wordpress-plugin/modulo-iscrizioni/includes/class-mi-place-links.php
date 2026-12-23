@@ -125,7 +125,7 @@ final class MI_Place_Links {
 		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 	}
 
-	public static function save_from_request( $event_id ) {
+	public static function save_from_request( $event_id, $until_commit = false ) {
 		$values = self::request_values();
 		if ( is_wp_error( $values ) ) { self::release_held_lock(); return $values; }
 		if ( ! empty( $values['skip'] ) ) { self::release_held_lock(); return true; }
@@ -144,7 +144,7 @@ final class MI_Place_Links {
 			}
 			return true;
 		} finally {
-			if ( $held ) self::release_held_lock();
+			if ( $held ) { if ( ! $until_commit ) self::release_held_lock(); }
 			else self::release_claim_lock( $lock );
 		}
 	}

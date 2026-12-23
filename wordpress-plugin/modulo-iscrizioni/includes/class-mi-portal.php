@@ -10,6 +10,7 @@ require_once __DIR__ . '/class-mi-booking-search.php';
 require_once __DIR__ . '/class-mi-amount.php';
 require_once __DIR__ . '/class-mi-portal-event-card.php';
 require_once __DIR__ . '/class-mi-event-workspace-sync.php';
+require_once __DIR__ . '/class-mi-portal-event-save.php';
 
 require_once __DIR__ . '/trait-mi-portal-communication-actions.php';
 require_once __DIR__ . '/trait-mi-portal-event-actions.php';

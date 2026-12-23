@@ -7,7 +7,44 @@ function get_option($k,$default=false){return $GLOBALS['test_options'][$k]??$def
 class WP_Error { function __construct(public $code,public $message){} function get_error_message(){return $this->message;} }
 class TransportSaved extends RuntimeException {}
 class TransportRejected extends RuntimeException {}
- $GLOBALS['wpdb']=new class {public $prefix='wp_';public $last_error='';function prepare($query,...$args){return $query;}function get_var(...$args){return 0;}function query($sql){return 1;}};
+$GLOBALS['mi_test_filters']=[];
+$GLOBALS['mi_test_in_tx']=false;
+$GLOBALS['mi_test_tx_snap']=null;
+$GLOBALS['wpdb']=new class {
+ public $prefix='wp_';
+ public $posts='wp_posts';
+ public $postmeta='wp_postmeta';
+ public $options='wp_options';
+ public $last_error='';
+ function prepare($query,...$args){return $query;}
+ function get_var($query){
+  if(str_contains($query,'@@in_transaction')&&str_contains($query,'CONNECTION_ID'))return $GLOBALS['mi_test_in_tx']?7:0;
+  if(str_contains($query,'@@in_transaction'))return $GLOBALS['mi_test_in_tx']?'1':'0';
+  if(str_contains($query,'information_schema.TABLES'))return 6;
+  if(str_contains($query,'CONNECTION_ID()'))return 7;
+  if(str_contains($query,'SELECT post_status'))return $GLOBALS['transport_post_status']??'draft';
+  if(str_contains($query,'FROM wp_options'))return null;
+  return 0;
+ }
+ function get_row($query){return (object)['post_status'=>$GLOBALS['transport_post_status']??'draft','post_type'=>'mi_event'];}
+ function get_col($query){return isset($GLOBALS['transport_meta']['_mi_portal_edit_version'])?[(string)$GLOBALS['transport_meta']['_mi_portal_edit_version']]:[];}
+ function get_results($query){
+  $rows=[];
+  foreach(($GLOBALS['transport_meta']??[]) as $k=>$v){$rows[]=(object)['meta_key'=>$k,'meta_value'=>(string)maybe_serialize($v)];}
+  return $rows;
+ }
+ function query($sql){
+  if($sql==='START TRANSACTION'){$GLOBALS['mi_test_in_tx']=true;$GLOBALS['mi_test_tx_snap']=$GLOBALS['transport_meta']??[];return 1;}
+  if($sql==='COMMIT'){$GLOBALS['mi_test_in_tx']=false;$GLOBALS['mi_test_tx_snap']=null;return 1;}
+  if($sql==='ROLLBACK'){$GLOBALS['mi_test_in_tx']=false;if(is_array($GLOBALS['mi_test_tx_snap']))$GLOBALS['transport_meta']=$GLOBALS['mi_test_tx_snap'];$GLOBALS['mi_test_tx_snap']=null;return 1;}
+  return 1;
+ }
+};
+function add_filter($tag,$cb,$priority=10,$args=1){$GLOBALS['mi_test_filters'][$tag][]=$cb;return true;}
+function remove_filter($tag,$cb,$priority=10){$GLOBALS['mi_test_filters'][$tag]=array_values(array_filter($GLOBALS['mi_test_filters'][$tag]??[],fn($item)=>$item!==$cb));return true;}
+function wp_cache_delete($key,$group=''){return true;}
+function sanitize_title($title){return sanitize_key(str_replace(' ','-',(string)$title));}
+function maybe_serialize($data){return is_array($data)||is_object($data)?serialize($data):$data;}
 function is_wp_error($v){return $v instanceof WP_Error;}
 function absint($v){return abs((int)$v);}
 function sanitize_key($v){return preg_replace('/[^a-z0-9_-]/','',strtolower((string)$v));}
@@ -27,8 +64,16 @@ function wp_die($message,...$args){throw new RuntimeException($message);}
 function get_post($id){return (object)['ID'=>$id,'post_type'=>'mi_event','post_status'=>$GLOBALS['transport_post_status']??'draft','post_title'=>'Prova'];}
 function get_post_type($id){return 'mi_activity';}
 function get_post_meta($id,$key,$single=true){return $GLOBALS['transport_meta'][$key]??'';}
-function update_post_meta($id,$key,$value){$GLOBALS['transport_meta'][$key]=$value;if($key===($GLOBALS['transport_stop_meta']??'_mi_options'))$GLOBALS['transport_saved_hit']=true;}
-function delete_post_meta($id,$key){unset($GLOBALS['transport_meta'][$key]);}
+function update_post_meta($id,$key,$value){
+ foreach($GLOBALS['mi_test_filters']['update_post_metadata']??[] as $cb){$cb(null,$id,$key,$value);}
+ $GLOBALS['transport_meta'][$key]=$value;
+ return true;
+}
+function delete_post_meta($id,$key){
+ foreach($GLOBALS['mi_test_filters']['delete_post_metadata']??[] as $cb){$cb(null,$id,$key,'');}
+ unset($GLOBALS['transport_meta'][$key]);
+ return true;
+}
 function wp_update_post($data,...$args){
  $GLOBALS['transport_writes']++;
  if(isset($GLOBALS['transport_update_error']))return $GLOBALS['transport_update_error'];
@@ -41,7 +86,12 @@ function wp_generate_uuid4(){static $counter=0;return sprintf('12345678-1234-423
 function get_posts(...$args){return [];}
 function home_url($path=''){return 'https://example.invalid'.$path;}
 function add_query_arg($args,$url=null,$base=null){return is_array($args)?$url.'?'.http_build_query($args):$base.'?'.$args.'='.$url;}
-function wp_safe_redirect($url){parse_str(parse_url($url,PHP_URL_QUERY),$query);if(!empty($GLOBALS['transport_saved_hit'])){$GLOBALS['transport_saved_hit']=false;throw new TransportSaved();}$GLOBALS['rejected_field']=$query['mi_wizard_field']??'';throw new TransportRejected($query['mi_portal_message']??$url);}
+function wp_safe_redirect($url){
+ parse_str(parse_url($url,PHP_URL_QUERY),$query);
+ $GLOBALS['rejected_field']=$query['mi_wizard_field']??'';
+ if(!defined('MI_QUICK_UPDATE_FIXTURE')&&empty($query['mi_portal_error'])&&($query['mi_portal_status']??'')!=='error'&&!isset($query['mi_wizard_field']))throw new TransportSaved($query['mi_portal_message']??$url);
+ throw new TransportRejected($query['mi_portal_message']??$url);
+}
 if(defined('MI_QUICK_UPDATE_FIXTURE')) require __DIR__.'/../modulo-iscrizioni/includes/class-mi-event-post-type.php';
 else { class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';} }
 if (!defined('MI_QUICK_UPDATE_FIXTURE')) { class MI_Registration_Service {static function validate_event_end(...$args){return true;}static function validate_payment_deadlines(...$args){return true;}} }

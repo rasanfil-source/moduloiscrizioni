@@ -70,6 +70,7 @@ trait MI_Portal_Request_Handlers {
 		if ( $existing_event_id ) {
 			$edit_lock = class_exists( 'MI_Event_Deletion' ) ? MI_Event_Deletion::enter( $existing_event_id ) : true;
 			if ( is_wp_error( $edit_lock ) ) return self::redirect_result( $edit_lock->get_error_message(), true, $existing_event_id, false, false );
+			MI_Portal_Event_Save::refresh( $existing_event_id );
 			$edit_version = absint( get_post_meta( $existing_event_id, '_mi_portal_edit_version', true ) );
 			$submitted_edit_version = isset( $_POST['event_edit_version'] ) && is_scalar( $_POST['event_edit_version'] ) ? absint( $_POST['event_edit_version'] ) : null;
 			if ( null === $submitted_edit_version || $submitted_edit_version !== $edit_version ) return self::redirect_result( 'Un altro operatore ha modificato questo evento. Ricarica la scheda, verifica le modifiche e ripeti il salvataggio.', true, $existing_event_id, false, false );
@@ -320,64 +321,30 @@ trait MI_Portal_Request_Handlers {
 				}
 			}
 		}
-		$save_error_field = '';
-		$tx_error = self::wizard_save_event_atomic( $existing_event, $existing_event_id, $edit_version, $copy_id, $title, $description, $public_slug, $travel_config, $activity_id, $group_link, $starts_at, $ends_at, $opens_at, $closes_at, $closes_auto, $event_capacity, $waitlist_enabled, $effective_overnight, $submitted_inv_mode, $submitted_quantities, $transport_settings_present, $bus_requested, $accommodations, $portal_pricing_mode, $candidate_options, $fixed_price, $participation_price, $has_positive_amount, $portal_economic_mode, $full_payment_deadline, $deposit_payment_deadline, $balance_payment_deadline, $portal_deposit_mode, $deposit_fixed, $payment_methods, $event_id, $save_error_field );
-		if ( is_wp_error( $tx_error ) ) {
-			if ( '' !== $save_error_field ) return self::wizard_field_error( $save_error_field, $tx_error->get_error_message() );
-			return self::redirect_result( $tx_error->get_error_message(), true, $event_id ?: $existing_event_id );
-		}
-		// Effetti collaterali non transazionali e post-commit: un eventuale errore non annulla il salvataggio confermato.
-		$upload_warning = self::save_cover_upload( $event_id );
-		$is_published_edit = $existing_event && 'publish' === $existing_event->post_status;
-		$success_message = $is_published_edit ? 'Modifiche salvate.' : ( $existing_event ? 'Bozza aggiornata correttamente.' : 'Bozza creata correttamente.' );
-		if ( $is_published_edit ) {
-			$revision = MI_Registration_Service::ensure_published_revision( $event_id, true );
-			if ( is_wp_error( $revision ) || ! $revision ) {
-				update_post_meta( $event_id, '_mi_needs_republish', '1' );
-				$message = 'Le modifiche sono state salvate, ma la configurazione pubblica non è stata aggiornata. Riprova tra poco.';
-				if ( is_wp_error( $revision ) ) $message .= ' ' . $revision->get_error_message();
-				return self::redirect_result( $message, true, $event_id );
-			}
-			self::accoda_evento_workspace( $event_id );
-			$success_message = 'Salvato in WordPress · sincronizzazione Google in attesa.';
-		}
-		self::redirect_result( $upload_warning ? $success_message . ' Immagine non caricata: ' . $upload_warning : $success_message, false, $event_id, ! $is_published_edit );
-	}
 
-	/**
-	 * Esegue atomicamente tutte le scritture DB dell'evento (post, versione, slug, metadati,
-	 * inventario camere, opzioni, condizioni economiche ed email) dentro una singola transazione
-	 * (o savepoint se già in transazione). Qualsiasi errore o rifiuto di concorrenza esegue rollback
-	 * integrale e invalida le cache di post e post_meta.
-	 */
-	private static function wizard_save_event_atomic( $existing_event, $existing_event_id, $edit_version, $copy_id, $title, $description, $public_slug, $travel_config, $activity_id, $group_link, $starts_at, $ends_at, $opens_at, $closes_at, $closes_auto, $event_capacity, $waitlist_enabled, $effective_overnight, $submitted_inv_mode, $submitted_quantities, $transport_settings_present, $bus_requested, $accommodations, $portal_pricing_mode, $candidate_options, $fixed_price, $participation_price, $has_positive_amount, $portal_economic_mode, $full_payment_deadline, $deposit_payment_deadline, $balance_payment_deadline, $portal_deposit_mode, $deposit_fixed, $payment_methods, &$event_id, &$error_field = '' ) {
-		$event_id = $existing_event_id ?: 0;
-		$error_field = '';
-		$repo = class_exists( 'MI_Portal_Repository' ) ? MI_Portal_Repository::current() : null;
-		$savepoint = 'mi_portal_event_save';
-		$nested = null;
-		$tx_started = false;
-		$cache_ids = array();
-		if ( $repo && method_exists( $repo, 'begin_savepoint' ) ) {
-			$nested = $repo->begin_savepoint( $savepoint );
-			if ( null === $nested ) {
-				return new WP_Error( 'mi_event_save_tx_failed', 'Impossibile avviare il salvataggio dell’evento. Riprova.' );
-			}
-			$tx_started = true;
-		}
+		$save = new MI_Portal_Event_Save();
+		$failed_field = '';
 		try {
-			if ( $existing_event_id ) {
-				if ( class_exists( 'MI_Management_Service' ) && method_exists( 'MI_Management_Service', 'lock_room_event' ) ) {
-					MI_Management_Service::lock_room_event( $existing_event_id );
-				}
-				if ( function_exists( 'wp_cache_delete' ) ) {
-					wp_cache_delete( $existing_event_id, 'posts' );
-					wp_cache_delete( $existing_event_id, 'post_meta' );
-				}
-				$cache_ids[ $existing_event_id ] = true;
-				$locked_edit_version = absint( get_post_meta( $existing_event_id, '_mi_portal_edit_version', true ) );
-				if ( $locked_edit_version !== $edit_version ) {
-					throw new RuntimeException( 'Un altro operatore ha modificato questo evento. Ricarica la scheda, verifica le modifiche e ripeti il salvataggio.' );
+			$status = $existing_event ? $existing_event->post_status : 'draft';
+			$save->begin( $existing_event_id, $edit_version, $status );
+			$event_id = $existing_event_id;
+			if ( ! $existing_event ) {
+				$event_id = wp_insert_post( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'draft', 'post_title' => $title, 'post_content' => $description, 'post_author' => get_current_user_id() ), true );
+				if ( ! $event_id || is_wp_error( $event_id ) ) throw new MI_Event_Save_Rejected( 'Non è stato possibile creare la bozza.' );
+				$save->created( $event_id );
+				if ( $copy_id ) self::copy_configuration( $copy_id, $event_id );
+			}
+			// Il controllo C29 avviene sotto lock prima di modificare il post esistente.
+			$saved_management = get_post_meta( $event_id, '_mi_accommodation_management', true ) ?: ( $existing_event_id ? 'PREBOOKED' : 'ON_DEMAND' );
+			$accommodation_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
+			if ( '' === $submitted_inv_mode && ! get_post_meta( $event_id, '_mi_accommodation_inventory_mode', true ) ) {
+				update_post_meta( $event_id, '_mi_overnight_enabled', $effective_overnight );
+				update_post_meta( $event_id, '_mi_accommodation_management', $accommodation_management );
+			} else {
+				$inv_saved = MI_Room_Availability::apply_inventory_change( $event_id, $effective_overnight, $accommodation_management, $submitted_inv_mode, $submitted_quantities, ! empty( $_POST['room_required'] ) );
+				if ( is_wp_error( $inv_saved ) ) {
+					$failed_field = 'accommodation_management';
+					throw new MI_Event_Save_Rejected( $inv_saved->get_error_message() );
 				}
 			}
 			if ( $existing_event ) {
@@ -393,24 +360,12 @@ trait MI_Portal_Request_Handlers {
 					self::$portal_event_save = false;
 					if ( false !== $revision_priority ) add_action( $revision_hook, $revision_callback, $revision_priority, 2 );
 				}
-				if ( is_wp_error( $event_id ) ) {
-					$event_id = $existing_event_id;
-					throw new RuntimeException( 'Non è stato possibile aggiornare l’evento.' );
-				}
-			} else {
-				$event_id = wp_insert_post( array( 'post_type' => MI_Event_Post_Type::EVENT_TYPE, 'post_status' => 'draft', 'post_title' => $title, 'post_content' => $description, 'post_author' => get_current_user_id() ), true );
-				if ( is_wp_error( $event_id ) ) {
-					$event_id = 0;
-					throw new RuntimeException( 'Non è stato possibile creare la bozza.' );
-				}
-				$cache_ids[ $event_id ] = true;
-				if ( $copy_id ) self::copy_configuration( $copy_id, $event_id );
+				if ( is_wp_error( $event_id ) || (int) $event_id !== $existing_event_id ) throw new MI_Event_Save_Rejected( 'Non è stato possibile aggiornare l’evento.' );
 			}
-			$slug_result = MI_Shortcode::save_public_slug( $event_id, $public_slug, 'PERMANENT' === ( $_POST['event_link_mode'] ?? '' ) );
-			if ( is_wp_error( $slug_result ) ) throw new RuntimeException( $slug_result->get_error_message() );
+			$save->slug( $public_slug, 'PERMANENT' === ( $_POST['event_link_mode'] ?? '' ) );
 			if ( class_exists( 'MI_Place_Links' ) ) {
-				$maps_saved = MI_Place_Links::save_from_request( $event_id );
-				if ( is_wp_error( $maps_saved ) ) throw new RuntimeException( $maps_saved->get_error_message() );
+				$maps_saved = MI_Place_Links::save_from_request( $event_id, true );
+				if ( is_wp_error( $maps_saved ) ) throw new MI_Event_Save_Rejected( $maps_saved->get_error_message() );
 			}
 			if ( ! get_post_meta( $event_id, '_mi_privacy_policy_version', true ) ) update_post_meta( $event_id, '_mi_privacy_policy_version', wp_date( 'Y-m' ) );
 			if ( ! get_post_meta( $event_id, '_mi_privacy_consent_id', true ) ) update_post_meta( $event_id, '_mi_privacy_consent_id', 'privacy-' . $event_id );
@@ -442,18 +397,6 @@ trait MI_Portal_Request_Handlers {
 			update_post_meta( $event_id, '_mi_reopened_payment_hours', min( 168, max( 1, $reopened_payment_hours ) ) );
 			$operational_profile_default = $existing_event_id ? get_post_meta( $existing_event_id, '_mi_operational_profile', true ) : ( $copy_id ? get_post_meta( $copy_id, '_mi_operational_profile', true ) : 'AUTOMATICO' );
 			update_post_meta( $event_id, '_mi_operational_profile', MI_Field_Schema::sanitize_operational_profile( wp_unslash( $_POST['operational_profile'] ?? $operational_profile_default ) ) );
-			$saved_management = get_post_meta( $event_id, '_mi_accommodation_management', true ) ?: ( $existing_event_id ? 'PREBOOKED' : 'ON_DEMAND' );
-			$accommodation_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
-			if ( '' === $submitted_inv_mode && ! get_post_meta( $event_id, '_mi_accommodation_inventory_mode', true ) ) {
-				update_post_meta( $event_id, '_mi_overnight_enabled', $effective_overnight );
-				update_post_meta( $event_id, '_mi_accommodation_management', $accommodation_management );
-			} else {
-				$inv_saved = MI_Room_Availability::apply_inventory_change( $event_id, $effective_overnight, $accommodation_management, $submitted_inv_mode, $submitted_quantities, ! empty( $_POST['room_required'] ) );
-				if ( is_wp_error( $inv_saved ) ) {
-					$error_field = 'accommodation_management';
-					throw new RuntimeException( $inv_saved->get_error_message() );
-				}
-			}
 			if ( $transport_settings_present ) {
 				update_post_meta( $event_id, '_mi_bus_assignment_enabled', $bus_requested ? '1' : '0' );
 			} elseif ( array_key_exists( 'bus_assignment_enabled', $_POST ) ) {
@@ -570,33 +513,21 @@ trait MI_Portal_Request_Handlers {
 				if ( $email_style ) update_post_meta( $event_id, '_mi_email_style', wp_slash( $email_style ) ); else delete_post_meta( $event_id, '_mi_email_style' );
 			}
 			$email_result = MI_Modello_Email::salva_testo_portale( $event_id, $_POST['confirmation_email_subject'] ?? '', $_POST['confirmation_email_text'] ?? '', $_POST['mi_confirmation_mode'] ?? '' );
-			if ( is_wp_error( $email_result ) ) {
-				throw new RuntimeException( 'Controlla il testo dell’email: ' . $email_result->get_error_message() );
-			}
+			if ( is_wp_error( $email_result ) ) throw new MI_Event_Save_Rejected( $email_result->get_error_message() );
 			update_post_meta( $event_id, '_mi_event_qr_enabled', ! empty( $_POST['event_qr_enabled'] ) ? '1' : '0' );
-			if ( $tx_started && ! $repo->commit_savepoint( $nested, $savepoint ) ) {
-				throw new RuntimeException( 'Conferma del salvataggio evento non riuscita.' );
-			}
-			$tx_started = false;
-			if ( function_exists( 'wp_cache_delete' ) ) {
-				foreach ( array_keys( $cache_ids ) as $cid ) {
-					wp_cache_delete( $cid, 'posts' );
-					wp_cache_delete( $cid, 'post_meta' );
-				}
-			}
-			return true;
+			$upload_warning = self::save_cover_upload( $event_id );
+			$is_published_edit = $existing_event && 'publish' === $existing_event->post_status;
+			$success_message = $is_published_edit ? 'Modifiche salvate.' : ( $existing_event ? 'Bozza aggiornata correttamente.' : 'Bozza creata correttamente.' );
+			if ( $is_published_edit ) $save->revision();
+			$save->commit( $status );
 		} catch ( Throwable $error ) {
-			if ( $tx_started ) {
-				$repo->rollback_savepoint( $nested, $savepoint );
-			}
-			if ( function_exists( 'wp_cache_delete' ) ) {
-				foreach ( array_keys( $cache_ids ) as $cid ) {
-					wp_cache_delete( $cid, 'posts' );
-					wp_cache_delete( $cid, 'post_meta' );
-				}
-			}
-			return new WP_Error( 'mi_event_save_failed', $error->getMessage(), '' !== $error_field ? array( 'field' => $error_field ) : null );
+			$message = $save->failure( $error );
+			if ( $failed_field ) return self::wizard_field_error( $failed_field, $message );
+			return self::redirect_result( $message, true, $existing_event_id );
 		}
+		if ( $is_published_edit ) $success_message = 'Salvato in WordPress · sincronizzazione Google in attesa.';
+		$success_message .= $save->after();
+		self::redirect_result( $upload_warning ? $success_message . ' Immagine non caricata: ' . $upload_warning : $success_message, false, $event_id, ! $is_published_edit );
 	}
 
 	public static function ajax_wizard_payment_preview() {

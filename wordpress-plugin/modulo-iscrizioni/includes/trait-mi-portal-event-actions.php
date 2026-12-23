@@ -39,6 +39,8 @@ trait MI_Portal_Event_Actions {
 		if ( ! is_user_logged_in() || ( ! current_user_can( 'mi_publish_events' ) && ! current_user_can( 'manage_options' ) ) ) wp_die( 'Non disponi del permesso per pubblicare eventi.', 403 );
 		$event_id = absint( $_POST['event_id'] ?? 0 );
 		check_admin_referer( 'mi_portal_publish_event_' . $event_id, 'mi_portal_nonce' );
+		MI_Portal_Event_Save::refresh( $event_id );
+		$before_prepare = absint( get_post_meta( $event_id, '_mi_portal_edit_version', true ) );
 		$event = get_post( $event_id );
 		if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type || 'draft' !== $event->post_status || ! MI_Access::can_access_event( $event_id ) ) return self::redirect_result( 'La bozza non è pubblicabile.', true, $event_id, true );
 		$configuration = MI_Registration_Service::public_event( $event_id, true );
@@ -65,40 +67,51 @@ trait MI_Portal_Event_Actions {
 		if ( is_wp_error( $dates ) ) return self::redirect_result( $dates->get_error_message(), true, $event_id, true );
 		$limits = MI_Event_Limits::validate_publication( $event_id, $configuration );
 		if ( is_wp_error( $limits ) ) return self::redirect_result( $limits->get_error_message(), true, $event_id, true );
-		if ( $payment_mode_normalized ) {
-			update_post_meta( $event_id, '_mi_economic_mode', 'REGISTRATION_ONLY' );
-			update_post_meta( $event_id, '_mi_payment_methods', array() );
-			foreach ( array( '_mi_full_payment_deadline_at', '_mi_deposit_deadline_at', '_mi_balance_deadline_at', '_mi_payment_deadline_at' ) as $deadline_meta ) delete_post_meta( $event_id, $deadline_meta );
-		}
 		$preparazione = self::prepara_produzioni_workspace( $event_id, 'BOZZA' );
 		if ( is_wp_error( $preparazione ) ) return self::redirect_result( 'L’evento è ancora in bozza: non abbiamo ricevuto conferma che il foglio Google sia pronto. ' . $preparazione->get_error_message() . ' I dati dell’evento sono conservati. Puoi riprovare la pubblicazione: se il foglio è già stato creato, sarà riutilizzato.', true, $event_id, true );
 		$publication_error_key = 'mi_publication_error_' . get_current_user_id();
 		delete_transient( $publication_error_key );
-		$result = wp_update_post( array( 'ID' => $event_id, 'post_status' => 'publish' ), true );
-		if ( is_wp_error( $result ) || 'publish' !== get_post_status( $event_id ) ) {
-			$publication_error = (string) get_transient( $publication_error_key );
-			delete_transient( $publication_error_key );
-			$message = $publication_error ? 'L’evento è rimasto in bozza: ' . $publication_error : 'WordPress non ha potuto pubblicare l’evento.';
-			return self::redirect_result( $message, true, $event_id, true );
+		$lease = MI_Event_Deletion::enter( $event_id );
+		if ( is_wp_error( $lease ) ) return self::redirect_result( $lease->get_error_message(), true, $event_id, true );
+		$save = new MI_Portal_Event_Save();
+		try {
+			$save->begin( $event_id, $before_prepare, 'draft' );
+			if ( ! MI_Access::can_access_event( $event_id ) ) throw new MI_Event_Save_Rejected( 'Evento non accessibile.' );
+			if ( $payment_mode_normalized ) {
+				update_post_meta( $event_id, '_mi_economic_mode', 'REGISTRATION_ONLY' );
+				update_post_meta( $event_id, '_mi_payment_methods', array() );
+				foreach ( array( '_mi_full_payment_deadline_at', '_mi_deposit_deadline_at', '_mi_balance_deadline_at', '_mi_payment_deadline_at' ) as $deadline_meta ) delete_post_meta( $event_id, $deadline_meta );
+			}
+			self::$portal_event_save = true;
+			try {
+				$result = wp_update_post( array( 'ID' => $event_id, 'post_status' => 'publish' ), true );
+			} finally {
+				self::$portal_event_save = false;
+			}
+			if ( is_wp_error( $result ) || (int) $result !== $event_id || 'publish' !== get_post_status( $event_id ) ) {
+				$reason = (string) get_transient( $publication_error_key );
+				throw new MI_Event_Save_Rejected( $reason ?: 'WordPress non ha potuto pubblicare l’evento.' );
+			}
+			update_post_meta( $event_id, '_mi_portal_edit_version', $before_prepare + 1 );
+			$save->revision();
+			$save->commit( 'publish' );
+		} catch ( Throwable $error ) {
+			return self::redirect_result( $save->failure( $error ), true, $event_id, true );
 		}
-		$revision = MI_Registration_Service::ensure_published_revision( $event_id, true );
-		if ( is_wp_error( $revision ) || ! $revision ) {
-			update_post_meta( $event_id, '_mi_needs_republish', '1' );
-			$message = 'Evento pubblicato in WordPress, ma le iscrizioni sono temporaneamente non disponibili: la configurazione del modulo non è pronta. Riprova tra poco.';
-			if ( is_wp_error( $revision ) ) $message .= ' ' . $revision->get_error_message();
-			return self::redirect_result( $message, true, $event_id, true );
+		$warning = $save->after( false );
+		try {
+			$workspace = $preparazione;
+			$gestore = self::risolvi_gestore_evento( $event_id, false );
+			$email_segreteria = sanitize_email( get_option( 'mi_email_segreteria_eventi', '' ) ) ?: ( sanitize_email( MI_Organization::settings()['email'] ?? '' ) ?: sanitize_email( get_option( 'admin_email', '' ) ) );
+			$notifica = MI_Spedizione_Email::accoda_notifiche_attivazione_evento( $event_id, $gestore, (string) ( $workspace['url_foglio'] ?? '' ), $email_segreteria );
+			MI_Spedizione_Email::registra_esito_pubblicazione( $event_id, $notifica );
+		} catch ( Throwable $error ) {
+			return self::redirect_result( 'Evento pubblicato. Verifica le notifiche in coda.' . $warning, false, $event_id, true );
 		}
-		// La preparazione BOZZA ha già creato il foglio. Accoda l'aggiornamento
-		// dello stato pubblicato per non tenere aperta la richiesta dell'utente.
-		self::accoda_evento_workspace( $event_id );
-		$workspace = $preparazione;
-		$gestore = self::risolvi_gestore_evento( $event_id, false );
-		$email_segreteria = sanitize_email( get_option( 'mi_email_segreteria_eventi', '' ) ) ?: ( sanitize_email( MI_Organization::settings()['email'] ?? '' ) ?: sanitize_email( get_option( 'admin_email', '' ) ) );
-		$notifica = MI_Spedizione_Email::accoda_notifiche_attivazione_evento( $event_id, $gestore, (string) ( $workspace['url_foglio'] ?? '' ), $email_segreteria );
 		if ( is_wp_error( $notifica ) ) return self::redirect_result( 'Evento pubblicato e foglio Google collegato; non è stato possibile preparare la comunicazione di attivazione: ' . $notifica->get_error_message(), true, $event_id, true );
 		$publication_message = 'Evento pubblicato. Foglio Google collegato e comunicazione di attivazione preparata ai destinatari previsti in modalità ' . esc_html( $notifica['mode'] ?? 'ANTEPRIMA' ) . '.';
 		if ( $payment_mode_normalized ) $publication_message .= ' Non sono previsti importi: l’iscrizione è stata impostata come gratuita.';
-		return self::redirect_result( $publication_message, false, $event_id, true );
+		return self::redirect_result( $publication_message . $warning, false, $event_id, true );
 	}
 
 	private static function handle_event_management_action( $action ) {
@@ -129,6 +142,9 @@ trait MI_Portal_Event_Actions {
 			return self::redirect_result( 'Bozza spostata nel cestino. Puoi ripristinarla oppure eliminarla definitivamente con la procedura «Elimina evento e dati».', false );
 		}
 		if ( 'update_event' === $action ) {
+			MI_Portal_Event_Save::refresh( $event_id );
+			$status = get_post_status( $event_id );
+			if ( ! in_array( $status, array( 'draft', 'publish', 'private' ), true ) || ! MI_Access::can_access_event( $event_id ) ) return self::redirect_result( 'Evento non modificabile.', true, $event_id );
 			$submitted_edit_version = isset( $_POST['event_edit_version'] ) && is_scalar( $_POST['event_edit_version'] ) ? absint( $_POST['event_edit_version'] ) : null;
 			$current_edit_version = absint( get_post_meta( $event_id, '_mi_portal_edit_version', true ) );
 			if ( null === $submitted_edit_version || $submitted_edit_version !== $current_edit_version ) return self::redirect_result( 'Un altro operatore ha modificato questo evento. Ricarica la scheda, verifica le modifiche e ripeti il salvataggio.', true, $event_id );
@@ -166,32 +182,30 @@ trait MI_Portal_Event_Actions {
 			$event_capacity = min( 10000, max( 1, isset( $_POST['capacity'] ) ? absint( $_POST['capacity'] ) : $previous_capacity ) );
 			$capacity_validation = self::validate_capacity_change( $event_id, $event_capacity, null, $previous_capacity );
 			if ( is_wp_error( $capacity_validation ) ) return self::redirect_result( $capacity_validation->get_error_message(), true, $event_id );
-			self::$portal_event_save = true;
+			$save = new MI_Portal_Event_Save();
 			try {
-				$updated = wp_update_post( array( 'ID' => $event_id, 'post_title' => $title ), true );
-			} finally {
-				self::$portal_event_save = false;
-			}
-			if ( ! $updated || is_wp_error( $updated ) ) return self::redirect_result( 'Non è stato possibile aggiornare l’evento.', true, $event_id );
-			update_post_meta( $event_id, '_mi_portal_edit_version', $current_edit_version + 1 );
-			update_post_meta( $event_id, '_mi_event_location', mb_substr( sanitize_text_field( wp_unslash( $_POST['location'] ?? '' ) ), 0, 180 ) );
-			update_post_meta( $event_id, '_mi_capacity', $event_capacity );
-			self::save_date( $event_id, '_mi_event_starts_at', $starts_at );
-			self::save_date( $event_id, '_mi_event_ends_at', $ends_at );
-			self::save_date( $event_id, '_mi_registration_opens_at', $opens_at );
-			self::save_date( $event_id, '_mi_registration_closes_at', $closes_at );
-			update_post_meta( $event_id, '_mi_registration_closes_auto', $closes_auto ? '1' : '0' );
-			if ( 'publish' === get_post_status( $event_id ) ) {
-				$revision = MI_Registration_Service::ensure_published_revision( $event_id, true );
-				if ( is_wp_error( $revision ) || ! $revision ) {
-					update_post_meta( $event_id, '_mi_needs_republish', '1' );
-					$message = 'I dettagli sono stati salvati, ma la configurazione pubblica non è stata aggiornata. Riprova tra poco.';
-					if ( is_wp_error( $revision ) ) $message .= ' ' . $revision->get_error_message();
-					return self::redirect_result( $message, true, $event_id );
+				$save->begin( $event_id, $current_edit_version, $status );
+				self::$portal_event_save = true;
+				try {
+					$updated = wp_update_post( array( 'ID' => $event_id, 'post_title' => $title ), true );
+				} finally {
+					self::$portal_event_save = false;
 				}
-				self::accoda_evento_workspace( $event_id );
+				if ( is_wp_error( $updated ) || (int) $updated !== $event_id ) throw new MI_Event_Save_Rejected( 'Non è stato possibile aggiornare l’evento.' );
+				update_post_meta( $event_id, '_mi_portal_edit_version', $current_edit_version + 1 );
+				update_post_meta( $event_id, '_mi_event_location', mb_substr( sanitize_text_field( wp_unslash( $_POST['location'] ?? '' ) ), 0, 180 ) );
+				update_post_meta( $event_id, '_mi_capacity', $event_capacity );
+				self::save_date( $event_id, '_mi_event_starts_at', $starts_at );
+				self::save_date( $event_id, '_mi_event_ends_at', $ends_at );
+				self::save_date( $event_id, '_mi_registration_opens_at', $opens_at );
+				self::save_date( $event_id, '_mi_registration_closes_at', $closes_at );
+				update_post_meta( $event_id, '_mi_registration_closes_auto', $closes_auto ? '1' : '0' );
+				if ( 'publish' === $status ) $save->revision();
+				$save->commit( $status );
+			} catch ( Throwable $error ) {
+				return self::redirect_result( $save->failure( $error ), true, $event_id );
 			}
-			return self::redirect_result( 'Dettagli dell’evento aggiornati.', false, $event_id );
+			return self::redirect_result( 'Dettagli dell’evento aggiornati.' . $save->after(), false, $event_id );
 		}
 		if ( empty( $_POST['confirm_cancellation'] ) ) return self::redirect_result( 'Conferma esplicitamente l’annullamento dell’evento.', true, $event_id );
 		$reason = mb_substr( sanitize_textarea_field( wp_unslash( $_POST['cancellation_reason'] ?? '' ) ), 0, 2000 );

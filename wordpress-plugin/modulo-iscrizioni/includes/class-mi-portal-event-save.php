@@ -1,0 +1,183 @@
+<?php
+defined( 'ABSPATH' ) || exit;
+
+final class MI_Event_Save_Rejected extends RuntimeException {}
+
+/** Una sola transazione locale per richiesta, sul collegamento WordPress principale. */
+final class MI_Portal_Event_Save {
+	private $id = 0;
+	private $active = false;
+	private $cache_was_suspended;
+	private $connection;
+	private $uncertain = false;
+	private $expected = array();
+	private $slugs = array();
+	private $jobs = array();
+	private $priority;
+	private $published = false;
+	private $attached = false;
+
+	public static function refresh( $id ) {
+		wp_cache_delete( $id, 'posts' );
+		wp_cache_delete( $id, 'post_meta' );
+	}
+
+	public function begin( $id, $version, $status ) {
+		global $wpdb;
+		$this->id = (int) $id;
+		if ( $this->active || '0' !== (string) $wpdb->get_var( 'SELECT @@in_transaction' ) ) throw new RuntimeException( 'nested' );
+		$tables = array( $wpdb->posts, $wpdb->postmeta, $wpdb->options, $wpdb->prefix . 'mi_rooms', $wpdb->prefix . 'mi_management_state', $wpdb->prefix . 'mi_event_revisions' );
+		$sql = "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND ENGINE='InnoDB' AND TABLE_NAME IN (%s,%s,%s,%s,%s,%s)";
+		if ( count( $tables ) !== (int) $wpdb->get_var( $wpdb->prepare( $sql, $tables ) ) ) throw new RuntimeException( 'engine' );
+		$this->connection = (int) $wpdb->get_var( 'SELECT CONNECTION_ID()' );
+		if ( ! $this->connection || false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'start' );
+		$this->active = true;
+		register_shutdown_function( array( $this, 'abort' ) );
+		$this->check();
+		if ( $id ) {
+			$row = $wpdb->get_row( $wpdb->prepare( "SELECT post_status,post_type FROM {$wpdb->posts} WHERE ID=%d FOR UPDATE", $id ) );
+			if ( ! $row || $row->post_status !== $status || MI_Event_Post_Type::EVENT_TYPE !== $row->post_type ) throw new MI_Event_Save_Rejected( 'Stato evento cambiato. Ricarica la scheda.' );
+			$versions = $wpdb->get_col( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id=%d AND meta_key='_mi_portal_edit_version' FOR UPDATE", $id ) );
+			if ( $wpdb->last_error || count( $versions ) > 1 || (int) ( $versions[0] ?? 0 ) !== (int) $version ) throw new MI_Event_Save_Rejected( 'Versione evento cambiata. Ricarica la scheda.' );
+			self::refresh( $id );
+		}
+		if ( function_exists( 'wp_suspend_cache_addition' ) ) {
+			$this->cache_was_suspended = wp_suspend_cache_addition();
+			wp_suspend_cache_addition( true );
+		}
+		$this->attached = true;
+		add_filter( 'update_post_metadata', array( $this, 'remember' ), PHP_INT_MAX, 4 );
+		add_filter( 'delete_post_metadata', array( $this, 'forget' ), PHP_INT_MAX, 4 );
+		add_filter( 'pre_schedule_event', array( $this, 'defer' ), 1, 2 );
+		$hook = 'save_post_' . MI_Event_Post_Type::EVENT_TYPE;
+		$cb = array( 'MI_Spedizione_Email', 'notifica_pubblicazione' );
+		$this->priority = has_action( $hook, $cb );
+		if ( false !== $this->priority ) remove_action( $hook, $cb, $this->priority );
+	}
+
+	public function created( $id ) {
+		$this->id = (int) $id;
+	}
+
+	private function check() {
+		global $wpdb;
+		if ( $this->connection !== (int) $wpdb->get_var( 'SELECT IF(@@in_transaction, CONNECTION_ID(), 0)' ) ) {
+			$this->uncertain = true;
+			throw new RuntimeException( 'session' );
+		}
+	}
+
+	public function remember( $check, $id, $key, $value ) {
+		if ( (int) $id === $this->id && ( 0 === strpos( $key, '_mi_' ) || '_thumbnail_id' === $key ) ) $this->expected[$key] = (string) maybe_serialize( $value );
+		return $check;
+	}
+
+	public function forget( $check, $id, $key, $value ) {
+		if ( (int) $id === $this->id && 0 === strpos( $key, '_mi_' ) && '' === $value ) $this->expected[$key] = null;
+		return $check;
+	}
+
+	public function defer( $pre, $event ) {
+		if ( null === $pre && (int) ( $event->args[0] ?? 0 ) === $this->id && in_array( $event->hook, array( 'mi_promote_available_places', 'mi_riprova_notifica_pubblicazione' ), true ) ) {
+			$this->jobs[$event->hook] = clone $event;
+			return true;
+		}
+		return $pre;
+	}
+
+	public function slug( $slug, $release ) {
+		$old = sanitize_title( (string) get_post_meta( $this->id, '_mi_public_slug', true ) );
+		$new = sanitize_title( strtolower( trim( (string) $slug ) ) );
+		if ( '' !== $new ) $this->slugs[$new] = true;
+		if ( '' !== $old && $old !== $new && ( '' !== $new || $release ) && 'draft' === get_post_status( $this->id ) && ! get_post_meta( $this->id, '_mi_published_revision_id', true ) ) $this->slugs[$old] = false;
+		$result = MI_Shortcode::save_public_slug( $this->id, $slug, $release );
+		if ( is_wp_error( $result ) ) throw new MI_Event_Save_Rejected( $result->get_error_message() );
+	}
+
+	public function revision() {
+		$this->check();
+		self::refresh( $this->id );
+		$r = MI_Registration_Service::ensure_published_revision( $this->id, true );
+		if ( is_wp_error( $r ) || empty( $r['id'] ) ) throw new MI_Event_Save_Rejected( 'Revisione pubblica non disponibile. Salvataggio annullato.' );
+		$this->expected['_mi_published_revision_id'] = (string) $r['id'];
+		$this->expected['_mi_needs_republish'] = null;
+		// Stesso protocollo di MI_Event_Workspace_Sync::queue, pianificazione dopo COMMIT.
+		update_post_meta( $this->id, '_mi_workspace_event_pending', wp_generate_uuid4() );
+		update_post_meta( $this->id, '_mi_workspace_event_attempts', 0 );
+		delete_post_meta( $this->id, '_mi_workspace_event_error' );
+		$this->published = true;
+	}
+
+	public function commit( $status ) {
+		global $wpdb;
+		$this->check();
+		if ( $status !== $wpdb->get_var( $wpdb->prepare( "SELECT post_status FROM {$wpdb->posts} WHERE ID=%d", $this->id ) ) ) throw new RuntimeException( 'status' );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT meta_key,meta_value FROM {$wpdb->postmeta} WHERE post_id=%d", $this->id ) );
+		if ( $wpdb->last_error || ! is_array( $rows ) ) throw new RuntimeException( 'readback' );
+		$got = array();
+		foreach ( $rows as $row ) $got[$row->meta_key][] = $row->meta_value;
+		foreach ( $this->expected as $key => $value ) {
+			if ( ( $got[$key] ?? array() ) !== ( null === $value ? array() : array( $value ) ) ) throw new RuntimeException( 'metadata' );
+		}
+		foreach ( $this->slugs as $slug => $mine ) {
+			$owner = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s FOR UPDATE", 'mi_public_slug_' . $slug ) );
+			if ( $wpdb->last_error || $mine !== ( (int) $owner === $this->id ) ) throw new RuntimeException( 'slug' );
+		}
+		$this->check();
+		$this->uncertain = true;
+		if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'commit' );
+		$this->active = false;
+		$this->uncertain = false;
+	}
+
+	private function cleanup() {
+		if ( null !== $this->cache_was_suspended ) wp_suspend_cache_addition( $this->cache_was_suspended );
+		if ( $this->attached ) {
+			remove_filter( 'update_post_metadata', array( $this, 'remember' ), PHP_INT_MAX );
+			remove_filter( 'delete_post_metadata', array( $this, 'forget' ), PHP_INT_MAX );
+			remove_filter( 'pre_schedule_event', array( $this, 'defer' ), 1 );
+			if ( false !== $this->priority ) add_action( 'save_post_' . MI_Event_Post_Type::EVENT_TYPE, array( 'MI_Spedizione_Email', 'notifica_pubblicazione' ), $this->priority, 2 );
+			$this->attached = false;
+		}
+		if ( class_exists( 'MI_Place_Links' ) ) MI_Place_Links::release_held_lock();
+		if ( $this->id ) self::refresh( $this->id );
+		foreach ( $this->slugs as $slug => $unused ) wp_cache_delete( 'mi_public_slug_' . $slug, 'options' );
+		if ( $this->slugs ) wp_cache_delete( 'notoptions', 'options' );
+		if ( function_exists( 'wp_cache_set_posts_last_changed' ) ) wp_cache_set_posts_last_changed();
+	}
+
+	public function abort() {
+		global $wpdb;
+		if ( ! $this->active ) return;
+		$this->active = false;
+		try {
+			if ( $this->connection !== (int) $wpdb->get_var( 'SELECT IF(@@in_transaction, CONNECTION_ID(), 0)' ) || false === $wpdb->query( 'ROLLBACK' ) ) $this->uncertain = true;
+		} catch ( Throwable $e ) { $this->uncertain = true; }
+		try { $this->cleanup(); } catch ( Throwable $e ) { $this->uncertain = true; }
+	}
+
+	public function failure( Throwable $e ) {
+		$this->abort();
+		if ( $this->uncertain ) return 'Esito incerto. Ricarica e verifica lo stato prima di riprovare.';
+		if ( $e instanceof MI_Event_Save_Rejected ) return $e->getMessage();
+		error_log( 'MI_EVENT_SAVE_FAILED ' . get_class( $e ) );
+		return 'Salvataggio evento non completato. Verifica i dati e riprova.';
+	}
+
+	public function after( $notify = true ) {
+		$warning = '';
+		$tasks = array( function () { $this->cleanup(); } );
+		if ( $this->published ) $tasks[] = function () { MI_Event_Workspace_Sync::schedule( $this->id, 30 ); };
+		foreach ( $this->jobs as $job ) $tasks[] = static function () use ( $job ) {
+			if ( ! wp_schedule_single_event( $job->timestamp, $job->hook, $job->args ) && ! wp_next_scheduled( $job->hook, $job->args ) ) throw new RuntimeException( 'cron' );
+		};
+		if ( $notify && $this->published && false !== $this->priority ) $tasks[] = function () { MI_Spedizione_Email::notifica_pubblicazione( $this->id, get_post( $this->id ) ); };
+		foreach ( $tasks as $task ) {
+			try { $task(); } catch ( Throwable $e ) {
+				error_log( 'MI_EVENT_AFTER_SAVE_FAILED ' . get_class( $e ) );
+				$warning = ' Verifica cache e attività in coda.';
+			}
+		}
+		return $warning;
+	}
+}
