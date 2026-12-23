@@ -53,9 +53,12 @@ foreach(['canonical','aggregate','fresh'] as $fixture){
  }
  for($i=1;$i<=300;$i++){
   $n=$id*1000+$i;
-  $rid=seed59('wp_mi_registrations',['event_id'=>$id,'order_code'=>"LAB$n",'status'=>$i===300?'PENDING_PAYMENT':'CONFIRMED','payment_expires_at'=>'2025-01-01 10:00:00','expires_at'=>'2025-01-01 10:00:00','created_at'=>'2025-01-01 09:00:00'],$n);
+  $rid=seed59('wp_mi_registrations',['event_id'=>$id,'order_code'=>"LAB$n",'status'=>$i===300?'PENDING_PAYMENT':'CONFIRMED','payment_deadline_at'=>'2025-01-01 10:00:00','payment_expires_at'=>'2025-01-01 10:00:00','expires_at'=>'2025-01-01 10:00:00','created_at'=>'2025-01-01 09:00:00'],$n);
   seed59('wp_mi_participants',['registration_id'=>$rid,'status'=>'ACTIVE','room_code'=>$i===300?'':sprintf($base==='canonical'?'S%d':'S%03d',$i),'options_json'=>wp_json_encode([$opt])],$n);
  }
+ $group59=Rooms::admin_summary($id)['groups']['SINGOLA'];
+ check59($group59['committed']===300 && $group59['free_beds']===0 && $group59['unassigned']===1,'300 committed, one unassigned, zero free');
+ check59($wpdb->get_var("SELECT COUNT(*) FROM wp_mi_registrations WHERE id=$rid AND status='PENDING_PAYMENT' AND payment_deadline_at<UTC_TIMESTAMP() AND capacity_released_at IS NULL"),'expired held');
  $s=Rooms::snapshot($id);
  $req=Rooms::required_by_group($s);
  [$rows,$people]=state59($id);
@@ -124,13 +127,19 @@ add_filter('query',static function($q)use($case,&$hit){
  }
  return $q;
 });
-$start59=0;$tx59=0;
-add_filter('query',static function($q)use(&$start59,&$tx59){
+$start59=0;$tx59=0;$lease59=0;$held59=0;
+$lock59='mi_event_'.md5($GLOBALS['wpdb']->prefix.':'.$id);
+add_filter('query',static function($q)use(&$start59,&$tx59,&$lease59,&$held59,$lock59){
+ if(strpos($q,$lock59)!==false){
+  if(strpos($q,'GET_LOCK(')!==false && !$lease59)$lease59=microtime(true);
+  if(strpos($q,'RELEASE_LOCK(')!==false && $lease59){$held59+=1000*(microtime(true)-$lease59);$lease59=0;}
+ }
  if($q==='START TRANSACTION')$start59=microtime(true);
  if($q==='COMMIT' && $start59){$tx59+=1000*(microtime(true)-$start59);$start59=0;}
  return $q;
 });
-add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59,&$rolled){
+add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59,&$rolled,&$lease59,&$held59){
+ header('X-Lease: '.($held59+($lease59?1000*(microtime(true)-$lease59):0)));
  global $wpdb;
  header('X-Rollbacks: '.implode(',',$rolled));
  header('X-Release: '.substr(MI_VERSION,-2));
@@ -201,9 +210,9 @@ async function bench(page,url,id){
  const r=await page.request.post(url+'/?mi_portal=1',opts),ms=performance.now()-start;
  const h=r.headers(),d=new URL(h.location||url,url).searchParams;
  if(h['x-release']!==String(v)||d.get('mi_portal_error')!=='0'||sql('SELECT post_title FROM wp_posts WHERE ID='+id)!==fields.get('title'))throw Error('benchmark '+mode+' '+v+' '+h['x-release']+' '+d.get('mi_portal_message'));
- if(i>=0)samples[v].push([ms,+h['x-queries'],+h['x-tx']]);
+ if(i>=0)samples[v].push([ms,+h['x-queries'],+h['x-tx'],+h['x-lease']]);
  }
- for(let v of [58,59])console.log('LAB bench',mode,v,JSON.stringify([0,1,2].map(k=>{const a=samples[v].map(x=>x[k]).sort((a,b)=>a-b);return [a[9],a[18]].map(x=>+x.toFixed(2))})));
+ for(let v of [58,59])console.log('LAB bench',mode,v,JSON.stringify([0,1,2,3].map(k=>{const a=samples[v].map(x=>x[k]).sort((a,b)=>a-b);return [a[9],a[18]].map(x=>+x.toFixed(2))})));
  restore();
  }
  }finally{restore()}
