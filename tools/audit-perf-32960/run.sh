@@ -30,14 +30,16 @@ for ver in 53 57 59; do
   ln -s "$PLUGIN_SRC" "$WP_ROOT/wp-content/plugins/modulo-iscrizioni"
   wp plugin activate modulo-iscrizioni --quiet
   cd "$GITHUB_WORKSPACE"
-  php tools/audit-perf-32960/bench.php "$WP_ROOT" "$ver" 300 seed > "$OUT/seed-${ver}.json"
-  php tools/audit-perf-32960/bench.php "$WP_ROOT" "$ver" 300 measure 10 3 > "$OUT/measure-${ver}.json"
-  php -r '
-    $rows = json_decode(file_get_contents($argv[1]), true);
-    foreach ($rows as $r) {
-      echo $r["version"].",".$r["size"].",".$r["scenario"].",".$r["round"].",".$r["ok"].",".$r["ms"].",".$r["queries"].",".$r["sql_ms"].",".$r["mem_kb"]."\n";
-    }
-  ' "$OUT/measure-${ver}.json" >> "$OUT/campioni.csv"
+  for size in 100 300 1500; do
+    php tools/audit-perf-32960/bench.php "$WP_ROOT" "$ver" "$size" seed > "$OUT/seed-${ver}-${size}.json"
+    php tools/audit-perf-32960/bench.php "$WP_ROOT" "$ver" "$size" measure 30 3 > "$OUT/measure-${ver}-${size}.json"
+    php -r '
+      $rows = json_decode(file_get_contents($argv[1]), true);
+      foreach ($rows as $r) {
+        echo $r["version"].",".$r["size"].",".$r["scenario"].",".$r["round"].",".$r["ok"].",".$r["ms"].",".$r["queries"].",".$r["sql_ms"].",".$r["mem_kb"]."\n";
+      }
+    ' "$OUT/measure-${ver}-${size}.json" >> "$OUT/campioni.csv"
+  done
 done
 
 php -r '

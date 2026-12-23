@@ -173,16 +173,27 @@ $run_one = static function (string $scenario, callable $fn) use ($wpdb) {
     ];
 };
 
+$context = ['status' => '', 'query' => '', 'sort' => 'created_at'];
 $scenarios = [
-    'L01_list_page_1' => static function () use ($event_id) {
-        if (class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'list_registrations')) {
-            MI_Management_Service::list_registrations($event_id, ['page' => 1, 'per_page' => 30]);
+    'L01_list_page_1' => static function () use ($event_id, $context) {
+        if (class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'page')) {
+            MI_Management_Service::page($event_id, $context, 0, 30);
         }
     },
-    'L04_list_page_last' => static function () use ($event_id, $size) {
-        $last = max(1, (int)ceil($size / 30));
-        if (class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'list_registrations')) {
-            MI_Management_Service::list_registrations($event_id, ['page' => $last, 'per_page' => 30]);
+    'L04_list_page_last' => static function () use ($event_id, $size, $context) {
+        $lastOffset = max(0, ((int)ceil($size / 30) - 1) * 30);
+        if (class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'page')) {
+            MI_Management_Service::page($event_id, $context, $lastOffset, 30);
+        }
+    },
+    'L02_event_summary' => static function () use ($event_id) {
+        if (class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'summary')) {
+            MI_Management_Service::summary($event_id);
+        }
+    },
+    'L03_detail' => static function () use ($reg_id) {
+        if ($reg_id && class_exists('MI_Management_Service') && method_exists('MI_Management_Service', 'detail')) {
+            MI_Management_Service::detail($reg_id);
         }
     },
     'C01_room_snapshot' => static function () use ($event_id) {

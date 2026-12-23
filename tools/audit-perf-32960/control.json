@@ -1,8 +1,8 @@
 {
-  "profile": "smoke",
+  "profile": "core",
   "seed": 32960,
-  "sizes": [300],
-  "samples": 5,
-  "warmup": 2,
+  "sizes": [100, 300, 1500],
+  "samples": 30,
+  "warmup": 3,
   "versions": ["53", "57", "59"]
 }
