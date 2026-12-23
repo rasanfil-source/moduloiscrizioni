@@ -1,8 +1,8 @@
 # Audit prestazionale 3.29.60 — Relazione (profilo smoke)
 
-**Ramo:** `codex/audit-prestazioni-3.29.60` (base `v3.29.59` / `2fc561d1e257f0f1d6e1acfc4fd9e9bb75ca7168`)  
-**Run GitHub Actions (smoke):** [`51441456558`](https://github.com/rasanfil-source/moduloiscrizioni/actions/runs/51441456558) (43s, **✓ success**)  
-**Ambiente:** Ubuntu 24.04 · PHP `8.3.38` · MariaDB `11.4.14-MariaDB-ubu2404` · WordPress `6.8.3` · seed `32960`  
+**Ramo:** `codex/audit-prestazioni-3.29.60` (base `v3.29.59` / `2fc561d1e257f0f1d6e1acfc4fd9e9bb75ca7168`)
+**Run GitHub Actions (smoke):** [`51441456558`](https://github.com/rasanfil-source/moduloiscrizioni/actions/runs/51441456558) (43s, **✓ success**)
+**Ambiente:** Ubuntu 24.04 · PHP `8.3.38` · MariaDB `11.4.14-MariaDB-ubu2404` · WordPress `6.8.3` · seed `32960`
 **Fase:** sola misurazione (nessuna modifica al codice applicativo, `main`, tag, release o ZIP).
 
 ## 1. Versioni confrontate (SHA completi verificati)
