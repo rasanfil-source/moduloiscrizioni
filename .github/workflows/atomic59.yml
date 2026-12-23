@@ -9,6 +9,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
+      redis:
+        image: redis:7-alpine
+        ports: ['127.0.0.1:16379:6379']
       db:
         image: mariadb:11.4
         env:
@@ -32,7 +35,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mysqli, gd
+          extensions: mysqli, gd, redis
           tools: wp-cli
       - name: WordPress isolato
         run: |
