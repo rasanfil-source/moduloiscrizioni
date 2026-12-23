@@ -110,8 +110,17 @@ add_filter('query',static function($q)use($case,&$hit){
  }
  return $q;
 });
-add_filter('wp_redirect',static function($url)use(&$hit,$id){
+$start59=0;$tx59=0;
+add_filter('query',static function($q)use(&$start59,&$tx59){
+ if($q==='START TRANSACTION')$start59=microtime(true);
+ if($q==='COMMIT' && $start59){$tx59+=1000*(microtime(true)-$start59);$start59=0;}
+ return $q;
+});
+add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59){
  global $wpdb;
+ header('X-Release: '.(strpos(realpath(WP_PLUGIN_DIR.'/modulo-iscrizioni'),'comparison58')!==false?'58':'59'));
+ header('X-Queries: '.$wpdb->num_queries);
+ header('X-Tx: '.$tx59);
  $idle=$wpdb->get_var('SELECT @@in_transaction');
  $title=$wpdb->get_var($wpdb->prepare("SELECT post_title FROM wp_posts WHERE ID=%d",$id));
  $cache=$title===get_post_field('post_title',$id,'raw');
@@ -136,13 +145,52 @@ require('https').createServer({key:fs.readFileSync('../lab.key'),cert:fs.readFil
 }).listen(8059,'127.0.0.1')
 JS
 proxy=$!
-php -S 127.0.0.1:8058 > "$RUNNER_TEMP/server.log" 2>&1 &
+php -d realpath_cache_size=0 -d opcache.enable_cli=0 -S 127.0.0.1:8058 > "$RUNNER_TEMP/server.log" 2>&1 &
 server=$!
 trap 'kill "$server" "$proxy"' EXIT
 umask 077
 wp eval 'echo json_encode([LOGGED_IN_COOKIE,wp_generate_auth_cookie(1,time()+1800,"logged_in")]);' > ../auth.json
 cat > ../browser.cjs <<'JS'
 const {chromium}=require('playwright-core'),fs=require('fs');
+async function bench(page,url,id){
+ const {execFileSync:run}=require('child_process');
+ const args=['-h127.0.0.1','-P33559','-uroot'];
+ const db='mi_atomic59';
+ const sql=q=>run('mysql',[...args,'-BN',db,'-e',q],{encoding:'utf8'}).trim();
+ const check=()=>{if(sql("SELECT DATABASE()")!==db||sql("SELECT option_value FROM wp_options WHERE option_name='home'")!==url)throw Error('wrong benchmark DB')};
+ check();
+ const dump=run('mysqldump',[...args,'--no-tablespaces','--single-transaction',db],{maxBuffer:32*1024*1024});
+ const link='wp-content/plugins/modulo-iscrizioni',original=fs.readlinkSync(link);
+ function select(path){fs.symlinkSync(path,link+'.next');fs.renameSync(link+'.next',link)}
+ function restore(){check();run('mysql',[...args,db],{input:dump})}
+ try{
+ for(const mode of ['wizard','quick','photo']){
+ const wizard=mode!=='quick';
+ await page.goto(url+'/?mi_portal=1&mi_portal_view='+(wizard?'create&mi_portal_edit=':'manage&mi_portal_event=')+id);
+ await page.waitForTimeout(500);
+ const form=page.locator('form:has(input[name="mi_portal_action"][value="'+(wizard?'create_event':'update_event')+'"])').first();
+ const data=await form.evaluate(f=>[...new FormData(f)].filter(([k,v])=>typeof v==='string'));
+ let fields=new URLSearchParams(data);fields.set('title','Benchmark '+mode);fields.set('lab_case','bench');
+ let samples={58:[],59:[]};
+ for(let i=-2;i<20;i++)for(let v of (i%2?[59,58]:[58,59])){
+ restore();
+ select(v===59?original:process.env.RUNNER_TEMP+'/comparison58/wordpress-plugin/modulo-iscrizioni');
+ let opts={data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0};
+ if(mode==='photo'){
+ const multi=new FormData();for(let [k,val] of fields)multi.append(k,val);
+ multi.append('cover_image',new Blob([fs.readFileSync('../lab.png')],{type:'image/png'}),'bench.png');opts={multipart:multi,maxRedirects:0}
+ }
+ const start=performance.now();
+ const r=await page.request.post(url+'/?mi_portal=1',opts),ms=performance.now()-start;
+ const h=r.headers(),d=new URL(h.location||url,url).searchParams;
+ if(h['x-release']!==String(v)||d.get('mi_portal_error')!=='0'||sql('SELECT post_title FROM wp_posts WHERE ID='+id)!==fields.get('title'))throw Error('benchmark '+mode+' '+v+' '+h['x-release']+' '+d.get('mi_portal_message'));
+ if(i>=0)samples[v].push([ms,+h['x-queries'],+h['x-tx']]);
+ }
+ for(let v of [58,59])console.log('LAB bench',mode,v,JSON.stringify([0,1,2].map(k=>{const a=samples[v].map(x=>x[k]).sort((a,b)=>a-b);return [a[9],a[18]].map(x=>+x.toFixed(2))})));
+ select(original);restore();
+ }
+ }finally{select(original);restore()}
+}
 function snapshot(id){
  const sql="SELECT * FROM wp_mi_rooms WHERE event_id="+id+" ORDER BY BINARY code; SELECT p.id,p.room_code,p.options_json FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id="+id+" ORDER BY p.id; SELECT post_title FROM wp_posts WHERE ID="+id+"; SELECT meta_key,meta_value FROM wp_postmeta WHERE post_id="+id+" AND meta_key IN ('_mi_portal_edit_version','_mi_accommodation_quantities','_mi_published_revision_id','_mi_capacity','_mi_deposit_fixed_cents','_mi_options','_mi_event_location') ORDER BY meta_key";
  const out=require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',sql],{encoding:'utf8'});
@@ -223,6 +271,7 @@ for (const mode of ['wizard','quick']){
  if(!pass)failed++;
  }
 }
+await bench(page,url,JSON.parse(fs.readFileSync('../ids.json'))[0]);
 if(failed)throw Error('failed checks '+failed);
  }finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})
@@ -277,6 +326,64 @@ try{
  echo "LAB R04 engine PASS\n";
 }finally{$observer->query('ALTER TABLE wp_mi_rooms ENGINE=InnoDB');}
 PHP
-timeout 180 php ../race.php
+timeout 180 php ../race.php || status=1
+# Publication uses a separate copy of the WordPress tree with a local transport double.
+mkdir ../publication
+cp -aL . ../publication/
+(
+cd ../publication || exit 1
+python3 - <<'PY' || exit 1
+from pathlib import Path
+p=Path("wp-content/plugins/modulo-iscrizioni/includes/class-mi-event-workspace-sync.php")
+s=p.read_text()
+needle="MI_Workspace_Client::request( 'PROIETTA_EVENTO', $request['payload'] )"
+assert needle in s
+p.write_text(s.replace(needle,"lab_prepare59($event_id)"))
+PY
+cat > ../pub.php <<'PHP'
+<?php
+require getcwd().'/wp-load.php';
+wp_set_current_user(1);
+if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
+$case=$argv[1];
+$id=(int)json_decode(file_get_contents('../ids.json'))[1];
+$called=0;
+function lab_prepare59($event){
+ global $called,$case;
+ ++$called;
+ if($case==='P01')return new WP_Error('lab','LAB refusal');
+ if($case==='P02')update_post_meta($event,'_mi_portal_edit_version',1+(int)get_post_meta($event,'_mi_portal_edit_version',true));
+ $sheet='SyntheticLabSheet00000000001';
+ return ['id_foglio'=>$sheet,'url_foglio'=>'https://docs.google.com/spreadsheets/d/'.$sheet.'/edit'];
+}
+if($case==='P01'){
+ $wpdb->update($wpdb->posts,['post_status'=>'draft'],['ID'=>$id]);
+ clean_post_cache($id);
+ foreach(['pricing_mode'=>'ZERO','economic_mode'=>'FULL_PAYMENT','payment_methods'=>['CASH'],'payment_deadline_at'=>'2030-06-15T10:00','full_payment_deadline_at'=>'2030-06-15T10:00'] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+ delete_post_meta($id,'_mi_workspace_event_pending');
+ delete_post_meta($id,'_mi_published_revision_id');
+}
+$hit=0;
+if($case==='P03')add_filter('update_post_metadata',function($v,$post,$k)use(&$hit){if($k==='_mi_published_revision_id'){$hit++;return false;}return $v;},PHP_INT_MAX,3);
+add_filter('wp_redirect',function($url)use($id,$case,&$called,&$hit){
+ global $wpdb;
+ parse_str(parse_url($url,PHP_URL_QUERY),$args);
+ clean_post_cache($id);
+ $meta=fn($k)=>get_post_meta($id,'_mi_'.$k,true);
+ $state=[get_post_status($id),$meta('economic_mode'),(bool)$meta('operational_sheet_id'),(bool)$meta('workspace_event_pending'),(bool)$meta('published_revision_id')];
+ echo 'LAB publication '.json_encode([$case,$called,$hit,$state,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
+ $published=in_array($case,['P04','duplicate'],true);
+ $ok=$called===($case==='duplicate'?0:1)&&!$wpdb->get_var('SELECT @@in_transaction')&&($case!=='P03'||$hit>0)&&($published?$state===['publish','REGISTRATION_ONLY',true,true,true]:($state[0]==='draft'&&$state[1]==='FULL_PAYMENT'&&!$state[3]&&!$state[4]));
+ exit($ok?0:1);
+});
+$_SERVER['REQUEST_METHOD']='POST';
+$_POST=$_REQUEST=['mi_portal_action'=>'publish_event_portal','event_id'=>$id,'mi_portal_nonce'=>wp_create_nonce('mi_portal_publish_event_'.$id)];
+MI_Portal::handle_actions();
+exit(3);
+PHP
+for c in P01 P02 P03 P04 duplicate; do php ../pub.php "$c" || status=1; done
+exit "$status"
+) || status=1
+
 exit "$status"
 
