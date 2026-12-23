@@ -172,8 +172,9 @@ function snapshot(id){
  let waiting=page.waitForResponse(r=>r.request().method()==='POST');
  await form.evaluate((f,title)=>{f.querySelector('[name=title]').value=title;HTMLFormElement.prototype.submit.call(f)},fields.get('title'));
  let result=await waiting;
- await page.waitForLoadState('domcontentloaded');
+ await page.waitForURL(/mi_portal_message=/,{waitUntil:'domcontentloaded'});
   let after=snapshot(id);
+ if(!after.meta.startsWith(fields.get('title')+'\n')||!after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')||!after.meta.includes('_mi_published_revision_id\t'))throw Error('version or revision');
  if(before.people!==after.people|| (before.rows.split('\n').length>250 && before.rows!==after.rows))throw Error('inventory changed');
  let dest=new URL((await result.allHeaders()).location||url,url);
  console.log('LAB response',result.status(),dest.searchParams.get('mi_portal_message'),dest.searchParams.get('mi_portal_error'));
@@ -210,6 +211,7 @@ for (const mode of ['wizard','quick']){
  let after=snapshot(id),h=result.headers(),d=new URL(h.location||url,url).searchParams;
  let ok=key==='ok',hit=!['stale','replay','w05','ok'].includes(key);
  let pass=h['x-lab']===(hit?'1':'0')+'-0-1' && d.get('mi_portal_error')===(ok?'0':'1') && (ok?after.meta.startsWith(fields.get('title')+'\n'):JSON.stringify(before)===JSON.stringify(after));
+ if(ok)pass=pass&&after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')&&after.meta.includes('_mi_published_revision_id\t');
  if(key==='w05')pass=pass&&/impegn/i.test(d.get('mi_portal_message'));
  if(key==='media'){
   const files=fs.readdirSync('wp-content/uploads',{recursive:true}).filter(x=>x.includes('lab-new'));
@@ -267,6 +269,13 @@ foreach(['A','B'] as $winner){
  }
  echo "LAB R01 coordinator $winner 20/20\n";
 }
+$observer->query('ALTER TABLE wp_mi_rooms ENGINE=MyISAM');
+try{
+ $save=new MI_Portal_Event_Save;
+ try{$save->begin($id,(int)$read(),'publish');throw new Exception('engine accepted');}
+ catch(RuntimeException $e){demand59($e->getMessage()==='engine' && !$wpdb->get_var('SELECT @@in_transaction'),'engine');}
+ echo "LAB R04 engine PASS\n";
+}finally{$observer->query('ALTER TABLE wp_mi_rooms ENGINE=InnoDB');}
 PHP
 timeout 180 php ../race.php
 exit "$status"
