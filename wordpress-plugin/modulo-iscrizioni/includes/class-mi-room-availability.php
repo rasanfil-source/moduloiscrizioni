@@ -302,8 +302,15 @@ final class MI_Room_Availability {
 			);
 		}
 
+		$missing = array();
+		$nonstandard = array();
+		foreach ( $physical_rooms as $code => $room ) {
+			if ( ! $room['kind'] ) $nonstandard[] = $code;
+		}
 		$partial_reg_ids = array();
 		foreach ( (array) $rows as $row ) {
+			$assigned = trim( (string) ( $row['room_code'] ?? '' ) );
+			if ( '' !== $assigned && ! isset( $physical_rooms[$assigned] ) ) $missing[$assigned] = true;
 			$rid = (int) $row['registration_id'];
 			if ( 'WAITLIST_OFFERED' === $row['booking_status'] && ! empty( $row['waitlist_partial_type'] ) && $rid !== $exclude_registration_id ) {
 				$partial_reg_ids[] = $rid;
@@ -459,6 +466,8 @@ final class MI_Room_Availability {
 			'config'               => $config,
 			'double_configs'       => $double_configs,
 			'physical_rooms'       => $physical_rooms,
+			'missing_room_codes'   => array_keys( $missing ),
+			'nonstandard_codes'    => $nonstandard,
 			'physical_doubles'     => $physical_doubles,
 			'occupied_rooms'       => $occupied_rooms,
 			'partial_slots'        => $partial_slots,
@@ -571,7 +580,7 @@ final class MI_Room_Availability {
 	 * Distingue prima dichiarazione tardiva (DEFERRED -> KNOWN, eccedenze ammesse)
 	 * da riduzione successiva di disponibilità già dichiarate (KNOWN -> KNOWN, bloccata sotto gli impegni).
 	 */
-	public static function validate_inventory_change( $event_id, $new_mode, array $new_quantities, $for_update = false ) {
+	public static function validate_inventory_change( $event_id, $new_mode, array $new_quantities, $for_update = false, $locked = null ) {
 		$event_id = absint( $event_id );
 		if ( ! $event_id || 'KNOWN' !== $new_mode ) {
 			return true;
@@ -580,7 +589,7 @@ final class MI_Room_Availability {
 		if ( 'KNOWN' !== $current['inventory_mode'] ) {
 			return true;
 		}
-		$snapshot = self::snapshot( $event_id, $for_update );
+		$snapshot = $locked ?? self::snapshot( $event_id, $for_update );
 		$req      = self::required_by_group( $snapshot );
 		$labels   = array(
 			'SINGOLA'       => 'camere singole',
@@ -634,24 +643,35 @@ final class MI_Room_Availability {
 		}
 
 		$tx_started = false;
+		$sync = true;
+		$locked = null;
 		try {
 			$nested = $wpdb->get_var( 'SELECT @@in_transaction' );
             if ( null === $nested || false === $wpdb->query( $nested ? 'SAVEPOINT mi_inventory' : 'START TRANSACTION' ) ) {
                 throw new RuntimeException( 'Impossibile iniziare il salvataggio delle camere.' );
             }
             $tx_started = true;
-			if ( class_exists( 'MI_Management_Service' ) ) {
+			if ( ! class_exists( 'MI_Management_Service' ) ) throw new RuntimeException( 'Servizio camere non disponibile.' );
+			{
 				MI_Management_Service::lock_room_event( $event_id );
                 wp_cache_delete( $event_id, 'post_meta' );
                 $old = self::config( $event_id );
-                if ( $old['enforced'] && ( '1' !== $overnight || 'PREBOOKED' !== $management || 'KNOWN' !== $inv_mode ) && array_sum( self::snapshot( $event_id, true )['committed_by_option'] ) ) {
+                $locked = self::snapshot( $event_id, true );
+                if ( $old['enforced'] && ( '1' !== $overnight || 'PREBOOKED' !== $management || 'KNOWN' !== $inv_mode ) && array_sum( $locked['committed_by_option'] ) ) {
                     throw new RuntimeException( 'Sono presenti impegni. Mantieni le camere dichiarate.' );
                 }
+				// I dati virtuali servono al conteggio C29, mai alla ricostruzione del registro.
+				$known = '1' === $overnight && 'PREBOOKED' === $management && 'KNOWN' === $inv_mode;
+				$defaults = array_fill_keys( array( 'SINGOLA', 'DOPPIA', 'TRIPLA', 'MULTIPLA_BEDS' ), 0 );
+				$sync = ! ( $known && $old['enforced'] && array_replace( $defaults, $old['quantities'] ) === array_replace( $defaults, $quantities ) );
+				if ( $sync && ( $known || $old['enforced'] ) && ( $locked['missing_room_codes'] || $locked['nonstandard_codes'] ) ) {
+					throw new RuntimeException( 'Inventario non riconciliato. Verifica i codici nella diagnostica camere prima di cambiare le quantità o la modalità.' );
+				}
                 if ( null !== $required ) self::save_meta_locked( $event_id, '_mi_room_required', $required ? '1' : '0' );
 			}
 
 			if ( '1' === $overnight && 'PREBOOKED' === $management && 'KNOWN' === $inv_mode ) {
-				$check = self::validate_inventory_change( $event_id, 'KNOWN', $quantities, true );
+				$check = self::validate_inventory_change( $event_id, 'KNOWN', $quantities, true, $locked );
 				if ( is_wp_error( $check ) ) {
 					$wpdb->query( $nested ? 'ROLLBACK TO SAVEPOINT mi_inventory' : 'ROLLBACK' );
 					wp_cache_delete( $event_id, 'post_meta' );
@@ -664,7 +684,7 @@ final class MI_Room_Availability {
 
 			if ( '1' === $overnight && 'PREBOOKED' === $management ) {
 				if ( 'KNOWN' === $inv_mode ) {
-					self::sync_inventory_rooms_locked( $event_id, $quantities + array_fill_keys( array( 'SINGOLA','DOPPIA','TRIPLA','MULTIPLA_BEDS' ), 0 ) );
+					if ( $sync ) self::sync_inventory_rooms_locked( $event_id, $quantities + $defaults, $locked );
 					self::save_meta_locked( $event_id, self::META_INVENTORY_MODE, 'KNOWN' );
 					self::save_meta_locked( $event_id, self::META_QUANTITIES, $quantities );
 				} elseif ( 'DEFERRED' === $inv_mode ) {
@@ -700,9 +720,9 @@ final class MI_Room_Availability {
 	 * Sincronizza mi_rooms dentro transazione già aperta con lock evento.
 	 * Verifica l'esito di ogni scrittura SQL; in caso di fallimento lancia eccezione per rollback integrale.
 	 */
-	private static function sync_inventory_rooms_locked( $event_id, array $quantities ) {
+	private static function sync_inventory_rooms_locked( $event_id, array $quantities, $locked = null ) {
 		global $wpdb;
-		$snapshot = self::snapshot( $event_id, true );
+		$snapshot = $locked ?? self::snapshot( $event_id, true );
 		$rooms    = $snapshot['physical_rooms'];
 		$configs  = $snapshot['double_configs'];
 		$table    = $wpdb->prefix . 'mi_rooms';

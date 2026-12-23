@@ -43,6 +43,11 @@ final class MI_Room_Diagnostics {
 		$keys['alloggio-multipla'] = 'MULTIPLA_BEDS';
 		foreach ( $keys as $opt => $key ) $committed[$key] += (int) ( $snapshot['committed_by_option'][$opt] ?? 0 );
 		$alerts = $excess = $full = $physical = array();
+		$missing = count( $snapshot['missing_room_codes'] ?? array() );
+		$legacy = count( $snapshot['nonstandard_codes'] ?? array() );
+		if ( $missing || $legacy ) {
+			$alerts[] = array( 'level' => 'critical', 'text' => "Codici assegnati senza camera fisica: $missing. Codici fisici fuori formato: $legacy. Verifica le assegnazioni prima di modificare l’inventario." );
+		}
 		foreach ( $groups as $key => $label ) $physical[$key] = 0;
 		foreach ( $inventory as $code => $capacity ) {
 			$kind = MI_Room_Availability::room_code_kind( $code, $snapshot['double_configs'] );

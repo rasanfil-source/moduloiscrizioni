@@ -72,9 +72,22 @@ foreach(['canonical','aggregate','fresh'] as $fixture){
   check59($apply(),"sync $base $i");
   [$after,$persons]=state59($id);
   echo "LAB rows=".count($after)." missing=".count(array_diff($codes,array_column($after,'code')))."\n";
-  check59($people===$persons && ($base==='canonical'?$rows===$after:count($after)===101),"identity $base $i");
+  check59($people===$persons && $rows===$after,"identity $base $i");
  }
- if($base==='aggregate')continue;
+ if($base==='aggregate'){
+  check59(count($s['missing_room_codes'])===299 && in_array('SINGOLA',$s['nonstandard_codes'],true),'aggregate diagnostics');
+  check59(is_wp_error($apply(301)) && state59($id)===[$rows,$people],'aggregate refuses resize');
+  continue;
+ }
+ $first=$people[0]['id'];
+ foreach(['S001','LAB-A7','S777'] as $missing){
+  $wpdb->update('wp_mi_participants',['room_code'=>$missing],['id'=>$first]);
+  $old59=state59($id);
+  check59(Rooms::snapshot($id)['missing_room_codes']===[$missing],"missing $missing");
+  check59($apply(),"preserve $missing");
+  check59(is_wp_error($apply(301)) && state59($id)===$old59,"protected $missing");
+ }
+ $wpdb->update('wp_mi_participants',['room_code'=>$people[0]['room_code']],['id'=>$first]);
  $wpdb->query("UPDATE wp_mi_registrations SET capacity_released_at=NOW() WHERE event_id=$id AND id<>$rid");
  check59(Rooms::required_by_group(Rooms::snapshot($id))['SINGOLA']==1,'only unassigned');
  $one=$apply(300,'0');
@@ -250,7 +263,7 @@ function snapshot(id){
  await page.waitForURL(/mi_portal_message=/,{waitUntil:'domcontentloaded'});
   let after=snapshot(id);
  if(!after.meta.startsWith(fields.get('title')+'\n')||!after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')||!after.meta.includes('_mi_published_revision_id\t'))throw Error('version or revision');
- if(before.people!==after.people|| (before.rows.split('\n').length>250 && before.rows!==after.rows))throw Error('inventory changed');
+ if(before.people!==after.people|| before.rows!==after.rows)throw Error('inventory changed');
  let dest=new URL((await result.allHeaders()).location||url,url);
  console.log('LAB response',result.status(),dest.searchParams.get('mi_portal_message'),dest.searchParams.get('mi_portal_error'));
  if(dest.searchParams.get('mi_portal_error')!=='0'){failed++;break;}
