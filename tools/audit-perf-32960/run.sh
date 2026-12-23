@@ -42,6 +42,8 @@ for ver in 53 57 59; do
   done
   php tools/audit-perf-32960/profile_sql.php "$WP_ROOT" "$ver" 300 > "$OUT/profile-${ver}-300.json"
   php tools/audit-perf-32960/profile_sql.php "$WP_ROOT" "$ver" 1500 > "$OUT/profile-${ver}-1500.json"
+  php tools/audit-perf-32960/profile_cache.php "$WP_ROOT" "$ver" 300 > "$OUT/cache-${ver}-300.json"
+  php tools/audit-perf-32960/profile_cache.php "$WP_ROOT" "$ver" 1500 > "$OUT/cache-${ver}-1500.json"
 done
 
 php -r '
