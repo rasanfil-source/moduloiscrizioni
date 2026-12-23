@@ -96,11 +96,13 @@ npm install --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
 cd wordpress
 cat > wp-content/mu-plugins/observe.php <<'PHP'
 <?php
-if(PHP_SAPI!=='cli-server'||empty($_POST['event_id']))return;
+if(PHP_SAPI!=='cli-server'||!isset($_POST['event_id']))return;
 $case=$_POST['lab_case']??'title';
 $id=(int)$_POST['event_id'];
 $hit=false;
+if($case==='insert-error'||$case==='update-error')add_filter('wp_insert_post_empty_content',static function($empty,$data)use(&$hit){if(($data['post_type']??'')===MI_Event_Post_Type::EVENT_TYPE){$hit=true;return true;}return $empty;},10,2);
 add_filter('update_post_metadata',static function($pre,$post,$key)use($case,$id,&$hit){
+ if(in_array($case,['copy-reject','new-reject'],true)&&$key==='_mi_event_qr_enabled'){$hit=true;throw new RuntimeException('late draft');}
  if($post==$id && $key=== (['version'=>'_mi_portal_edit_version','meta'=>'_mi_event_location','rev'=>'_mi_published_revision_id','email'=>'_mi_email_template','maps'=>'_mi_maps_place_url','token'=>'_mi_workspace_event_pending'][$case]??'-')){
   $hit=true;return false;
  }
@@ -122,12 +124,12 @@ add_filter('query',static function($q)use(&$start59,&$tx59){
 });
 add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59){
  global $wpdb;
- header('X-Release: '.(strpos(realpath(WP_PLUGIN_DIR.'/modulo-iscrizioni'),'comparison58')!==false?'58':'59'));
+ header('X-Release: '.substr(MI_VERSION,-2));
  header('X-Queries: '.$wpdb->num_queries);
  header('X-Tx: '.$tx59);
  $idle=$wpdb->get_var('SELECT @@in_transaction');
  $title=$wpdb->get_var($wpdb->prepare("SELECT post_title FROM wp_posts WHERE ID=%d",$id));
- $cache=$title===get_post_field('post_title',$id,'raw');
+ $cache=!$id||$title===get_post_field('post_title',$id,'raw');
  header('X-Lab: '.(int)$hit.'-'.$idle.'-'.(int)$cache);
  return $url;
 });
@@ -144,14 +146,18 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -keyout 
 node - <<'JS' &
 const fs=require('fs'),http=require('http');
 require('https').createServer({key:fs.readFileSync('../lab.key'),cert:fs.readFileSync('../lab.crt')},(req,res)=>{
- let q=http.request({hostname:'127.0.0.1',port:8058,path:req.url,headers:req.headers,method:req.method},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res)});
+ let q=http.request({hostname:'127.0.0.1',port:req.headers['x-lab-version']==='58'?8057:8058,path:req.url,headers:req.headers,method:req.method},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res)});
  q.on('error',()=>res.end());req.pipe(q)
 }).listen(8059,'127.0.0.1')
 JS
 proxy=$!
+cp -a . ../wp58
+ln -sfn "$RUNNER_TEMP/comparison58/wordpress-plugin/modulo-iscrizioni" ../wp58/wp-content/plugins/modulo-iscrizioni
+(cd ../wp58; exec php -d opcache.enable_cli=0 -S 127.0.0.1:8057) > ../old.log 2>&1 &
+oldserver=$!
 php -d realpath_cache_size=0 -d opcache.enable_cli=0 -S 127.0.0.1:8058 > "$RUNNER_TEMP/server.log" 2>&1 &
 server=$!
-trap 'kill "$server" "$proxy"' EXIT
+trap 'kill "$server" "$proxy" "$oldserver"' EXIT
 umask 077
 wp eval 'echo json_encode([LOGGED_IN_COOKIE,wp_generate_auth_cookie(1,time()+1800,"logged_in")]);' > ../auth.json
 cat > ../browser.cjs <<'JS'
@@ -164,8 +170,6 @@ async function bench(page,url,id){
  const check=()=>{if(sql("SELECT DATABASE()")!==db||sql("SELECT option_value FROM wp_options WHERE option_name='home'")!==url)throw Error('wrong benchmark DB')};
  check();
  const dump=run('mysqldump',[...args,'--column-statistics=0','--no-tablespaces','--single-transaction',db],{maxBuffer:32*1024*1024});
- const link='wp-content/plugins/modulo-iscrizioni',original=fs.readlinkSync(link);
- function select(path){fs.symlinkSync(path,link+'.next');fs.renameSync(link+'.next',link)}
  function restore(){check();run('mysql',[...args,db],{input:dump})}
  try{
  for(const mode of ['wizard','quick','photo']){
@@ -178,12 +182,12 @@ async function bench(page,url,id){
  let samples={58:[],59:[]};
  for(let i=-2;i<20;i++)for(let v of (i%2?[59,58]:[58,59])){
  restore();
- select(v===59?original:process.env.RUNNER_TEMP+'/comparison58/wordpress-plugin/modulo-iscrizioni');
  let opts={data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0};
  if(mode==='photo'){
  const multi=new FormData();for(let [k,val] of fields)multi.append(k,val);
  multi.append('cover_image',new Blob([fs.readFileSync('../lab.png')],{type:'image/png'}),'bench.png');opts={multipart:multi,maxRedirects:0}
  }
+ opts.headers={...opts.headers,'X-Lab-Version':String(v)};
  const start=performance.now();
  const r=await page.request.post(url+'/?mi_portal=1',opts),ms=performance.now()-start;
  const h=r.headers(),d=new URL(h.location||url,url).searchParams;
@@ -191,9 +195,9 @@ async function bench(page,url,id){
  if(i>=0)samples[v].push([ms,+h['x-queries'],+h['x-tx']]);
  }
  for(let v of [58,59])console.log('LAB bench',mode,v,JSON.stringify([0,1,2].map(k=>{const a=samples[v].map(x=>x[k]).sort((a,b)=>a-b);return [a[9],a[18]].map(x=>+x.toFixed(2))})));
- select(original);restore();
+ restore();
  }
- }finally{select(original);restore()}
+ }finally{restore()}
 }
 function snapshot(id){
  const sql="SELECT * FROM wp_mi_rooms WHERE event_id="+id+" ORDER BY BINARY code; SELECT p.id,p.room_code,p.options_json FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id="+id+" ORDER BY p.id; SELECT post_title FROM wp_posts WHERE ID="+id+"; SELECT meta_key,meta_value FROM wp_postmeta WHERE post_id="+id+" AND meta_key IN ('_mi_portal_edit_version','_mi_accommodation_quantities','_mi_published_revision_id','_mi_capacity','_mi_deposit_fixed_cents','_mi_options','_mi_event_location') ORDER BY meta_key";
@@ -236,7 +240,7 @@ function snapshot(id){
 for (const mode of ['wizard','quick']){
  const id=JSON.parse(fs.readFileSync('../ids.json'))[0];
  const wizard=mode==='wizard';
- for(const key of ['stale','version','meta',...(wizard?['room','w05','maps','increase','email','media','slug']:[]),'rev','token','commit','ok','replay']){
+ for(const key of ['stale','update-error','version','meta',...(wizard?['room','w05','maps','increase','email','media','slug']:[]),'rev','token','commit','ok','replay']){
  await page.goto(url+'/?mi_portal=1&mi_portal_view='+(wizard?'create&mi_portal_edit=':'manage&mi_portal_event=')+id);
  await page.waitForTimeout(300);
  let form=page.locator('form:has(input[name="mi_portal_action"][value="'+(wizard?'create_event':'update_event')+'"])').first();
@@ -274,6 +278,26 @@ for (const mode of ['wizard','quick']){
  console.log('LAB case',mode,key,pass?'PASS':'FAIL',h['x-lab'],d.get('mi_portal_message'));
  if(!pass)failed++;
  }
+}
+for(const key of ['insert-error','copy-reject','new-reject','new-ok','copy-ok']){
+ let id=JSON.parse(fs.readFileSync('../ids.json'))[0];
+ await page.goto(url+'/?mi_portal=1&mi_portal_view=create&mi_portal_edit='+id);
+ await page.waitForTimeout(300);
+ let form=page.locator('form:has(input[name="mi_portal_action"][value="create_event"])').first();
+ let data=await form.evaluate(f=>[...new FormData(f)].filter(([k,v])=>typeof v==='string'));
+ let fields=new URLSearchParams(data);
+ fields.set('event_id','0');fields.delete('draft_event_id');fields.delete('public_slug');fields.delete('mi_maps_place_url');fields.delete('mi_maps_place_alias');
+ fields.set('copy_event_id',key.startsWith('copy')?String(id):'0');
+ fields.set('title','Draft '+key);fields.set('lab_case',key);
+ const sql=q=>require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-BN','mi_atomic59','-e',q],{encoding:'utf8'}).trim();
+ let before=sql('SELECT COUNT(*) FROM wp_posts');
+ let r=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
+ let h=r.headers(),d=new URL(h.location||url,url).searchParams;
+ let ok=key.endsWith('ok');
+ let created=sql("SELECT ID FROM wp_posts WHERE post_title='Draft "+key+"' AND post_status='draft'");
+ let pass=d.get('mi_portal_error')===(ok?'0':'1') && (ok?!!created&&sql('SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id='+Number(created))==='300':before===sql('SELECT COUNT(*) FROM wp_posts')&&h['x-lab']==='1-0-1');
+ console.log('LAB draft',key,pass?'PASS':'FAIL',h['x-lab'],d.get('mi_portal_message'));
+ if(!pass)failed++;
 }
 await bench(page,url,JSON.parse(fs.readFileSync('../ids.json'))[0]);
 if(failed)throw Error('failed checks '+failed);
