@@ -663,7 +663,7 @@ final class MI_Room_Availability {
 				// I dati virtuali servono al conteggio C29, mai alla ricostruzione del registro.
 				$known = '1' === $overnight && 'PREBOOKED' === $management && 'KNOWN' === $inv_mode;
 				$defaults = array_fill_keys( array( 'SINGOLA', 'DOPPIA', 'TRIPLA', 'MULTIPLA_BEDS' ), 0 );
-				$sync = ! ( $known && $old['enforced'] && array_replace( $defaults, $old['quantities'] ) === array_replace( $defaults, $quantities ) );
+				$sync = ! ( $known && $old['enforced'] && $locked['physical_rooms'] && array_replace( $defaults, $old['quantities'] ) === array_replace( $defaults, $quantities ) );
 				if ( $sync && ( $known || $old['enforced'] ) && ( $locked['missing_room_codes'] || $locked['nonstandard_codes'] ) ) {
 					throw new RuntimeException( 'Inventario non riconciliato. Verifica i codici nella diagnostica camere prima di cambiare le quantità o la modalità.' );
 				}
