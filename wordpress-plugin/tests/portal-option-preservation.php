@@ -191,4 +191,61 @@ check_same( 'switching back to PERCENTAGE preserves fixed 6000', array( 25, 6000
 $dep_new = MI_Portal_Option_Preservation_Harness::call( 'wizard_resolve_deposit_meta', array( 0, 'PERCENTAGE', array(), 0 ) );
 check_same( 'new event defaults to 30% and 0 fixed', array( 30, 0 ), $dep_new );
 
+// 9. Finding 01: First edit of legacy CALCULATED event without overnight/accommodations meta removes unchecked accommodation.
+$event_legacy_first = 9007;
+$mi_test_meta[ $event_legacy_first ] = array(
+	'_mi_pricing_mode' => 'CALCULATED',
+	'_mi_options'      => array(
+		array( 'code' => 'alloggio-singola', 'name' => 'Camera A', 'scope' => 'TICKET', 'price_cents' => 8000, 'max_quantity' => 1 ),
+		array( 'code' => 'alloggio-doppia-separati', 'name' => 'Camera B', 'scope' => 'TICKET', 'price_cents' => 5000, 'max_quantity' => 1 ),
+	),
+	'_mi_ticket_types' => array( array( 'code' => 'standard', 'name' => 'Quota', 'price_cents' => 3000, 'max_per_order' => 6, 'capacity' => 20 ) ),
+);
+$_POST = array(
+	'overnight'                  => '1',
+	'accommodations'             => array( 'DOPPIA_SEPARATI' ),
+	'accommodation_price'        => array( 'DOPPIA_SEPARATI' => '50,00' ),
+	'transport_settings_present' => '1',
+);
+$rebuilt_first = MI_Portal_Option_Preservation_Harness::call( 'wizard_priced_options', array( $event_legacy_first, 'CALCULATED', array( 'DOPPIA_SEPARATI' ), array(), true, false ) );
+check_same( 'legacy first edit removes unchecked singola', array( 'alloggio-doppia-separati' ), array_column( $rebuilt_first, 'code' ) );
+$limits_first = MI_Portal_Option_Preservation_Harness::call( 'wizard_quote_limits', array( $_POST, $event_legacy_first, 'CALCULATED', 0, 3000, array(), true, false ) );
+check_same( 'legacy first edit max drops from 11000 to 8000', array( 3000, 8000, true ), $limits_first );
+
+$_POST = array( 'overnight' => '0', 'accommodations' => array(), 'transport_settings_present' => '1' );
+$rebuilt_first_off = MI_Portal_Option_Preservation_Harness::call( 'wizard_priced_options', array( $event_legacy_first, 'CALCULATED', array(), array(), true, false ) );
+check_same( 'legacy first edit turning overnight off clears managed accommodations', array(), $rebuilt_first_off );
+$limits_first_off = MI_Portal_Option_Preservation_Harness::call( 'wizard_quote_limits', array( $_POST, $event_legacy_first, 'CALCULATED', 0, 3000, array(), true, false ) );
+check_same( 'legacy first edit turning overnight off max drops to 3000', array( 3000, 3000, true ), $limits_first_off );
+
+// 10. Finding 02: Inactive FIXED deposit (e.g. FULL_PAYMENT with disabled deposit_fixed) preserves stored cents.
+$event_dep_fixed = 9008;
+$mi_test_meta[ $event_dep_fixed ] = array(
+	'_mi_deposit_mode'        => 'FIXED',
+	'_mi_deposit_percentage'  => 41,
+	'_mi_deposit_fixed_cents' => 7500,
+);
+$dep_fixed_inactive = MI_Portal_Option_Preservation_Harness::call( 'wizard_resolve_deposit_meta', array( $event_dep_fixed, 'FIXED', array(), 0 ) );
+check_same( 'inactive FIXED deposit preserves stored 7500 cents and 41%', array( 41, 7500 ), $dep_fixed_inactive );
+
+// 11. Finding 05: Duplicate valid bus route ID counts once in wizard_quote_limits; distinct/empty IDs both count.
+$event_bus_dup = 9009;
+$mi_test_meta[ $event_bus_dup ] = array(
+	'_mi_pricing_mode' => 'CALCULATED',
+	'_mi_options'      => array(),
+	'_mi_ticket_types' => array( array( 'code' => 'standard', 'name' => 'Quota', 'price_cents' => 3000, 'max_per_order' => 6, 'capacity' => 20 ) ),
+);
+$req_dup = array(
+	'transport_settings_present' => '1',
+	'bus_enabled'                => '1',
+	'bus_route_id'               => array( 'pullman-a', 'pullman-a' ),
+	'bus_route_code'             => array( 'Andata', 'Andata dup' ),
+	'bus_route_price'            => array( '15,00', '15,00' ),
+);
+check_same( 'duplicate valid bus route ID counted once (4500)', array( 3000, 4500, true ), MI_Portal_Option_Preservation_Harness::call( 'wizard_quote_limits', array( $req_dup, $event_bus_dup, 'CALCULATED', 0, 3000, array(), true, true ) ) );
+$req_dup['bus_route_id'] = array( 'pullman-a', 'pullman-b' );
+check_same( 'distinct bus route IDs both counted (6000)', array( 3000, 6000, true ), MI_Portal_Option_Preservation_Harness::call( 'wizard_quote_limits', array( $req_dup, $event_bus_dup, 'CALCULATED', 0, 3000, array(), true, true ) ) );
+$req_dup['bus_route_id'] = array( '', '' );
+check_same( 'two new bus routes without ID both counted (6000)', array( 3000, 6000, true ), MI_Portal_Option_Preservation_Harness::call( 'wizard_quote_limits', array( $req_dup, $event_bus_dup, 'CALCULATED', 0, 3000, array(), true, true ) ) );
+
 exit( $failed > 0 ? 1 : 0 );

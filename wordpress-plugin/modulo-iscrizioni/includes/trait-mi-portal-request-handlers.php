@@ -567,11 +567,8 @@ trait MI_Portal_Request_Handlers {
 		$stored_fixed = $event_id ? max( 0, (int) get_post_meta( $event_id, '_mi_deposit_fixed_cents', true ) ) : 0;
 		$percentage_submitted = array_key_exists( 'deposit_percentage', $request ) && '' !== trim( (string) $request['deposit_percentage'] );
 		$fixed_submitted = array_key_exists( 'deposit_fixed', $request ) && '' !== trim( (string) $request['deposit_fixed'] );
-		if ( 'FIXED' === $deposit_mode ) {
-			$percentage = $percentage_submitted ? min( 99, max( 1, absint( $request['deposit_percentage'] ) ) ) : $stored_percentage;
-			$fixed = ! is_wp_error( $deposit_fixed ) ? max( 0, (int) $deposit_fixed ) : $stored_fixed;
-			return array( $percentage, $fixed );
-		}
+		// In pagamento intero anche una caparra di tipo FIXED può essere disabilitata.
+		// La validazione della caparra attiva precede la scrittura.
 		$percentage = $percentage_submitted ? min( 99, max( 1, absint( $request['deposit_percentage'] ) ) ) : $stored_percentage;
 		$fixed = $fixed_submitted && ! is_wp_error( $deposit_fixed ) ? max( 0, (int) $deposit_fixed ) : $stored_fixed;
 		return array( $percentage, $fixed );
@@ -608,6 +605,22 @@ trait MI_Portal_Request_Handlers {
 		$existing_accommodations = $has_existing_accommodations
 			? array_map( 'strtoupper', array_map( 'sanitize_key', (array) get_post_meta( $event_id, '_mi_accommodations', true ) ) )
 			: array();
+		// Stessa inferenza della vista per il primo invio di un evento storico.
+		// Con metadati espliciti manteniamo la distinzione tra assente, zero e lista vuota.
+		if ( $event_id && ! $existing_overnight_enabled ) {
+			$has_flag = function_exists( 'metadata_exists' ) ? metadata_exists( 'post', $event_id, '_mi_overnight_enabled' )
+				: '' !== get_post_meta( $event_id, '_mi_overnight_enabled', true );
+			$old_pricing = strtoupper( (string) get_post_meta( $event_id, '_mi_pricing_mode', true ) );
+			if ( ! $has_flag && ! in_array( $old_pricing, array( '', 'ZERO', 'FIXED' ), true ) ) {
+				$by_code = self::wizard_existing_options_by_code( (array) get_post_meta( $event_id, '_mi_options', true ) );
+				foreach ( $all as $type ) {
+					if ( isset( $by_code[ 'alloggio-' . strtolower( str_replace( '_', '-', $type ) ) ] ) ) {
+						$existing_overnight_enabled = true;
+						break;
+					}
+				}
+			}
+		}
 		$submitted_overnight = '1' === (string) ( $request['overnight'] ?? '0' ) || ! empty( $request['overnight'] );
 		$submitted_accommodations = array_map( 'strtoupper', array_map( 'sanitize_key', $accommodations ) );
 		$codes = array();
@@ -746,10 +759,19 @@ trait MI_Portal_Request_Handlers {
 			$route_codes = (array) wp_unslash( $request['bus_route_code'] ?? array() );
 			$route_ids = (array) wp_unslash( $request['bus_route_id'] ?? array() );
 			$route_prices = (array) wp_unslash( $request['bus_route_price'] ?? array() );
+			$quoted_routes = array();
 			foreach ( array_slice( $route_codes, 0, 12, true ) as $index => $route_label ) {
 				$has_route = $bus_requested || '' !== trim( (string) $route_label ) || '' !== trim( (string) ( $route_ids[ $index ] ?? '' ) ) || '' !== trim( (string) ( $route_prices[ $index ] ?? '' ) );
 				if ( ! $has_route ) continue;
 				$route_id = sanitize_key( $route_ids[ $index ] ?? '' );
+				// Come nel salvataggio, soltanto il primo ID valido contribuisce alla quota.
+				// Le tratte nuove senza ID riceveranno ciascuna un codice distinto.
+				if ( preg_match( '/^pullman(?:-[a-z0-9-]{1,64})?$/', $route_id ) ) {
+					if ( isset( $quoted_routes[ $route_id ] ) ) continue;
+					$quoted_routes[ $route_id ] = true;
+				} else {
+					$route_id = '';
+				}
 				$add_portal_price( self::wizard_merge_existing_option( $existing_by_code, $route_id, array( 'max_quantity' => 1 ), MI_Amount::cents( $route_prices[ $index ] ?? '' ) ) );
 			}
 			foreach ( $submitted_accommodations as $accommodation_code ) {

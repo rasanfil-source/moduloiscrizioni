@@ -202,7 +202,8 @@ final class MI_Group_Contacts {
 		try { $result = MI_Workspace_Client::request( 'SYNC_GROUP_CONTACTS', $sync_payload ); }
 		catch ( Throwable $error ) { return false; }
 		if ( is_wp_error( $result ) || ! preg_match( '/^[A-Za-z0-9_-]{20,120}$/D', $result['sheet_id'] ?? '' ) ) return false;
-		$updated = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET synced=GREATEST(synced,%d),sheet_id=%s WHERE group_id=%d", $group['revision'], $result['sheet_id'], $group['group_id'] ) );
+		// Una risposta più vecchia non deve cambiare il foglio di una revisione già sincronizzata.
+		$updated = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET synced=GREATEST(synced,%d),sheet_id=%s WHERE group_id=%d AND synced<=%d", $group['revision'], $result['sheet_id'], $group['group_id'], $group['revision'] ) );
 		if ( false === $updated ) return false;
 		$latest = $wpdb->get_row( $wpdb->prepare( "SELECT revision,synced FROM {$table} WHERE group_id=%d", $group_id ), ARRAY_A );
 		return $latest && (int) $latest['synced'] >= (int) $latest['revision'];

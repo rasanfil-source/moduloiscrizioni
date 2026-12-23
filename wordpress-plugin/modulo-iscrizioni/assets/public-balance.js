@@ -628,7 +628,8 @@ function bindLookupEvents(card, index) {
     const p = persone.find(p => p.index === index);
     if (p?.loaded) return;
     cancelLookup(index);
-    if (p) p.loaded = false;
+    // Il nome digitato sostituisce una selezione precedente, anche dopo un timeout.
+    if (p) p.candidate = null;
     setCardStatus(card, '', '');
     nomeInp.classList.remove('has-error');
   });
