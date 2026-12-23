@@ -31,7 +31,8 @@ function state59($id){
  $wpdb->get_results("SELECT p.* FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id=$id ORDER BY p.id",ARRAY_A)];
 }
 $ids=[];
-foreach(['canonical','aggregate'] as $base){
+foreach(['canonical','aggregate','fresh'] as $fixture){
+ $base=$fixture==='fresh'?'aggregate':$fixture;
  $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>"Lab $base",'post_author'=>1],true);
  check59($id,"event $base");
  $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
@@ -56,14 +57,15 @@ foreach(['canonical','aggregate'] as $base){
  echo "LAB $base ".json_encode([count($rows),count($codes),count(array_unique($codes)),count(array_diff($codes,$sql)),count(preg_grep('/^S[1-9][0-9]*$/D',$codes)),count($s['physical_rooms']),$req['SINGOLA'],$s['committed_by_option'],Rooms::config($id)])."\n";
  check59(count(array_unique($codes))===299 && count($people)===300 && $req['SINGOLA']==300 && array_sum($s['committed_by_option'])===300,'preconditions');
  if($base==='canonical')check59(count($sql)===300 && !array_diff(array_map(fn($i)=>"S$i",range(1,300)),$sql) && array_sum(array_column($rows,'capacity'))===300,'S1-S300');
+ if($fixture==='fresh'){$ids[]=$id;continue;}
  for($i=1;$i<=3;$i++){
   check59($apply(),"sync $base $i");
   [$after,$persons]=state59($id);
   echo "LAB rows=".count($after)." missing=".count(array_diff($codes,array_column($after,'code')))."\n";
   check59($people===$persons && ($base==='canonical'?$rows===$after:count($after)===101),"identity $base $i");
  }
- $ids[]=$id;
  if($base==='aggregate')continue;
+ $ids[]=$id;
  foreach(['W05'=>[300,'0'],'C01-demand'=>[300,'1','ON_DEMAND'],'C01-deferred'=>[300,'1','PREBOOKED','DEFERRED'],'C02'=>[299],'C05'=>[0]] as $case=>$args){
   $v=$apply(...$args);
   check59(is_wp_error($v) && strpos($v->get_error_message(),'impegn')!==false && state59($id)===[$rows,$people] && !$wpdb->get_var('SELECT @@in_transaction'),$case);
@@ -81,17 +83,36 @@ wp eval-file "$RUNNER_TEMP/rooms.php" --user=lab
 cd "$RUNNER_TEMP"
 npm install --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
 cd wordpress
-php -S 127.0.0.1:8059 > "$RUNNER_TEMP/server.log" 2>&1 &
+wp option update home https://127.0.0.1:8059
+wp option update siteurl https://127.0.0.1:8059
+echo '<?php if (PHP_SAPI==="cli-server") $_SERVER["HTTPS"]="on";' > wp-content/mu-plugins/tls.php
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -keyout ../lab.key -out ../lab.crt 2>/dev/null
+node - <<'JS' &
+const fs=require('fs'),http=require('http');
+require('https').createServer({key:fs.readFileSync('../lab.key'),cert:fs.readFileSync('../lab.crt')},(req,res)=>{
+ let q=http.request({hostname:'127.0.0.1',port:8058,path:req.url,headers:req.headers,method:req.method},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res)});
+ q.on('error',()=>res.end());req.pipe(q)
+}).listen(8059,'127.0.0.1')
+JS
+proxy=$!
+php -S 127.0.0.1:8058 > "$RUNNER_TEMP/server.log" 2>&1 &
 server=$!
-trap 'kill "$server"' EXIT
+trap 'kill "$server" "$proxy"' EXIT
 umask 077
 wp eval 'echo json_encode([LOGGED_IN_COOKIE,wp_generate_auth_cookie(1,time()+1800,"logged_in")]);' > ../auth.json
 cat > ../browser.cjs <<'JS'
 const {chromium}=require('playwright-core'),fs=require('fs');
+function snapshot(id){
+ const sql="SELECT * FROM wp_mi_rooms WHERE event_id="+id+" ORDER BY BINARY code; SELECT p.id,p.room_code,p.options_json FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id="+id+" ORDER BY p.id; SELECT post_title FROM wp_posts WHERE ID="+id+"; SELECT meta_key,meta_value FROM wp_postmeta WHERE post_id="+id+" AND meta_key IN ('_mi_portal_edit_version','_mi_accommodation_quantities','_mi_published_revision_id','_mi_capacity','_mi_deposit_fixed','_mi_options','_mi_event_location') ORDER BY meta_key";
+ const out=require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',sql],{encoding:'utf8'});
+ let [rows,rest]=out.split('id\troom_code\toptions_json\n'),[people,meta]=rest.split('post_title\n');
+ console.log('LAB sql',id,rows.trim().split('\n').length-1,meta.slice(0,350).replaceAll('\n',' '));
+ return {rows,people,meta}
+}
 (async()=>{
  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--disable-background-networking']});
  try{
- const page=await browser.newPage({serviceWorkers:'block'}),url='http://127.0.0.1:8059';
+ const page=await browser.newPage({ignoreHTTPSErrors:true,serviceWorkers:'block'}),url='https://127.0.0.1:8059';
  await page.route('**/*',route=>route.request().url().startsWith(url+'/')?route.continue():route.abort());
  let [name,value]=JSON.parse(fs.readFileSync('../auth.json'));
  await page.context().addCookies([{name,value:encodeURIComponent(value),url}]);
@@ -102,9 +123,12 @@ const {chromium}=require('playwright-core'),fs=require('fs');
  if(!await form.count()){console.log('LAB no form',res.status(),(await page.locator('body').innerText()).slice(0,200));break}
  let data=await form.evaluate(f=>{let d=new FormData(f);return [...d].filter(([k,v])=>typeof v==='string')});
  let fields=new URLSearchParams(data);
- console.log('LAB wizard',id,i,fields.get('title'),fields.get('event_edit_version'),data.filter(([k])=>/quant|inventory|overnight|accommodation/.test(k)));
+ console.log('LAB wizard',id,i,fields.get('title'),fields.get('event_edit_version'),JSON.stringify(data.filter(([k])=>/qty|inventory|overnight|accommodation/.test(k))));
  fields.set('title','Titolo '+id+'-'+i);
+ let before=snapshot(id);
  let result=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
+ let after=snapshot(id);
+ if(before.people!==after.people|| (before.rows.split('\n').length>250 && before.rows!==after.rows))throw Error('inventory changed');
  let dest=new URL(result.headers().location||url,url);
  console.log('LAB response',result.status(),dest.searchParams.get('mi_portal_message'),dest.searchParams.get('mi_portal_error'));
  if(dest.searchParams.get('mi_portal_error')!=='0')break;
