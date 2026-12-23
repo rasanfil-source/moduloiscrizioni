@@ -389,5 +389,110 @@ for c in P01 P02 P03 P04 duplicate; do php ../pub.php "$c" || status=1; done
 exit "$status"
 ) || status=1
 
+cat > ../r2.php <<'PHP'
+<?php
+require getcwd().'/wp-load.php';
+if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
+wp_set_current_user(1);
+$id=(int)json_decode(file_get_contents('../ids.json'))[0];
+function wait2($test,$msg){$end=microtime(true)+12;while(!$test()){if(microtime(true)>$end)throw new Exception("LAB R02 timeout $msg");usleep(15000);}}
+if($argc>1){
+ [,$action,$order,$i]=$argv;
+ $file="../race-$order-$i";
+ $cid=$wpdb->get_var('SELECT CONNECTION_ID()');
+ file_put_contents("$file-$action",$cid);
+ if($action===$order)add_filter('query',function($sql)use($file){
+  static $first=true;
+  if($first && $sql==='COMMIT'){
+   $first=false;touch("$file-held");wait2(fn()=>file_exists("$file-go"),'release');
+  }
+  return $sql;
+ });
+ if($action==='reduce')$result=MI_Room_Availability::apply_inventory_change($id,'1','PREBOOKED','KNOWN',['SINGOLA'=>299]);
+ else{
+  $person=['first_name'=>'Labo','last_name'=>'Prova','phone'=>'+393331234567','email'=>"lab$i@example.invalid"];
+  $person['fields']=['phone'=>$person['phone'],'email'=>$person['email']];
+  $result=MI_Registration_Service::create($id,['buyer'=>$person,'tickets'=>['standard'=>1],'privacy_accepted'=>true,'confirm_duplicate'=>true,'participants'=>[$person+['ticket_type_code'=>'standard','ticket_index'=>1,'options'=>['alloggio-singola'=>1]]]],wp_generate_uuid4(),false,'PUBLIC_FORM',true);
+ }
+ if(is_wp_error($result)){
+  echo "LAB R02 $action ".$result->get_error_code().' '.$result->get_error_message()."\n";
+  exit($action!==$order&&preg_match('/camer|singol|impegn|allogg|disponib|occupat/i',$result->get_error_message())?0:4);
+ }
+ exit($action===$order?0:5);
+}
+$obs=new mysqli('127.0.0.1','root','','mi_atomic59',33559);
+$max=(int)$wpdb->get_var("SELECT MAX(id) FROM wp_mi_registrations WHERE event_id=$id");
+$wpdb->update('wp_mi_registrations',['capacity_released_at'=>'2026-01-01 00:00:00'],['id'=>$max]);
+foreach(['register','reduce'] as $order){
+ $other=$order==='register'?'reduce':'register';
+ for($i=1;$i<=20;$i++){
+  $file="../race-$order-$i";
+  $wpdb->query("UPDATE wp_mi_registrations SET capacity_released_at=NOW() WHERE event_id=$id AND id>$max");
+  if(is_wp_error(MI_Room_Availability::apply_inventory_change($id,'1','PREBOOKED','KNOWN',['SINGOLA'=>300])))throw new Exception('reset');
+  if(MI_Room_Availability::required_by_group(MI_Room_Availability::snapshot($id))['SINGOLA']!=299)throw new Exception('299 precondition');
+  $spawn=fn($which)=>proc_open([PHP_BINARY,__FILE__,$which,$order,$i],[],$pipes);
+  $a=$spawn($order);
+  wait2(fn()=>file_exists("$file-held"),'first');
+  $b=$spawn($other);
+  wait2(fn()=>file_exists("$file-$other")&&filesize("$file-$other")>0,'second');
+  $cid=(int)file_get_contents("$file-$other");
+  wait2(fn()=>$obs->query("SELECT COUNT(*) FROM information_schema.processlist WHERE id=$cid AND info IS NOT NULL AND time_ms>30")->fetch_row()[0]>0,'overlap');
+  touch("$file-go");
+  $ra=proc_close($a);$rb=proc_close($b);
+  clean_post_cache($id);
+  $need=MI_Room_Availability::required_by_group(MI_Room_Availability::snapshot($id))['SINGOLA'];
+  $qty=MI_Room_Availability::config($id)['quantities']['SINGOLA'];
+  if($ra||$rb||$need!=$qty||$qty!==($order==='register'?300:299))throw new Exception("LAB R02 $order $ra $rb $need $qty");
+ }
+ echo "LAB R02 $order 20/20\n";
+}
+PHP
+timeout 240 php ../r2.php || status=1
+# Shared persistent cache, only in the isolated lab after all non-cache tests.
+curl -fsSL --retry 2 https://downloads.wordpress.org/plugin/redis-cache.2.5.4.zip -o ../redis-cache.zip
+unzip -q ../redis-cache.zip -d wp-content/plugins/
+cp wp-content/plugins/redis-cache/includes/object-cache.php wp-content/
+wp config set WP_REDIS_HOST 127.0.0.1
+wp config set WP_REDIS_PORT 16379 --raw
+wp config set WP_REDIS_CLIENT phpredis
+cat > ../shared.php <<'PHP'
+<?php
+require getcwd().'/wp-load.php';
+if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL||!wp_using_ext_object_cache())exit(2);
+$id=(int)json_decode(file_get_contents('../ids.json'))[0];
+function observed59($id){
+ return [get_post_field('post_title',$id,'raw'),get_post_meta($id,'_mi_maps_place_alias',true),get_post_meta($id,'_mi_deposit_fixed_cents',true),MI_Room_Availability::config($id)['quantities'],count(MI_Room_Availability::snapshot($id)['physical_rooms'])];
+}
+if($argc>1){
+ if(wp_cache_get('shared59','lab')!==$argv[1])exit(5);
+ $actual=observed59($id);
+ if($actual!==json_decode(file_get_contents('../expected59'),true)){
+  echo 'LAB R03 dirty '.json_encode($actual)."\n";exit(6);
+ }
+ exit(0);
+}
+wp_set_current_user(1);
+$expected=observed59($id);
+file_put_contents('../expected59',json_encode($expected));
+for($i=0;$i<20;$i++){
+ $marker=wp_generate_uuid4();
+ wp_cache_set('shared59',$marker,'lab',60);
+ $read=function()use($marker){$child=proc_open(['timeout','12',PHP_BINARY,__FILE__,$marker],[],$pipes);return proc_close($child);};
+ $save=new MI_Portal_Event_Save;
+ $save->begin($id,(int)get_post_meta($id,'_mi_portal_edit_version',true),'publish');
+ try{
+  $wpdb->update($wpdb->posts,['post_title'=>'TEMPORARY'],['ID'=>$id]);
+  clean_post_cache($id);
+  update_post_meta($id,'_mi_maps_place_alias','posto22');
+  update_post_meta($id,'_mi_deposit_fixed_cents',9999);
+  $r=MI_Room_Availability::apply_inventory_change($id,'1','PREBOOKED','KNOWN',['SINGOLA'=>301]);
+  if(is_wp_error($r)||observed59($id)!==['TEMPORARY','posto22','9999',['SINGOLA'=>301],301])throw new Exception('cache writer preconditions');
+  $during=$read();
+ }finally{$save->abort();}
+ $after=$read();
+ if($during||$after)throw new Exception("LAB R03 observer codes $during $after");
+}
+echo "LAB R03 shared 20/20 during and after\n";
+PHP
+timeout 240 php ../shared.php
 exit "$status"
-
