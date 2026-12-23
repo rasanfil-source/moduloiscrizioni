@@ -1,0 +1,75 @@
+set -euo pipefail
+[[ "$PWD" == "$RUNNER_TEMP/wordpress" && "$GITHUB_ACTIONS" == true ]]
+cat > "$RUNNER_TEMP/rooms.php" <<'PHP'
+<?php
+use MI_Room_Availability as Rooms;
+global $wpdb;
+function check59($ok,$label){
+ if(is_wp_error($ok))throw new Exception($label.' '.$ok->get_error_message());
+ if(!$ok)throw new Exception($label);
+ echo "LAB OK $label\n";
+}
+check59(DB_HOST==='127.0.0.1:33559' && DB_NAME==='mi_atomic59' && home_url()==='http://127.0.0.1:8059' && DISABLE_WP_CRON && WP_HTTP_BLOCK_EXTERNAL,'isolated');
+function seed59($table,$data,$n){
+ global $wpdb;
+ static $fields=[];
+ $fields[$table]??=$wpdb->get_results("SHOW COLUMNS FROM $table");
+ $row=[];
+ foreach($fields[$table] as $f){
+  $k=$f->Field;
+  if(isset($data[$k]))$row[$k]=$data[$k];
+  elseif($f->Null==='NO' && $f->Default===null && !$f->Extra){
+   $row[$k]=preg_match('/date|time/',$f->Type)?'2025-01-01 10:00:00':(preg_match('/int|decimal/',$f->Type)?1:"L$n");
+  }
+ }
+ if(!$wpdb->insert($table,$row))throw new Exception($wpdb->last_error);
+ return $wpdb->insert_id;
+}
+function state59($id){
+ global $wpdb;
+ return [$wpdb->get_results("SELECT * FROM wp_mi_rooms WHERE event_id=$id ORDER BY id",ARRAY_A),
+ $wpdb->get_results("SELECT p.* FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id=$id ORDER BY p.id",ARRAY_A)];
+}
+foreach(['canonical','aggregate'] as $base){
+ $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>"Lab $base",'post_author'=>1],true);
+ check59($id,"event $base");
+ $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
+ foreach(['options'=>[$opt],'capacity'=>310,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+ $apply=fn($n=300,$overnight='1',$management='PREBOOKED',$mode='KNOWN')=>Rooms::apply_inventory_change($id,$overnight,$management,$mode,Rooms::sanitize_quantities(['SINGOLA'=>$n]));
+ if($base==='canonical')check59($apply(),'plugin creates inventory');
+ else{
+  foreach(['overnight_enabled'=>'1','accommodation_management'=>'PREBOOKED','accommodation_inventory_mode'=>'KNOWN','accommodation_quantities'=>['SINGOLA'=>300]] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+  update_post_meta($id,Rooms::META_QUANTITIES,['SINGOLA'=>300]);
+  seed59('wp_mi_rooms',['event_id'=>$id,'code'=>'SINGOLA','name'=>'Singola','capacity'=>300],1);
+ }
+ for($i=1;$i<=300;$i++){
+  $n=$id*1000+$i;
+  $rid=seed59('wp_mi_registrations',['event_id'=>$id,'order_code'=>"LAB$n",'status'=>$i===300?'PENDING_PAYMENT':'CONFIRMED','payment_expires_at'=>'2025-01-01 10:00:00','expires_at'=>'2025-01-01 10:00:00','created_at'=>'2025-01-01 09:00:00'],$n);
+  seed59('wp_mi_participants',['registration_id'=>$rid,'status'=>'ACTIVE','room_code'=>$i===300?'':sprintf($base==='canonical'?'S%d':'S%03d',$i),'options_json'=>wp_json_encode([$opt])],$n);
+ }
+ $s=Rooms::snapshot($id);
+ $req=Rooms::required_by_group($s);
+ [$rows,$people]=state59($id);
+ $codes=array_filter(array_column($people,'room_code'));
+ $sql=array_column($rows,'code');
+ echo "LAB $base ".json_encode([count($rows),count($codes),count(array_unique($codes)),count(array_diff($codes,$sql)),count(preg_grep('/^S[1-9][0-9]*$/D',$codes)),count($s['physical_rooms']),$req['SINGOLA'],$s['committed_by_option'],Rooms::config($id)])."\n";
+ check59(count(array_unique($codes))===299 && count($people)===300 && $req['SINGOLA']==300 && array_sum($s['committed_by_option'])===300,'preconditions');
+ if($base==='canonical')check59(count($sql)===300 && !array_diff(array_map(fn($i)=>"S$i",range(1,300)),$sql) && array_sum(array_column($rows,'capacity'))===300,'S1-S300');
+ for($i=1;$i<=3;$i++){
+  check59($apply(),"sync $base $i");
+  [$after,$persons]=state59($id);
+  echo "LAB rows=".count($after)." missing=".count(array_diff($codes,array_column($after,'code')))."\n";
+  check59($people===$persons && ($base==='canonical'?$rows===$after:count($after)===101),"identity $base $i");
+ }
+ if($base==='aggregate')continue;
+ foreach(['W05'=>[300,'0'],'C01-demand'=>[300,'1','ON_DEMAND'],'C01-deferred'=>[300,'1','PREBOOKED','DEFERRED'],'C02'=>[299],'C05'=>[0]] as $case=>$args){
+  $v=$apply(...$args);
+  check59(is_wp_error($v) && strpos($v->get_error_message(),'impegn')!==false && state59($id)===[$rows,$people] && !$wpdb->get_var('SELECT @@in_transaction'),$case);
+ }
+ $wpdb->update('wp_mi_registrations',['capacity_released_at'=>'2026-01-01 10:00:00'],['id'=>$rid]);
+ check59(Rooms::required_by_group(Rooms::snapshot($id))['SINGOLA']==299,'released');
+ check59($apply(299),'C02 reduced');
+ check59(count(state59($id)[0])===299,'299 rows');
+}
+PHP
+wp eval-file "$RUNNER_TEMP/rooms.php" --user=lab
