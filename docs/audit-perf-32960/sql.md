@@ -36,20 +36,23 @@
 | `wp_mi_rooms` (`event_id = ? ORDER BY code`) | `range` | `PRIMARY` | **`1500`** | `Using where` | Carica tutte le 1.500 camere anche per `L03_detail` |
 | `wp_mi_participants p JOIN wp_mi_registrations r` (occupazione) | `range` / `eq_ref` | `room_occupancy` / `PRIMARY` | **`1898`** | `Using where; Using index` | Scansiona l'intero evento anche aprendo 1 sola iscrizione (`L03_detail`) |
 
-## 4. Graduatoria dei 5 interventi candidati (solo analisi, nessuna patch)
+## 4. Graduatoria rivalutata dei 5 interventi candidati (solo analisi, nessuna patch)
 
-1. **Priorità 1 — Memoizzare `MI_Event_Read_Cache::state()` per richiesta (`class-mi-event-read-cache.php`)**
-   - *Evidenza:* in `L01_list_page_1` esegue **2×** le stesse 5 query SQL (`10` invece di `5`, `1.421 ms` solo per il `COUNT(*)` duplicato).
-   - *Beneficio atteso:* **−50% query** nella lettura pagina calda. *Rischio:* basso (invalidazione esplicita dopo scritture). *Complessità:* bassa.
+> **Rettifica importante sulla verifica di `MI_Event_Read_Cache::state()` (sezione A):**
+> In `class-mi-management-service.php:174-177`, la **seconda** chiamata a `MI_Event_Read_Cache::state()` è una **protezione intenzionale contro modifiche concorrenti** durante la costruzione della pagina (`mi_management_changed`). Pertanto **non** va memoizzata ciecamente per l'intera richiesta.
+
+1. **Priorità 1 — Ottimizzare `MI_Room_Availability::snapshot()` in PHP (`class-mi-room-availability.php`)**
+   - *Evidenza:* scala **11×** (`2.8 → 30.9 ms`) da `N=100` a `N=1.500`, di cui `~23,5 ms` in PHP e solo `7,4 ms` in SQL.
+   - *Rischio:* medio (proteggere tutti i controlli C29). *Complessità:* media.
 2. **Priorità 2 — Ridurre il lavoro PHP in `MI_Management_Service::page()` (`class-mi-management-service.php`)**
    - *Evidenza:* `35.593 ms` PHP (**93,5%** del totale) per restituire 30 righe a `N = 1.500`.
-   - *Beneficio atteso:* riduzione significativa della latenza di apertura elenco. *Rischio:* medio. *Complessità:* media.
+   - *Rischio:* medio. *Complessità:* media.
 3. **Priorità 3 — Alleggerire `MI_Management_Service::summary()` (`class-mi-management-service.php`)**
    - *Evidenza:* `+12.668 KB` (~12,4 MB) di memoria incrementale in una sola chiamata e `12.657 ms` PHP a `N = 1.500`.
-   - *Beneficio atteso:* minore pressione memoria su hosting condiviso. *Rischio:* medio. *Complessità:* media.
+   - *Rischio:* medio. *Complessità:* media.
 4. **Priorità 4 — Caricamento selettivo camere in `MI_Management_Service::detail()` (`class-mi-management-service.php`)**
    - *Evidenza:* `L03_detail` legge **1.500 righe** da `wp_mi_rooms` e scansiona **1.898 righe** su `room_occupancy` anche per 1 sola iscrizione.
-   - *Beneficio atteso:* latenza `O(1)` invece che `O(N)` aprendo un dettaglio. *Rischio:* medio. *Complessità:* media.
-5. **Priorità 5 — Ottimizzare il percorso PHP di `MI_Room_Availability::snapshot()` (`class-mi-room-availability.php`)**
-   - *Evidenza:* scala **11×** (`2.8 → 30.9 ms`) da `N=100` a `N=1.500`, di cui `~23,5 ms` in PHP e solo `7,4 ms` in SQL.
-   - *Beneficio atteso:* miglioramento diretto sia su `C01` sia sulle operazioni che dipendono dallo snapshot. *Rischio:* medio. *Complessità:* media.
+   - *Rischio:* medio. *Complessità:* media.
+5. **Priorità 5 — Valutare solo in esperimento separato il costo di `MI_Event_Read_Cache::state()` (`class-mi-event-read-cache.php`)**
+   - *Evidenza:* la doppia lettura (`5 + 5 = 10` query in `profile-59-1500.json`, `22` query in `51446560663` a seconda di cache HIT/MISS e ricostruzione) è **intenzionale** per rilevare modifiche concorrenti (`mi_management_changed`). Qualsiasi alleggerimento deve preservare il controllo di coerenza del token tra inizio e fine lettura.
+   - *Rischio:* **alto** se si rimuove il doppio controllo. *Complessità:* media.
