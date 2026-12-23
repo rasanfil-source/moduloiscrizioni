@@ -97,7 +97,7 @@ if ($mode === 'seed') {
         $room_code = ($i === $size) ? '' : 'S' . $i;
         $wpdb->insert($wpdb->prefix . 'mi_registrations', [
             'event_id'            => $event_id,
-            'order_code'          => sprintf('P%s-%04d', $version, $i),
+            'order_code'          => sprintf('P%s-%d-%04d', $version, $size, $i),
             'status'              => $status,
             'buyer_first_name'    => 'Nome' . $i,
             'buyer_last_name'     => 'Cognome' . $i,
