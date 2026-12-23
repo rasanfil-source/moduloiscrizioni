@@ -97,7 +97,7 @@ $case=$_POST['lab_case']??'title';
 $id=(int)$_POST['event_id'];
 $hit=false;
 add_filter('update_post_metadata',static function($pre,$post,$key)use($case,$id,&$hit){
- if($post==$id && $key=== (['version'=>'_mi_portal_edit_version','meta'=>'_mi_event_location','rev'=>'_mi_published_revision_id','maps'=>'_mi_maps_place_url','token'=>'_mi_workspace_event_pending'][$case]??'-')){
+ if($post==$id && $key=== (['version'=>'_mi_portal_edit_version','meta'=>'_mi_event_location','rev'=>'_mi_published_revision_id','email'=>'_mi_email_template','maps'=>'_mi_maps_place_url','token'=>'_mi_workspace_event_pending'][$case]??'-')){
   $hit=true;return false;
  }
  return $pre;
@@ -119,6 +119,11 @@ add_filter('wp_redirect',static function($url)use(&$hit,$id){
  return $url;
 });
 PHP
+php -r 'imagepng(imagecreatetruecolor(640,320),"../lab.png");'
+wp media import ../lab.png --post_id="$(php -r 'echo json_decode(file_get_contents("../ids.json"))[0];')" --featured_image --user=lab
+wp db query "CREATE USER 'lab59'@'%'; GRANT SELECT, INSERT, UPDATE, DELETE ON mi_atomic59.* TO 'lab59'@'%'"
+wp config set DB_USER lab59
+wp db query 'SELECT CURRENT_USER()'
 wp option update home https://127.0.0.1:8059
 wp option update siteurl https://127.0.0.1:8059
 echo '<?php if (PHP_SAPI==="cli-server") $_SERVER["HTTPS"]="on";' > wp-content/mu-plugins/tls.php
@@ -143,7 +148,7 @@ function snapshot(id){
  const out=require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',sql],{encoding:'utf8'});
  let [rows,rest]=out.split('id\troom_code\toptions_json\n'),[people,meta]=rest.split('post_title\n');
  console.log('LAB sql',id,rows.trim().split('\n').length-1,meta.slice(0,350).replaceAll('\n',' '));
- return {rows,people,meta,all:require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',`SELECT * FROM wp_posts WHERE ID=${id};SELECT * FROM wp_postmeta WHERE post_id=${id} ORDER BY meta_id;SELECT * FROM wp_mi_management_state WHERE event_id=${id};SELECT * FROM wp_mi_event_revisions WHERE event_id=${id} ORDER BY id`],{encoding:'utf8'})}
+ return {rows,people,meta,all:require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',`SELECT * FROM wp_posts WHERE ID=${id};SELECT * FROM wp_postmeta WHERE post_id=${id} ORDER BY meta_id;SELECT * FROM wp_mi_management_state WHERE event_id=${id};SELECT ID,post_parent FROM wp_posts WHERE post_type='attachment' ORDER BY ID;SELECT option_name,option_value FROM wp_options WHERE option_name='mi_public_slug_laboratorio59';SELECT * FROM wp_mi_event_revisions WHERE event_id=${id} ORDER BY id`],{encoding:'utf8'})}
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--disable-background-networking']});
@@ -178,7 +183,7 @@ function snapshot(id){
 for (const mode of ['wizard','quick']){
  const id=JSON.parse(fs.readFileSync('../ids.json'))[0];
  const wizard=mode==='wizard';
- for(const key of ['stale','version','meta',...(wizard?['room','w05','maps','increase']:[]),'rev','token','commit','ok','replay']){
+ for(const key of ['stale','version','meta',...(wizard?['room','w05','maps','increase','email','media','slug']:[]),'rev','token','commit','ok','replay']){
  await page.goto(url+'/?mi_portal=1&mi_portal_view='+(wizard?'create&mi_portal_edit=':'manage&mi_portal_event=')+id);
  await page.waitForTimeout(300);
  let form=page.locator('form:has(input[name="mi_portal_action"][value="'+(wizard?'create_event':'update_event')+'"])').first();
@@ -188,14 +193,29 @@ for (const mode of ['wizard','quick']){
  fields.set('title','Test '+mode+' '+key);fields.set('location','Place '+key+mode);fields.set('lab_case',key);
  if(key==='stale'||key==='replay')fields.set('event_edit_version',String(+fields.get('event_edit_version')-1));
  if(wizard&&(key==='maps'||key==='ok')){fields.set('mi_maps_place_alias','posto1');fields.set('mi_maps_place_url','https://www.google.com/maps/place/Lab')}
+ if(key==='email'){fields.set('mi_confirmation_mode','custom');fields.set('confirmation_email_subject','Lab modifica');}
+ if(key==='slug'){fields.set('public_slug','laboratorio59');fields.set('lab_case','rev')}
+ if(key==='media')fields.set('lab_case','rev');
  if(key==='increase'){fields.set('lab_case','rev');fields.set('accommodation_qty[SINGOLA]','301')}
  if(key==='w05'){fields.delete('overnight');fields.set('economic_change_confirmed','1')}
  let before=snapshot(id);
- let result=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
+ let opts={data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0};
+ if(key==='media'){
+  const multi=new FormData();
+  for(let [k,v] of fields)multi.append(k,v);
+  multi.append('cover_image',new Blob([fs.readFileSync('../lab.png')],{type:'image/png'}),'lab-new.png');
+  opts={multipart:multi,maxRedirects:0};
+ }
+ let result=await page.request.post(url+'/?mi_portal=1',opts);
  let after=snapshot(id),h=result.headers(),d=new URL(h.location||url,url).searchParams;
  let ok=key==='ok',hit=!['stale','replay','w05','ok'].includes(key);
  let pass=h['x-lab']===(hit?'1':'0')+'-0-1' && d.get('mi_portal_error')===(ok?'0':'1') && (ok?after.meta.startsWith(fields.get('title')+'\n'):JSON.stringify(before)===JSON.stringify(after));
  if(key==='w05')pass=pass&&/impegn/i.test(d.get('mi_portal_message'));
+ if(key==='media'){
+  const files=fs.readdirSync('wp-content/uploads',{recursive:true}).filter(x=>x.includes('lab-new'));
+  console.log('LAB M01 files',JSON.stringify(files));
+  if(files.length)pass=false
+ }
  if(wizard&&ok)pass=pass&&after.all.includes('posto1')&&after.all.includes('https://www.google.com/maps/place/Lab');
  console.log('LAB case',mode,key,pass?'PASS':'FAIL',h['x-lab'],d.get('mi_portal_message'));
  if(!pass)failed++;
