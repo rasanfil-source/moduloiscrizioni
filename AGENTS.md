@@ -50,3 +50,16 @@ Usare sempre PowerShell 7 (`pwsh.exe`), mai `powershell.exe`. Eseguire i comandi
 - La pulizia non cambia i sorgenti operativi e non richiede una nuova versione del plugin. Conservare documentazione operativa, test e decisioni funzionali.
 - La cancellazione dei file dall'albero corrente e delle release GitHub non riscrive automaticamente la cronologia dei commit. Un'eventuale riscrittura va definita separatamente.
 - Riferimento: `docs/distribuzioni-conservate.md`.
+
+## Efficienza dello sviluppo e dei collaudi
+
+- Utilizzare prioritariamente gli strumenti di verifica già presenti nel repository.
+- Evitare di ricostruire ambienti di collaudo già disponibili e riutilizzabili.
+- Durante lo sviluppo eseguire localmente i test direttamente interessati dalle modifiche.
+- Demandare a GitHub Actions le verifiche complete, i collaudi multiprocesso, Redis, MariaDB e la compatibilità tra versioni PHP.
+- Automatizzare le prove ripetitive mediante script deterministici.
+- Acquisire inizialmente risultati sintetici e approfondire i log dettagliati in presenza di anomalie.
+- Evitare interrogazioni eccessivamente frequenti sullo stato delle CI.
+- Riutilizzare le relazioni tecniche precedenti, verificandone la corrispondenza con il codice corrente.
+- Evitare la duplicazione di strumenti e ambienti temporanei.
+- Preservare sempre il livello di affidabilità dei controlli, indipendentemente dalle esigenze di risparmio delle risorse.
