@@ -105,6 +105,8 @@ if(PHP_SAPI!=='cli-server'||!isset($_POST['event_id']))return;
 $case=$_POST['lab_case']??'title';
 $id=(int)$_POST['event_id'];
 $hit=false;
+$rolled=[];
+add_filter('query',static function($q)use(&$rolled){if(strpos($q,'ROLLBACK')===0)$rolled[]=$q;return $q;});
 if($case==='insert-error'||$case==='update-error')add_filter('wp_insert_post_empty_content',static function($empty,$data)use(&$hit){if(($data['post_type']??'')===MI_Event_Post_Type::EVENT_TYPE){$hit=true;return true;}return $empty;},10,2);
 add_filter('update_post_metadata',static function($pre,$post,$key)use($case,$id,&$hit){
  if(in_array($case,['copy-reject','new-reject'],true)&&$key==='_mi_event_qr_enabled'){$hit=true;throw new RuntimeException('late draft');}
@@ -127,8 +129,9 @@ add_filter('query',static function($q)use(&$start59,&$tx59){
  if($q==='COMMIT' && $start59){$tx59+=1000*(microtime(true)-$start59);$start59=0;}
  return $q;
 });
-add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59){
+add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59,&$rolled){
  global $wpdb;
+ header('X-Rollbacks: '.implode(',',$rolled));
  header('X-Release: '.substr(MI_VERSION,-2));
  header('X-Queries: '.$wpdb->num_queries);
  header('X-Tx: '.$tx59);
@@ -208,6 +211,7 @@ function snapshot(id){
  const sql="SELECT * FROM wp_mi_rooms WHERE event_id="+id+" ORDER BY BINARY code; SELECT p.id,p.room_code,p.options_json FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id="+id+" ORDER BY p.id; SELECT post_title FROM wp_posts WHERE ID="+id+"; SELECT meta_key,meta_value FROM wp_postmeta WHERE post_id="+id+" AND meta_key IN ('_mi_portal_edit_version','_mi_accommodation_quantities','_mi_published_revision_id','_mi_capacity','_mi_deposit_fixed_cents','_mi_options','_mi_event_location') ORDER BY meta_key";
  const out=require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',sql],{encoding:'utf8'});
  let [rows,rest]=out.split('id\troom_code\toptions_json\n'),[people,meta]=rest.split('post_title\n');
+ console.log('LAB pointer',id,meta.match(/_mi_published_revision_id\s+([0-9]+)/)?.[1],meta.match(/_mi_portal_edit_version\s+([0-9]+)/)?.[1]);
  console.log('LAB sql',id,rows.trim().split('\n').length-1,meta.slice(0,350).replaceAll('\n',' '));
  return {rows,people,meta,all:require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',`SELECT * FROM wp_posts WHERE ID=${id};SELECT * FROM wp_postmeta WHERE post_id=${id} ORDER BY meta_id;SELECT * FROM wp_mi_management_state WHERE event_id=${id};SELECT ID,post_parent FROM wp_posts WHERE post_type='attachment' ORDER BY ID;SELECT option_name,option_value FROM wp_options WHERE option_name='mi_public_slug_laboratorio59';SELECT * FROM wp_mi_event_revisions WHERE event_id=${id} ORDER BY id`],{encoding:'utf8'})}
 }
@@ -268,6 +272,7 @@ for (const mode of ['wizard','quick']){
  }
  if(key==='w05'){fields.delete('overnight');fields.set('economic_change_confirmed','1')}
  let before=snapshot(id);
+ if(wizard&&key==='update-error'){let f=new URLSearchParams(fields);f.delete('mi_portal_nonce');fs.writeFileSync('../update.form',f.toString(),{mode:0o600})}
  let opts={data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0};
  if(key==='media'){
   const multi=new FormData();
@@ -280,6 +285,7 @@ for (const mode of ['wizard','quick']){
  let ok=key==='ok',hit=!['stale','replay','w05','demand','deferred','remove0','remove300','ok'].includes(key);
  let pass=h['x-lab']===(hit?'1':'0')+'-0-1' && d.get('mi_portal_error')===(ok?'0':'1') && (ok?after.meta.startsWith(fields.get('title')+'\n'):JSON.stringify(before)===JSON.stringify(after));
  if(ok)pass=pass&&after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')&&after.meta.includes('_mi_published_revision_id\t');
+ if(key==='room')pass=pass&&h['x-rollbacks']==='ROLLBACK TO SAVEPOINT mi_inventory,ROLLBACK';
  if(key==='remove300')pass=pass&&/tipologia|impegn/.test(d.get('mi_portal_message'));
  if(['demand','deferred','remove0','w05'].includes(key))pass=pass&&/impegn/i.test(d.get('mi_portal_message'));
  if(key==='media'){
@@ -303,6 +309,7 @@ for(const key of ['insert-error','copy-reject','new-reject','new-ok','copy-ok'])
  fields.set('copy_event_id',key.startsWith('copy')?String(id):'0');
  fields.set('title','Draft '+key);fields.set('lab_case',key);
  const sql=q=>require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-BN','mi_atomic59','-e',q],{encoding:'utf8'}).trim();
+ if(key==='insert-error'){let f=new URLSearchParams(fields);f.delete('mi_portal_nonce');fs.writeFileSync('../insert.form',f.toString(),{mode:0o600})}
  let before=sql('SELECT COUNT(*) FROM wp_posts');
  let r=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
  let h=r.headers(),d=new URL(h.location||url,url).searchParams;
@@ -565,6 +572,47 @@ for c in P01 P02 P03 P04 duplicate; do php ../pub.php "$c" || status=1; done
 exit "$status"
 ) || status=1
 
+# Return zero only in the dedicated test copy and only at the two WP call sites.
+(
+cd ../publication || exit 1
+python3 - <<'PY' || exit 1
+from pathlib import Path
+p=Path('wp-content/plugins/modulo-iscrizioni/includes/trait-mi-portal-request-handlers.php')
+s=p.read_text()
+for method in ('wp_update_post','wp_insert_post'):
+    needle='$event_id = '+method+'('
+    assert s.count(needle)==1
+    s=s.replace(needle,'$event_id = lab_zero59(')
+p.write_text(s)
+PY
+cat > ../zero.php <<'PHP'
+<?php
+require getcwd().'/wp-load.php';
+wp_set_current_user(1);
+if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
+function lab_zero59($data,$errors){global $hit;$hit=true;return 0;}
+$hit=false;
+$case=$argv[1];
+parse_str(file_get_contents('../'.$case.'.form'),$_POST);
+$_POST['mi_portal_nonce']=wp_create_nonce('mi_portal_create_event');
+$_REQUEST=$_POST;
+$_SERVER['REQUEST_METHOD']='POST';
+$id=(int)json_decode(file_get_contents('../ids.json'))[0];
+$state=fn()=>[$wpdb->get_results('SELECT * FROM wp_posts ORDER BY ID',ARRAY_A),$wpdb->get_results("SELECT * FROM wp_postmeta WHERE post_id=$id ORDER BY meta_id",ARRAY_A),$wpdb->get_results("SELECT * FROM wp_mi_rooms WHERE event_id=$id ORDER BY code",ARRAY_A)];
+$before=$state();
+add_filter('wp_redirect',function($url)use($state,$before,$case,&$hit){
+ global $wpdb;
+ parse_str(parse_url($url,PHP_URL_QUERY),$args);
+ $ok=$hit&&$state()===$before&&($args['mi_portal_error']??'')==='1'&&!$wpdb->get_var('SELECT @@in_transaction');
+ echo "LAB zero $case ".($ok?'PASS':'FAIL').' '.($args['mi_portal_message']??'')."\n";
+ exit($ok?0:1);
+});
+MI_Portal::handle_actions();
+exit(3);
+PHP
+for c in insert update; do php ../zero.php "$c" || status=1; done
+exit "$status"
+) || status=1
 cat > ../native.php <<'PHP'
 <?php
 require getcwd().'/wp-load.php';
