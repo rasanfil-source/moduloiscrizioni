@@ -12,7 +12,7 @@ jobs:
       matrix:
         width: [375]
         net: [0]
-        redis: [0]
+        redis: [1]
     env:
       WIDTH: ${{ matrix.width }}
       NET: ${{ matrix.net }}
@@ -47,8 +47,10 @@ jobs:
           wp core download
           wp config create --dbname=lab --dbhost=127.0.0.1:33559 --dbuser=root --dbpass=lab
           wp config set DISABLE_WP_CRON true --raw
-          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+
           wp core install --url=https://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_password="$(openssl rand -hex 20)" --admin_email=lab@example.invalid --skip-email
+          if [ "$REDIS" = 1 ]; then wp plugin install redis-cache; fi
+          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
           mkdir -p wp-content/mu-plugins
           echo '<?php add_filter("pre_wp_mail","__return_true");' > wp-content/mu-plugins/lab.php
           cp -r "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
@@ -57,7 +59,7 @@ jobs:
             sudo apt-get update -qq || true
             sudo apt-get install -y redis-server
             sudo service redis-server start
-            wp plugin install redis-cache --activate --skip-plugins
+            wp plugin activate redis-cache
             wp redis enable
             wp eval 'if(!wp_using_ext_object_cache()) exit(1);'
           fi
@@ -116,6 +118,9 @@ jobs:
             seed59('wp_mi_participants',['first_name'=>$i===1?'Univoco':'Mario','last_name'=>"Persona$n",'registration_id'=>$rid,'status'=>'ACTIVE','room_code'=>false?'':sprintf($base==='canonical'?'S%d':'S%03d',$i),'options_json'=>wp_json_encode([$opt])],$n);
            }
           
+           update_post_meta($id,'_mi_payment_methods',['CASH']);
+           update_post_meta($id,'_mi_full_payment_deadline_at','2030-06-15T10:00');
+           $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$id]);clean_post_cache($id);
            $urls[]=['id'=>$id,'n'=>$size,'home'=>MI_Portal::url(),'url'=>MI_Portal_Management::url($id),'balance'=>add_query_arg(['mi_status'=>'balance','evento'=>$id],home_url('/'))];
            $key="mi_read_267_$id";
            delete_transient($key);
@@ -177,7 +182,7 @@ jobs:
           }catch(e){console.log('balance',p.url(),await p.title());out.balanceError=(await loc('body').innerText()).slice(0,120)}
           for(const cover of [0,1])try{
           let url=new URL(f.home);url.searchParams.set('mi_portal_view','create');url.searchParams.set('mi_portal_edit',f.id);
-          op='setup';await p.goto(url.href);console.log('wizard',await p.evaluate(()=>[document.body.innerText.slice(0,600),[...document.querySelectorAll('input:invalid,textarea:invalid,select:invalid')].map(e=>[e.name,e.validationMessage]),document.querySelector('[data-mi-next]')?.outerHTML]));await loc('[data-mi-step=review]').waitFor({state:'attached'});
+          op='setup';await p.goto(url.href);await p.waitForTimeout(450);console.log('wizard',await p.evaluate(()=>[document.body.innerText.slice(0,600),[...document.querySelectorAll('input:invalid,textarea:invalid,select:invalid')].map(e=>[e.name,e.validationMessage]),document.querySelector('[data-mi-next]')?.outerHTML]));await loc('[data-mi-step=review]').waitFor({state:'attached'});
           if(cover)await loc('[name=cover_image]').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:Buffer.from(await p.evaluate(()=>{let c=document.createElement('canvas');c.width=1200;c.height=630;let x=c.getContext('2d');x.fillStyle='#13579b';x.fillRect(0,0,1200,630);return c.toDataURL().split(',')[1]}),'base64')});
           for(let k=0;k<8;k++){if(await loc('[data-mi-step=review]').isVisible())break;await click('[data-mi-next]')}
           await step('wizard'+cover,async()=>{await click('[data-mi-step=review] button[type=submit]');await p.waitForURL(/mi_portal_error=0/);await ready('.mi-portal-success')})
