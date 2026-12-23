@@ -128,6 +128,10 @@ trait MI_Portal_Event_Actions {
 		if ( 'archive_event' === $action ) {
 			if ( ! get_post_meta( $event_id, '_mi_event_cancelled_at', true ) ) return self::redirect_result( 'Soltanto un evento annullato può essere archiviato.', true, $event_id );
 			update_post_meta( $event_id, '_mi_event_archived_at', current_time( 'mysql', true ) );
+			MI_Portal_Event_Save::refresh( $event_id );
+			if ( ! get_post_meta( $event_id, '_mi_event_archived_at', true ) ) {
+				return self::redirect_result( 'Evento annullato, ma lo spostamento nello storico non è riuscito. Riprova ad archiviarlo.', true, $event_id );
+			}
 			return self::redirect_result( 'Evento annullato spostato nello storico.', false );
 		}
 		if ( 'trash_event' === $action ) {
@@ -239,7 +243,11 @@ trait MI_Portal_Event_Actions {
 		if ( is_wp_error( $secretariat_result ) ) return self::redirect_result( 'Iscrizioni annullate, ma gli avvisi interni non sono stati salvati. Ripeti l’annullamento per completarli.', true, $event_id );
 		update_post_meta( $event_id, '_mi_event_cancelled_at', current_time( 'mysql', true ) );
 		update_post_meta( $event_id, '_mi_event_cancellation_reason', $reason );
-		wp_update_post( array( 'ID' => $event_id, 'post_status' => 'draft' ) );
+		$updated = wp_update_post( array( 'ID' => $event_id, 'post_status' => 'draft' ), true );
+		MI_Portal_Event_Save::refresh( $event_id );
+		if ( is_wp_error( $updated ) || (int) $updated !== $event_id || 'draft' !== get_post_status( $event_id ) ) {
+			return self::redirect_result( 'Annullamento registrato e avvisi preparati, ma il passaggio a bozza non è riuscito. Ripeti l’annullamento per completarlo.', true, $event_id );
+		}
 		$count = (int) ( $email_result['count'] ?? 0 ) + (int) ( $secretariat_result['count'] ?? 0 );
 		$mode = sanitize_text_field( (string) ( $email_result['mode'] ?? 'ANTEPRIMA' ) );
 		return self::redirect_result( 'Evento annullato. Avvisi preparati: ' . $count . ' (modalità ' . $mode . ').', false );
