@@ -351,16 +351,16 @@ trait MI_Portal_Request_Handlers {
 	 * integrale e invalida le cache di post e post_meta.
 	 */
 	private static function wizard_save_event_atomic( $existing_event, $existing_event_id, $edit_version, $copy_id, $title, $description, $public_slug, $travel_config, $activity_id, $group_link, $starts_at, $ends_at, $opens_at, $closes_at, $closes_auto, $event_capacity, $waitlist_enabled, $effective_overnight, $submitted_inv_mode, $submitted_quantities, $transport_settings_present, $bus_requested, $accommodations, $portal_pricing_mode, $candidate_options, $fixed_price, $participation_price, $has_positive_amount, $portal_economic_mode, $full_payment_deadline, $deposit_payment_deadline, $balance_payment_deadline, $portal_deposit_mode, $deposit_fixed, $payment_methods, &$event_id, &$error_field = '' ) {
-		global $wpdb;
 		$event_id = $existing_event_id ?: 0;
 		$error_field = '';
+		$repo = class_exists( 'MI_Portal_Repository' ) ? MI_Portal_Repository::current() : null;
+		$savepoint = 'mi_portal_event_save';
 		$nested = null;
 		$tx_started = false;
 		$cache_ids = array();
-		$use_tx = isset( $wpdb ) && is_object( $wpdb ) && method_exists( $wpdb, 'get_var' ) && method_exists( $wpdb, 'query' );
-		if ( $use_tx ) {
-			$nested = $wpdb->get_var( 'SELECT @@in_transaction' );
-			if ( null === $nested || false === $wpdb->query( $nested ? 'SAVEPOINT mi_portal_event_save' : 'START TRANSACTION' ) ) {
+		if ( $repo && method_exists( $repo, 'begin_savepoint' ) ) {
+			$nested = $repo->begin_savepoint( $savepoint );
+			if ( null === $nested ) {
 				return new WP_Error( 'mi_event_save_tx_failed', 'Impossibile avviare il salvataggio dell’evento. Riprova.' );
 			}
 			$tx_started = true;
@@ -574,7 +574,7 @@ trait MI_Portal_Request_Handlers {
 				throw new RuntimeException( 'Controlla il testo dell’email: ' . $email_result->get_error_message() );
 			}
 			update_post_meta( $event_id, '_mi_event_qr_enabled', ! empty( $_POST['event_qr_enabled'] ) ? '1' : '0' );
-			if ( $tx_started && false === $wpdb->query( $nested ? 'RELEASE SAVEPOINT mi_portal_event_save' : 'COMMIT' ) ) {
+			if ( $tx_started && ! $repo->commit_savepoint( $nested, $savepoint ) ) {
 				throw new RuntimeException( 'Conferma del salvataggio evento non riuscita.' );
 			}
 			$tx_started = false;
@@ -587,7 +587,7 @@ trait MI_Portal_Request_Handlers {
 			return true;
 		} catch ( Throwable $error ) {
 			if ( $tx_started ) {
-				$wpdb->query( $nested ? 'ROLLBACK TO SAVEPOINT mi_portal_event_save' : 'ROLLBACK' );
+				$repo->rollback_savepoint( $nested, $savepoint );
 			}
 			if ( function_exists( 'wp_cache_delete' ) ) {
 				foreach ( array_keys( $cache_ids ) as $cid ) {

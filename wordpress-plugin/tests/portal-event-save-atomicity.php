@@ -148,6 +148,22 @@ class MI_Atomicity_DB {
 	}
 }
 
+class MI_Portal_Repository {
+	private $db;
+	public function __construct( $db ) { $this->db = $db; }
+	public static function current() { global $wpdb; return new self( $wpdb ); }
+	public function begin_savepoint( $name ) {
+		$nested = $this->db->get_var( 'SELECT @@in_transaction' );
+		if ( null === $nested ) return null;
+		return false === $this->db->query( $nested ? 'SAVEPOINT ' . $name : 'START TRANSACTION' ) ? null : (int) $nested;
+	}
+	public function commit_savepoint( $nested, $name ) {
+		return false !== $this->db->query( $nested ? 'RELEASE SAVEPOINT ' . $name : 'COMMIT' );
+	}
+	public function rollback_savepoint( $nested, $name ) {
+		return false !== $this->db->query( $nested ? 'ROLLBACK TO SAVEPOINT ' . $name : 'ROLLBACK' );
+	}
+}
 $wpdb = new MI_Atomicity_DB();
 require_once ABSPATH . 'includes/trait-mi-portal-request-handlers.php';
 
