@@ -1,0 +1,94 @@
+name: Audit prestazionale 3.29.60
+
+on:
+  push:
+    branches:
+      - codex/audit-prestazioni-3.29.60
+    paths:
+      - .github/workflows/mi-perf-32960.yml
+      - tools/audit-perf-32960/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mi-perf-32960-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit-perf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      db:
+        image: mariadb:11.4
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MARIADB_DATABASE: mi_perf_meta
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=3s --health-timeout=5s --health-retries=30
+        ports:
+          - '127.0.0.1:33560:3306'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verifica perimetro del diff rispetto a v3.29.59
+        run: |
+          set -euo pipefail
+          CHANGED=$(git diff --name-only v3.29.59...HEAD)
+          echo "File modificati rispetto a v3.29.59:"
+          echo "$CHANGED"
+          BAD=$(echo "$CHANGED" | grep -vE '^(\.github/workflows/mi-perf-32960\.yml|tools/audit-perf-32960/|docs/audit-perf-32960/)' || true)
+          if [ -n "$BAD" ]; then
+            echo "ERRORE: file fuori perimetro consentito:"
+            echo "$BAD"
+            exit 1
+          fi
+          git diff --check v3.29.59...HEAD
+
+      - name: Checkout versioni baseline (3.29.53, 3.29.57, 3.29.59)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/baselines"
+          for spec in "53:c4edfba" "57:c2bc9978105c8a42a848212d3601a08c03c583af" "59:2fc561d1e257f0f1d6e1acfc4fd9e9bb75ca7168"; do
+            ver="${spec%%:*}"
+            ref="${spec#*:}"
+            sha=$(git rev-parse "$ref")
+            echo "Estraggo $ver da $sha"
+            mkdir -p "$RUNNER_TEMP/baselines/plugin-$ver"
+            git archive "$sha" wordpress-plugin/modulo-iscrizioni | tar -x -C "$RUNNER_TEMP/baselines/plugin-$ver" --strip-components=2
+            rm -rf "$RUNNER_TEMP/baselines/plugin-$ver/src" \
+                   "$RUNNER_TEMP/baselines/plugin-$ver/tools" \
+                   "$RUNNER_TEMP/baselines/plugin-$ver/tests" \
+                   "$RUNNER_TEMP/baselines/plugin-$ver/public-balance-config.json"
+            echo "$sha" > "$RUNNER_TEMP/baselines/sha-$ver.txt"
+          done
+
+      - name: Setup PHP 8.3 e WP-CLI
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, gd, mbstring, openssl, curl
+          tools: wp-cli
+
+      - name: Esegui banco prestazionale
+        env:
+          MI_PERF_CONTROL: tools/audit-perf-32960/control.json
+          MI_PERF_OUT: ${{ runner.temp }}/perf-out
+        run: |
+          set -euo pipefail
+          mkdir -p "$MI_PERF_OUT"
+          bash tools/audit-perf-32960/run.sh
+
+      - name: Carica artefatti diagnostici
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-perf-32960-${{ github.run_id }}
+          retention-days: 14
+          path: ${{ runner.temp }}/perf-out/
