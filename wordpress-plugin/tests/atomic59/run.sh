@@ -79,6 +79,11 @@ foreach(['canonical','aggregate','fresh'] as $fixture){
  $wpdb->update('wp_mi_registrations',['capacity_released_at'=>null],['id'=>$rid]);
  check59($apply(),'restore 300');
 }
+foreach($ids as $event){
+ $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$event]);
+ clean_post_cache($event);
+ check59(get_post_status($event)==='publish','published fixture');
+}
 file_put_contents(getenv('RUNNER_TEMP').'/ids.json',json_encode($ids));
 PHP
 wp eval-file "$RUNNER_TEMP/rooms.php" --user=lab
@@ -92,7 +97,7 @@ $case=$_POST['lab_case']??'title';
 $id=(int)$_POST['event_id'];
 $hit=false;
 add_filter('update_post_metadata',static function($pre,$post,$key)use($case,$id,&$hit){
- if($post==$id && $key=== (['version'=>'_mi_portal_edit_version','meta'=>'_mi_event_location','rev'=>'_mi_published_revision_id','token'=>'_mi_workspace_event_pending'][$case]??'-')){
+ if($post==$id && $key=== (['version'=>'_mi_portal_edit_version','meta'=>'_mi_event_location','rev'=>'_mi_published_revision_id','maps'=>'_mi_maps_place_url','token'=>'_mi_workspace_event_pending'][$case]??'-')){
   $hit=true;return false;
  }
  return $pre;
@@ -138,7 +143,7 @@ function snapshot(id){
  const out=require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',sql],{encoding:'utf8'});
  let [rows,rest]=out.split('id\troom_code\toptions_json\n'),[people,meta]=rest.split('post_title\n');
  console.log('LAB sql',id,rows.trim().split('\n').length-1,meta.slice(0,350).replaceAll('\n',' '));
- return {rows,people,meta,all:require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',`SELECT * FROM wp_posts WHERE ID=${id};SELECT * FROM wp_postmeta WHERE post_id=${id} ORDER BY meta_id;SELECT * FROM wp_mi_management_state WHERE event_id=${id}`],{encoding:'utf8'})}
+ return {rows,people,meta,all:require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',`SELECT * FROM wp_posts WHERE ID=${id};SELECT * FROM wp_postmeta WHERE post_id=${id} ORDER BY meta_id;SELECT * FROM wp_mi_management_state WHERE event_id=${id};SELECT * FROM wp_mi_event_revisions WHERE event_id=${id} ORDER BY id`],{encoding:'utf8'})}
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--disable-background-networking']});
@@ -173,7 +178,7 @@ function snapshot(id){
 for (const mode of ['wizard','quick']){
  const id=JSON.parse(fs.readFileSync('../ids.json'))[0];
  const wizard=mode==='wizard';
- for(const key of ['stale','version','meta',...(wizard?['room','w05']:[]),'rev','token','commit','ok','replay']){
+ for(const key of ['stale','version','meta',...(wizard?['room','w05','maps','increase']:[]),'rev','token','commit','ok','replay']){
  await page.goto(url+'/?mi_portal=1&mi_portal_view='+(wizard?'create&mi_portal_edit=':'manage&mi_portal_event=')+id);
  await page.waitForTimeout(300);
  let form=page.locator('form:has(input[name="mi_portal_action"][value="'+(wizard?'create_event':'update_event')+'"])').first();
@@ -182,13 +187,16 @@ for (const mode of ['wizard','quick']){
  let fields=new URLSearchParams(data);
  fields.set('title','Test '+mode+' '+key);fields.set('location','Place '+key+mode);fields.set('lab_case',key);
  if(key==='stale'||key==='replay')fields.set('event_edit_version',String(+fields.get('event_edit_version')-1));
- if(key==='w05')fields.delete('overnight');
+ if(wizard&&(key==='maps'||key==='ok')){fields.set('mi_maps_place_alias','posto1');fields.set('mi_maps_place_url','https://www.google.com/maps/place/Lab')}
+ if(key==='increase'){fields.set('lab_case','rev');fields.set('accommodation_qty[SINGOLA]','301')}
+ if(key==='w05'){fields.delete('overnight');fields.set('economic_change_confirmed','1')}
  let before=snapshot(id);
  let result=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
  let after=snapshot(id),h=result.headers(),d=new URL(h.location||url,url).searchParams;
  let ok=key==='ok',hit=!['stale','replay','w05','ok'].includes(key);
  let pass=h['x-lab']===(hit?'1':'0')+'-0-1' && d.get('mi_portal_error')===(ok?'0':'1') && (ok?after.meta.startsWith(fields.get('title')+'\n'):JSON.stringify(before)===JSON.stringify(after));
  if(key==='w05')pass=pass&&/impegn/i.test(d.get('mi_portal_message'));
+ if(wizard&&ok)pass=pass&&after.all.includes('posto1')&&after.all.includes('https://www.google.com/maps/place/Lab');
  console.log('LAB case',mode,key,pass?'PASS':'FAIL',h['x-lab'],d.get('mi_portal_message'));
  if(!pass)failed++;
  }
@@ -197,4 +205,49 @@ if(failed)throw Error('failed checks '+failed);
  }finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})
 JS
-node ../browser.cjs
+status=0
+node ../browser.cjs || status=$?
+cat > ../race.php <<'PHP'
+<?php
+require getcwd().'/wp-load.php';
+if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
+$id=(int)json_decode(file_get_contents('../ids.json'))[0];
+function demand59($v,$msg){if(!$v)throw new RuntimeException($msg);}
+function wait59($cb){$end=microtime(true)+8;while(!$cb()){demand59(microtime(true)<$end,'barrier timeout');usleep(10000);}}
+if($argc>1){
+ $version=(int)$argv[1];
+ $save=new MI_Portal_Event_Save;
+ $cid=$wpdb->get_var('SELECT CONNECTION_ID()');
+ file_put_contents('../waiting'.$version,$cid);
+ try{$save->begin($id,$version,'publish');$save->abort();exit(3);}
+ catch(MI_Event_Save_Rejected $e){$save->failure($e);exit(strpos($e->getMessage(),'Versione')===0?0:4);}
+}
+$observer=new mysqli('127.0.0.1','root','','mi_atomic59',33559);
+$read=fn()=>$observer->query("SELECT meta_value FROM wp_postmeta WHERE post_id=$id AND meta_key='_mi_portal_edit_version'")->fetch_row()[0];
+$save=new MI_Portal_Event_Save;
+$wpdb->query('START TRANSACTION');
+try{$save->begin($id,(int)$read(),'publish');throw new Exception('nested accepted');}
+catch(RuntimeException $e){demand59($e->getMessage()==='nested' && $wpdb->get_var('SELECT @@in_transaction')==1,'nested');}
+$wpdb->query('ROLLBACK');
+echo "LAB R04 nested PASS\n";
+foreach(['A','B'] as $winner){
+ for($i=0;$i<20;$i++){
+  $version=(int)$read();
+  $save=new MI_Portal_Event_Save;
+  $save->begin($id,$version,'publish');
+  update_post_meta($id,'_mi_portal_edit_version',$version+1);
+  update_post_meta($id,'_mi_event_location',"Race $winner $version");
+  $p=proc_open([PHP_BINARY,__FILE__,(string)$version],[], $pipes);
+  wait59(fn()=>is_file('../waiting'.$version)&&filesize('../waiting'.$version)>0);
+  $cid=(int)file_get_contents('../waiting'.$version);
+  wait59(fn()=>$observer->query("SELECT COUNT(*) FROM information_schema.processlist WHERE id=$cid AND info LIKE 'SELECT post_status,post_type%FOR UPDATE%'")->fetch_row()[0]>0);
+  demand59((int)$read()===$version,'dirty SQL');
+  $save->revision();$save->commit('publish');$save->after(false);
+  demand59(proc_close($p)===0 && (int)$read()===$version+1,'race result');
+ }
+ echo "LAB R01 coordinator $winner 20/20\n";
+}
+PHP
+timeout 180 php ../race.php
+exit "$status"
+
