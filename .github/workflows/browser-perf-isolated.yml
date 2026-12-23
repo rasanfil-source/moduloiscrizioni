@@ -1,0 +1,17 @@
+name: Browser performance isolated
+on:
+  push:
+    branches: [codex/browser-perf-isolated-20261223]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git ls-files | grep -E '(test|bench|\.php$|\.js$|workflows)' | head -400
+          php -v
+          mysql --version
