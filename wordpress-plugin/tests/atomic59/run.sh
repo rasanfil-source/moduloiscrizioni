@@ -313,8 +313,27 @@ if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_H
 $id=(int)json_decode(file_get_contents('../ids.json'))[0];
 function demand59($v,$msg){if(!$v)throw new RuntimeException($msg);}
 function wait59($cb){$end=microtime(true)+8;while(!$cb()){demand59(microtime(true)<$end,'barrier timeout');usleep(10000);}}
+$_POST=['mi_maps_place_alias'=>'posto29','mi_maps_place_url'=>'https://www.google.com/maps/place/Lab29'];
+if(($argv[1]??'')==='alias'){
+ $other=(int)json_decode(file_get_contents('../ids.json'))[1];
+ file_put_contents('../alias-worker',$wpdb->get_var('SELECT CONNECTION_ID()'));
+ $r=MI_Place_Links::save_from_request($other);
+ exit(is_wp_error($r)&&$r->get_error_code()==='mi_maps_place_taken'?0:5);
+}
 if($argc>1){
  $version=(int)$argv[1];
+ if(($argv[2]??'')==='B'){
+  $save=new MI_Portal_Event_Save;
+  $save->begin($id,$version,'publish');
+  update_post_meta($id,'_mi_portal_edit_version',$version+1);
+  update_post_meta($id,'_mi_event_location',"Race B $version");
+  $obs=new mysqli('127.0.0.1','root','','mi_atomic59',33559);
+  $cid=(int)$argv[3];
+  touch('../held'.$version);
+  wait59(fn()=>$obs->query("SELECT COUNT(*) FROM information_schema.processlist WHERE id=$cid AND info LIKE 'SELECT post_status,post_type%FOR UPDATE%'")->fetch_row()[0]>0);
+  demand59((int)$obs->query("SELECT meta_value FROM wp_postmeta WHERE post_id=$id AND meta_key='_mi_portal_edit_version'")->fetch_row()[0]===$version,'dirty SQL B');
+  $save->revision();$save->commit('publish');$save->after(false);exit;
+ }
  $save=new MI_Portal_Event_Save;
  $cid=$wpdb->get_var('SELECT CONNECTION_ID()');
  file_put_contents('../waiting'.$version,$cid);
@@ -332,6 +351,16 @@ echo "LAB R04 nested PASS\n";
 foreach(['A','B'] as $winner){
  for($i=0;$i<20;$i++){
   $version=(int)$read();
+  if($winner==='B'){
+   $cid=$wpdb->get_var('SELECT CONNECTION_ID()');
+   $p=proc_open([PHP_BINARY,__FILE__,(string)$version,'B',(string)$cid],[],$pipes);
+   wait59(fn()=>file_exists('../held'.$version));
+   $save=new MI_Portal_Event_Save;
+   try{$save->begin($id,$version,'publish');throw new Exception('stale accepted');}
+   catch(MI_Event_Save_Rejected $e){$save->failure($e);demand59(strpos($e->getMessage(),'Versione')===0,'stale B');}
+   demand59(proc_close($p)===0&&(int)$read()===$version+1,'race B');
+   clean_post_cache($id);continue;
+  }
   $save=new MI_Portal_Event_Save;
   $save->begin($id,$version,'publish');
   update_post_meta($id,'_mi_portal_edit_version',$version+1);
@@ -353,8 +382,81 @@ try{
  catch(RuntimeException $e){demand59($e->getMessage()==='engine' && !$wpdb->get_var('SELECT @@in_transaction'),'engine');}
  echo "LAB R04 engine PASS\n";
 }finally{$observer->query('ALTER TABLE wp_mi_rooms ENGINE=InnoDB');}
+$name='mi_event_'.md5($wpdb->prefix.':'.$id);
+demand59($observer->query("SELECT GET_LOCK('$name',0)")->fetch_row()[0]==1,'lock fixture');
+$busy=MI_Event_Deletion::enter($id);
+$observer->query("SELECT RELEASE_LOCK('$name')");
+demand59(is_wp_error($busy)&&$busy->get_error_code()==='mi_event_busy'&&$busy->get_error_data()['status']===409,'occupied');
+echo "LAB R04 busy 409 PASS\n";
+$rev=fn()=>$observer->query("SELECT meta_value FROM wp_postmeta WHERE post_id=$id AND meta_key='_mi_published_revision_id'")->fetch_row()[0];
+$old=$rev();
+wp_clear_scheduled_hook('mi_sync_workspace_event',[$id]);
+$called=false;
+$block=function($pre,$event)use(&$called){if($event->hook==='mi_sync_workspace_event'){$called=true;return false;}return $pre;};
+add_filter('pre_schedule_event',$block,99,2);
+$save=new MI_Portal_Event_Save;
+$save->begin($id,(int)$read(),'publish');$save->revision();$save->commit('publish');$save->after(false);
+remove_filter('pre_schedule_event',$block,99);
+demand59($old && $old===$rev(),'hash reuse');
+echo "LAB E06 same pointer PASS\n";
+demand59($called && !wp_next_scheduled('mi_sync_workspace_event',[$id]) && get_post_meta($id,'_mi_workspace_event_pending',true),'schedule failure');
+MI_Event_Workspace_Sync::recover_pending();
+demand59(wp_next_scheduled('mi_sync_workspace_event',[$id]),'recover');
+echo "LAB E07 recovery PASS\n";
+$save=new MI_Portal_Event_Save;
+$version=(int)$read();
+$save->begin($id,$version,'publish');
+update_post_meta($id,'_mi_portal_edit_version',$version+1);
+$loss=function($sql)use($wpdb){
+ if($sql==='COMMIT'){
+  if(!mysqli_commit($wpdb->dbh))throw new Exception('commit failed');
+  throw new RuntimeException('lost reply');
+ }
+ return $sql;
+};
+add_filter('query',$loss);
+try{$save->commit('publish');throw new Exception('exception expected');}
+catch(RuntimeException $e){remove_filter('query',$loss);$msg=$save->failure($e);}
+demand59($e->getMessage()==='lost reply' && strpos($msg,'incerto')!==false&&(int)$read()===$version+1&&!$wpdb->get_var('SELECT @@in_transaction'),'lost reply');
+echo "LAB E08 lost reply reconciled PASS\n";
+wp_clear_scheduled_hook('mi_promote_available_places',[$id]);
+$last=(int)$wpdb->get_var("SELECT MAX(id) FROM wp_mi_registrations WHERE event_id=$id");
+$wpdb->update('wp_mi_registrations',['status'=>'WAITLISTED'],['id'=>$last]);
+foreach([false,true] as $success){
+ $save=new MI_Portal_Event_Save;
+ $save->begin($id,(int)$read(),'publish');
+ update_post_meta($id,'_mi_waitlist_enabled','1');
+ update_post_meta($id,'_mi_capacity',311);
+ $save->revision();
+ demand59(!wp_next_scheduled('mi_promote_available_places',[$id]),'early promotion');
+ if($success){$save->commit('publish');$save->after(false);}
+ else $save->failure(new MI_Event_Save_Rejected('late'));
+ $count=0;
+ foreach(_get_cron_array() as $hooks)foreach(($hooks['mi_promote_available_places']??[]) as $item)if($item['args']==[$id])$count++;
+ demand59($count===(int)$success && (int)get_post_meta($id,'_mi_capacity',true)===($success?311:310),'promotion');
+}
+echo "LAB P05 deferred promotion PASS\n";
+$wpdb->update('wp_mi_registrations',['status'=>'PENDING_PAYMENT'],['id'=>$last]);
+demand59(!is_wp_error(MI_Place_Links::validate_request($id,false)),'alias precheck');
+demand59(!is_wp_error(MI_Place_Links::validate_request($id,true)),'alias lock');
+$save=new MI_Portal_Event_Save;
+$save->begin($id,(int)$read(),'publish');
+demand59(true===MI_Place_Links::save_from_request($id,true),'save alias');
+$p=proc_open([PHP_BINARY,__FILE__,'alias'],[],$pipes);
+wait59(fn()=>file_exists('../alias-worker')&&filesize('../alias-worker')>0);
+$cid=(int)file_get_contents('../alias-worker');
+wait59(fn()=>$observer->query("SELECT COUNT(*) FROM information_schema.processlist WHERE id=$cid AND info LIKE 'SELECT GET_LOCK%'")->fetch_row()[0]>0);
+$save->revision();$save->commit('publish');$save->after(false);
+demand59(proc_close($p)===0 && (int)$wpdb->get_var("SELECT COUNT(*) FROM wp_postmeta WHERE meta_key='_mi_maps_place_alias' AND meta_value='posto29'")===1,'alias collision');
+echo "LAB E03 single owner PASS\n";
+$other=(int)json_decode(file_get_contents('../ids.json'))[1];
+$save=new MI_Portal_Event_Save;
+$save->begin($other,(int)get_post_meta($other,'_mi_portal_edit_version',true),'publish');
+$save->slug('laboratorio59',false);
+$save->revision();$save->commit('publish');$save->after(false);
+demand59((int)get_option('mi_public_slug_laboratorio59')===$other,'slug reuse');
+echo "LAB E04 slug reuse PASS\n";
 PHP
-
 timeout 180 php ../race.php || status=1
 # Publication uses a separate copy of the WordPress tree with a local transport double.
 mkdir ../publication
