@@ -133,6 +133,8 @@ if ($mode === 'seed') {
     if (class_exists('MI_Registration_Service')) {
         MI_Registration_Service::ensure_published_revision($event_id, true);
     }
+    $wpdb->update($wpdb->posts, ['post_status' => 'publish'], ['ID' => $event_id], ['%s'], ['%d']);
+    clean_post_cache($event_id);
     echo json_encode(['version' => $version, 'size' => $size, 'event_id' => $event_id, 'activity_id' => $act_id]) . PHP_EOL;
     exit(0);
 }
