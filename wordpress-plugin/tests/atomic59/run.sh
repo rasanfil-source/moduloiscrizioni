@@ -159,7 +159,7 @@ async function bench(page,url,id){
  const sql=q=>run('mysql',[...args,'-BN',db,'-e',q],{encoding:'utf8'}).trim();
  const check=()=>{if(sql("SELECT DATABASE()")!==db||sql("SELECT option_value FROM wp_options WHERE option_name='home'")!==url)throw Error('wrong benchmark DB')};
  check();
- const dump=run('mysqldump',[...args,'--no-tablespaces','--single-transaction',db],{maxBuffer:32*1024*1024});
+ const dump=run('mysqldump',[...args,'--column-statistics=0','--no-tablespaces','--single-transaction',db],{maxBuffer:32*1024*1024});
  const link='wp-content/plugins/modulo-iscrizioni',original=fs.readlinkSync(link);
  function select(path){fs.symlinkSync(path,link+'.next');fs.renameSync(link+'.next',link)}
  function restore(){check();run('mysql',[...args,db],{input:dump})}
@@ -326,6 +326,7 @@ try{
  echo "LAB R04 engine PASS\n";
 }finally{$observer->query('ALTER TABLE wp_mi_rooms ENGINE=InnoDB');}
 PHP
+grep -rn -B 6 'Evento mantenuto in bozza' wp-content/plugins/modulo-iscrizioni/includes | head -24 || true
 timeout 180 php ../race.php || status=1
 # Publication uses a separate copy of the WordPress tree with a local transport double.
 mkdir ../publication
@@ -363,6 +364,9 @@ if($case==='P01'){
  delete_post_meta($id,'_mi_workspace_event_pending');
  delete_post_meta($id,'_mi_published_revision_id');
 }
+if($case==='P03'){
+ foreach(['options'=>[],'ticket_types'=>[['code'=>'standard','name'=>'Iscrizione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'overnight_enabled'=>'0','accommodation_management'=>'ON_DEMAND','economic_mode'=>'REGISTRATION_ONLY','payment_methods'=>[]] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+}
 $hit=0;
 if($case==='P03')add_filter('update_post_metadata',function($v,$post,$k)use(&$hit){if($k==='_mi_published_revision_id'){$hit++;return false;}return $v;},PHP_INT_MAX,3);
 add_filter('wp_redirect',function($url)use($id,$case,&$called,&$hit){
@@ -373,7 +377,7 @@ add_filter('wp_redirect',function($url)use($id,$case,&$called,&$hit){
  $state=[get_post_status($id),$meta('economic_mode'),(bool)$meta('operational_sheet_id'),(bool)$meta('workspace_event_pending'),(bool)$meta('published_revision_id')];
  echo 'LAB publication '.json_encode([$case,$called,$hit,$state,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
  $published=in_array($case,['P04','duplicate'],true);
- $ok=$called===($case==='duplicate'?0:1)&&!$wpdb->get_var('SELECT @@in_transaction')&&($case!=='P03'||$hit>0)&&($published?$state===['publish','REGISTRATION_ONLY',true,true,true]:($state[0]==='draft'&&$state[1]==='FULL_PAYMENT'&&!$state[3]&&!$state[4]));
+ $ok=$called===($case==='duplicate'?0:1)&&!$wpdb->get_var('SELECT @@in_transaction')&&($case!=='P03'||$hit>0)&&($published?$state===['publish','REGISTRATION_ONLY',true,true,true]:($state[0]==='draft'&&$state[1]===($case==='P03'?'REGISTRATION_ONLY':'FULL_PAYMENT')&&!$state[3]&&!$state[4]));
  exit($ok?0:1);
 });
 $_SERVER['REQUEST_METHOD']='POST';
