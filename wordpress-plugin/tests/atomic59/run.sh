@@ -605,6 +605,13 @@ function lab_zero59($data,$errors){global $hit;$hit=true;return 0;}
 $hit=false;
 $case=$argv[1];
 parse_str(file_get_contents('../'.$case.'.form'),$_POST);
+if($case==='update'){
+ $target=(int)$_POST['event_id'];
+ $_POST['event_edit_version']=get_post_meta($target,'_mi_portal_edit_version',true);
+ $_POST['capacity']=get_post_meta($target,'_mi_capacity',true);
+ $_POST['mi_maps_place_alias']=get_post_meta($target,'_mi_maps_place_alias',true);
+ $_POST['mi_maps_place_url']=get_post_meta($target,'_mi_maps_place_url',true);
+}
 $_POST['mi_portal_nonce']=wp_create_nonce('mi_portal_create_event');
 $_REQUEST=$_POST;
 $_SERVER['REQUEST_METHOD']='POST';
@@ -630,11 +637,11 @@ require getcwd().'/wp-load.php';
 wp_set_current_user(1);
 if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
 $case=$argv[1];
-if($case==='native'){
+if($case==='native'||$case==='native-alone'){
  $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>'Before']);
  update_post_meta($id,'_mi_capacity',30);
  $_POST=['mi_event_nonce'=>wp_create_nonce('mi_save_event'),'mi_capacity'=>42,'mi_maps_place_alias'=>'posto9','mi_maps_place_url'=>'bad'];
- add_action('save_post_'.MI_Event_Post_Type::EVENT_TYPE,static function($post)use($id){
+ if($case==='native')add_action('save_post_'.MI_Event_Post_Type::EVENT_TYPE,static function($post)use($id){
   if($id!==$post)return;
   $db=new mysqli('127.0.0.1','root','','mi_atomic59',33559);
   $db->query("UPDATE wp_posts SET post_title='Concurrent' WHERE ID=$id");
@@ -642,7 +649,7 @@ if($case==='native'){
  },1);
  wp_update_post(['ID'=>$id,'post_title'=>'Native'],true);
  clean_post_cache($id);
- echo 'LAB N01 '.json_encode([get_post_field('post_title',$id,'raw'),get_post_meta($id,'_mi_capacity',true),get_transient('mi_publication_error_1')],JSON_UNESCAPED_UNICODE)."\n";
+ echo 'LAB N01 '.json_encode([$case,get_post_field('post_title',$id,'raw'),get_post_meta($id,'_mi_capacity',true),get_transient('mi_publication_error_1')],JSON_UNESCAPED_UNICODE)."\n";
  exit;
 }
 if($case==='cancel'){
@@ -665,7 +672,7 @@ $_POST=$_REQUEST=['mi_portal_action'=>$archive?'archive_event':'cancel_event','e
 MI_Portal::handle_actions();
 exit(3);
 PHP
-for c in native cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || status=1; done
+for c in native-alone native cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || status=1; done
 cat > ../r2.php <<'PHP'
 <?php
 require getcwd().'/wp-load.php';
