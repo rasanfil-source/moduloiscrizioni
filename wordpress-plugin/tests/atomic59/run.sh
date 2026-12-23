@@ -393,6 +393,48 @@ for c in P01 P02 P03 P04 duplicate; do php ../pub.php "$c" || status=1; done
 exit "$status"
 ) || status=1
 
+cat > ../native.php <<'PHP'
+<?php
+require getcwd().'/wp-load.php';
+wp_set_current_user(1);
+if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
+$case=$argv[1];
+if($case==='native'){
+ $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>'Before']);
+ update_post_meta($id,'_mi_capacity',30);
+ $_POST=['mi_event_nonce'=>wp_create_nonce('mi_save_event'),'mi_capacity'=>42,'mi_maps_place_alias'=>'posto9','mi_maps_place_url'=>'bad'];
+ add_action('save_post_'.MI_Event_Post_Type::EVENT_TYPE,static function($post)use($id){
+  if($id!==$post)return;
+  $db=new mysqli('127.0.0.1','root','','mi_atomic59',33559);
+  $db->query("UPDATE wp_posts SET post_title='Concurrent' WHERE ID=$id");
+  $db->close();
+ },1);
+ wp_update_post(['ID'=>$id,'post_title'=>'Native'],true);
+ clean_post_cache($id);
+ echo 'LAB N01 '.json_encode([get_post_field('post_title',$id,'raw'),get_post_meta($id,'_mi_capacity',true),get_transient('mi_publication_error_1')],JSON_UNESCAPED_UNICODE)."\n";
+ exit;
+}
+if($case==='cancel'){
+ $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>'Cancel']);
+ $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$id]);clean_post_cache($id);
+ file_put_contents('../cancel-id',$id);
+}else $id=(int)file_get_contents('../cancel-id');
+$archive=strpos($case,'archive')===0;
+$hit=false;
+if($case==='archive')add_filter('update_post_metadata',function($v,$post,$key)use(&$hit){if($key==='_mi_event_archived_at'){$hit=true;return false;}return $v;},20,3);
+if($case==='cancel')add_filter('wp_insert_post_data',function($data,$raw)use(&$hit,$id){if(($raw['ID']??0)==$id && $data['post_status']==='draft'){$data['post_status']='publish';$hit=true;}return $data;},100,2);
+add_filter('wp_redirect',function($url)use($id,$case,$archive,&$hit){
+ parse_str(parse_url($url,PHP_URL_QUERY),$args);clean_post_cache($id);
+ $done=$archive?(bool)get_post_meta($id,'_mi_event_archived_at',true):get_post_status($id)==='draft';
+ echo 'LAB N02 '.json_encode([$case,$hit,$done,$args['mi_portal_error']??null,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
+ exit(($hit!==$done)&&($args['mi_portal_error']??null)===($done?'0':'1')?0:1);
+});
+$_SERVER['REQUEST_METHOD']='POST';
+$_POST=$_REQUEST=['mi_portal_action'=>$archive?'archive_event':'cancel_event','event_id'=>$id,'confirm_cancellation'=>1,'mi_portal_nonce'=>wp_create_nonce('mi_portal_manage_event_'.$id)];
+MI_Portal::handle_actions();
+exit(3);
+PHP
+for c in native cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || status=1; done
 cat > ../r2.php <<'PHP'
 <?php
 require getcwd().'/wp-load.php';
