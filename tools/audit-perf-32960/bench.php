@@ -11,9 +11,9 @@ $mode    = $argv[4];
 $samples = isset($argv[5]) ? max(1, (int)$argv[5]) : 5;
 $warmup  = isset($argv[6]) ? max(0, (int)$argv[6]) : 2;
 
-define('DISABLE_WP_CRON', true);
-define('WP_HTTP_BLOCK_EXTERNAL', true);
-define('SAVEQUERIES', true);
+if (!defined('DISABLE_WP_CRON')) define('DISABLE_WP_CRON', true);
+if (!defined('WP_HTTP_BLOCK_EXTERNAL')) define('WP_HTTP_BLOCK_EXTERNAL', true);
+if (!defined('SAVEQUERIES')) define('SAVEQUERIES', true);
 $_SERVER['HTTP_HOST']   = '127.0.0.1';
 $_SERVER['REQUEST_URI'] = '/?mi_portal=1';
 $_SERVER['HTTPS']       = 'off';

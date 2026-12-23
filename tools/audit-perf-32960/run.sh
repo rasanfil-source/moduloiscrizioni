@@ -35,7 +35,7 @@ for ver in 53 57 59; do
   php -r '
     $rows = json_decode(file_get_contents($argv[1]), true);
     foreach ($rows as $r) {
-      echo "{$r[\"version\"]},{$r[\"size\"]},{$r[\"scenario\"]},{$r[\"round\"]},{$r[\"ok\"]},{$r[\"ms\"]},{$r[\"queries\"]},{$r[\"sql_ms\"]},{$r[\"mem_kb\"]}\n";
+      echo $r["version"].",".$r["size"].",".$r["scenario"].",".$r["round"].",".$r["ok"].",".$r["ms"].",".$r["queries"].",".$r["sql_ms"].",".$r["mem_kb"]."\n";
     }
   ' "$OUT/measure-${ver}.json" >> "$OUT/campioni.csv"
 done
