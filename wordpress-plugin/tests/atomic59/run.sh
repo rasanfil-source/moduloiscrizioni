@@ -1,5 +1,6 @@
 set -euo pipefail
 [[ "$PWD" == "$RUNNER_TEMP/wordpress" && "$GITHUB_ACTIONS" == true ]]
+git -C "$GITHUB_WORKSPACE" grep -n -E "['\"]qty['\"]" -- wordpress-plugin/tests | cut -c1-125 | head -15 || true
 cat > "$RUNNER_TEMP/rooms.php" <<'PHP'
 <?php
 use MI_Room_Availability as Rooms;
@@ -351,7 +352,7 @@ require getcwd().'/wp-load.php';
 if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
 $id=(int)json_decode(file_get_contents('../ids.json'))[0];
 function demand59($v,$msg){if(!$v)throw new RuntimeException($msg);}
-function wait59($cb){$end=microtime(true)+8;while(!$cb()){demand59(microtime(true)<$end,'barrier timeout');usleep(10000);}}
+function wait59($cb){$end=microtime(true)+8;while(!$cb()){demand59(microtime(true)<$end,'barrier timeout');usleep(10000);clearstatcache();}}
 $_POST=['mi_maps_place_alias'=>'posto29','mi_maps_place_url'=>'https://www.google.com/maps/place/Lab29'];
 if(($argv[1]??'')==='alias'){
  $other=(int)json_decode(file_get_contents('../ids.json'))[1];
@@ -410,6 +411,7 @@ foreach(['A','B'] as $winner){
   wait59(fn()=>$observer->query("SELECT COUNT(*) FROM information_schema.processlist WHERE id=$cid AND info LIKE 'SELECT post_status,post_type%FOR UPDATE%'")->fetch_row()[0]>0);
   demand59((int)$read()===$version,'dirty SQL');
   $save->revision();$save->commit('publish');$save->after(false);
+  MI_Event_Deletion::release($id);
   demand59(proc_close($p)===0 && (int)$read()===$version+1,'race result');
  }
  echo "LAB R01 coordinator $winner 20/20\n";
@@ -661,7 +663,7 @@ require getcwd().'/wp-load.php';
 if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
 wp_set_current_user(1);
 $id=(int)json_decode(file_get_contents('../ids.json'))[0];
-function wait2($test,$msg){$end=microtime(true)+12;while(!$test()){if(microtime(true)>$end)throw new Exception("LAB R02 timeout $msg");usleep(15000);}}
+function wait2($test,$msg){$end=microtime(true)+12;while(!$test()){if(microtime(true)>$end)throw new Exception("LAB R02 timeout $msg");usleep(15000);clearstatcache();}}
 if($argc>1){
  [,$action,$order,$i]=$argv;
  $file="../race-$order-$i";
