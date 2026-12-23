@@ -1,9 +1,9 @@
 {
   "profile": "core",
   "seed": 32960,
-  "sizes": [100, 300, 1500],
+  "sizes": [20, 50, 100, 300, 1500],
   "samples": 30,
   "warmup": 3,
   "versions": ["53", "57", "59"],
-  "run_seq": 2
+  "run_seq": 3
 }

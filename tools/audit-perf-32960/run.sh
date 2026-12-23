@@ -30,7 +30,7 @@ for ver in 53 57 59; do
   ln -s "$PLUGIN_SRC" "$WP_ROOT/wp-content/plugins/modulo-iscrizioni"
   wp plugin activate modulo-iscrizioni --quiet
   cd "$GITHUB_WORKSPACE"
-  for size in 100 300 1500; do
+  for size in 20 50 100 300 1500; do
     php tools/audit-perf-32960/bench.php "$WP_ROOT" "$ver" "$size" seed > "$OUT/seed-${ver}-${size}.json"
     php tools/audit-perf-32960/bench.php "$WP_ROOT" "$ver" "$size" measure 30 3 > "$OUT/measure-${ver}-${size}.json"
     php -r '
