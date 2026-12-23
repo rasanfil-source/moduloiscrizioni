@@ -30,13 +30,15 @@ function state59($id){
  return [$wpdb->get_results("SELECT * FROM wp_mi_rooms WHERE event_id=$id ORDER BY BINARY code",ARRAY_A),
  $wpdb->get_results("SELECT p.* FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id=$id ORDER BY p.id",ARRAY_A)];
 }
+$group=wp_insert_post(['post_type'=>MI_Event_Post_Type::GROUP_TYPE,'post_status'=>'publish','post_title'=>'Lab Group','post_author'=>1],true);
+check59($group,'group');
 $ids=[];
 foreach(['canonical','aggregate','fresh'] as $fixture){
  $base=$fixture==='fresh'?'aggregate':$fixture;
  $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>"Lab $base",'post_author'=>1],true);
  check59($id,"event $base");
  $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
- foreach(['options'=>[$opt],'capacity'=>310,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+ foreach(['activity_id'=>$group,'economic_mode'=>'PRICE_ONLY','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>310,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
  $apply=fn($n=300,$overnight='1',$management='PREBOOKED',$mode='KNOWN')=>Rooms::apply_inventory_change($id,$overnight,$management,$mode,Rooms::sanitize_quantities(['SINGOLA'=>$n]));
  if($base==='canonical')check59($apply(),'plugin creates inventory');
  else{
@@ -103,7 +105,7 @@ wp eval 'echo json_encode([LOGGED_IN_COOKIE,wp_generate_auth_cookie(1,time()+180
 cat > ../browser.cjs <<'JS'
 const {chromium}=require('playwright-core'),fs=require('fs');
 function snapshot(id){
- const sql="SELECT * FROM wp_mi_rooms WHERE event_id="+id+" ORDER BY BINARY code; SELECT p.id,p.room_code,p.options_json FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id="+id+" ORDER BY p.id; SELECT post_title FROM wp_posts WHERE ID="+id+"; SELECT meta_key,meta_value FROM wp_postmeta WHERE post_id="+id+" AND meta_key IN ('_mi_portal_edit_version','_mi_accommodation_quantities','_mi_published_revision_id','_mi_capacity','_mi_deposit_fixed','_mi_options','_mi_event_location') ORDER BY meta_key";
+ const sql="SELECT * FROM wp_mi_rooms WHERE event_id="+id+" ORDER BY BINARY code; SELECT p.id,p.room_code,p.options_json FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id="+id+" ORDER BY p.id; SELECT post_title FROM wp_posts WHERE ID="+id+"; SELECT meta_key,meta_value FROM wp_postmeta WHERE post_id="+id+" AND meta_key IN ('_mi_portal_edit_version','_mi_accommodation_quantities','_mi_published_revision_id','_mi_capacity','_mi_deposit_fixed_cents','_mi_options','_mi_event_location') ORDER BY meta_key";
  const out=require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-B','mi_atomic59','-e',sql],{encoding:'utf8'});
  let [rows,rest]=out.split('id\troom_code\toptions_json\n'),[people,meta]=rest.split('post_title\n');
  console.log('LAB sql',id,rows.trim().split('\n').length-1,meta.slice(0,350).replaceAll('\n',' '));
@@ -121,15 +123,19 @@ function snapshot(id){
  let res=await page.goto(url+'/?mi_portal=1&mi_portal_view=create&mi_portal_edit='+id);
  let form=page.locator('form:has(input[name="mi_portal_action"][value="create_event"])').first();
  if(!await form.count()){console.log('LAB no form',res.status(),(await page.locator('body').innerText()).slice(0,200));break}
+ await page.waitForTimeout(500);
  let data=await form.evaluate(f=>{let d=new FormData(f);return [...d].filter(([k,v])=>typeof v==='string')});
  let fields=new URLSearchParams(data);
- console.log('LAB wizard',id,i,fields.get('title'),fields.get('event_edit_version'),JSON.stringify(data.filter(([k])=>/qty|inventory|overnight|accommodation/.test(k))));
+ console.log('LAB wizard',id,i,fields.get('title'),fields.get('event_edit_version'),JSON.stringify(data.filter(([k])=>/qty|inventory|overnight|accommodation|pricing_mode|economic_mode|activity_id/.test(k))));
  fields.set('title','Titolo '+id+'-'+i);
  let before=snapshot(id);
- let result=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
- let after=snapshot(id);
+ let waiting=page.waitForResponse(r=>r.request().method()==='POST');
+ await form.evaluate((f,title)=>{f.querySelector('[name=title]').value=title;HTMLFormElement.prototype.submit.call(f)},fields.get('title'));
+ let result=await waiting;
+ await page.waitForLoadState('domcontentloaded');
+  let after=snapshot(id);
  if(before.people!==after.people|| (before.rows.split('\n').length>250 && before.rows!==after.rows))throw Error('inventory changed');
- let dest=new URL(result.headers().location||url,url);
+ let dest=new URL((await result.allHeaders()).location||url,url);
  console.log('LAB response',result.status(),dest.searchParams.get('mi_portal_message'),dest.searchParams.get('mi_portal_error'));
  if(dest.searchParams.get('mi_portal_error')!=='0')break;
  }
