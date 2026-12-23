@@ -19,7 +19,7 @@ final class MI_Portal_Repository {
 		return (bool) $this->db->last_error;
 	}
 
-	/** Avvia una transazione o un savepoint annidato. Restituisce 0/1 se attiva, null in caso di errore. */
+	/** Avvia una transazione o un savepoint annidato. Restituisce 0/1 se attiva, null in caso di errore DB. */
 	public function begin_savepoint( $name ) {
 		if ( ! is_object( $this->db ) || ! method_exists( $this->db, 'get_var' ) || ! method_exists( $this->db, 'query' ) ) {
 			return null;

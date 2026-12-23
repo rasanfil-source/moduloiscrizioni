@@ -7,7 +7,7 @@ function get_option($k,$default=false){return $GLOBALS['test_options'][$k]??$def
 class WP_Error { function __construct(public $code,public $message){} function get_error_message(){return $this->message;} }
 class TransportSaved extends RuntimeException {}
 class TransportRejected extends RuntimeException {}
- $GLOBALS['wpdb']=new class {public $prefix='wp_';public $last_error='';function prepare($query,...$args){return $query;}function get_var(...$args){return 0;}};
+ $GLOBALS['wpdb']=new class {public $prefix='wp_';public $last_error='';function prepare($query,...$args){return $query;}function get_var(...$args){return 0;}function query($sql){return 1;}};
 function is_wp_error($v){return $v instanceof WP_Error;}
 function absint($v){return abs((int)$v);}
 function sanitize_key($v){return preg_replace('/[^a-z0-9_-]/','',strtolower((string)$v));}
@@ -27,7 +27,7 @@ function wp_die($message,...$args){throw new RuntimeException($message);}
 function get_post($id){return (object)['ID'=>$id,'post_type'=>'mi_event','post_status'=>$GLOBALS['transport_post_status']??'draft','post_title'=>'Prova'];}
 function get_post_type($id){return 'mi_activity';}
 function get_post_meta($id,$key,$single=true){return $GLOBALS['transport_meta'][$key]??'';}
-function update_post_meta($id,$key,$value){$GLOBALS['transport_meta'][$key]=$value;if($key===($GLOBALS['transport_stop_meta']??'_mi_options'))throw new TransportSaved();}
+function update_post_meta($id,$key,$value){$GLOBALS['transport_meta'][$key]=$value;if($key===($GLOBALS['transport_stop_meta']??'_mi_options'))$GLOBALS['transport_saved_hit']=true;}
 function delete_post_meta($id,$key){unset($GLOBALS['transport_meta'][$key]);}
 function wp_update_post($data,...$args){
  $GLOBALS['transport_writes']++;
@@ -41,7 +41,7 @@ function wp_generate_uuid4(){static $counter=0;return sprintf('12345678-1234-423
 function get_posts(...$args){return [];}
 function home_url($path=''){return 'https://example.invalid'.$path;}
 function add_query_arg($args,$url=null,$base=null){return is_array($args)?$url.'?'.http_build_query($args):$base.'?'.$args.'='.$url;}
-function wp_safe_redirect($url){parse_str(parse_url($url,PHP_URL_QUERY),$query);$GLOBALS['rejected_field']=$query['mi_wizard_field']??'';throw new TransportRejected($query['mi_portal_message']??$url);}
+function wp_safe_redirect($url){parse_str(parse_url($url,PHP_URL_QUERY),$query);if(!empty($GLOBALS['transport_saved_hit'])){$GLOBALS['transport_saved_hit']=false;throw new TransportSaved();}$GLOBALS['rejected_field']=$query['mi_wizard_field']??'';throw new TransportRejected($query['mi_portal_message']??$url);}
 if(defined('MI_QUICK_UPDATE_FIXTURE')) require __DIR__.'/../modulo-iscrizioni/includes/class-mi-event-post-type.php';
 else { class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';} }
 if (!defined('MI_QUICK_UPDATE_FIXTURE')) { class MI_Registration_Service {static function validate_event_end(...$args){return true;}static function validate_payment_deadlines(...$args){return true;}} }
