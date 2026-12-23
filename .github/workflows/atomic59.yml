@@ -1,0 +1,52 @@
+name: Collaudo WordPress 3.29.59
+on:
+  push:
+    branches: [codex/atomicita-evento-3.29.59]
+permissions:
+  contents: read
+jobs:
+  wordpress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      db:
+        image: mariadb:11.4
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MARIADB_DATABASE: mi_atomic59
+        ports: ['127.0.0.1:33559:3306']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, gd
+          tools: wp-cli
+      - name: WordPress isolato
+        run: |
+          set -eu
+          git status --short --branch
+          git rev-parse HEAD
+          git log -5 --oneline
+          root="$RUNNER_TEMP/wordpress"
+          mkdir "$root"
+          cd "$root"
+          wp core download --version=6.8.3
+          wp config create --dbname=mi_atomic59 --dbhost=127.0.0.1:33559 --dbuser=root --dbpass='' --skip-check
+          wp config set DISABLE_WP_CRON true --raw
+          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+          mkdir -p wp-content/mu-plugins
+          cat > wp-content/mu-plugins/isolation.php <<'PHP'
+          <?php
+          add_filter('pre_wp_mail','__return_true',PHP_INT_MAX);
+          add_filter('pre_http_request',static function(){return new WP_Error('offline');},PHP_INT_MAX);
+          PHP
+          wp core install --url=http://127.0.0.1:8059 --title=Atomic59 --admin_user=lab --admin_email=lab@example.invalid --admin_password="$(openssl rand -hex 18)" --skip-email
+          ln -s "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
+          wp plugin activate modulo-iscrizioni
+          wp plugin path modulo-iscrizioni
+          wp db query "SELECT VERSION(), DATABASE(); SHOW TABLES LIKE 'wp_mi_rooms'"
+          google-chrome --version
+          test ! -f "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh" || bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh"
