@@ -10,16 +10,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [b]
+        group: [a,b]
         width: [375,1366]
-        net: [0,1]
+        net: [1]
         redis: [0,1]
     env:
       GROUP: ${{ matrix.group }}
       WIDTH: ${{ matrix.width }}
       NET: ${{ matrix.net }}
       REDIS: ${{ matrix.redis }}
-      REPS: '3'
+      REPS: '10'
     timeout-minutes: 55
     services:
       db:
@@ -159,11 +159,11 @@ jobs:
           (async()=>{
           const browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
           const width=+process.env.WIDTH,mobile=+process.env.NET;
-          for(const f of JSON.parse(fs.readFileSync('../urls.json')).filter(x=>process.env.GROUP==='a'?x.n<=100:x.n===1500))for(let i=0;i<+process.env.REPS;i++){
+          for(const f of JSON.parse(fs.readFileSync('../urls.json')).filter(x=>process.env.GROUP==='a'?x.n<=100:x.n>100))for(let i=0;i<(f.n>100?6:+process.env.REPS);i++){
           execFileSync('wp',['transient','delete','mi_read_267_'+f.id],{stdio:'ignore'});
           const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:width===375?812:768},serviceWorkers:'block'});
           const p=await c.newPage(), d=await c.newCDPSession(p);
-          p.setDefaultTimeout(120000);
+          p.setDefaultTimeout(12000);
           await d.send('Network.enable');await d.send('Performance.enable');
           if(mobile)await d.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:1250000,uploadThroughput:250000,connectionType:'cellular4g'});
           let requests={},start,op,rows=[],warm;
@@ -177,18 +177,18 @@ jobs:
           for(warm of [0,1]){
           rows=[];let out={n:f.n,i,warm},base=(await metrics()).Timestamp;
           async function step(name,fn){op=name;let a=await metrics();await fn();let b=await metrics();out[name]=[Math.round(1000*(b.Timestamp-a.Timestamp)),Math.round(1000*(b.ScriptDuration-(['portal','management','balance','wizard0','wizard1'].includes(name)?0:a.ScriptDuration)))]}
-          try{await step('balance',async()=>{await p.goto(f.balance,{waitUntil:'commit'});await ready('body.mi-balance-page input:visible, .mi-balance-page button:visible')})}catch(e){out.balanceError=e.message.slice(0,120)}
-          try{
-          op='setup';await p.goto(f.url);await ready('[data-open]');
-          await step('rooms',async()=>{await click('[data-room-section]>summary');await ready('[data-room-planner]')});
-          let m=await metrics();out.nodes=m.Nodes;out.layout=m.LayoutDuration;
-          }catch(e){out.error=[op,e.message.slice(0,110)]}
+          for(const cover of (i%2?[1,0]:[0,1]))try{
+          let url=new URL(f.home);url.searchParams.set('mi_portal_view','create');url.searchParams.set('mi_portal_edit',f.id);
+          op='setup'+cover;await p.goto(url.href);await p.waitForTimeout(350);await loc('[data-mi-step=review]').waitFor({state:'attached'});
+          if(cover)await loc('[name=cover_image]').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:Buffer.from(await p.evaluate(()=>{let c=document.createElement('canvas');c.width=1200;c.height=630;let x=c.getContext('2d');x.fillStyle='#13579b';x.fillRect(0,0,1200,630);return c.toDataURL().split(',')[1]}),'base64')});
+          for(let k=0;k<11;k++){if(await loc('[data-mi-step=review]').isVisible())break;const prev=await loc('[data-mi-step]:visible').getAttribute('data-mi-step');await click('[data-mi-next]');await p.waitForFunction(old=>[...document.querySelectorAll('[data-mi-step]')].some(el=>el.getClientRects().length&&el.dataset.miStep!==old),prev,{timeout:3500}).catch(()=>{});await p.waitForTimeout(180)}
+          await step('wizard'+cover,async()=>{await p.getByRole('button',{name:'Salva modifiche',exact:true}).last().click();await p.waitForURL(/mi_portal_error=0/,{timeout:12000});await ready('.mi-portal-success')})
+          }catch(e){out.wizardError=[(await loc('body').innerText({timeout:500}).catch(()=>'' )).slice(-180),e.message.slice(0,400),null];break}
           console.log('RESULT '+JSON.stringify({...out,rows:rows.map(r=>({...r,t:Math.round(1000*(r.t-base))}))}));
           }
           await c.close()}
           await browser.close()})()
           JS
-          grep -E 'Fatal|Exception' ../http.log | tail -3 || true
           python - <<'PY'
           import json,base64,gzip
           rows=[json.loads(l[7:]) for l in open('../results.log') if l.startswith('RESULT ')]
