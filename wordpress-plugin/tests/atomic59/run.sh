@@ -650,20 +650,26 @@ require getcwd().'/wp-load.php';
 wp_set_current_user(1);
 if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
 $case=$argv[1];
-if($case==='native'||$case==='native-alone'){
+if(strpos($case,'native')===0){
  $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>'Before']);
  update_post_meta($id,'_mi_capacity',30);
  $_POST=['mi_event_nonce'=>wp_create_nonce('mi_save_event'),'mi_capacity'=>42,'mi_maps_place_alias'=>'posto9','mi_maps_place_url'=>'bad'];
- if($case==='native')add_action('save_post_'.MI_Event_Post_Type::EVENT_TYPE,static function($post)use($id){
-  if($id!==$post)return;
+ if(get_post_type_object(MI_Event_Post_Type::EVENT_TYPE)->show_in_rest)exit(6);
+ if($case==='native-valid')unset($_POST['mi_maps_place_alias'],$_POST['mi_maps_place_url']);
+ if($case==='native-autosave')define('DOING_AUTOSAVE',true);
+ if($case==='native')add_filter('wp_insert_post_empty_content',static function($empty,$data)use($id){
+  if($id!==($data['ID']??0))return $empty;
   $db=new mysqli('127.0.0.1','root','','mi_atomic59',33559);
   $db->query("UPDATE wp_posts SET post_title='Concurrent' WHERE ID=$id");
   $db->close();
- },1);
- wp_update_post(['ID'=>$id,'post_title'=>'Native'],true);
+  return $empty;
+ },1,2);
+ $result=wp_update_post(['ID'=>$id,'post_title'=>'Native'],true);
  clean_post_cache($id);
  echo 'LAB N01 '.json_encode([$case,get_post_field('post_title',$id,'raw'),get_post_meta($id,'_mi_capacity',true),get_transient('mi_publication_error_1')],JSON_UNESCAPED_UNICODE)."\n";
- exit;
+ $expected=['native'=>'Concurrent','native-alone'=>'Before','native-valid'=>'Native','native-autosave'=>'Native'];
+ $good=in_array($case,['native-valid','native-autosave'],true);
+ exit(get_post_field('post_title',$id,'raw')===$expected[$case] && (int)get_post_meta($id,'_mi_capacity',true)===($case==='native-valid'?42:30) && is_wp_error($result)!==$good ? 0:7);
 }
 if($case==='cancel'){
  $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>'Cancel']);
@@ -685,7 +691,7 @@ $_POST=$_REQUEST=['mi_portal_action'=>$archive?'archive_event':'cancel_event','e
 MI_Portal::handle_actions();
 exit(3);
 PHP
-for c in native-alone native cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || status=1; done
+for c in native-alone native native-valid native-autosave cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || status=1; done
 cat > ../r2.php <<'PHP'
 <?php
 require getcwd().'/wp-load.php';

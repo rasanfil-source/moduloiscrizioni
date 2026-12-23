@@ -19,6 +19,7 @@ final class MI_Event_Post_Type {
 	}
 
 	public static function boot() {
+		add_filter( 'wp_insert_post_empty_content', array( __CLASS__, 'preflight_editor' ), 20, 2 );
 		add_action( 'init', array( __CLASS__, 'register_types' ) );
 		add_action( 'add_meta_boxes', array( __CLASS__, 'add_meta_boxes' ) );
 		add_action( 'save_post_' . self::EVENT_TYPE, array( __CLASS__, 'initialize_registration_timestamps' ), 5, 3 );
@@ -360,37 +361,65 @@ final class MI_Event_Post_Type {
 		return class_exists( 'MI_Travel' ) ? MI_Travel::validate_event_start( $post_id, sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ) ) : true;
 	}
 
+	/** Validazione condivisa, prima della scrittura del post e nel percorso save_post. */
+	private static function editor_error( $post_id, $event_ends_at ) {
+		$error = MI_Event_Limits::editor_error( $post_id, $_POST );
+		if ( is_wp_error( $error ) ) return $error;
+		if ( ! MI_Amount::valid_event_prices( $_POST ) ) {
+			return new WP_Error( 'mi_prices', 'Metadati dell’evento non salvati: correggi gli importi vuoti o non validi. Tutte le impostazioni precedenti sono state conservate, non soltanto i prezzi.' );
+		}
+		if ( '' !== $event_ends_at ) {
+			$error = MI_Registration_Service::validate_event_end( sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ), $event_ends_at );
+			if ( is_wp_error( $error ) ) return $error;
+		}
+		return self::validate_editor_schedule( $post_id );
+	}
+
+	private static function editor_end( $post_id ) {
+		return sanitize_text_field( wp_unslash( $_POST['mi_event_ends_at'] ?? get_post_meta( $post_id, '_mi_event_ends_at', true ) ) );
+	}
+
+	// WordPress non offre un WP_Error personalizzato nel filtro che precede wp_insert_post_data.
+	public static function preflight_editor( $empty, $data ) {
+		if ( $empty || self::EVENT_TYPE !== ( $data['post_type'] ?? '' ) || ! isset( $_POST['mi_event_nonce'] )
+			|| ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) || ( class_exists( 'MI_Portal' ) && MI_Portal::is_saving_event() ) ) return $empty;
+		$id = absint( $data['ID'] ?? 0 );
+		if ( ! $id || wp_is_post_autosave( $id ) || wp_is_post_revision( $id ) || ! current_user_can( 'edit_post', $id )
+			|| ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) return $empty;
+		$error = self::editor_error( $id, self::editor_end( $id ) );
+		if ( ! is_wp_error( $error ) && isset( $_POST['mi_activity_id'] ) ) {
+			global $wpdb;
+			$group = absint( $_POST['mi_activity_id'] );
+			$old = absint( get_post_meta( $id, '_mi_activity_id', true ) );
+			if ( $old && $old !== $group && $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->prefix}mi_registrations WHERE event_id = %d LIMIT 1", $id ) ) ) {
+				$error = new WP_Error( 'mi_group_change', 'Un evento con iscrizioni richiede una migrazione amministrativa esplicita.' );
+			} elseif ( $group && ( self::ACTIVITY_TYPE !== get_post_type( $group ) || ! MI_Access::can_access_activity( $group ) ) ) {
+				$error = new WP_Error( 'mi_group_access', 'Gruppo non disponibile.' );
+			}
+		}
+		if ( ! is_wp_error( $error ) ) $error = MI_Place_Links::validate_request( $id, true );
+		if ( ! is_wp_error( $error ) ) return $empty;
+		set_transient( 'mi_publication_error_' . get_current_user_id(), $error->get_error_message(), MINUTE_IN_SECONDS );
+		if ( is_admin() && ! wp_doing_ajax() && 'editpost' === ( $_POST['action'] ?? '' ) ) {
+			wp_die( esc_html( $error->get_error_message() ), 'Evento non salvato', array( 'response' => 400, 'back_link' => true ) );
+		}
+		return true;
+	}
+
 	public static function save_event( $post_id, $post ) {
+		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) return;
 		if ( ! isset( $_POST['mi_event_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) {
 			return;
 		}
 		if ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) {
 			return;
 		}
-		$limits_error = MI_Event_Limits::editor_error( $post_id, $_POST );
-		if ( is_wp_error( $limits_error ) ) {
-			self::reject_save( $post_id );
-			set_transient( 'mi_publication_error_' . get_current_user_id(), $limits_error->get_error_message(), MINUTE_IN_SECONDS );
-			return;
-		}
-		if ( ! MI_Amount::valid_event_prices( $_POST ) ) {
-			self::reject_save( $post_id );
-			set_transient( 'mi_publication_error_' . get_current_user_id(), 'Metadati dell’evento non salvati: correggi gli importi vuoti o non validi. Tutte le impostazioni precedenti sono state conservate, non soltanto i prezzi.', MINUTE_IN_SECONDS );
-			return;
-		}
-
 		$activity_id = isset( $_POST['mi_activity_id'] ) ? absint( $_POST['mi_activity_id'] ) : 0;
-		$event_ends_at = sanitize_text_field( wp_unslash( $_POST['mi_event_ends_at'] ?? get_post_meta( $post_id, '_mi_event_ends_at', true ) ) );
-		$end_valid = '' === $event_ends_at ? true : MI_Registration_Service::validate_event_end( sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ), $event_ends_at );
-		if ( is_wp_error( $end_valid ) ) {
+		$event_ends_at = self::editor_end( $post_id );
+		$error = self::editor_error( $post_id, $event_ends_at );
+		if ( is_wp_error( $error ) ) {
 			self::reject_save( $post_id );
-			set_transient( 'mi_publication_error_' . get_current_user_id(), $end_valid->get_error_message(), MINUTE_IN_SECONDS );
-			return;
-		}
-		$schedule = self::validate_editor_schedule( $post_id );
-		if ( is_wp_error( $schedule ) ) {
-			self::reject_save( $post_id );
-			set_transient( 'mi_publication_error_' . get_current_user_id(), $schedule->get_error_message(), MINUTE_IN_SECONDS );
+			set_transient( 'mi_publication_error_' . get_current_user_id(), $error->get_error_message(), MINUTE_IN_SECONDS );
 			return;
 		}
 		$maps_place = MI_Place_Links::save_from_request( $post_id );
