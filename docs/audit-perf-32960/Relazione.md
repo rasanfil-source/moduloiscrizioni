@@ -52,7 +52,22 @@
 3. **P3 — `MI_Management_Service::summary()` (`L02`):** ridurre l’allocazione di memoria (`+19,3 MB` a `N=1.500`).
 4. **P4 — Completamento prove browser/HTTP/Redis/EXPLAIN/W03/concorrenza:** la matrice dei 19 scenari resta aperta per le misure end-to-end HTTP, Playwright, Redis, `EXPLAIN`, wizard con foto e contesa.
 
-## 6. Profilazione cache `MISS` vs `HIT` e `state()` (Run [`51449723195`](https://github.com/rasanfil-source/moduloiscrizioni/actions/runs/51449723195))
+## 6. Curva completa eventi ordinari `N = 20, 50, 100` vs `300, 1.500` (Run [`51450216928`](https://github.com/rasanfil-source/moduloiscrizioni/actions/runs/51450216928))
+
+*Dato gestionale: il 90% degli eventi reali ha meno di 100 partecipanti.*
+
+| Scenario (`3.29.59`, `n=30`) | `N=20` `p50` | `N=50` `p50` | `N=100` `p50` | `N=300` `p50` | `N=1.500` `p50` (stress) |
+|---|---:|---:|---:|---:|---:|
+| `L01_list_page_1` (`22 q`) | **`11.9 ms`** | **`14.3 ms`** | **`15.4 ms`** | `20.5 ms` | `46.6 ms` |
+| `L04_list_page_last` (`22 q`) | **`11.5 ms`** | **`12.6 ms`** | **`11.4 ms`** | `20.4 ms` | `48.0 ms` |
+| `L02_event_summary` (`5 q`) | **`1.9 ms`** | **`2.1 ms`** | **`2.6 ms`** | `4.3 ms` | `19.3 ms` |
+| `L03_detail` (`11 q`) | **`3.4 ms`** | **`3.5 ms`** | **`4.3 ms`** | `6.7 ms` | `21.7 ms` |
+| `C01_room_snapshot` (`2 q`) | **`1.0 ms`** | **`1.4 ms`** | **`2.0 ms`** | `4.4 ms` | `25.5 ms` |
+| `C01_room_config` (`0 q`) | `0.029 ms` | `0.028 ms` | `0.029 ms` | `0.028 ms` | `0.029 ms` |
+
+**Conclusione gestionale:** per il 90% degli eventi (`N < 100`), tutte le operazioni PHP/SQL interne richiedono tra **`1,0 ms` e `15,4 ms`**. Non emergono colli di bottiglia che giustifichino refactoring strutturali ad alto rischio prima di un eventuale bisogno reale oltre i 300–1.500 partecipanti.
+
+## 7. Profilazione cache `MISS` vs `HIT` e `state()` (Run [`51449723195`](https://github.com/rasanfil-source/moduloiscrizioni/actions/runs/51449723195))
 
 | Taglia (`3.29.59`) | `miss_ms` (`miss_q`) | `hit_ms` (`hit_q`) | `state_ms` (`state_q`) | Transient `mi_read_267_*` presente |
 |---|---:|---:|---:|---|
