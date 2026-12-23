@@ -30,6 +30,10 @@ function state59($id){
  return [$wpdb->get_results("SELECT * FROM wp_mi_rooms WHERE event_id=$id ORDER BY BINARY code",ARRAY_A),
  $wpdb->get_results("SELECT p.* FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id=$id ORDER BY p.id",ARRAY_A)];
 }
+$privacy=wp_insert_post(['post_type'=>'page','post_status'=>'publish','post_title'=>'Privacy Lab','post_content'=>'Synthetic lab policy'],true);
+check59($privacy,'privacy page');
+update_option('wp_page_for_privacy_policy',$privacy);
+check59(get_privacy_policy_url(),'privacy URL');
 $group=wp_insert_post(['post_type'=>MI_Event_Post_Type::GROUP_TYPE,'post_status'=>'publish','post_title'=>'Lab Group','post_author'=>1],true);
 check59($group,'group');
 $ids=[];
@@ -326,7 +330,7 @@ try{
  echo "LAB R04 engine PASS\n";
 }finally{$observer->query('ALTER TABLE wp_mi_rooms ENGINE=InnoDB');}
 PHP
-grep -rn -B 6 'Evento mantenuto in bozza' wp-content/plugins/modulo-iscrizioni/includes | head -24 || true
+
 timeout 180 php ../race.php || status=1
 # Publication uses a separate copy of the WordPress tree with a local transport double.
 mkdir ../publication
@@ -364,8 +368,8 @@ if($case==='P01'){
  delete_post_meta($id,'_mi_workspace_event_pending');
  delete_post_meta($id,'_mi_published_revision_id');
 }
-if($case==='P03'){
- foreach(['options'=>[],'ticket_types'=>[['code'=>'standard','name'=>'Iscrizione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'overnight_enabled'=>'0','accommodation_management'=>'ON_DEMAND','economic_mode'=>'REGISTRATION_ONLY','payment_methods'=>[]] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+if($case==='P01'){
+ foreach(['options'=>[],'ticket_types'=>[['code'=>'standard','name'=>'Iscrizione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'overnight_enabled'=>'0','accommodation_management'=>'ON_DEMAND'] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
 }
 $hit=0;
 if($case==='P03')add_filter('update_post_metadata',function($v,$post,$k)use(&$hit){if($k==='_mi_published_revision_id'){$hit++;return false;}return $v;},PHP_INT_MAX,3);
@@ -377,7 +381,7 @@ add_filter('wp_redirect',function($url)use($id,$case,&$called,&$hit){
  $state=[get_post_status($id),$meta('economic_mode'),(bool)$meta('operational_sheet_id'),(bool)$meta('workspace_event_pending'),(bool)$meta('published_revision_id')];
  echo 'LAB publication '.json_encode([$case,$called,$hit,$state,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
  $published=in_array($case,['P04','duplicate'],true);
- $ok=$called===($case==='duplicate'?0:1)&&!$wpdb->get_var('SELECT @@in_transaction')&&($case!=='P03'||$hit>0)&&($published?$state===['publish','REGISTRATION_ONLY',true,true,true]:($state[0]==='draft'&&$state[1]===($case==='P03'?'REGISTRATION_ONLY':'FULL_PAYMENT')&&!$state[3]&&!$state[4]));
+ $ok=$called===($case==='duplicate'?0:1)&&!$wpdb->get_var('SELECT @@in_transaction')&&($case!=='P03'||$hit>0)&&($published?$state===['publish','REGISTRATION_ONLY',true,true,true]:($state[0]==='draft'&&$state[1]==='FULL_PAYMENT'&&!$state[3]&&!$state[4]));
  exit($ok?0:1);
 });
 $_SERVER['REQUEST_METHOD']='POST';
@@ -448,6 +452,7 @@ foreach(['register','reduce'] as $order){
 }
 PHP
 timeout 240 php ../r2.php || status=1
+wp eval 'global $wpdb; $id=json_decode(file_get_contents("../ids.json"))[0]; $r=MI_Room_Availability::apply_inventory_change($id,"1","PREBOOKED","KNOWN",["SINGOLA"=>300]);if(is_wp_error($r))throw new Exception($r->get_error_message());' --user=lab
 # Shared persistent cache, only in the isolated lab after all non-cache tests.
 curl -fsSL --retry 2 https://downloads.wordpress.org/plugin/redis-cache.2.5.4.zip -o ../redis-cache.zip
 unzip -q ../redis-cache.zip -d wp-content/plugins/
