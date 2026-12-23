@@ -48,7 +48,7 @@ jobs:
           wp config create --dbname=lab --dbhost=127.0.0.1:33559 --dbuser=root --dbpass=lab
           wp config set DISABLE_WP_CRON true --raw
           wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
-          wp core install --url=http://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_password="$(openssl rand -hex 20)" --admin_email=lab@example.invalid --skip-email
+          wp core install --url=https://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_password="$(openssl rand -hex 20)" --admin_email=lab@example.invalid --skip-email
           mkdir -p wp-content/mu-plugins
           echo '<?php add_filter("pre_wp_mail","__return_true");' > wp-content/mu-plugins/lab.php
           cp -r "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
@@ -62,8 +62,8 @@ jobs:
             wp eval 'if(!wp_using_ext_object_cache()) exit(1);'
           fi
           cat >> wp-content/mu-plugins/lab.php <<'PHP'
-          if(PHP_SAPI==='cli-server'){
-            if(empty($_GET['mi_status']))add_filter('determine_current_user',fn()=>1,100);
+          if(PHP_SAPI==='cli-server'){ $_SERVER['HTTPS']='on';
+            if(empty($_GET['mi_status']) && empty($_GET['mi_public_balance']))add_filter('determine_current_user',fn()=>1,100);
             ob_start();
             header_register_callback(function(){header('Server-Timing: php;dur='.round(1000*(microtime(true)-$_SERVER['REQUEST_TIME_FLOAT']),2));});
           }
@@ -107,7 +107,7 @@ jobs:
            $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
            check59($id,"event $base");
            $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
-           foreach(['activity_id'=>$group,'economic_mode'=>'PRICE_ONLY','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>$size,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+           foreach(['activity_id'=>$group,'economic_mode'=>'FULL_PAYMENT','balance_phone_check'=>'1','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>$size,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
           
            check59(Rooms::apply_inventory_change($id,'1','PREBOOKED','KNOWN',Rooms::sanitize_quantities(['SINGOLA'=>$size])),'rooms');
            for($i=1;$i<=$size;$i++){
@@ -144,7 +144,9 @@ jobs:
           file_put_contents('../urls.json',json_encode($urls));
           PHP
           wp eval-file ../probe.php --user=1
-          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8059 > ../http.log 2>&1 &
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ../key.pem -out ../cert.pem -subj /CN=127.0.0.1
+          node -e "const fs=require('fs');require('https').createServer({key:fs.readFileSync('../key.pem'),cert:fs.readFileSync('../cert.pem')},(q,s)=>{let r=require('http').request({host:'127.0.0.1',port:8060,path:q.url,method:q.method,headers:q.headers},a=>{s.writeHead(a.statusCode,a.headers);a.pipe(s)});r.on('error',()=>s.end());q.pipe(r)}).listen(8059,'127.0.0.1')" &
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8060 > ../http.log 2>&1 &
           node <<'JS'
           const {chromium}=require('playwright'),fs=require('fs'),{execFileSync}=require('child_process');
           (async()=>{
@@ -152,9 +154,9 @@ jobs:
           const width=+process.env.WIDTH,mobile=+process.env.NET;
           for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<+process.env.REPS;i++){
           execFileSync('wp',['transient','delete','mi_read_267_'+f.id],{stdio:'ignore'});
-          const c=await browser.newContext({viewport:{width,height:width===375?812:768},serviceWorkers:'block'});
+          const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:width===375?812:768},serviceWorkers:'block'});
           const p=await c.newPage(), d=await c.newCDPSession(p);
-          p.setDefaultTimeout(4500);
+          p.setDefaultTimeout(3000);
           await d.send('Network.enable');await d.send('Performance.enable');
           if(mobile)await d.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:1250000,uploadThroughput:250000,connectionType:'cellular4g'});
           let requests={},start,op,rows=[],warm;
@@ -167,13 +169,23 @@ jobs:
           const loc=s=>p.locator(s).first(),click=s=>loc(s).click(),ready=async s=>{await loc(s).waitFor();await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))};
           for(warm of [0,1]){
           rows=[];let out={n:f.n,i,warm},base=(await metrics()).Timestamp;
-          async function step(name,fn){op=name;let a=await metrics();await fn();let b=await metrics();out[name]=[Math.round(1000*(b.Timestamp-a.Timestamp)),Math.round(1000*(b.ScriptDuration-a.ScriptDuration))]}
+          async function step(name,fn){op=name;let a=await metrics();await fn();let b=await metrics();out[name]=[Math.round(1000*(b.Timestamp-a.Timestamp)),Math.round(1000*(b.ScriptDuration-(['portal','management','balance','wizard0','wizard1'].includes(name)?0:a.ScriptDuration)))]}
           try{
           await step('portal',async()=>{await p.goto(f.home,{waitUntil:'commit'});await ready('[data-mi-portal-scope], [data-mi-management]')});
           await step('management',async()=>{await p.goto(f.url,{waitUntil:'commit'});await ready('[data-event-select]')});
           await step('summary',()=>ready('.mi-management-summary'));
           await step('list',async()=>{await ready('[data-open]');await loc('[data-open]').click({trial:true})});
           await step('detail',async()=>{await click('[data-open]');await ready('[data-person] input')});
+          try{
+          let input=loc('form[data-person] input[name=first_name]'),value='Prova'+i+warm;
+          await input.fill(value);
+          await step('save',async()=>{
+          let response=p.waitForResponse(r=>r.url().includes('admin-ajax')&&r.request().method()==='POST',{timeout:3000}).catch(()=>null);
+          await click('form[data-person] button[type=submit]');
+          let r=await response;if(!r||!(await r.json()).success)throw Error('save failed');
+          await ready('[data-back]');await p.waitForFunction(v=>document.querySelector('form[data-person] input[name=first_name]')?.value===v,value)
+          })
+          }catch(e){out.saveError=e.message.slice(0,95)}
           await step('back',async()=>{await click('[data-back]');await ready('[data-open]')});
           if(await loc('[data-more]').isVisible())await step('more',async()=>{let n=await p.locator('[data-list] tbody tr').count();await click('[data-more]');await ready('[data-list] tbody tr:nth-child('+(n+1)+')')});
           await step('search',async()=>{await loc('[data-query]').fill('Univoco');await ready('[data-list] tbody tr:only-child:has-text("Univoco")')});
@@ -181,7 +193,16 @@ jobs:
           await step('filter',async()=>{await click('[data-toggle-filters]');await loc('[data-request-filter]').selectOption('yes');await ready('[data-list] tbody tr:only-child:has-text("Univoco")')});
           await step('rooms',async()=>{await click('[data-room-section]>summary');await ready('[data-room-planner]')});
           }catch(e){out.error=[op,e.message.slice(0,95),(await p.locator('body').innerText()).slice(0,180)]}
-          try{await step('balance',async()=>{await p.goto(f.balance,{waitUntil:'commit'});await ready('body');out.balanceText=(await p.locator('body').innerText()).slice(0,100)})}catch{}
+          try{
+          await step('balance',async()=>{await p.goto(f.balance,{waitUntil:'commit'});await ready('.mi-balance-page input:visible')})
+          }catch(e){out.balanceError=(await loc('body').innerText()).slice(0,120)}
+          for(const cover of [0,1])try{
+          let url=new URL(f.home);url.searchParams.set('mi_portal_view','create');url.searchParams.set('mi_portal_edit',f.id);
+          op='setup';await p.goto(url.href);await ready('[data-mi-next]');
+          if(cover)await loc('[name=cover_image]').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:Buffer.from(await p.evaluate(()=>{let c=document.createElement('canvas');c.width=1200;c.height=630;let x=c.getContext('2d');x.fillStyle='#13579b';x.fillRect(0,0,1200,630);return c.toDataURL().split(',')[1]}),'base64')});
+          for(let k=0;k<8;k++){if(await loc('[data-mi-step=review]').isVisible())break;await click('[data-mi-next]')}
+          await step('wizard'+cover,async()=>{await click('[data-mi-step=review] button[type=submit]');await p.waitForURL(/mi_portal_error=0/);await ready('.mi-portal-success')})
+          }catch(e){out.wizardError=[e.message.slice(0,90),await p.evaluate(()=>[document.querySelector(':invalid:not(form)')?.name,document.querySelector('.mi-portal-error')?.textContent?.slice(0,100)])];break}
           console.log('RESULT '+JSON.stringify({...out,rows:rows.map(r=>({...r,t:Math.round(1000*(r.t-base))}))}));
           }
           await c.close()}
