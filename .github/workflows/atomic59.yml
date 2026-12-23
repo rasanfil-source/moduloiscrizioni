@@ -43,10 +43,10 @@ jobs:
           add_filter('pre_wp_mail','__return_true',PHP_INT_MAX);
           add_filter('pre_http_request',static function(){return new WP_Error('offline');},PHP_INT_MAX);
           PHP
-          wp core install --url=http://127.0.0.1:8059 --title=Atomic59 --admin_user=lab --admin_email=lab@example.invalid --admin_password="$(openssl rand -hex 18)" --skip-email
+          wp core install --url=http://127.0.0.1:8059 --title=Atomic59 --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
           ln -s "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
           wp plugin activate modulo-iscrizioni
           wp plugin path modulo-iscrizioni
           wp db query "SELECT VERSION(), DATABASE(); SHOW TABLES LIKE 'wp_mi_rooms'"
           google-chrome --version
-          test ! -f "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh" || bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh"
+          bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh"
