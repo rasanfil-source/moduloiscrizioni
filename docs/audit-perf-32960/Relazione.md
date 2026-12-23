@@ -52,13 +52,25 @@
 3. **P3 — `MI_Management_Service::summary()` (`L02`):** ridurre l’allocazione di memoria (`+19,3 MB` a `N=1.500`).
 4. **P4 — Completamento prove browser/HTTP/Redis/EXPLAIN/W03/concorrenza:** la matrice dei 19 scenari resta aperta per le misure end-to-end HTTP, Playwright, Redis, `EXPLAIN`, wizard con foto e contesa.
 
-## 6. Verifica di integrità del ramo
+## 6. Profilazione cache `MISS` vs `HIT` e `state()` (Run [`51449723195`](https://github.com/rasanfil-source/moduloiscrizioni/actions/runs/51449723195))
+
+| Taglia (`3.29.59`) | `miss_ms` (`miss_q`) | `hit_ms` (`hit_q`) | `state_ms` (`state_q`) | Transient `mi_read_267_*` presente |
+|---|---:|---:|---:|---|
+| `N = 300` | `36.235 ms` (`23`) | `29.034 ms` (`22`) | `1.195 ms` (`5`) | `false` |
+| `N = 1.500` | `40.376 ms` (`24`) | `29.672 ms` (`22`) | `1.271 ms` (`5`) | `false` |
+
+- La differenza tra `22` query (`bench.php` / `profile_cache.php`) e `10` query (`profile_sql.php`) è ora confermata sperimentalmente: **`state()` da solo costa `5` query (`1.2–1.3 ms`)**; quando `read_page()` esegue il percorso completo senza transient `mi_read_267_*`, le query salgono a **`22–24`** (`29–40 ms`).
+
+## 7. Verifica di integrità del ramo
 
 Unici file aggiunti rispetto a `v3.29.59`:
 - `.github/workflows/mi-perf-32960.yml`
 - `tools/audit-perf-32960/bench.php`
 - `tools/audit-perf-32960/control.json`
+- `tools/audit-perf-32960/profile_cache.php`
+- `tools/audit-perf-32960/profile_sql.php`
 - `tools/audit-perf-32960/run.sh`
 - `docs/audit-perf-32960/Relazione.md`
+- `docs/audit-perf-32960/sql.md`
 
 **Nessuna modifica al codice applicativo del plugin.**
