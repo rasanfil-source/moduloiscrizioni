@@ -16,6 +16,36 @@ final class MI_Portal_Event_Save {
 	private $priority;
 	private $published = false;
 	private $attached = false;
+	private $cover_prefix = '';
+	private $cover_directory = '';
+
+	// Isola i nomi del solo upload di copertina, incluse le varianti generate da WordPress.
+	public function name_cover( $file ) {
+		if ( $this->active && ! empty( $_FILES['cover_image']['tmp_name'] ) && ( $file['tmp_name'] ?? '' ) === $_FILES['cover_image']['tmp_name'] ) {
+			$this->cover_prefix = 'mi-' . wp_generate_uuid4() . '-';
+			$file['name'] = $this->cover_prefix . $file['name'];
+		}
+		return $file;
+	}
+
+	public function track_cover( $upload ) {
+		if ( $this->cover_prefix && ! empty( $upload['file'] ) && 0 === strpos( basename( $upload['file'] ), $this->cover_prefix ) ) {
+			$this->cover_directory = dirname( $upload['file'] );
+		}
+		return $upload;
+	}
+
+	private function discard_rolled_back_cover() {
+		if ( ! $this->cover_directory || ! $this->cover_prefix || ! is_dir( $this->cover_directory ) ) return;
+		$uploads = wp_get_upload_dir();
+		$base = realpath( $uploads['basedir'] );
+		$dir = realpath( $this->cover_directory );
+		if ( ! $base || ! $dir || 0 !== strpos( trailingslashit( wp_normalize_path( $dir ) ), trailingslashit( wp_normalize_path( $base ) ) ) ) return;
+		foreach ( new DirectoryIterator( $dir ) as $entry ) {
+			if ( 0 !== strpos( $entry->getFilename(), $this->cover_prefix ) || $entry->isLink() || ! $entry->isFile() ) continue;
+			wp_delete_file_from_directory( $entry->getPathname(), $dir );
+		}
+	}
 
 	public static function refresh( $id ) {
 		wp_cache_delete( $id, 'posts' );
@@ -46,6 +76,10 @@ final class MI_Portal_Event_Save {
 			wp_suspend_cache_addition( true );
 		}
 		$this->attached = true;
+		if ( ! empty( $_FILES['cover_image']['tmp_name'] ) ) {
+			add_filter( 'wp_handle_upload_prefilter', array( $this, 'name_cover' ), PHP_INT_MAX );
+			add_filter( 'wp_handle_upload', array( $this, 'track_cover' ), 1 );
+		}
 		add_filter( 'update_post_metadata', array( $this, 'remember' ), PHP_INT_MAX, 4 );
 		add_filter( 'delete_post_metadata', array( $this, 'forget' ), PHP_INT_MAX, 4 );
 		add_filter( 'pre_schedule_event', array( $this, 'defer' ), 1, 2 );
@@ -133,6 +167,8 @@ final class MI_Portal_Event_Save {
 	private function cleanup() {
 		if ( null !== $this->cache_was_suspended ) wp_suspend_cache_addition( $this->cache_was_suspended );
 		if ( $this->attached ) {
+			remove_filter( 'wp_handle_upload_prefilter', array( $this, 'name_cover' ), PHP_INT_MAX );
+			remove_filter( 'wp_handle_upload', array( $this, 'track_cover' ), 1 );
 			remove_filter( 'update_post_metadata', array( $this, 'remember' ), PHP_INT_MAX );
 			remove_filter( 'delete_post_metadata', array( $this, 'forget' ), PHP_INT_MAX );
 			remove_filter( 'pre_schedule_event', array( $this, 'defer' ), 1 );
@@ -153,6 +189,9 @@ final class MI_Portal_Event_Save {
 		try {
 			if ( $this->connection !== (int) $wpdb->get_var( 'SELECT IF(@@in_transaction, CONNECTION_ID(), 0)' ) || false === $wpdb->query( 'ROLLBACK' ) ) $this->uncertain = true;
 		} catch ( Throwable $e ) { $this->uncertain = true; }
+		if ( ! $this->uncertain ) {
+			try { $this->discard_rolled_back_cover(); } catch ( Throwable $e ) { error_log( 'MI_COVER_ROLLBACK_FAILED' ); }
+		}
 		try { $this->cleanup(); } catch ( Throwable $e ) { $this->uncertain = true; }
 	}
 
