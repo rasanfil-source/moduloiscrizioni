@@ -27,9 +27,10 @@ function seed59($table,$data,$n){
 }
 function state59($id){
  global $wpdb;
- return [$wpdb->get_results("SELECT * FROM wp_mi_rooms WHERE event_id=$id ORDER BY id",ARRAY_A),
+ return [$wpdb->get_results("SELECT * FROM wp_mi_rooms WHERE event_id=$id ORDER BY BINARY code",ARRAY_A),
  $wpdb->get_results("SELECT p.* FROM wp_mi_participants p JOIN wp_mi_registrations r ON r.id=p.registration_id WHERE r.event_id=$id ORDER BY p.id",ARRAY_A)];
 }
+$ids=[];
 foreach(['canonical','aggregate'] as $base){
  $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>"Lab $base",'post_author'=>1],true);
  check59($id,"event $base");
@@ -61,6 +62,7 @@ foreach(['canonical','aggregate'] as $base){
   echo "LAB rows=".count($after)." missing=".count(array_diff($codes,array_column($after,'code')))."\n";
   check59($people===$persons && ($base==='canonical'?$rows===$after:count($after)===101),"identity $base $i");
  }
+ $ids[]=$id;
  if($base==='aggregate')continue;
  foreach(['W05'=>[300,'0'],'C01-demand'=>[300,'1','ON_DEMAND'],'C01-deferred'=>[300,'1','PREBOOKED','DEFERRED'],'C02'=>[299],'C05'=>[0]] as $case=>$args){
   $v=$apply(...$args);
@@ -70,6 +72,45 @@ foreach(['canonical','aggregate'] as $base){
  check59(Rooms::required_by_group(Rooms::snapshot($id))['SINGOLA']==299,'released');
  check59($apply(299),'C02 reduced');
  check59(count(state59($id)[0])===299,'299 rows');
+ $wpdb->update('wp_mi_registrations',['capacity_released_at'=>null],['id'=>$rid]);
+ check59($apply(),'restore 300');
 }
+file_put_contents(getenv('RUNNER_TEMP').'/ids.json',json_encode($ids));
 PHP
 wp eval-file "$RUNNER_TEMP/rooms.php" --user=lab
+cd "$RUNNER_TEMP"
+npm install --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
+cd wordpress
+php -S 127.0.0.1:8059 > "$RUNNER_TEMP/server.log" 2>&1 &
+server=$!
+trap 'kill "$server"' EXIT
+umask 077
+wp eval 'echo json_encode([LOGGED_IN_COOKIE,wp_generate_auth_cookie(1,time()+1800,"logged_in")]);' > ../auth.json
+cat > ../browser.cjs <<'JS'
+const {chromium}=require('playwright-core'),fs=require('fs');
+(async()=>{
+ const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--disable-background-networking']});
+ try{
+ const page=await browser.newPage({serviceWorkers:'block'}),url='http://127.0.0.1:8059';
+ await page.route('**/*',route=>route.request().url().startsWith(url+'/')?route.continue():route.abort());
+ let [name,value]=JSON.parse(fs.readFileSync('../auth.json'));
+ await page.context().addCookies([{name,value:encodeURIComponent(value),url}]);
+ for(let id of JSON.parse(fs.readFileSync('../ids.json'))){
+ for(let i=1;i<=3;i++){
+ let res=await page.goto(url+'/?mi_portal=1&mi_portal_view=create&mi_portal_edit='+id);
+ let form=page.locator('form:has(input[name="mi_portal_action"][value="create_event"])').first();
+ if(!await form.count()){console.log('LAB no form',res.status(),(await page.locator('body').innerText()).slice(0,200));break}
+ let data=await form.evaluate(f=>{let d=new FormData(f);return [...d].filter(([k,v])=>typeof v==='string')});
+ let fields=new URLSearchParams(data);
+ console.log('LAB wizard',id,i,fields.get('title'),fields.get('event_edit_version'),data.filter(([k])=>/quant|inventory|overnight|accommodation/.test(k)));
+ fields.set('title','Titolo '+id+'-'+i);
+ let result=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
+ let dest=new URL(result.headers().location||url,url);
+ console.log('LAB response',result.status(),dest.searchParams.get('mi_portal_message'),dest.searchParams.get('mi_portal_error'));
+ if(dest.searchParams.get('mi_portal_error')!=='0')break;
+ }
+ }
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e.message);process.exitCode=1})
+JS
+node ../browser.cjs
