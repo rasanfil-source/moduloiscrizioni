@@ -10,7 +10,10 @@ class TransportRejected extends RuntimeException {}
 $GLOBALS['mi_test_filters']=[];
 $GLOBALS['mi_test_in_tx']=false;
 $GLOBALS['mi_test_tx_snap']=null;
+require_once __DIR__ . '/transaction-socket.php';
 $GLOBALS['wpdb']=new class {
+	public $dbh, $last_query;
+	public function __construct() { $this->dbh = new MI_Test_Socket( $this ); }
  public $prefix='wp_';
  public $posts='wp_posts';
  public $postmeta='wp_postmeta';
@@ -34,6 +37,7 @@ $GLOBALS['wpdb']=new class {
   return $rows;
  }
  function query($sql){
+		$this->last_query = $sql;
   if($sql==='START TRANSACTION'){$GLOBALS['mi_test_in_tx']=true;$GLOBALS['mi_test_tx_snap']=$GLOBALS['transport_meta']??[];return 1;}
   if($sql==='COMMIT'){$GLOBALS['mi_test_in_tx']=false;$GLOBALS['mi_test_tx_snap']=null;return 1;}
   if($sql==='ROLLBACK'){$GLOBALS['mi_test_in_tx']=false;if(is_array($GLOBALS['mi_test_tx_snap']))$GLOBALS['transport_meta']=$GLOBALS['mi_test_tx_snap'];$GLOBALS['mi_test_tx_snap']=null;return 1;}

@@ -269,6 +269,7 @@ function snapshot(id){
  await page.route('**/*',route=>route.request().url().startsWith(url+'/')?route.continue():route.abort());
  let [name,value]=JSON.parse(fs.readFileSync('../auth.json'));
  await page.context().addCookies([{name,value:encodeURIComponent(value),url}]);
+ const incompatible=process.env.MI_ORIGINAL_MYSQL==='1';
  let failed=0;
  for(let id of JSON.parse(fs.readFileSync('../ids.json'))){
  for(let i=1;i<=3;i++){
@@ -286,6 +287,12 @@ function snapshot(id){
  let result=await waiting;
  await page.waitForURL(/mi_portal_message=/,{waitUntil:'domcontentloaded'});
   let after=snapshot(id);
+ if(incompatible){
+  const redirect=new URL((await result.allHeaders()).location||url,url);
+  if(redirect.searchParams.get('mi_portal_error')!=='1'||JSON.stringify(after)!==JSON.stringify(before))throw Error('original title unexpected');
+  console.log('ORIGINAL mysql title rejected and unchanged');
+  break;
+ }
  if(!after.meta.startsWith(fields.get('title')+'\n')||!after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')||!after.meta.includes('_mi_published_revision_id\t'))throw Error('version or revision');
  if(before.people!==after.people|| before.rows!==after.rows)throw Error('inventory changed');
  let dest=new URL((await result.allHeaders()).location||url,url);
@@ -296,7 +303,7 @@ function snapshot(id){
 for (const mode of ['wizard','quick']){
  const id=JSON.parse(fs.readFileSync('../ids.json'))[0];
  const wizard=mode==='wizard';
- for(const key of ['stale','update-error','version','meta',...(wizard?['room','w05','demand','deferred','remove0','remove300','maps','increase','email','media','slug']:[]),'rev','token','commit','ok','replay']){
+ for(const key of ['stale','update-error','version','meta',...(wizard?['room','w05','demand','deferred','remove0','remove300','maps','increase','email','media','slug']:[]),'rev','token','commit',...(wizard?['cover']:[]),'ok','replay']){
  await page.goto(url+'/?mi_portal=1&mi_portal_view='+(wizard?'create&mi_portal_edit=':'manage&mi_portal_event=')+id);
  await page.waitForTimeout(300);
  let form=page.locator('form:has(input[name="mi_portal_action"][value="'+(wizard?'create_event':'update_event')+'"])').first();
@@ -321,15 +328,15 @@ for (const mode of ['wizard','quick']){
  let before=snapshot(id);
  if(wizard&&key==='update-error'){let f=new URLSearchParams(fields);f.delete('mi_portal_nonce');fs.writeFileSync('../update.form',f.toString(),{mode:0o600})}
  let opts={data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0};
- if(key==='media'){
+ if(key==='media'||key==='cover'){
   const multi=new FormData();
   for(let [k,v] of fields)multi.append(k,v);
-  multi.append('cover_image',new Blob([fs.readFileSync('../lab.png')],{type:'image/png'}),'lab-new.png');
+  multi.append('cover_image',new Blob([fs.readFileSync('../lab.png')],{type:'image/png'} ),key==='cover'?'confirmed.png':'lab-new.png');
   opts={multipart:multi,maxRedirects:0};
  }
  let result=await page.request.post(url+'/?mi_portal=1',opts);
  let after=snapshot(id),h=result.headers(),d=new URL(h.location||url,url).searchParams;
- let ok=key==='ok',hit=!['stale','replay','w05','demand','deferred','remove0','remove300','ok'].includes(key);
+ let ok=key==='ok'||key==='cover',hit=!['cover','stale','replay','w05','demand','deferred','remove0','remove300','ok'].includes(key);
  let pass=h['x-lab']===(hit?'1':'0')+'-0-1' && d.get('mi_portal_error')===(ok?'0':'1') && (ok?after.meta.startsWith(fields.get('title')+'\n'):JSON.stringify(before)===JSON.stringify(after));
  if(ok)pass=pass&&after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')&&after.meta.includes('_mi_published_revision_id\t');
  if(key==='room')pass=pass&&/^ROLLBACK TO SAVEPOINT mi_inventory(?:_[0-9a-f]{24})?,ROLLBACK$/.test(h['x-rollbacks']);
@@ -340,12 +347,18 @@ for (const mode of ['wizard','quick']){
   console.log('LAB M01 files',JSON.stringify(files));
   if(files.length)pass=false
  }
- if(wizard&&ok)pass=pass&&after.all.includes('posto1')&&after.all.includes('https://www.google.com/maps/place/Lab');
+ if(key==='cover')pass=pass&&after.all!==before.all&&fs.readdirSync('wp-content/uploads',{recursive:true}).some(x=>x.includes('confirmed'));
+ if(wizard&&key==='ok')pass=pass&&after.all.includes('posto1')&&after.all.includes('https://www.google.com/maps/place/Lab');
+ if(incompatible){
+  if(h['x-lab']!=='0-0-1'||d.get('mi_portal_error')!=='1'||JSON.stringify(before)!==JSON.stringify(after))failed++;
+  console.log('ORIGINAL mysql',mode,key,h['x-lab'],d.get('mi_portal_message'));
+  continue;
+ }
  console.log('LAB case',mode,key,pass?'PASS':'FAIL',h['x-lab'],d.get('mi_portal_message'));
  if(!pass)failed++;
  }
 }
-for(const key of ['insert-error','copy-reject','new-reject','new-ok','copy-ok']){
+for(const key of ['plain-ok','insert-error','copy-reject','new-reject','new-ok','copy-ok']){
  let id=JSON.parse(fs.readFileSync('../ids.json'))[0];
  await page.goto(url+'/?mi_portal=1&mi_portal_view=create&mi_portal_edit='+id);
  await page.waitForTimeout(300);
@@ -354,6 +367,10 @@ for(const key of ['insert-error','copy-reject','new-reject','new-ok','copy-ok'])
  let fields=new URLSearchParams(data);
  fields.set('event_id','0');fields.delete('draft_event_id');fields.delete('public_slug');fields.delete('mi_maps_place_url');fields.delete('mi_maps_place_alias');
  fields.set('copy_event_id',key.startsWith('copy')?String(id):'0');
+ if(key==='plain-ok'){
+  fields.delete('overnight');
+  for(const k of [...fields.keys()])if(k.startsWith('accommodation'))fields.delete(k);
+ }
  fields.set('title','Draft '+key);fields.set('lab_case',key);
  const sql=q=>require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-BN','mi_atomic59','-e',q],{encoding:'utf8'}).trim();
  if(key==='insert-error'){let f=new URLSearchParams(fields);f.delete('mi_portal_nonce');fs.writeFileSync('../insert.form',f.toString(),{mode:0o600})}
@@ -362,11 +379,16 @@ for(const key of ['insert-error','copy-reject','new-reject','new-ok','copy-ok'])
  let h=r.headers(),d=new URL(h.location||url,url).searchParams;
  let ok=key.endsWith('ok');
  let created=sql("SELECT ID FROM wp_posts WHERE post_title='Draft "+key+"' AND post_status='draft'");
- let pass=d.get('mi_portal_error')===(ok?'0':'1') && (ok?!!created&&sql('SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id='+Number(created))==='300':before===sql('SELECT COUNT(*) FROM wp_posts')&&h['x-lab']==='1-0-1');
+ let pass=d.get('mi_portal_error')===(ok?'0':'1') && (ok?!!created&&sql('SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id='+Number(created))===(key==='plain-ok'?'0':'300'):before===sql('SELECT COUNT(*) FROM wp_posts')&&h['x-lab']==='1-0-1');
+ if(incompatible){
+  if(d.get('mi_portal_error')!=='1'||created||before!==sql('SELECT COUNT(*) FROM wp_posts'))failed++;
+  console.log('ORIGINAL mysql draft',key,h['x-lab'],d.get('mi_portal_message'));
+  continue;
+ }
  console.log('LAB draft',key,pass?'PASS':'FAIL',h['x-lab'],d.get('mi_portal_message'));
  if(!pass)failed++;
 }
-{
+if(!incompatible){
  const sql=q=>require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-BN','mi_atomic59','-e',q],{encoding:'utf8'}).trim();
  const id=Number(sql("SELECT ID FROM wp_posts WHERE post_title='Draft new-ok' AND post_status='draft'"));
  if(!id)throw Error('legacy draft missing');
@@ -391,7 +413,70 @@ if(failed)throw Error('failed checks '+failed);
 })().catch(e=>{console.error(e.message);process.exitCode=1})
 JS
 status=0
-node ../browser.cjs || status=$?
+cat > ../functional.php <<'PHP'
+<?php
+require getcwd().'/wp-load.php';
+if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
+wp_set_current_user(1);
+$id=(int)json_decode(file_get_contents('../ids.json'))[0];
+function verify_tx_case($r,$label,$check){
+ $ok=!is_wp_error($r)&&$check&&!lab_transaction59();
+ echo "TX $label ".($ok?'OK':(is_wp_error($r)?$r->get_error_code():($r['message']??'failed')))."\n";
+ if(!$ok)$GLOBALS['bad']=1;
+}
+$wpdb->query("UPDATE wp_mi_registrations SET capacity_released_at=NOW() WHERE event_id=$id ORDER BY id DESC LIMIT 2");
+$wpdb->query("UPDATE wp_mi_participants SET room_code='' WHERE registration_id IN (SELECT id FROM wp_mi_registrations WHERE event_id=$id AND capacity_released_at IS NOT NULL)");
+$max=(int)$wpdb->get_var("SELECT MAX(id) FROM wp_mi_registrations");
+$i=999;
+
+  $person=['first_name'=>'Labo','last_name'=>'Prova','phone'=>'+393331234567','email'=>"lab$i@example.invalid"];
+  $person['fields']=['phone'=>$person['phone'],'email'=>$person['email']];
+  $result=MI_Registration_Service::create($id,['buyer'=>$person,'tickets'=>['standard'=>1],'privacy_accepted'=>true,'confirm_duplicate'=>true,'participants'=>[$person+['ticket_type_code'=>'standard','ticket_index'=>1,'options'=>['alloggio-singola'=>1]]]],wp_generate_uuid4(),false,'PUBLIC_FORM',true);
+$row=$wpdb->get_row("SELECT id,order_code FROM wp_mi_registrations WHERE id>$max AND event_id=$id");
+verify_tx_case($result,'public',(bool)$row);
+if(!$row)exit(1);
+$rid=(int)$row->id;
+$room=fn()=>(string)$wpdb->get_var("SELECT room_code FROM wp_mi_participants WHERE registration_id=$rid");
+foreach(['','S299','S300'] as $dest){
+ if($dest===$room())continue;
+ $patch=['order_code'=>$row->order_code,'number'=>1,'key'=>'room','before'=>$room(),'after'=>$dest,'type'=>'alloggio-singola'];
+ $r=MI_Management_Service::save_sheet($id,[$patch],'wp_1_'.wp_generate_uuid4(),'ROOM_ASSIGN');
+ verify_tx_case($r,"assignment $dest",!is_wp_error($r)&&!empty($r['saved'])&&$room()===$dest);
+}
+$r=MI_Payment_Ledger::save($rid,['request_id'=>'wp_1_'.wp_generate_uuid4(),'importo'=>'10','tipo'=>'INCASSO','metodo'=>'BONIFICO','data'=>current_time('Y-m-d')]);
+verify_tx_case($r,'payment',!is_wp_error($r)&&!empty($r['saved'])&&MI_Payment_Ledger::net_paid($rid)===1000);
+exit($GLOBALS['bad']??0);
+PHP
+# Identical preloaded WP state, separate PHP requests and uncached plugin paths.
+dbargs=(-h127.0.0.1 -P33559 -uroot mi_atomic59)
+snapshot_db(){
+ mysqldump --column-statistics=0 --no-tablespaces --set-gtid-purged=OFF --single-transaction "${dbargs[@]}" > ../clean.sql
+}
+restore_db(){
+ mysql "${dbargs[@]}" < ../clean.sql
+}
+if [[ -d "$RUNNER_TEMP/original59" ]]; then
+ echo 'BEGIN original v3.29.59'
+ snapshot_db
+ cp -a wp-content/uploads ../clean-uploads
+ ln -sfn "$RUNNER_TEMP/original59/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
+ if [[ ${LAB_ENGINE:-} == mysql:8.0.46 ]]; then
+  MI_ORIGINAL_MYSQL=1 node ../browser.cjs || status=1
+ else
+  node ../browser.cjs || status=1
+ fi
+ php ../functional.php || status=1
+ ln -sfn "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
+ restore_db
+ mv wp-content/uploads ../original-uploads
+ mv ../clean-uploads wp-content/uploads
+ echo 'END original v3.29.59'
+fi
+echo 'BEGIN candidate'
+node ../browser.cjs || status=1
+snapshot_db
+php ../functional.php || status=1
+restore_db
 cat > ../race.php <<'PHP'
 <?php
 require getcwd().'/wp-load.php';
@@ -763,7 +848,17 @@ foreach(['register','reduce'] as $order){
   $b=$spawn($other);
   wait2(fn()=>file_exists("$file-$other")&&filesize("$file-$other")>0,'second');
   $cid=(int)file_get_contents("$file-$other");
-  wait2(fn()=>$obs->query("SELECT COUNT(*) FROM information_schema.processlist WHERE id=$cid AND info IS NOT NULL AND time_ms>30")->fetch_row()[0]>0,'overlap');
+  $waiting=function()use($obs,$cid){
+   $r=$obs->query("SELECT info FROM information_schema.processlist WHERE id=$cid AND info IS NOT NULL");
+   if(!$r)throw new Exception('processlist');
+   return $r->fetch_row()[0]??null;
+  };
+  wait2(function()use($waiting){
+   $statement=$waiting();
+   if(!$statement)return false;
+   usleep(40000);
+   return $statement===$waiting();
+  },'overlap');
   touch("$file-go");
   $ra=proc_close($a);$rb=proc_close($b);
   clean_post_cache($id);

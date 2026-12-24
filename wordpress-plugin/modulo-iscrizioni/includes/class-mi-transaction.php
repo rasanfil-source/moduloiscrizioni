@@ -9,7 +9,7 @@ final class MI_Transaction {
 	public function __construct() {
 		global $wpdb;
 		$this->socket = $wpdb->dbh;
-		if ( ! ( $this->socket instanceof mysqli ) ) throw new RuntimeException( 'session' );
+		if ( ! is_object( $this->socket ) ) throw new RuntimeException( 'session' );
 		$this->id = $this->socket->thread_id;
 		$this->identity();
 	}

@@ -37,7 +37,10 @@ class MI_Registration_Service {
 		return array( 'id' => 17 );
 	}
 }
+require_once __DIR__ . '/transaction-socket.php';
 class Atomic_DB {
+	public $dbh, $last_query;
+	public function __construct() { $this->dbh = new MI_Test_Socket( $this ); }
 	public $posts = 'p', $postmeta = 'm', $options = 'o', $prefix = 'wp_', $last_error = '', $tx = 0, $connection = 45;
 	public $skip = '', $data = array( '_mi_capacity' => '310' ), $original, $sql = array(), $scheduled = 0;
 	public function prepare( $s ) { return $s; }
@@ -58,6 +61,7 @@ class Atomic_DB {
 		throw new LogicException( $s );
 	}
 	public function query( $s ) {
+		$this->last_query = $s;
 		$this->sql[] = $s;
 		if ( $s === $this->skip ) return false;
 		if ( 'START TRANSACTION' === $s ) { $this->tx = 1; $this->original = $this->data; }
