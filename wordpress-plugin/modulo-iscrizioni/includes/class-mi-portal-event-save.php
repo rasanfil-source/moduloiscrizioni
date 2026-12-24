@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-transaction.php';
 
 final class MI_Event_Save_Rejected extends RuntimeException {}
 
@@ -55,12 +56,13 @@ final class MI_Portal_Event_Save {
 	public function begin( $id, $version, $status ) {
 		global $wpdb;
 		$this->id = (int) $id;
-		if ( $this->active || '0' !== (string) $wpdb->get_var( 'SELECT @@in_transaction' ) ) throw new RuntimeException( 'nested' );
+		if ( $this->active ) throw new RuntimeException( 'nested' );
+		$this->connection = new MI_Transaction();
+		if ( $this->connection->active() ) throw new RuntimeException( 'nested' );
 		$tables = array( $wpdb->posts, $wpdb->postmeta, $wpdb->options, $wpdb->prefix . 'mi_rooms', $wpdb->prefix . 'mi_management_state', $wpdb->prefix . 'mi_event_revisions' );
 		$sql = "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND ENGINE='InnoDB' AND TABLE_NAME IN (%s,%s,%s,%s,%s,%s)";
 		if ( count( $tables ) !== (int) $wpdb->get_var( $wpdb->prepare( $sql, $tables ) ) ) throw new RuntimeException( 'engine' );
-		$this->connection = (int) $wpdb->get_var( 'SELECT CONNECTION_ID()' );
-		if ( ! $this->connection || false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'start' );
+		$this->connection->control( 'START TRANSACTION', false, true );
 		$this->active = true;
 		register_shutdown_function( array( $this, 'abort' ) );
 		$this->check();
@@ -95,7 +97,9 @@ final class MI_Portal_Event_Save {
 
 	private function check() {
 		global $wpdb;
-		if ( $this->connection !== (int) $wpdb->get_var( 'SELECT IF(@@in_transaction, CONNECTION_ID(), 0)' ) ) {
+		try {
+			$this->connection->expect( true );
+		} catch ( Throwable $e ) {
 			$this->uncertain = true;
 			throw new RuntimeException( 'session' );
 		}
@@ -159,7 +163,7 @@ final class MI_Portal_Event_Save {
 		}
 		$this->check();
 		$this->uncertain = true;
-		if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'commit' );
+		$this->connection->control( 'COMMIT', true, false );
 		$this->active = false;
 		$this->uncertain = false;
 	}
@@ -187,7 +191,7 @@ final class MI_Portal_Event_Save {
 		if ( ! $this->active ) return;
 		$this->active = false;
 		try {
-			if ( $this->connection !== (int) $wpdb->get_var( 'SELECT IF(@@in_transaction, CONNECTION_ID(), 0)' ) || false === $wpdb->query( 'ROLLBACK' ) ) $this->uncertain = true;
+			$this->connection->control( 'ROLLBACK', true, false );
 		} catch ( Throwable $e ) { $this->uncertain = true; }
 		if ( ! $this->uncertain ) {
 			try { $this->discard_rolled_back_cover(); } catch ( Throwable $e ) { error_log( 'MI_COVER_ROLLBACK_FAILED' ); }

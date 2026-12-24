@@ -9,6 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        php: ['8.4']
         db: ['mysql:8.0.46', 'mariadb:11.4']
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -31,22 +32,16 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          ref: c2bc9978105c8a42a848212d3601a08c03c583af
-          path: comparison57
-          persist-credentials: false
-          sparse-checkout: wordpress-plugin/modulo-iscrizioni
-      - run: mv comparison57 "$RUNNER_TEMP/comparison57"
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
+          php-version: ${{ matrix.php }}
           extensions: mysqli, gd, redis
           tools: wp-cli
       - name: WordPress isolato
         run: |
           set -eu
           git grep -inE '@@in_transaction|START TRANSACTION|SAVEPOINT |GET_LOCK\(|RELEASE_LOCK\(|@@autocommit|SET TRANSACTION' -- 'wordpress-plugin/modulo-iscrizioni/*.php' | cut -c1-180
+          for file in wordpress-plugin/modulo-iscrizioni/includes/class-mi-{transaction,room-availability,portal-event-save}.php; do php -l "$file"; done
           git status --short --branch
           git rev-parse HEAD
           git log -5 --oneline
@@ -69,8 +64,7 @@ jobs:
           wp plugin path modulo-iscrizioni
           wp db query "SELECT VERSION(), DATABASE(); SHOW TABLES LIKE 'wp_mi_rooms'"
           google-chrome --version
-          wp eval 'global $wpdb; $wpdb->suppress_errors(); foreach(["SELECT 1","START TRANSACTION","ROLLBACK"] as $q){$wpdb->query($q); $v=$wpdb->get_var("SELECT @@in_transaction"); echo "$q ".json_encode([$v,$wpdb->last_error]).PHP_EOL;}'
-          wp eval 'foreach(["MI_Portal_Event_Save","MI_Room_Availability"] as $c){if(!class_exists($c))throw new Exception($c);} $s=new MI_Portal_Event_Save; try{$s->begin(0,0,"draft");echo "BEGIN OK\n";}catch(Throwable $e){echo "BEGIN ".$e->getMessage().PHP_EOL;}finally{$s->abort();} $id=wp_insert_post(["post_type"=>MI_Event_Post_Type::EVENT_TYPE,"post_title"=>"Lab"]); $r=MI_Room_Availability::apply_inventory_change($id,"1","PREBOOKED","KNOWN",["SINGOLA"=>2]);echo is_wp_error($r)?$r->get_error_message(): "INVENTORY OK";' --user=lab
-          grep -rin --include='*.php' '@@in_transaction' ../comparison57/wordpress-plugin/modulo-iscrizioni || true
-          ln -sfn "$RUNNER_TEMP/comparison57/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
-          wp eval 'echo "57 coordinator ".(int)class_exists("MI_Portal_Event_Save").PHP_EOL; $id=wp_insert_post(["post_type"=>MI_Event_Post_Type::EVENT_TYPE,"post_title"=>"Lab57"]); $r=MI_Room_Availability::apply_inventory_change($id,"1","PREBOOKED","KNOWN",["SINGOLA"=>2]);echo is_wp_error($r)?$r->get_error_message(): "INVENTORY OK";' --user=lab
+          if [[ "${{ matrix.db }}" == mysql:* ]]; then
+            wp db query "UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_transactions_current'; UPDATE performance_schema.setup_instruments SET ENABLED='YES' WHERE NAME='transaction'"
+          fi
+          bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh"

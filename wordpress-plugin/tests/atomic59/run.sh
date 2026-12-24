@@ -1,6 +1,25 @@
 set -euo pipefail
 [[ "$PWD" == "$RUNNER_TEMP/wordpress" && "$GITHUB_ACTIONS" == true ]]
 git -C "$GITHUB_WORKSPACE" grep -n -E "['\"]qty['\"]" -- wordpress-plugin/tests | cut -c1-125 | head -15 || true
+cat > wp-content/mu-plugins/tx-observer.php <<'PHP'
+<?php
+// Independent observer, confined to this ephemeral runner. Never grant P_S to WordPress.
+function lab_transaction59(){
+ global $wpdb;
+ $db=$wpdb->dbh;
+ if(stripos($db->server_info,'MariaDB')!==false){
+  $v=$wpdb->get_var('SELECT @@in_transaction');
+  if(!in_array((string)$v,['0','1'],true))throw new Exception('unknown tx');
+  return (int)$v;
+ }
+ static $observer;
+ if(!$observer)$observer=new mysqli('127.0.0.1','root','','mi_atomic59',33559);
+ $id=(int)$db->thread_id;
+ $r=$observer->query("SELECT IF(e.STATE='ACTIVE',1,0) FROM performance_schema.threads t LEFT JOIN performance_schema.events_transactions_current e USING(THREAD_ID) WHERE t.PROCESSLIST_ID=$id AND t.INSTRUMENTED='YES'");
+ if(!$r||$r->num_rows!==1)throw new Exception('unknown thread');
+ return (int)$r->fetch_row()[0];
+}
+PHP
 cat > "$RUNNER_TEMP/rooms.php" <<'PHP'
 <?php
 use MI_Room_Availability as Rooms;
@@ -96,7 +115,7 @@ foreach(['canonical','aggregate','fresh'] as $fixture){
  $ids[]=$id;
  foreach(['W05'=>[300,'0'],'C01-demand'=>[300,'1','ON_DEMAND'],'C01-deferred'=>[300,'1','PREBOOKED','DEFERRED'],'C02'=>[299],'C05'=>[0]] as $case=>$args){
   $v=$apply(...$args);
-  check59(is_wp_error($v) && strpos($v->get_error_message(),'impegn')!==false && state59($id)===[$rows,$people] && !$wpdb->get_var('SELECT @@in_transaction'),$case);
+  check59(is_wp_error($v) && strpos($v->get_error_message(),'impegn')!==false && state59($id)===[$rows,$people] && !lab_transaction59(),$case);
  }
  $wpdb->update('wp_mi_registrations',['capacity_released_at'=>'2026-01-01 10:00:00'],['id'=>$rid]);
  check59(Rooms::required_by_group(Rooms::snapshot($id))['SINGOLA']==299,'released');
@@ -158,7 +177,7 @@ add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59,&$rolled,&$le
  header('X-Release: '.substr(MI_VERSION,-2));
  header('X-Queries: '.$wpdb->num_queries);
  header('X-Tx: '.$tx59);
- $idle=$wpdb->get_var('SELECT @@in_transaction');
+ $idle=lab_transaction59();
  $title=$wpdb->get_var($wpdb->prepare("SELECT post_title FROM wp_posts WHERE ID=%d",$id));
  $cache=!$id||$title===get_post_field('post_title',$id,'raw');
  header('X-Lab: '.(int)$hit.'-'.$idle.'-'.(int)$cache);
@@ -170,6 +189,9 @@ wp media import ../lab.png --post_id="$(php -r 'echo json_decode(file_get_conten
 wp db query "CREATE USER 'lab59'@'%'; GRANT SELECT, INSERT, UPDATE, DELETE ON mi_atomic59.* TO 'lab59'@'%'"
 wp config set DB_USER lab59
 wp db query 'SELECT CURRENT_USER()'
+if [[ -f wp-content/plugins/modulo-iscrizioni/includes/class-mi-transaction.php ]]; then
+ wp eval 'global $wpdb; $t=new MI_Transaction; foreach(["SELECT 1"=>0,"START TRANSACTION"=>1,"SAVEPOINT mi_inventory"=>1,"ROLLBACK TO SAVEPOINT mi_inventory"=>1,"ROLLBACK"=>0] as $q=>$expected){if(false===$wpdb->query($q)||lab_transaction59()!==$expected||(int)$t->active()!==$expected)throw new Exception($q);} echo "LAB limited transaction OK\n";'
+fi
 wp option update home https://127.0.0.1:8059
 wp option update siteurl https://127.0.0.1:8059
 echo '<?php if (PHP_SAPI==="cli-server") $_SERVER["HTTPS"]="on";' > wp-content/mu-plugins/tls.php
@@ -182,13 +204,15 @@ require('https').createServer({key:fs.readFileSync('../lab.key'),cert:fs.readFil
 }).listen(8059,'127.0.0.1')
 JS
 proxy=$!
+if [[ -d "$RUNNER_TEMP/comparison58" ]]; then
 cp -a . ../wp58
 ln -sfn "$RUNNER_TEMP/comparison58/wordpress-plugin/modulo-iscrizioni" ../wp58/wp-content/plugins/modulo-iscrizioni
 (cd ../wp58; exec php -d opcache.enable_cli=0 -S 127.0.0.1:8057) > ../old.log 2>&1 &
 oldserver=$!
+fi
 php -d realpath_cache_size=0 -d opcache.enable_cli=0 -S 127.0.0.1:8058 > "$RUNNER_TEMP/server.log" 2>&1 &
 server=$!
-trap 'kill "$server" "$proxy" "$oldserver"' EXIT
+trap 'kill "$server" "$proxy" ${oldserver:+"$oldserver"}' EXIT
 umask 077
 wp eval 'echo json_encode([LOGGED_IN_COOKIE,wp_generate_auth_cookie(1,time()+1800,"logged_in")]);' > ../auth.json
 cat > ../browser.cjs <<'JS'
@@ -308,7 +332,7 @@ for (const mode of ['wizard','quick']){
  let ok=key==='ok',hit=!['stale','replay','w05','demand','deferred','remove0','remove300','ok'].includes(key);
  let pass=h['x-lab']===(hit?'1':'0')+'-0-1' && d.get('mi_portal_error')===(ok?'0':'1') && (ok?after.meta.startsWith(fields.get('title')+'\n'):JSON.stringify(before)===JSON.stringify(after));
  if(ok)pass=pass&&after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')&&after.meta.includes('_mi_published_revision_id\t');
- if(key==='room')pass=pass&&h['x-rollbacks']==='ROLLBACK TO SAVEPOINT mi_inventory,ROLLBACK';
+ if(key==='room')pass=pass&&/^ROLLBACK TO SAVEPOINT mi_inventory(?:_[0-9a-f]{24})?,ROLLBACK$/.test(h['x-rollbacks']);
  if(key==='remove300')pass=pass&&/tipologia|impegn/.test(d.get('mi_portal_message'));
  if(['demand','deferred','remove0','w05'].includes(key))pass=pass&&/impegn/i.test(d.get('mi_portal_message'));
  if(key==='media'){
@@ -361,7 +385,7 @@ for(const key of ['insert-error','copy-reject','new-reject','new-ok','copy-ok'])
  console.log('LAB C06',pass,d.get('mi_portal_message'));
  if(!pass)failed++;
 }
-await bench(page,url,JSON.parse(fs.readFileSync('../ids.json'))[0]);
+if(fs.existsSync('../wp58'))await bench(page,url,JSON.parse(fs.readFileSync('../ids.json'))[0]);
 if(failed)throw Error('failed checks '+failed);
  }finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})
@@ -407,7 +431,7 @@ $read=fn()=>$observer->query("SELECT meta_value FROM wp_postmeta WHERE post_id=$
 $save=new MI_Portal_Event_Save;
 $wpdb->query('START TRANSACTION');
 try{$save->begin($id,(int)$read(),'publish');throw new Exception('nested accepted');}
-catch(RuntimeException $e){demand59($e->getMessage()==='nested' && $wpdb->get_var('SELECT @@in_transaction')==1,'nested');}
+catch(RuntimeException $e){demand59($e->getMessage()==='nested' && lab_transaction59()==1,'nested');}
 $wpdb->query('ROLLBACK');
 echo "LAB R04 nested PASS\n";
 foreach(['A','B'] as $winner){
@@ -442,7 +466,7 @@ $observer->query('ALTER TABLE wp_mi_rooms ENGINE=MyISAM');
 try{
  $save=new MI_Portal_Event_Save;
  try{$save->begin($id,(int)$read(),'publish');throw new Exception('engine accepted');}
- catch(RuntimeException $e){demand59($e->getMessage()==='engine' && !$wpdb->get_var('SELECT @@in_transaction'),'engine');}
+ catch(RuntimeException $e){demand59($e->getMessage()==='engine' && !lab_transaction59(),'engine');}
  echo "LAB R04 engine PASS\n";
 }finally{$observer->query('ALTER TABLE wp_mi_rooms ENGINE=InnoDB');}
 $name='mi_event_'.md5($wpdb->prefix.':'.$id);
@@ -480,7 +504,7 @@ $loss=function($sql)use($wpdb){
 add_filter('query',$loss);
 try{$save->commit('publish');throw new Exception('exception expected');}
 catch(RuntimeException $e){remove_filter('query',$loss);$msg=$save->failure($e);}
-demand59($e->getMessage()==='lost reply' && strpos($msg,'incerto')!==false&&(int)$read()===$version+1&&!$wpdb->get_var('SELECT @@in_transaction'),'lost reply');
+demand59($e->getMessage()==='lost reply' && strpos($msg,'incerto')!==false&&(int)$read()===$version+1&&!lab_transaction59(),'lost reply');
 echo "LAB E08 lost reply reconciled PASS\n";
 wp_clear_scheduled_hook('mi_promote_available_places',[$id]);
 $last=(int)$wpdb->get_var("SELECT MAX(id) FROM wp_mi_registrations WHERE event_id=$id");
@@ -584,7 +608,7 @@ add_filter('wp_redirect',function($url)use($id,$case,&$called,&$hit){
  $state=[get_post_status($id),$meta('economic_mode'),(bool)$meta('operational_sheet_id'),(bool)$meta('workspace_event_pending'),(bool)$meta('published_revision_id')];
  echo 'LAB publication '.json_encode([$case,$called,$hit,$state,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
  $published=in_array($case,['P04','duplicate'],true);
- $ok=$called===($case==='duplicate'?0:1)&&!$wpdb->get_var('SELECT @@in_transaction')&&($case!=='P03'||$hit>0)&&($published?$state===['publish','REGISTRATION_ONLY',true,true,true]:($state[0]==='draft'&&$state[1]==='FULL_PAYMENT'&&!$state[3]&&!$state[4]));
+ $ok=$called===($case==='duplicate'?0:1)&&!lab_transaction59()&&($case!=='P03'||$hit>0)&&($published?$state===['publish','REGISTRATION_ONLY',true,true,true]:($state[0]==='draft'&&$state[1]==='FULL_PAYMENT'&&!$state[3]&&!$state[4]));
  exit($ok?0:1);
 });
 $_SERVER['REQUEST_METHOD']='POST';
@@ -634,7 +658,7 @@ $before=$state();
 add_filter('wp_redirect',function($url)use($state,$before,$case,&$hit){
  global $wpdb;
  parse_str(parse_url($url,PHP_URL_QUERY),$args);
- $ok=$hit&&$state()===$before&&($args['mi_portal_error']??'')==='1'&&!$wpdb->get_var('SELECT @@in_transaction');
+ $ok=$hit&&$state()===$before&&($args['mi_portal_error']??'')==='1'&&!lab_transaction59();
  echo "LAB zero $case ".($ok?'PASS':'FAIL').' '.($args['mi_portal_message']??'')."\n";
  exit($ok?0:1);
 });
