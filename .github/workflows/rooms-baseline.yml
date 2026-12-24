@@ -10,10 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [history,infra]
+        group: [history,infra,plugins]
         width: [375,1366]
-        net: [0]
-        redis: [0,1]
+        net: [0,1]
+        redis: [0]
     env:
       GROUP: ${{ matrix.group }}
       WIDTH: ${{ matrix.width }}
@@ -46,8 +46,8 @@ jobs:
           git diff --exit-code v3.29.59 -- wordpress-plugin
           git ls-files | grep -Ei 'divi|\.diff$|\.patch$|32960|3.29.60' | head -30 || true
           cd "$RUNNER_TEMP"
-          which pdftotext || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
-          npm install playwright
+          sudo apt-get install -y poppler-utils
+          npm install playwright@1.66.1
           npx playwright install chromium
           mkdir wordpress
           cd wordpress
@@ -188,10 +188,10 @@ jobs:
           console.log("Chromium",browser.version());
           const width=+process.env.WIDTH,mobile=+process.env.NET;
           const dir='wp-content/plugins/modulo-iscrizioni/assets/',base=fs.readFileSync(dir+'portal-management.js','utf8');
-          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<1;i++)for(const variant of (f.n===1500?['A','C']:['R','A','B','C'])){
+          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<(f.n<=100?4:2);i++)for(const variant of (f.n===1500?['A','C']:(i%2?['C','B','A','R']:['R','A','B','C']))){
           let src=base;
           if('AC'.includes(variant)){
-            src=src.replace('choices: roomOptions(group.typeCode, type, number)',"choices: number?fillPanel(option,{number:number}):''").replace("const form=host.querySelector('form');",`const form=host.querySelector('form');
+            src=src.replace('choices: roomOptions(group.typeCode, type, number)',"choices: number?fillPanel(option,{number:number}).replace('<option ','<option selected '):''").replace("const form=host.querySelector('form');",`const form=host.querySelector('form');
               const expandLab=e=>{const el=e.target;if(!el.matches('select[data-room-person]')||el.dataset.expanded)return;
               const old=el.value;el.innerHTML='<option value="">—</option>'+roomOptions(el.dataset.roomType,types[el.dataset.roomType],old);el.value=old;el.dataset.expanded='1'};
               form.addEventListener('focusin',expandLab);form.addEventListener('pointerdown',expandLab,true);`);
@@ -217,18 +217,22 @@ jobs:
           const start=now();await btn.click();await fields.first().waitFor();await frame();o.open=Math.round(now()-start);
           o.count=await fields.count();o.options=await p.locator('[data-room-person]').first().evaluate(e=>e.options.length);if(o.count!==f.n)throw Error('count');
           phase='select';
+          const before=await fields.evaluateAll(a=>Object.fromEntries(a.map(e=>[e.dataset.roomPerson,e.value])));
+          if(new Set(Object.values(before)).size!==f.n||Object.values(before).includes(''))throw Error('invalid initial selection');
           const el=fields.first(),pid=await el.getAttribute('data-room-person'),prev=await el.inputValue();
           const used=await fields.evaluateAll(a=>a.map(e=>e.value));
           await el.focus({timeout:4000});await frame();o.selector=Math.round(now()-start);
           const val=await el.evaluate((e,used)=>[...e.options].map(x=>x.value).find(x=>x&&!used.includes(x)),used);
           if(!val)throw Error('no free room '+prev);
-          const expected={[pid]:val};await el.selectOption(val,{timeout:4000});await frame();o.first=Math.round(now()-start);
+          const expected={...before};let next=val;o.moves=i%2?10:1;
+          for(let k=0;k<o.moves;k++){let field=fields.nth(k);await field.focus({timeout:8000});let key=await field.getAttribute('data-room-person');let old=before[key];expected[key]=next;await field.selectOption(next,{timeout:4000});next=old;if(k<2){await frame();o['choice'+k]=Math.round(now()-start)}}
+          o.ready=Math.round(now()-start);phase='save';
           let submit=fields.first().locator('xpath=ancestor::form').locator('button[type=submit]').first();
           let res=p.waitForResponse(r=>r.request().postData()?.includes('room_assign'),{timeout:10000}).catch(()=>null);
-          let t=now();await submit.click({timeout:20000});let r=await res;if(!r||!(await r.json()).success)throw Error('save refused');
+          let t=now();await submit.click({timeout:20000});let r=await res;if(!r)throw Error('no response');let ans=await r.json();if(!ans.success)throw Error('save refused '+JSON.stringify(ans.data).slice(0,100));
           o.save=Math.round(now()-t);o.total=Math.round(now()-start);
           phase='verify';if(false){o.persist=Object.entries(expected).every(([id,val])=>execFileSync('wp',['db','query','SELECT room_code FROM wp_mi_participants WHERE id='+Number(id),'--skip-column-names'],{encoding:'utf8'}).trim()==='S'+val); }else{await p.reload();await p.locator('[data-open]').first().waitFor();let reopen=now();await btn.click();await fields.first().waitFor();await frame();o.reopen=Math.round(now()-reopen);
-          o.persist=await p.evaluate(expected=>[...document.querySelectorAll("select[data-room-person]")].filter(e=>e.dataset.roomPerson in expected).filter(e=>expected[e.dataset.roomPerson]===e.value).length===1,expected);
+          o.persist=await p.evaluate(expected=>[...document.querySelectorAll("select[data-room-person]")].filter(e=>e.dataset.roomPerson in expected).filter(e=>expected[e.dataset.roomPerson]===e.value).length===Object.keys(expected).length,expected);if(!o.persist)throw Error('mismatch');if(i>0||f.n===1500){console.log('MEASURE',JSON.stringify(o));await c.close();continue;}
           phase='print';let names=await fields.evaluateAll(a=>a.map(e=>e.closest("tr").lastElementChild.innerText.trim().split(" ").find(k=>k.startsWith('Persona'))));
           const pdf=await p.pdf({format:'A4'});const txt=execFileSync('pdftotext',['-','-'],{input:pdf,encoding:'utf8'});o.print=names.filter(x=>x&&txt.includes(x)).length;
           phase='memory';o.heap=[];for(let h=0;h<4;h++){
