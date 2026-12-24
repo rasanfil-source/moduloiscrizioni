@@ -1,26 +1,146 @@
-name: Rooms runtime
+name: Rooms environment checks
 on:
   push:
     branches: [codex/rooms-lab-32960-20261224]
+    paths: ['.github/workflows/rooms-baseline.yml']
 permissions:
   contents: read
 jobs:
-  runtime:
+  environment:
+    name: ${{ matrix.profile }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        profile: [history, infra, plugins]
+    env:
+      PROFILE: ${{ matrix.profile }}
+      IMAGE: ${{ matrix.profile == 'history' && 'mariadb:11.4' || 'mysql:8.0.46' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: v3.29.59
           persist-credentials: false
-      - run: |
-          git ls-files wordpress-plugin/modulo-iscrizioni/src/management | sed 's/^/MI_FILE /'
-          cd tools/asset-build
-          npm ci
-          tar czf "$RUNNER_TEMP/toolchain.tgz" node_modules
-          sha256sum "$RUNNER_TEMP/toolchain.tgz"
-      - uses: actions/upload-artifact@v4
+      - uses: shivammathur/setup-php@v2
         with:
-          name: build-dependencies
-          path: ${{ runner.temp }}/toolchain.tgz
-          retention-days: 1
-          compression-level: 0
+          php-version: ${{ matrix.profile == 'history' && '8.3.38' || '8.4.29' }}
+          extensions: mysqli, gd, mbstring
+          tools: wp-cli
+          coverage: none
+      - name: Check HTTP server dependencies
+        run: |
+          if ! command -v apache2 >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y apache2
+          fi
+          apache2 -v
+          php -v
+          wp --version
+      - name: Isolated services and plugin bootstrap
+        run: |
+          set -euo pipefail
+          umask 077
+          db_key=$(openssl rand -hex 24)
+          admin_key=$(openssl rand -hex 24)
+          echo "::add-mask::$db_key"
+          echo "::add-mask::$admin_key"
+          export MYSQL_ROOT_PASSWORD="$db_key"
+          db=$(docker run -d -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=lab -p 127.0.0.1:33559:3306 "$IMAGE")
+          trap 'docker rm -f "$db" >/dev/null; rm -f "$RUNNER_TEMP/wordpress/wp-config.php"' EXIT
+          unset MYSQL_ROOT_PASSWORD
+          for i in {1..90}; do
+            if MYSQL_PWD="$db_key" mysql -h127.0.0.1 -P33559 -uroot lab -Nse 'SELECT VERSION()' 2>/dev/null; then break; fi
+            sleep 1
+          done
+          MYSQL_PWD="$db_key" mysql -h127.0.0.1 -P33559 -uroot lab -Nse 'SELECT 1' >/dev/null
+          cd "$RUNNER_TEMP"
+          mkdir wordpress
+          cd wordpress
+          wp core download --version=7.2
+          wp config create --dbname=lab --dbhost=127.0.0.1:33559 --dbuser=root --dbpass="$db_key"
+          wp config set DISABLE_WP_CRON true --raw
+          wp core install --url=https://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_password=$admin_key --admin_email=lab@example.invalid --skip-email
+          unset admin_key
+          if [ "$PROFILE" = plugins ]; then
+            wp plugin install woocommerce --version=11.4.1
+            wp plugin install wp-fastest-cache --version=1.5.7
+          fi
+          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+          mkdir -p wp-content/mu-plugins
+          cat >wp-content/mu-plugins/offline.php <<'PHP'
+          <?php
+          add_filter('pre_wp_mail','__return_true');
+          add_filter('pre_http_request',function(){return new WP_Error('offline','Offline');},PHP_INT_MAX);
+          if(PHP_SAPI==='cli-server') $_SERVER['HTTPS']='on';
+          PHP
+          cp -r "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
+          wp plugin activate modulo-iscrizioni
+          wp plugin is-active modulo-iscrizioni
+          if [ "$PROFILE" = plugins ]; then
+            wp plugin activate woocommerce
+            cat >../activate.php <<'PHP'
+            <?php
+            require_once ABSPATH.'wp-admin/includes/plugin.php';
+            $_SERVER['HTTP_HOST']='127.0.0.1:8059';
+            $_SERVER['REQUEST_URI']='/wp-admin/plugins.php';
+            $result=activate_plugin('wp-fastest-cache/wpFastestCache.php');
+            if(is_wp_error($result)) WP_CLI::error('Cache plugin activation failed');
+          PHP
+            wp eval-file ../activate.php --user=1
+            wp plugin is-active woocommerce
+            wp plugin is-active wp-fastest-cache
+          fi
+          wp plugin is-active modulo-iscrizioni
+          wp core version
+          wp theme list --status=active
+          wp plugin list --status=active
+          cat >lab.php <<'PHP'
+          <?php
+          require __DIR__.'/wp-load.php';
+          global $wpdb;
+          $active=get_option('active_plugins',[]);
+          $checks=[is_ssl(),defined('MI_VERSION'),class_exists('MI_Event_Post_Type'),class_exists('MI_Room_Availability'),$wpdb->get_var('SELECT 1')==1];
+          if(getenv('PROFILE')==='plugins') {
+            $checks[]=class_exists('WooCommerce');
+            $checks[]=in_array('wp-fastest-cache/wpFastestCache.php',$active,true);
+          }
+          if(in_array(false,$checks,true)){http_response_code(500);exit;}
+          echo 'BOOT_OK '.PHP_VERSION.' '.ini_get('memory_limit').' opcache_cli='.ini_get('opcache.enable_cli').' '.$wpdb->get_var('SELECT VERSION()');
+          PHP
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ../lab.key -out ../lab.crt -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 2>/dev/null
+          cat >../lab.conf <<CONF
+          ServerRoot /etc/apache2
+          ServerName 127.0.0.1
+          Listen 127.0.0.1:8059
+          PidFile "$RUNNER_TEMP/lab.pid"
+          ErrorLog "$RUNNER_TEMP/apache.log"
+          DefaultRuntimeDir "$RUNNER_TEMP"
+          LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+          LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+          LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so
+          LoadModule socache_shmcb_module /usr/lib/apache2/modules/mod_socache_shmcb.so
+          LoadModule proxy_module /usr/lib/apache2/modules/mod_proxy.so
+          LoadModule proxy_http_module /usr/lib/apache2/modules/mod_proxy_http.so
+          <VirtualHost 127.0.0.1:8059>
+            SSLEngine on
+            SSLCertificateFile "$RUNNER_TEMP/lab.crt"
+            SSLCertificateKeyFile "$RUNNER_TEMP/lab.key"
+            ProxyPreserveHost On
+            ProxyPass / http://127.0.0.1:8060/
+            ProxyPassReverse / http://127.0.0.1:8060/
+          </VirtualHost>
+          CONF
+          apache2 -t -f "$RUNNER_TEMP/lab.conf"
+          memory=256M
+          if [ "$PROFILE" = history ]; then memory=1024M; fi
+          php -d memory_limit="$memory" -d opcache.enable_cli=0 -S 127.0.0.1:8060 >../http.log 2>&1 &
+          server=$!
+          apache2 -f "$RUNNER_TEMP/lab.conf" -DFOREGROUND &
+          proxy=$!
+          sleep 2
+          curl --noproxy '*' --cacert ../lab.crt -fsS https://127.0.0.1:8059/lab.php | grep '^BOOT_OK '
+          curl --noproxy '*' --cacert ../lab.crt -fsS https://127.0.0.1:8059/wp-login.php >../login.html
+          grep -q 'user_login' ../login.html
+          kill "$proxy" "$server"
+          rm -f ../lab.key
