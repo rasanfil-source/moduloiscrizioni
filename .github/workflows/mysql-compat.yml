@@ -136,4 +136,16 @@ jobs:
           ln -sfn "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
           wp config set WP_DEBUG false --raw
           wp config set DB_USER root
-          bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh"
+          cp "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/hooks60.php" wp-content/mu-plugins/
+          status=0
+          bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh" || status=$?
+          python3 - <<'PY'
+          import json,os,collections
+          acc=collections.defaultdict(lambda: collections.defaultdict(set))
+          for line in open(os.environ['RUNNER_TEMP']+'/trace60'):
+              a,d=json.loads(line)
+              for k,v in d.items(): acc[a][k].update(v)
+          for a,d in acc.items():
+              print('HOOK60',a,len(d['hooks']),sorted(d['control']),sorted(d['internal']))
+          PY
+          exit "$status"

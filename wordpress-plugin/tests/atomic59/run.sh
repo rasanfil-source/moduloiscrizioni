@@ -943,6 +943,9 @@ foreach(['register','reduce'] as $order){
 PHP
 timeout 240 php ../r2.php || status=1
 wp eval 'global $wpdb; $id=json_decode(file_get_contents("../ids.json"))[0]; $r=MI_Room_Availability::apply_inventory_change($id,"1","PREBOOKED","KNOWN",["SINGOLA"=>300]);if(is_wp_error($r))throw new Exception($r->get_error_message());' --user=lab
+for fault in first title meta inventory revision before-commit lost-reply replay; do
+ timeout 25 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/disconnect.php" "$fault" || status=1
+done
 # Shared persistent cache, only in the isolated lab after all non-cache tests.
 curl -fsSL --retry 2 https://downloads.wordpress.org/plugin/redis-cache.2.5.4.zip -o ../redis-cache.zip
 unzip -q ../redis-cache.zip -d wp-content/plugins/
@@ -1003,4 +1006,7 @@ echo "LAB R03 shared 20/20 during and after, commit visible\n";
 PHP
 timeout 240 php ../shared.php
 php ../functional.php || status=1
+for fault in first title meta inventory revision before-commit lost-reply replay; do
+ timeout 25 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/disconnect.php" "$fault" || status=1
+done
 exit "$status"
