@@ -40,6 +40,38 @@ if(!isset($GLOBALS['instrument60'])){
   $db->rollback();
   require60($fired&&$session===$db->thread_id&&$seen==1,'T15 fixture');
  }
+ $db->query("SET SESSION completion_type=1");
+ try{(new MI_Transaction)->active();throw new LogicException('T05');}
+ catch(RuntimeException $e){require60($e->getMessage()==='session','T05 wrong');}
+ finally{$db->query("SET SESSION completion_type=0");}
+ $real=$wpdb;
+ foreach(['deny','wrong','state'] as $fault60){
+  $socket=new class($db,$fault60){
+   public $thread_id,$mode,$db,$server_info='8.0.46',$errno=1305,$sqlstate='42000',$error='other';
+   public function __construct($db,$mode){$this->db=$db;$this->thread_id=$db->thread_id;$this->mode=$mode;}
+   public function query($sql){
+    if(strpos($sql,'SELECT CONNECTION_ID')===0)return $this->db->query($sql);
+    if(strpos($sql,'SAVEPOINT ')===0)return $this->mode!=='deny';
+    if(strpos($sql,'RELEASE SAVEPOINT ')!==0)throw new LogicException('unexpected control');
+    if($this->mode==='state'){$this->error=$sql;$this->sqlstate='HY000';}
+    return false;
+   }
+  };
+  try{$GLOBALS['wpdb']=(object)['dbh'=>$socket];(new MI_Transaction)->active();throw new LogicException('T06');}
+  catch(RuntimeException $e){require60($e->getMessage()==='session','T06 wrong');}
+  finally{$GLOBALS['wpdb']=$real;}
+ }
+ echo "T05 T06 OK\n";
+ $s=new MI_Portal_Event_Save;
+ $s->begin($id,1,'draft');
+ update_post_meta($id,'_mi_abort60','transient');
+ $hit=false;
+ $deny=function($sql)use(&$hit){if($sql==='ROLLBACK'){$hit=true;throw new RuntimeException('fixture');}return $sql;};
+ add_filter('query',$deny);
+ $message=$s->failure(new RuntimeException('fixture'));
+ remove_filter('query',$deny);
+ require60($hit&&strpos($message,'incerto')!==false&&!(new MI_Transaction)->active()&&!$reader->query("SELECT COUNT(*) FROM wp_postmeta WHERE post_id=$id AND meta_key='_mi_abort60'")->fetch_row()[0],'T13 rollback');
+ echo "T13 rollback OK\n";
  // T09: a required parent may not silently turn into a standalone write.
  $owner=new MI_Transaction;
  $owner->control('START TRANSACTION',false,true);
@@ -62,6 +94,23 @@ if(!isset($GLOBALS['instrument60'])){
  $owner->control('ROLLBACK',true,false);
  require60($rows()===2&&$reader->query("SELECT post_title FROM wp_posts WHERE ID=$id")->fetch_row()[0]==='Legacy60','T12 rollback');
  echo "T12 OK\n";
+ foreach(['ROLLBACK TO SAVEPOINT','RELEASE SAVEPOINT'] as $target){
+  $owner=new MI_Transaction;
+  $owner->control('START TRANSACTION',false,true);
+  $hit=false;
+  $block=function($sql)use($target,&$hit){
+   if(!$hit&&strpos($sql,$target.' mi_inventory_')===0){$hit=true;throw new RuntimeException('fixture');}
+   if($target==='ROLLBACK TO SAVEPOINT'&&strpos($sql,'UPDATE wp_mi_management_state SET revision = revision + 1')===0)throw new RuntimeException('fixture');
+   return $sql;
+  };
+  add_filter('query',$block);
+  $error=$apply(3,$owner);
+  remove_filter('query',$block);
+  require60($hit&&is_wp_error($error)&&$error->get_error_code()==='mi_room_uncertain'&&$owner->active(),'T13 '.$target);
+  $owner->control('ROLLBACK',true,false);
+  require60(!$owner->active()&&$rows()===2,'T13 cleanup');
+  echo "T13 $target OK\n";
+ }
  $method=new ReflectionMethod('MI_Management_Service','rooms');
  $method->setAccessible(true);
  $version=hash('sha256',wp_json_encode($method->invoke(null,$id)));
@@ -84,7 +133,7 @@ if(!isset($GLOBALS['instrument60'])){
 function questions60($db){return (int)$db->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch_row()[1];}
 function quant60($a,$p){sort($a);return round($a[(int)ceil(count($a)*$p)-1],3);}
 echo "CLIENT60 ".mysqli_get_client_info()."\n";
-foreach([MYSQLI_REPORT_OFF,MYSQLI_REPORT_ERROR,MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT] as $flags){
+foreach([MYSQLI_REPORT_OFF,MYSQLI_REPORT_ERROR,MYSQLI_REPORT_STRICT,MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT] as $flags){
  mysqli_report($flags);
  $guard=new MI_Transaction;
  $guard->expect(false);
@@ -96,18 +145,18 @@ foreach([MYSQLI_REPORT_OFF,MYSQLI_REPORT_ERROR,MYSQLI_REPORT_ERROR|MYSQLI_REPORT
 }
 mysqli_report(MYSQLI_REPORT_OFF);
 foreach(['commit','abort','inventory','nested'] as $mode){
- $times=$totals=$counts=$errors=$direct=[];
+ $ownerTimes=$times=$totals=$counts=$errors=$direct=[];
  for($i=0;$i<32;$i++){
   $q=questions60($db);
   $n=$wpdb->num_queries;
-  $GLOBALS['metrics60']=[0,0,0];
+  $GLOBALS['metrics60']=[0,0,0,0];
   if($mode!=='inventory'){
    $save=new MI_Portal_Event_Save;
    $save->begin($id,1,'draft');
    update_post_meta($id,'_mi_probe60',$mode.$i);
   }
   if(in_array($mode,['inventory','nested'],true)){
-   $r=MI_Room_Availability::apply_inventory_change($id,'1','PREBOOKED','KNOWN',['SINGOLA'=>2]);
+   $r=MI_Room_Availability::apply_inventory_change($id,'1','PREBOOKED','KNOWN',['SINGOLA'=>2],null,$mode==='nested'?$save->inventory_parent():false);
    require60($r===true,'inventory');
   }
   if($mode==='abort')$save->abort();
@@ -115,7 +164,7 @@ foreach(['commit','abort','inventory','nested'] as $mode){
   $total=questions60($db)-$q-1;
   if($i<2)continue;
   [$count,$ns,$err]=$GLOBALS['metrics60'];
-  $times[]=$ns/1e6;$counts[]=$count;$errors[]=$err;$totals[]=$total;$direct[]=$total-($wpdb->num_queries-$n);
+  $ownerTimes[]=$GLOBALS['metrics60'][3]/1e6;$times[]=$ns/1e6;$counts[]=$count;$errors[]=$err;$totals[]=$total;$direct[]=$total-($wpdb->num_queries-$n);
  }
- echo "PROBE60 $mode n=30 counts=".json_encode(array_map('array_values',array_map('array_unique',[$counts,$errors,$direct])))." total=".min($totals).'-'.max($totals)." p50=".quant60($times,.5)." p95=".quant60($times,.95)."\n";
+ echo "PROBE60 $mode n=30 counts=".json_encode(array_map('array_values',array_map('array_unique',[$counts,$errors,$direct])))." total=".min($totals).'-'.max($totals)." p50=".quant60($times,.5)." p95=".quant60($times,.95)." renew50=".quant60($ownerTimes,.5)." renew95=".quant60($ownerTimes,.95)."\n";
 }

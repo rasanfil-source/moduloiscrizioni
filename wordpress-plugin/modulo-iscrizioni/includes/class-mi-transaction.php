@@ -107,6 +107,16 @@ final class MI_Transaction {
 		if ( $watch ) add_filter( 'query', $guard, PHP_INT_MAX );
 		try {
 			if ( false === $wpdb->query( $sql ) || $wpdb->last_query !== $sql ) throw new RuntimeException( 'session' );
+		} catch ( Throwable $failure ) {
+			// A filter can interrupt ROLLBACK. Reconfirm ownership on the same
+			// socket before cleanup. Never retry COMMIT or finish a foreign txn.
+			if ( 'ROLLBACK' === $sql && $this->marker ) {
+				$this->expect( true );
+				if ( ! $this->socket->rollback() ) throw new RuntimeException( 'session' );
+				$this->expect( false );
+				$this->marker = null;
+			}
+			throw $failure;
 		} finally {
 			if ( $watch ) remove_filter( 'query', $guard, PHP_INT_MAX );
 		}

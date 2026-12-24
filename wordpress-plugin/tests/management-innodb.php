@@ -8,7 +8,17 @@ require __DIR__.'/../modulo-iscrizioni/includes/class-mi-management-list.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-payment-ledger.php';
 class MI_Shortcode {static function url_iscrizione($id){return 'https://example.invalid/iscrizione';}}
 function remove_accents($value){return $value;}
+if(!function_exists('wp_cache_delete')){function wp_cache_delete($key,$group){return true;}}
+if(!function_exists('add_filter')){function add_filter($key,$fn,$priority){$GLOBALS['management_filters'][$key][$priority]=$fn;}}
+if(!function_exists('remove_filter')){function remove_filter($key,$fn,$priority){unset($GLOBALS['management_filters'][$key][$priority]);}}
 class ManagementWriteAdapter extends DatabaseAdapter {
+ public $dbh,$last_query;
+ public function __construct(){parent::__construct();$this->dbh=$this->db;}
+ public function query($sql){
+  foreach($GLOBALS['management_filters']['query']??[] as $fn)$sql=$fn($sql);
+  $this->last_query=$sql;
+  return parent::query($sql);
+ }
  public $failRequest = false;
  public function insert($table,$data) {
   if ($this->failRequest && 'wp_mi_management_requests' === $table) {

@@ -119,6 +119,9 @@ jobs:
           b='if ( false !== $ok || 1305'
           assert s.count(a)==s.count(b)==1
           s=s.replace(a,"$start=hrtime(true); try { return $this->probe(); } finally { ++$GLOBALS['metrics60'][0]; $GLOBALS['metrics60'][1]+=hrtime(true)-$start; }")
+          marker="private function renew() {"
+          assert s.count(marker)==1
+          s=s.replace(marker,marker+" $tick=hrtime(true); try { $this->renew60(); } finally { $GLOBALS['metrics60'][3]+=hrtime(true)-$tick; } } private function renew60() {")
           s=s.replace(b,"++$GLOBALS['metrics60'][2]; "+b)
           p.write_text(s+"\n$GLOBALS['instrument60']=true;\n")
           PY

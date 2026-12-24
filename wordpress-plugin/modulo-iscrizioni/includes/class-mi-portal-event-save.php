@@ -234,7 +234,9 @@ final class MI_Portal_Event_Save {
 	public function after( $notify = true ) {
 		$warning = '';
 		$tasks = array( function () { $this->cleanup(); } );
-		if ( $this->published ) $tasks[] = function () { MI_Event_Workspace_Sync::schedule( $this->id, 30 ); };
+		if ( $this->published ) $tasks[] = function () {
+			if ( false === MI_Event_Workspace_Sync::schedule( $this->id, 30 ) ) throw new RuntimeException( 'cron' );
+		};
 		foreach ( $this->jobs as $job ) $tasks[] = static function () use ( $job ) {
 			if ( ! wp_schedule_single_event( $job->timestamp, $job->hook, $job->args ) && ! wp_next_scheduled( $job->hook, $job->args ) ) throw new RuntimeException( 'cron' );
 		};
