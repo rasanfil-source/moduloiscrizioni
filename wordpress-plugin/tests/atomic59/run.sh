@@ -4,6 +4,19 @@ git -C "$GITHUB_WORKSPACE" grep -n -E "['\"]qty['\"]" -- wordpress-plugin/tests 
 cat > wp-content/mu-plugins/tx-observer.php <<'PHP'
 <?php
 // Independent observer, confined to this ephemeral runner. Never grant P_S to WordPress.
+function lab_consistent59($id){
+ global $wpdb;
+ $id=(int)$id;
+ if(!$id)return true;
+ $p=$wpdb->get_row("SELECT post_title,post_status FROM wp_posts WHERE ID=$id");
+ if(!$p||$p->post_title!==get_post_field('post_title',$id,'raw')||$p->post_status!==get_post_status($id))return false;
+ foreach(['_mi_portal_edit_version','_mi_published_revision_id','_mi_accommodation_quantities'] as $key){
+  $val=$wpdb->get_var($wpdb->prepare("SELECT meta_value FROM wp_postmeta WHERE post_id=%d AND meta_key=%s ORDER BY meta_id LIMIT 1",$id,$key));
+  if($wpdb->last_error||maybe_unserialize($val??'')!==get_post_meta($id,$key,true))return false;
+  if($key==='_mi_published_revision_id'&&$val&&!$wpdb->get_var($wpdb->prepare("SELECT id FROM wp_mi_event_revisions WHERE event_id=%d AND id=%d",$id,$val)))return false;
+ }
+ return true;
+}
 function lab_transaction59(){
  global $wpdb;
  $db=$wpdb->dbh;
@@ -179,7 +192,7 @@ add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59,&$rolled,&$le
  header('X-Tx: '.$tx59);
  $idle=lab_transaction59();
  $title=$wpdb->get_var($wpdb->prepare("SELECT post_title FROM wp_posts WHERE ID=%d",$id));
- $cache=!$id||$title===get_post_field('post_title',$id,'raw');
+ $cache=lab_consistent59($id);
  header('X-Lab: '.(int)$hit.'-'.$idle.'-'.(int)$cache);
  return $url;
 });
@@ -379,7 +392,7 @@ for(const key of ['plain-ok','insert-error','copy-reject','new-reject','new-ok',
  let h=r.headers(),d=new URL(h.location||url,url).searchParams;
  let ok=key.endsWith('ok');
  let created=sql("SELECT ID FROM wp_posts WHERE post_title='Draft "+key+"' AND post_status='draft'");
- let pass=d.get('mi_portal_error')===(ok?'0':'1') && (ok?!!created&&sql('SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id='+Number(created))===(key==='plain-ok'?'0':'300'):before===sql('SELECT COUNT(*) FROM wp_posts')&&h['x-lab']==='1-0-1');
+ let pass=h['x-lab']?.endsWith('-0-1')&&d.get('mi_portal_error')===(ok?'0':'1') && (ok?!!created&&sql('SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id='+Number(created))===(key==='plain-ok'?'0':'300'):before===sql('SELECT COUNT(*) FROM wp_posts')&&h['x-lab']==='1-0-1');
  if(incompatible){
   if(d.get('mi_portal_error')!=='1'||created||before!==sql('SELECT COUNT(*) FROM wp_posts'))failed++;
   console.log('ORIGINAL mysql draft',key,h['x-lab'],d.get('mi_portal_message'));
@@ -453,7 +466,7 @@ add_filter('wp_redirect',function($url)use($id,$case,$archive,&$hit){
  parse_str(parse_url($url,PHP_URL_QUERY),$args);clean_post_cache($id);
  $done=$archive?(bool)get_post_meta($id,'_mi_event_archived_at',true):get_post_status($id)==='draft';
  echo 'LAB N02 '.json_encode([$case,$hit,$done,$args['mi_portal_error']??null,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
- exit(($hit!==$done)&&($args['mi_portal_error']??null)===($done?'0':'1')?0:1);
+ exit(!lab_transaction59()&&lab_consistent59($id)&&($hit!==$done)&&($args['mi_portal_error']??null)===($done?'0':'1')?0:1);
 });
 $_SERVER['REQUEST_METHOD']='POST';
 $_POST=$_REQUEST=['mi_portal_action'=>$archive?'archive_event':'cancel_event','event_id'=>$id,'confirm_cancellation'=>1,'mi_portal_nonce'=>wp_create_nonce('mi_portal_manage_event_'.$id)];
@@ -520,6 +533,7 @@ add_filter('wp_redirect',function($url)use($id,$case,&$called,&$hit){
  global $wpdb;
  parse_str(parse_url($url,PHP_URL_QUERY),$args);
  clean_post_cache($id);
+ if(!lab_consistent59($id))exit(8);
  $meta=fn($k)=>get_post_meta($id,'_mi_'.$k,true);
  $state=[get_post_status($id),$meta('economic_mode'),(bool)$meta('operational_sheet_id'),(bool)$meta('workspace_event_pending'),(bool)$meta('published_revision_id')];
  echo 'LAB publication '.json_encode([$case,$called,$hit,$state,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
@@ -549,7 +563,7 @@ if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_H
 wp_set_current_user(1);
 $id=(int)json_decode(file_get_contents('../ids.json'))[0];
 function verify_tx_case($r,$label,$check){
- $ok=!is_wp_error($r)&&$check&&!lab_transaction59();
+ $ok=!is_wp_error($r)&&$check&&!lab_transaction59()&&lab_consistent59($GLOBALS['id']);
  echo "TX $label ".($ok?'OK':(is_wp_error($r)?$r->get_error_code():($r['message']??'failed')))."\n";
  if(!$ok)$GLOBALS['bad']=1;
 }
@@ -560,7 +574,7 @@ $resize=fn($n)=>MI_Room_Availability::apply_inventory_change($probe,'1','PREBOOK
 $broken=getenv('MI_ORIGINAL_MYSQL')==='1';
 foreach([2,3] as $qty){
  $result=$resize($qty);
- $ok=($broken?is_wp_error($result):true===$result)&&$count()===($broken?0:$qty)&&!lab_transaction59();
+ $ok=($broken?is_wp_error($result):true===$result)&&$count()===($broken?0:$qty)&&!lab_transaction59()&&lab_consistent59($probe);
  echo "TX inventory $qty persisted=".$count()." error=".(int)is_wp_error($result)."\n";
  if(!$ok)$GLOBALS['bad']=1;
 }
@@ -582,6 +596,26 @@ if(class_exists('MI_Transaction')){
   $wpdb->query('ROLLBACK');
   $wpdb->query('SET autocommit=1');
  }
+ $original=$wpdb;
+ $other=new wpdb(DB_USER,DB_PASSWORD,DB_NAME,DB_HOST);
+ $original->query('START TRANSACTION');
+ $other->query('START TRANSACTION');
+ $guard=new MI_Transaction();
+ $guard->expect(true);
+ try{
+  $GLOBALS['wpdb']=$other;
+  $guard->control('COMMIT',true,false);
+  throw new LogicException('writer change accepted');
+ }catch(RuntimeException $e){
+  if($e->getMessage()!=='session'||!lab_transaction59())throw $e;
+ }finally{
+  $GLOBALS['wpdb']=$original;
+  $other->query('ROLLBACK');
+  $other->close();
+ }
+ $guard->expect(true);
+ $wpdb->query('ROLLBACK');
+ echo "TX writer change OK\n";
  echo "TX external and unknown OK\n";
 }
 $wpdb->query("UPDATE wp_mi_registrations SET capacity_released_at=NOW() WHERE event_id=$id AND capacity_released_at IS NULL ORDER BY id DESC LIMIT 2");

@@ -2,6 +2,17 @@ name: Compatibilità transazionale
 on:
   push:
     branches: [codex/mysql-compat-3.29.60]
+  pull_request:
+    paths:
+      - 'wordpress-plugin/modulo-iscrizioni/**'
+      - 'wordpress-plugin/tests/atomic59/**'
+      - '.github/workflows/mysql-compat.yml'
+  workflow_dispatch:
+    inputs:
+      original:
+        type: boolean
+        description: 'Confronto storico sul tag 3.29.59'
+        default: false
 permissions:
   contents: read
 jobs:
@@ -9,8 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.4']
-        target: ['candidate','original']
+        php: ['7.4','8.4']
         db: ['mysql:8.0.46', 'mariadb:11.4']
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -34,13 +44,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: matrix.target == 'original'
+        if: github.event_name == 'workflow_dispatch' && inputs.original
         with:
           ref: 2fc561d1e257f0f1d6e1acfc4fd9e9bb75ca7168
           path: original59
           persist-credentials: false
           sparse-checkout: wordpress-plugin/modulo-iscrizioni
-      - if: matrix.target == 'original'
+      - if: github.event_name == 'workflow_dispatch' && inputs.original
         run: mv original59 "$RUNNER_TEMP/original59"
       - uses: shivammathur/setup-php@v2
         with:
@@ -55,6 +65,7 @@ jobs:
           git grep -inE '@@in_transaction|START TRANSACTION|SAVEPOINT |GET_LOCK\(|RELEASE_LOCK\(|@@autocommit|SET TRANSACTION' -- 'wordpress-plugin/modulo-iscrizioni/*.php' | cut -c1-180
           for file in wordpress-plugin/modulo-iscrizioni/includes/class-mi-{transaction,room-availability,portal-event-save}.php; do php -l "$file"; done
           git grep -inE 'time_ms|@@(session\.)?in_transaction|RETURNING |WAIT [0-9]|NOWAIT|SKIP LOCKED|SQL_MODE|WITH SYSTEM VERSIONING|ROW_COUNT\(|FOUND_ROWS\(|LOCK TABLES|AUTOCOMMIT|COMMIT AND|ROLLBACK AND' -- 'wordpress-plugin/modulo-iscrizioni/*.php' | cut -c1-160
+          php -v
           git status --short --branch
           git rev-parse HEAD
           git log -5 --oneline
@@ -75,6 +86,7 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
           wp plugin activate modulo-iscrizioni
           wp plugin path modulo-iscrizioni
+          wp core version
           wp db query "SELECT VERSION(), DATABASE(); SHOW TABLES LIKE 'wp_mi_rooms'"
           google-chrome --version
           if [[ "${{ matrix.db }}" == mysql:* ]]; then
