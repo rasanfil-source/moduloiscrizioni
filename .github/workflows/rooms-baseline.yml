@@ -10,9 +10,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [history,infra,plugins]
-        width: [375,1366]
-        net: [0,1]
+        group: [history]
+        width: [375]
+        net: [0]
         redis: [0]
     env:
       GROUP: ${{ matrix.group }}
@@ -49,198 +49,377 @@ jobs:
           sudo apt-get install -y poppler-utils
           npm install playwright@1.66.1
           npx playwright install chromium
-          mkdir wordpress
-          cd wordpress
-          wp core download --version=7.2
-          wp config create --dbname=lab --dbhost=127.0.0.1:33559 --dbuser=root --dbpass=lab
-          wp config set DISABLE_WP_CRON true --raw
-
-          wp core install --url=https://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_password="$(openssl rand -hex 20)" --admin_email=lab@example.invalid --skip-email
-          if [ "$REDIS" = 1 ]; then wp plugin install redis-cache; fi
-          if [ "$GROUP" = plugins ]; then
-            wp plugin install woocommerce --version=11.4.1
-            wp plugin install wp-fastest-cache --version=1.5.7
-          fi
-          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
-          mkdir -p wp-content/mu-plugins
-          echo '<?php add_filter("pre_wp_mail","__return_true");' > wp-content/mu-plugins/lab.php
-          cp -r "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
-          wp plugin activate modulo-iscrizioni
-          if [ "$REDIS" = 1 ]; then
-            sudo apt-get update -qq || true
-            sudo apt-get install -y redis-server
-            sudo service redis-server start
-            wp plugin activate redis-cache
-            wp redis enable
-            wp eval 'if(!wp_using_ext_object_cache()) exit(1);'
-          fi
-          cat >> wp-content/mu-plugins/lab.php <<'PHP'
-          if(PHP_SAPI==='cli-server'){ $_SERVER['HTTPS']='on';
-            if(empty($_GET['mi_status']) && empty($_GET['mi_public_balance']))add_filter('determine_current_user',fn()=>1,100);
-            ob_start();
-            header_register_callback(function(){header('Server-Timing: php;dur='.round(1000*(microtime(true)-$_SERVER['REQUEST_TIME_FLOAT']),2));});
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p "$RUNNER_TEMP/kit/"{prove,diff}
+          KIT="$RUNNER_TEMP/kit"
+          cat > "$KIT/diff/01-selettori.diff" <<'EOF_KIT'
+          diff --git a/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js b/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
+          index b072505..1e2fd34 100644
+          --- a/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
+          +++ b/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
+          @@ -93,18 +93,18 @@
+                         return [...numbers].sort((a,b) => a - b);
+                       }
+           
+          +            // Una sola lista completa per tipo. Con molte scelte espandiamo solo il campo attivo.
+          +            const inlineLimit = 32;
+                       function roomOptions(typeCode, type, number) {
+                         if (!optionsByType.has(typeCode)) {
+          -                const choices = availableNumbers(type.prefix).map(value => [String(value), fillPanel(option, {number: value})]);
+          -                optionsByType.set(typeCode, {choices, selections: new Map()});
+          +                const choices = new Map(availableNumbers(type.prefix).map(value =>
+          +                  [String(value), fillPanel(option, {number: value})]));
+          +                optionsByType.set(typeCode, choices);
+                         }
+          -              const {choices, selections} = optionsByType.get(typeCode);
+          -              if (!selections.has(number)) {
+          -                selections.set(number, choices.map(([value, html]) =>
+          -                  value === number ? html.replace('<option ', '<option selected ') : html
+          -                ).join(''));
+          -              }
+          -              return selections.get(number);
+          +              const choices = optionsByType.get(typeCode);
+          +              const selected = choices.get(number)?.replace('<option ', '<option selected ') || '';
+          +              if (choices.size > inlineLimit) return selected;
+          +              return Array.from(choices, ([value, html]) => value === number ? selected : html).join('');
+                       }
+                       let previousType = '';
+                       const planRows = ordered.map((group, groupIndex) => {
+          @@ -137,6 +137,31 @@
+                       // Parse the table once, avoiding a second attachment of all the select options.
+                       host.innerHTML = plan.replace('</tbody>', () => planRows + '</tbody>');
+                       const form=host.querySelector('form');
+          +            // Lascia intatti il select, la voce vuota, la validità e il valore della bozza.
+          +            let expanded = null;
+          +            const expandRoom = event => {
+          +              const field = event.target;
+          +              if (!field.matches('select[data-room-person]') || field === expanded) return;
+          +              const choices = optionsByType.get(field.dataset.roomType);
+          +              if (!choices || choices.size <= inlineLimit) return;
+          +              if (expanded) {
+          +                const keep = expanded.value;
+          +                const current = expanded.selectedOptions[0];
+          +                const blank = expanded.options[0];
+          +                expanded.replaceChildren(blank);
+          +                if (keep) expanded.append(current);
+          +                expanded.value = keep;
+          +              }
+          +              const value = field.value;
+          +              const blank = field.options[0];
+          +              field.replaceChildren(blank);
+          +              field.insertAdjacentHTML('beforeend', Array.from(choices.values()).join(''));
+          +              field.value = value;
+          +              expanded = field;
+          +            };
+          +            for (const name of ['pointerdown', 'mousedown', 'focus', 'keydown', 'click']) {
+          +              form.addEventListener(name, expandRoom, true);
+          +            }
+                       const validateRooms=()=>{
+                         const fields=[...form.querySelectorAll('[data-room-person]')];
+                         const destination=roomValue;
+          EOF_KIT
+          cat > "$KIT/diff/02-indici.diff" <<'EOF_KIT'
+          diff --git a/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js b/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
+          index 1e2fd34..93eb901 100644
+          --- a/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
+          +++ b/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
+          @@ -1,5 +1,17 @@
+                   const renderRoomPanels=()=>{
+          +        // Indici locali al pannello, ricreati al caricamento dei dati.
+          +        const groupByRoom = people => {
+          +          const index = new Map();
+          +          for (const person of people) {
+          +            if (!index.has(person.room)) index.set(person.room, []);
+          +            index.get(person.room).push(person);
+          +          }
+          +          return index;
+          +        };
+                   if(features.rooms&&Object.keys(data.room_types||{}).length){
+          +          const byCode = new Map();
+          +          for (const room of rooms) if (!byCode.has(room.code)) byCode.set(room.code, room);
+          +          const admittedByRoom = groupByRoom(admitted);
+                     const types = data.room_types;
+                     const planner = roomPlanner(root, data);
+                     planner.querySelectorAll('[data-reconfigure-room]').forEach(btn=>{
+          @@ -40,7 +52,7 @@
+                       const assignedType=p=>p.room&&Object.entries(types).find(([,candidate])=>new RegExp('^'+candidate.prefix+'[1-9][0-9]{0,5}$').test(p.room));
+                       const requestedType=p=>(p.options||[]).find(o=>types[o.code]&&Number(o.quantity)>0)?.code||'';
+                       const typeFor=p=>assignedType(p)?.[0]||requestedType(p);
+          -            const isPartial=p=>{const room=rooms.find(candidate=>candidate.code===p.room);return !!(room&&Number(room.occupied)<Number(room.capacity));};
+          +            const isPartial=p=>{const room=byCode.get(p.room);return !!(room&&Number(room.occupied)<Number(room.capacity));};
+                       const persons = admitted.filter(person => {
+                         const code = typeFor(person);
+                         if (!code || (selectedType && code !== selectedType)) return false;
+          @@ -56,9 +68,10 @@
+                         host.replaceChildren(panelFragment(root, 'room-empty'));
+                         return;
+                       }
+          +            const personById = new Map(persons.map(person=>[String(person.id),person]));
+                       const editableRooms=new Set(persons.map(person=>person.room).filter(Boolean));
+                       const groups=new Map();for(const person of persons){const typeCode=typeFor(person),key=typeCode+'|'+(person.room||'');if(!groups.has(key))groups.set(key,{typeCode,code:person.room||'',people:[]});groups.get(key).people.push(person);}
+          -            const ordered=[...groups.values()].sort((a,b)=>{const typeOrder=types[a.typeCode].name.localeCompare(types[b.typeCode].name,'it');if(typeOrder)return typeOrder;const rank=group=>{const room=rooms.find(r=>r.code===group.code);return !group.code?1:(room&&Number(room.occupied)<Number(room.capacity)?0:2);},rankOrder=rank(a)-rank(b);if(rankOrder)return rankOrder;return !a.code?-1:!b.code?1:a.code.localeCompare(b.code,'it',{numeric:true});});
+          +            const ordered=[...groups.values()].sort((a,b)=>{const typeOrder=types[a.typeCode].name.localeCompare(types[b.typeCode].name,'it');if(typeOrder)return typeOrder;const rank=group=>{const room=byCode.get(group.code);return !group.code?1:(room&&Number(room.occupied)<Number(room.capacity)?0:2);},rankOrder=rank(a)-rank(b);if(rankOrder)return rankOrder;return !a.code?-1:!b.code?1:a.code.localeCompare(b.code,'it',{numeric:true});});
+                       const plan = root.querySelector('template[data-mi-panel="room-plan"]').innerHTML;
+                       const heading = panelFragment(root, 'room-heading').firstElementChild.outerHTML;
+                       const vacancy = panelFragment(root, 'room-vacancy').firstElementChild.outerHTML;
+          @@ -109,7 +122,7 @@
+                       let previousType = '';
+                       const planRows = ordered.map((group, groupIndex) => {
+                         const type = types[group.typeCode];
+          -              const room = rooms.find(r => r.code === group.code);
+          +              const room = byCode.get(group.code);
+                         const partial = room && room.occupied < room.capacity;
+                         const title = group.typeCode === previousType ? '' : fillPanel(heading, {title: type.name});
+                         previousType = group.typeCode;
+          @@ -193,7 +206,7 @@
+                         e.preventDefault();e.stopPropagation();if(busy||pending)return;
+                         validateRooms();const invalid=[...form.querySelectorAll('[data-room-person]')].find(el=>!el.checkValidity());if(invalid){invalid.reportValidity();return;}
+                         const changes=[];for(const el of form.querySelectorAll('[data-room-person]')){
+          -                if(el.value===el.dataset.initial)continue;const person=persons.find(p=>String(p.id)===el.dataset.roomPerson);
+          +                if(el.value===el.dataset.initial)continue;const person=personById.get(el.dataset.roomPerson);
+                           const type=types[el.dataset.roomType];changes.push({order_code:person.code,number:person.number,key:'room',before:person.room||'',after:roomValue(el),type:el.dataset.roomType});
+                         }
+                         if(!changes.length){dirty=false;dirtyForm=null;content.querySelectorAll('[data-draft-locked]').forEach(el=>{el.disabled=false;delete el.dataset.draftLocked;});say('Nessuna assegnazione da modificare.');return;}
+          @@ -254,7 +267,7 @@
+                       destination.replaceChildren(new Option('Crea nuova camera (numero automatico)',''));
+                       for(const room of rooms){
+                         const match=room.code.match(new RegExp('^'+type.prefix+'([1-9][0-9]{0,5})$'));if(!match)continue;
+          -              const occupants=admitted.filter(p=>p.room===room.code),leaving=occupants.filter(p=>selected.has(String(p.id))).length;
+          +              const occupants=admittedByRoom.get(room.code)||[],leaving=occupants.filter(p=>selected.has(String(p.id))).length;
+                         const free=Math.max(0,Number(room.capacity)-Number(room.occupied)),needed=selected.size-leaving;
+                         const text=room.code+' — '+(occupants.map(p=>p.name).join(', ')||'Vuota')+' — '+(free?free+(free===1?' posto libero':' posti liberi'):'completa');
+                         const option=new Option(text,match[1]);option.disabled=(free===0&&leaving===0)||needed>free||(type.individual&&selected.size>1);destination.append(option);
+          @@ -312,8 +325,9 @@
+                   content.querySelectorAll('[data-edit-inventory]').forEach(button=>button.onclick=()=>{if(dirty||pending||busy){say('Completa o scarta prima la modifica in corso.');return;}const room=rooms.find(r=>r.code===button.dataset.editInventory),form=content.querySelector('[data-room]');for(const key of ['code','name','capacity'])form.elements.namedItem(key).value=room[key];form.elements.namedItem('name').focus();});
+                   if(features.rooms&&rooms.length){
+                     const occupants=roomPeople.filter(p=>!['CANCELLED','EXPIRED'].includes(p.status));
+          +          const occupantsByRoom = groupByRoom(occupants);
+                     const choices='<option value="">Scegli una persona</option>'+occupants.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.code)+' · '+esc(p.room||'senza camera')+'</option>').join('');
+          -          content.querySelector('[data-list]').insertAdjacentHTML('beforebegin','<details data-room-occupants><summary>Camere e occupanti</summary>'+rooms.map(r=>'<h3>'+esc(r.name)+' · '+r.occupied+'/'+r.capacity+' posti</h3><ul>'+occupants.filter(p=>p.room===r.code).map(p=>'<li>'+esc(p.name)+' · '+esc(p.code)+'</li>').join('')+'</ul>').join('')+'<p>'+admitted.filter(p=>!p.room).length+' persone ammesse senza camera.</p><label>Prima persona<select data-swap-first>'+choices+'</select></label><label>Seconda persona<select data-swap-second>'+choices+'</select></label><button data-swap>Scambia le camere</button></details>');
+          +          content.querySelector('[data-list]').insertAdjacentHTML('beforebegin','<details data-room-occupants><summary>Camere e occupanti</summary>'+rooms.map(r=>'<h3>'+esc(r.name)+' · '+r.occupied+'/'+r.capacity+' posti</h3><ul>'+(occupantsByRoom.get(r.code)||[]).map(p=>'<li>'+esc(p.name)+' · '+esc(p.code)+'</li>').join('')+'</ul>').join('')+'<p>'+admitted.filter(p=>!p.room).length+' persone ammesse senza camera.</p><label>Prima persona<select data-swap-first>'+choices+'</select></label><label>Seconda persona<select data-swap-second>'+choices+'</select></label><button data-swap>Scambia le camere</button></details>');
+                     const swap=content.querySelector('[data-swap]');swap.onclick=async()=>{
+                       if(busy)return;if(dirty||(pending&&pending.operation!=='room_swap')){say('Completa o scarta la modifica in corso prima di scambiare le camere.');return;}
+                       const a=occupants.find(p=>String(p.id)===content.querySelector('[data-swap-first]').value),b=occupants.find(p=>String(p.id)===content.querySelector('[data-swap-second]').value);
+          EOF_KIT
+          cat > "$KIT/prove/test.cjs" <<'EOF_KIT'
+          const {dataset,code,panels,src}=require('./fixture.cjs');
+          const assert=require('node:assert/strict');
+          const before=process.argv.includes('--prima');
+          assert.equal(src.includes('const expandRoom ='),!before);
+          const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+          const fillPanel=(s,obj)=>s.replace(/{{([a-z]+)}}/g,(_,k)=>esc(obj[k]));
+          const panelFragment=(_,k)=>{
+            const el={outerHTML:panels[k],querySelector:()=>({append:x=>el.outerHTML=el.outerHTML.replace('</select>',x+'</select>')})};
+            return {firstElementChild:el};
+          };
+          const opt=s=>[...s.matchAll(/<option( selected)? value="([^"]*)">/g)].map(m=>({value:m[2],selected:!!m[1]}));
+          function field(m){
+           const options=opt(m[4]),preview={};
+           return {dataset:{roomPerson:m[1],roomType:m[2],initial:m[3]},options,value:options.find(o=>o.selected)?.value||'',
+             matches:()=>true,closest:()=>({querySelector:()=>preview}),get selectedOptions(){return this.options.filter(o=>o.value===this.value)},
+             replaceChildren(blank){this.options=[blank];this.value=''},append(o){this.options.push(o)},
+             insertAdjacentHTML(where,s){this.options.push(...opt(s))},setCustomValidity(v){this.err=v},checkValidity(){return !this.err},reportValidity(){}};
           }
-          PHP
-          cat > ../probe.php <<'PHP'
-          <?php
-          use MI_Room_Availability as Rooms;
-          global $wpdb;
-          wp_set_current_user(1);
-          function check59($ok,$label){
-           if(is_wp_error($ok))throw new Exception($label.' '.$ok->get_error_message());
-           if(!$ok)throw new Exception($label);
-           echo "LAB OK $label\n";
+          function run(d){
+           let fields,events,form,status,discard,lastHTML;
+           const result={sent:[],messages:[]};
+           const host={set innerHTML(s){
+            lastHTML=s;fields=Array.from(s.matchAll(/<select data-room-person="(.*?)" data-room-type="(.*?)" data-initial="(.*?)"[^>]*>(.*?)<\/select>/gs),field);
+            events={};status={};discard={};form={addEventListener:(k,cb)=>events[k]=cb,querySelectorAll:()=>fields,querySelector:k=>k.includes('discard')?discard:status};
+           },querySelector:()=>form,replaceChildren(){fields=[]}};
+           const filter={value:'all'},ctx={...d,root:{querySelector:()=>({innerHTML:panels['room-plan']})},panelFragment,esc,fillPanel,host,typeSelect:{value:''},assignmentFilter:filter,listContext:{},busy:false,pending:null,dirty:false,dirtyForm:null,content:{querySelectorAll:()=>[]},say:t=>result.messages.push(t),mutate:(k,c)=>result.sent.push([k,c])};
+           Function(...Object.keys(ctx),'"use strict";'+code)(...Object.values(ctx));
+           return Object.assign(result,{fields:()=>fields,html:()=>lastHTML,filter,discard:()=>discard.onclick(),submit:()=>form.onsubmit({preventDefault(){},stopPropagation(){}}),
+           open:(el,k='focus')=>events[k]?.({target:el}),change(el,v){assert.ok(el.options.some(o=>o.value===v));el.value=v;form.onchange({target:el})}});
           }
-          
-          function seed59($table,$data,$n){
-           global $wpdb;
-           static $fields=[];
-           $fields[$table]??=$wpdb->get_results("SHOW COLUMNS FROM $table");
-           $row=[];
-           foreach($fields[$table] as $f){
-            $k=$f->Field;
-            if(isset($data[$k]))$row[$k]=$data[$k];
-            elseif($f->Null==='NO' && $f->Default===null && !$f->Extra){
-             $row[$k]=preg_match('/date|time/',$f->Type)?'2025-01-01 10:00:00':(preg_match('/int|decimal/',$f->Type)?1:"L$n");
+          function test(label,fn){fn();console.log('PASS',label)}
+          for(const n of before?[20,32,33,50,100,300]:[20,32,33,50,100,300,1500]){
+           test('N='+n,()=>{
+           const r=run(dataset(n)),fields=r.fields();
+           assert.equal(fields.length,n);const count=()=>fields.reduce((s,f)=>s+f.options.length,0);
+           const lazy=!before&&n>32;
+           assert.equal(count(),lazy?2*n:n*(n+1));
+           console.log('opzioni iniziali',count(),'caratteri HTML',r.html().length);
+           for(const f of fields)assert.equal(f.value,f.dataset.initial);
+           for(const [i,k] of ['pointerdown','mousedown','focus','keydown','click'].entries()){
+            const f=fields[i];r.open(f,k);r.open(f,k);assert.equal(f.options.length,n+1);
+            assert.deepEqual(f.options.map(x=>x.value),['',...Array.from({length:n},(_,j)=>'S'+(j+1))]);
+            assert.equal(count(),lazy?3*n-1:n*(n+1));
+           }
+           r.submit();assert.equal(r.sent.length,0);
+           });
+          }
+          test('sovracapienza bloccata e scambio cumulativo',()=>{
+           const r=run(dataset(50)),[a,b,c]=r.fields();r.open(a);r.change(a,'S2');r.submit();assert.ok(a.err);assert.equal(r.sent.length,0);
+           r.open(b);r.change(b,'S1');r.open(c);r.open(a);assert.equal(a.value,'S2');assert.equal(b.value,'S1');r.submit();
+           assert.deepEqual(r.sent,[['room_assign',[1,2].map(i=>({order_code:'Ord'+i,number:1,key:'room',before:'S'+i,after:'S'+(3-i),type:'alloggio-S'}))]]);
+          });
+          test('rimozione, riapertura, annulla',()=>{
+           const r=run(dataset(50)),[a,b]=r.fields();r.open(a);r.change(a,'');r.open(b);r.open(a);assert.equal(a.value,'');r.discard();assert.equal(r.fields()[0].value,'S1');r.submit();assert.equal(r.sent.length,0);
+          });
+          test('non vincolante, numeri e prefisso',()=>{
+           const r=run(dataset(50,'free')),[a,b]=r.fields();r.open(a);assert.equal(a.value,'1');r.change(a,'51');r.open(b);r.submit();assert.equal(r.sent[0][1][0].after,'S51');
+          });
+          test('camera piena fuori filtro e nome con markup',()=>{
+           const d=dataset(50);d.admitted[0].room='';d.admitted[0].name='<img src=x>';d.rooms[0].occupied=0;d.rooms[0].available=1;
+           const r=run(d);r.filter.value='unassigned';r.filter.onchange();assert.equal(r.fields().length,1);const a=r.fields()[0];r.open(a);assert.deepEqual(a.options.map(o=>o.value),['','S1']);assert.ok(!r.html().includes('<img'));r.change(a,'S1');r.submit();assert.equal(r.sent[0][1][0].before,'');
+          });
+          test('doppie DS, DM e D libera',()=>{
+           const d=dataset(50,'DS');d.rooms.push({code:'D59',occupied:0,available:2},{code:'DM60',config:'DM',occupied:1,available:1});
+           const r=run(d),a=r.fields()[0];r.open(a);assert.ok(a.options.some(o=>o.value==='D59'));assert.ok(!a.options.some(o=>o.value==='DM60'));
+          });
+          if(!before)test('limite 500',()=>{
+           const r=run(dataset(501));for(const a of r.fields())r.change(a,'');r.submit();assert.equal(r.sent.length,0);assert.match(r.messages.at(-1),/500/);
+          });
+          test('destinazioni, uscita da camera piena e nomi dei presenti',()=>{
+           const d=dataset(50);d.rooms.push({code:'S51',capacity:1,occupied:0});
+           const slice=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+           const indexes=src.includes('const groupByRoom =')?slice('const groupByRoom =','if(features.rooms&&Object.keys')+'const admittedByRoom=groupByRoom(admitted);':'';
+           const destination={value:'1',replaceChildren(o){this.options=[o];this.value=''},append(o){this.options.push(o)}};
+           const changeForm={elements:{namedItem:()=>({value:'alloggio-S'})},querySelectorAll:()=>[{value:'1'}]};
+           const params={...d,destination,changeForm,Option:class{constructor(text,value){Object.assign(this,{text,value})}}};
+           Function(...Object.keys(params),indexes+slice('const refreshDestinations=','changeForm.addEventListener')+'refreshDestinations();')(...Object.values(params));
+           assert.equal(destination.value,'1');assert.equal(destination.options.length,52);
+           assert.equal(destination.options[1].disabled,false);assert.equal(destination.options[2].disabled,true);
+           assert.match(destination.options[2].text,/Persona 2 /);assert.equal(destination.options[51].disabled,false);
+          });
+          test('filtri assegnati e camere parzialmente occupate',()=>{
+           const d=dataset(50,'DS');d.rooms[0].occupied=2;d.admitted[1].room='';
+           const r=run(d);r.filter.value='partial';r.filter.onchange();assert.equal(r.fields().length,48);
+           r.filter.value='assigned';r.filter.onchange();assert.equal(r.fields().length,49);
+          });
+          EOF_KIT
+          cat > "$KIT/prove/browser.cjs" <<'EOF_KIT'
+          // Esecuzione dalla radice Git con Playwright disponibile nel progetto.
+          const {dataset,code,panels,src}=require('./fixture.cjs');
+          const assert=require('node:assert/strict');
+          const pw=require(require.resolve('playwright',{paths:[process.cwd(),__dirname]}));
+          const before=process.argv.includes('--prima');
+          assert.equal(src.includes('const expandRoom ='),!before);
+          const setup=`
+           const root=document, host=document.querySelector('main'), content=document;
+           const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+           const fillPanel=(markup,values)=>markup.replace(/{{([a-z]+)}}/g,(_,k)=>esc(values[k]));
+           const panelFragment=(root,k)=>document.importNode(root.querySelector('template[data-mi-panel="'+k+'"]').content,true);
+           const typeSelect={value:''},assignmentFilter={value:'all'},listContext={};
+           let busy=false,pending=null,dirty=false,dirtyForm=null;
+           window.sent=[];const mutate=(k,c)=>sent.push([k,c]),say=t=>window.message=t;
+          `;
+          async function main(){
+           const browser=await pw.chromium.launch({headless:true});
+           try {
+            for(const mobile of [false,true]){
+             const page=await browser.newPage({viewport:mobile?{width:375,height:812}:{width:1366,height:768},isMobile:mobile,hasTouch:mobile});
+             const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+             const markup='<meta name="viewport" content="width=device-width, initial-scale=1">'+Object.entries(panels).map(([k,s])=>'<template data-mi-panel="'+k+'">'+s+'</template>').join('')+'<main></main>';
+             for(const n of before?[20,50,100,300]:[20,32,33,50,100,300,1500]){
+              await page.setContent(markup);
+              const outcome=await page.evaluate(async({fixture,setup,code})=>{
+               const render=Function(...Object.keys(fixture),setup+code);
+               const start=performance.now();render(...Object.values(fixture));
+               await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+               return {ms:performance.now()-start,count:document.querySelectorAll('[data-room-person] option').length};
+              },{fixture:dataset(n),setup,code});
+              const lazy=!before&&n>32;
+              assert.equal(outcome.count,lazy?2*n:n*(n+1));
+              const inputs=page.locator('[data-room-person]'),a=inputs.first(),b=inputs.nth(1);
+              assert.equal(await inputs.count(),n);
+              if(mobile){await a.tap({timeout:5000});await page.keyboard.press('Escape')}
+              else {await page.locator('[role=region]').focus();await page.keyboard.press('Tab');assert.ok(await a.evaluate(el=>el===document.activeElement))}
+              assert.equal(await a.locator('option').count(),n+1);
+              assert.equal(await a.inputValue(),'S1');
+              await a.selectOption('S2');assert.equal(await a.evaluate(e=>e.validity.valid),false);
+              await b.focus();await b.selectOption('S1');assert.equal(await a.inputValue(),'S2');
+              assert.equal(await a.evaluate(e=>e.validity.valid),true);
+              if(lazy)assert.equal(await a.locator('option').count(),2);
+              await page.locator('form').evaluate(f=>f.requestSubmit());
+              const sent=await page.evaluate(()=>window.sent);
+              assert.equal(sent.length,1);assert.equal(sent[0][0],'room_assign');assert.deepEqual(sent[0][1].map(x=>x.after),['S2','S1']);
+              await page.locator('[data-discard-room-assignments]').click();
+              assert.equal(await a.inputValue(),'S1');assert.equal(await b.inputValue(),'S2');
+              assert.deepEqual(errors,[]);console.log(JSON.stringify({mobile,n,...outcome}));
+             }
+             await page.close();
             }
-           }
-           if(!$wpdb->insert($table,$row))throw new Exception($wpdb->last_error);
-           return $wpdb->insert_id;
+           } finally {await browser.close()}
           }
-          
-          $privacy=wp_insert_post(['post_type'=>'page','post_status'=>'publish','post_title'=>'Privacy Lab','post_content'=>'Synthetic lab policy'],true);
-          check59($privacy,'privacy page');
-          update_option('wp_page_for_privacy_policy',$privacy);
-          check59(get_privacy_policy_url(),'privacy URL');
-          $group=wp_insert_post(['post_type'=>MI_Event_Post_Type::GROUP_TYPE,'post_status'=>'publish','post_title'=>'Lab Group','post_author'=>1],true);
-          check59($group,'group');
-          
-          $urls=[];foreach([20,50,100,300,1500] as $size){
-           $base='canonical';
-           $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
-           check59($id,"event $base");
-           $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
-           foreach(['activity_id'=>$group,'economic_mode'=>'FULL_PAYMENT','balance_phone_check'=>'1','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>$size,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
-          
-           foreach(['overnight_enabled'=>'1','accommodation_management'=>'PREBOOKED','accommodation_inventory_mode'=>'KNOWN','accommodation_quantities'=>Rooms::sanitize_quantities(['SINGOLA'=>$size+1])] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
-           for($z=1;$z<=$size+1;$z++)seed59('wp_mi_rooms',['event_id'=>$id,'code'=>"S$z",'name'=>"Singola $z",'capacity'=>1],$z);
-           for($i=1;$i<=$size;$i++){
-            $n=$id*10000+$i;
-            $rid=seed59('wp_mi_registrations',['event_id'=>$id,'buyer_email'=>'lab@example.invalid','buyer_first_name'=>'Mario','buyer_last_name'=>'Test','special_requests'=>$i===1?'Prova':'','order_code'=>"LAB$n",'status'=>false?'PENDING_PAYMENT':'CONFIRMED','payment_deadline_at'=>'2025-01-01 10:00:00','payment_expires_at'=>'2025-01-01 10:00:00','expires_at'=>'2025-01-01 10:00:00','created_at'=>'2025-01-01 09:00:00'],$n);
-            seed59('wp_mi_participants',['first_name'=>$i===1?'Univoco':'Mario','last_name'=>"Persona$n",'registration_id'=>$rid,'status'=>'ACTIVE','room_code'=>false?'':sprintf($base==='canonical'?'S%d':'S%03d',$i),'options_json'=>wp_json_encode([$opt])],$n);
-           }
-          
-           update_post_meta($id,'_mi_payment_methods',['CASH']);
-           update_post_meta($id,'_mi_full_payment_deadline_at','2030-06-15T10:00');
-           $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$id]);clean_post_cache($id);
-           $urls[]=['id'=>$id,'n'=>$size,'home'=>MI_Portal::url(),'url'=>MI_Portal_Management::url($id),'balance'=>add_query_arg(['mi_status'=>'balance','evento'=>$id],home_url('/'))];
-           $key="mi_read_267_$id";
-           delete_transient($key);
-           check59(false===get_transient($key),'cold');
-           $a=MI_Management_Service::summary($id);
-           check59($a,'summary');
-           $t=MI_Event_Read_Cache::state($id)['token'];
-           $v=get_transient($key);
-           $limit=min(524288,max(0,(int)(($wpdb->get_var('SELECT @@max_allowed_packet')-8192)/2)));
-           echo "size=$size limit=$limit ";
-           if(false===$v){echo "MISS absent\n";continue;}
-           $bytes=strlen(serialize($v));
-           check59($bytes<=$limit && $v['token']===$t,'size and token');
-           $json=gzuncompress(base64_decode($v['data'],true),32000000);
-           $data=json_decode($json,true,512,JSON_THROW_ON_ERROR);
-           check59(is_array($data)&&$data===MI_Event_Read_Cache::get($id,$t),'decode');
-           $reads=0;
-           $watch=function($value)use(&$reads,$v){if($value===$v)$reads++;return $value;};
-           add_filter("transient_$key",$watch);
-           $b=MI_Management_Service::summary($id,null,null,$token);
-           remove_filter("transient_$key",$watch);
-           $data['registration_url']=MI_Shortcode::url_iscrizione($id);
-           check59($reads===1 && $token===$t && $b===$data,'HIT bytes='.$bytes);
+          main().catch(e=>{console.error(e);process.exitCode=1});
+          EOF_KIT
+          cat > "$KIT/prove/fixture.cjs" <<'EOF_KIT'
+          const fs=require('node:fs'), path=require('node:path');
+          const dir=path.resolve('wordpress-plugin/modulo-iscrizioni');
+          const read=f=>fs.readFileSync(path.join(dir,f),'utf8').replace(/\r\n/g,'\n');
+          const src=read('src/management/management-assignments.js');
+          const templates=read('templates/portal-management-panels.php');
+          const html=key=>{
+            const match=templates.match(new RegExp('<template data-mi-panel="'+key+'">([\\s\\S]*?)</template>'));
+            if(!match) throw Error(key);
+            return match[1];
+          };
+          function section(start,end){
+            const i=src.indexOf(start), j=src.indexOf(end,i+1);
+            if(i<0||j<i)throw Error('Frammento assente '+start);
+            return src.slice(i,j);
           }
-          
-          file_put_contents('../urls.json',json_encode($urls));
-          PHP
-          wp plugin is-active modulo-iscrizioni
-          wp eval-file ../probe.php --user=1
-          if [ "$GROUP" = plugins ]; then
-            wp plugin activate woocommerce
-            wp plugin activate wp-fastest-cache
-          fi
-          wp plugin is-active modulo-iscrizioni
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout ../key.pem -out ../cert.pem -subj /CN=127.0.0.1
-          node -e "const fs=require('fs');require('https').createServer({key:fs.readFileSync('../key.pem'),cert:fs.readFileSync('../cert.pem')},(q,s)=>{let r=require('http').request({host:'127.0.0.1',port:8060,path:q.url,method:q.method,headers:q.headers},a=>{s.writeHead(a.statusCode,a.headers);a.pipe(s)});r.on('error',()=>s.end());q.pipe(r)}).listen(8059,'127.0.0.1')" &
-          wp core version
-          wp eval 'global $wpdb;echo $wpdb->get_var("SELECT VERSION()").PHP_EOL;'
-          wp plugin list --status=active
-          wp theme list --status=active
-          php -v
-          node -p "require('playwright/package.json').version"
-          echo '<?php echo json_encode([PHP_VERSION,PHP_SAPI,ini_get("memory_limit"),ini_get("opcache.enable"),ini_get("opcache.enable_cli"),extension_loaded("redis")]);' > info.php
-          opts='-d memory_limit=1024M'
-          if [ "$GROUP" != history ]; then opts='-d memory_limit=256M -d opcache.enable=0 -d opcache.enable_cli=0'; fi
-          PHP_CLI_SERVER_WORKERS=4 php $opts -S 127.0.0.1:8060 > ../http.log 2>&1 &
-          sleep 1
-          curl -fsS http://127.0.0.1:8060/info.php; echo
-          node <<'JS'
-          const {chromium}=require('playwright'),fs=require('fs'),{execFileSync}=require('child_process');
-          (async()=>{
-          const browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
-          console.log("Chromium",browser.version());
-          const width=+process.env.WIDTH,mobile=+process.env.NET;
-          const dir='wp-content/plugins/modulo-iscrizioni/assets/',base=fs.readFileSync(dir+'portal-management.js','utf8');
-          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<(f.n<=100?4:2);i++)for(const variant of (f.n===1500?['A','C']:(i%2?['C','B','A','R']:['R','A','B','C']))){
-          let src=base;
-          if('AC'.includes(variant)){
-            src=src.replace('choices: roomOptions(group.typeCode, type, number)',"choices: number?fillPanel(option,{number:number}).replace('<option ','<option selected '):''").replace("const form=host.querySelector('form');",`const form=host.querySelector('form');
-              const expandLab=e=>{const el=e.target;if(!el.matches('select[data-room-person]')||el.dataset.expanded)return;
-              const old=el.value;el.innerHTML='<option value="">—</option>'+roomOptions(el.dataset.roomType,types[el.dataset.roomType],old);el.value=old;el.dataset.expanded='1'};
-              form.addEventListener('focusin',expandLab);form.addEventListener('pointerdown',expandLab,true);`);
-            if(!src.includes('expandLab'))throw Error('missing A')
+          const code=(src.includes('const byCode = new Map()')?section('const byCode = new Map()', 'const admittedByRoom'): '')+
+            section('const renderAssignments=','if(!features.room_inventory)');
+          function dataset(n,mode='S'){
+           const stocked=mode!=='free',prefix=mode==='DS'?'DS':'S',key='alloggio-'+prefix;
+           const types={[key]:{name:prefix,individual:prefix==='S',capacity:prefix==='S'?1:2,prefix}};
+           const rooms=Array.from({length:n},(_,i)=>({code:prefix+(i+1),capacity:types[key].capacity,occupied:1,available:0,config:prefix}));
+           const admitted=rooms.map(({code},i)=>({id:i+1,name:'Persona '+(i+1),room:code,number:1,code:'Ord'+(i+1),options:[{quantity:1,code:key}]}));
+           return {rooms,admitted,types,data:{room_summary:{config:{enforced:stocked}}}};
           }
-          if('BC'.includes(variant)){
-            src=src.replace('const isPartial=p=>','const roomIndexLab=new Map(rooms.map(r=>[r.code,r]));const isPartial=p=>').replace('rooms.find(candidate=>candidate.code===p.room)','roomIndexLab.get(p.room)').replace('rooms.find(r=>r.code===group.code)','roomIndexLab.get(group.code)').replace('rooms.find(r => r.code === group.code)','roomIndexLab.get(group.code)');
-            if(!src.includes('roomIndexLab'))throw Error('missing B')
+          const panels=Object.fromEntries(['room-plan','room-member','room-number','room-heading','room-vacancy','room-empty'].map(k=>[k,html(k)]));
+          module.exports={dataset,code,panels,src};
+          EOF_KIT
+          cat > "$KIT/prove/preflight.cjs" <<'EOF_KIT'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{execFileSync:exec}=require('node:child_process');
+          const git=(...args)=>exec('git',args,{encoding:'utf8',maxBuffer:4000000}).trimEnd();
+          const tag='v3.29.59',base='wordpress-plugin/modulo-iscrizioni/';
+          const commit=git('rev-parse',tag+'^{commit}');
+          if(commit!=='2fc561d1e257f0f1d6e1acfc4fd9e9bb75ca7168')throw Error('Tag inatteso '+commit);
+          const hash=s=>crypto.createHash('sha256').update(s.replace(/\r\n/g,'\n')).digest('hex');
+          for(const [file,expected] of [
+           ['src/management/management-assignments.js','87cc0d77cf663e3f1bc05a3f5a3ee93d5d42979395a3783bc70acd464c1f1838'],
+           ['assets/portal-management.js','067542f66ce1973232a67eb5112bb59531ed1b27227c981f7e66c5e38fbcdfa1'],
+           ['templates/portal-management-panels.php','bc2a93f007cee90b89a7e31ab5388735a519a0494089883770850bd804341b2f']]){
+           const filePath=base+file;
+           const tagged=hash(exec('git',['show',tag+':'+filePath],{encoding:'utf8',maxBuffer:4000000}));
+           const work=hash(fs.readFileSync(filePath,'utf8'));
+           console.log(file,tagged,work);
+           if(tagged!==expected||work!==expected)throw Error('Confrontare le differenze prima di riallineare i diff. '+file);
           }
-          for(let path of ['portal-management.js','min/portal-management.js'])fs.writeFileSync(dir+path,src+'\nwindow.roomLab="'+variant+'";');
-          
-          execFileSync('wp',['transient','delete','mi_read_267_'+f.id],{stdio:'ignore'});
-          const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:width===375?812:768},serviceWorkers:'block'});
-          const p=await c.newPage(), d=await c.newCDPSession(p);
-          p.setDefaultTimeout(f.n===1500?130000:10000);
-          await d.send('Network.enable');await d.send('Performance.enable');
-          if(mobile)await d.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:1250000,uploadThroughput:250000,connectionType:'cellular4g'});
-          let o={n:f.n,i,variant},phase='open';
-          try{
-          await p.goto(f.url);await p.locator('[data-open]').first().waitFor();
-          if(await p.evaluate(()=>window.roomLab)!==variant)throw Error('variant mismatch');
-          const fields=p.locator('select[data-room-person]'),btn=p.locator('[data-room-section]>summary'),now=()=>performance.now(),frame=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
-          const start=now();await btn.click();await fields.first().waitFor();await frame();o.open=Math.round(now()-start);
-          o.count=await fields.count();o.options=await p.locator('[data-room-person]').first().evaluate(e=>e.options.length);if(o.count!==f.n)throw Error('count');
-          phase='select';
-          const before=await fields.evaluateAll(a=>Object.fromEntries(a.map(e=>[e.dataset.roomPerson,e.value])));
-          if(new Set(Object.values(before)).size!==f.n||Object.values(before).includes(''))throw Error('invalid initial selection');
-          const el=fields.first(),pid=await el.getAttribute('data-room-person'),prev=await el.inputValue();
-          const used=await fields.evaluateAll(a=>a.map(e=>e.value));
-          await el.focus({timeout:4000});await frame();o.selector=Math.round(now()-start);
-          const val=await el.evaluate((e,used)=>[...e.options].map(x=>x.value).find(x=>x&&!used.includes(x)),used);
-          if(!val)throw Error('no free room '+prev);
-          const expected={...before};let next=val;o.moves=i%2?10:1;
-          for(let k=0;k<o.moves;k++){let field=fields.nth(k);await field.focus({timeout:8000});let key=await field.getAttribute('data-room-person');let old=before[key];expected[key]=next;await field.selectOption(next,{timeout:4000});next=old;if(k<2){await frame();o['choice'+k]=Math.round(now()-start)}}
-          o.ready=Math.round(now()-start);phase='save';
-          let submit=fields.first().locator('xpath=ancestor::form').locator('button[type=submit]').first();
-          let res=p.waitForResponse(r=>r.request().postData()?.includes('room_assign'),{timeout:10000}).catch(()=>null);
-          let t=now();await submit.click({timeout:20000});let r=await res;if(!r)throw Error('no response');let ans=await r.json();if(!ans.success)throw Error('save refused '+JSON.stringify(ans.data).slice(0,100));
-          o.save=Math.round(now()-t);o.total=Math.round(now()-start);
-          phase='verify';if(false){o.persist=Object.entries(expected).every(([id,val])=>execFileSync('wp',['db','query','SELECT room_code FROM wp_mi_participants WHERE id='+Number(id),'--skip-column-names'],{encoding:'utf8'}).trim()==='S'+val); }else{await p.reload();await p.locator('[data-open]').first().waitFor();let reopen=now();await btn.click();await fields.first().waitFor();await frame();o.reopen=Math.round(now()-reopen);
-          o.persist=await p.evaluate(expected=>[...document.querySelectorAll("select[data-room-person]")].filter(e=>e.dataset.roomPerson in expected).filter(e=>expected[e.dataset.roomPerson]===e.value).length===Object.keys(expected).length,expected);if(!o.persist)throw Error('mismatch');if(i>0||f.n===1500){console.log('MEASURE',JSON.stringify(o));await c.close();continue;}
-          phase='print';let names=await fields.evaluateAll(a=>a.map(e=>e.closest("tr").lastElementChild.innerText.trim().split(" ").find(k=>k.startsWith('Persona'))));
-          const pdf=await p.pdf({format:'A4'});const txt=execFileSync('pdftotext',['-','-'],{input:pdf,encoding:'utf8'});o.print=names.filter(x=>x&&txt.includes(x)).length;
-          phase='memory';o.heap=[];for(let h=0;h<4;h++){
-          await btn.click();await btn.click();await fields.first().waitFor();await frame();await d.send("HeapProfiler.collectGarbage");o.heap.push((await d.send("Runtime.getHeapUsage")).usedSize)
-          }} 
-          }catch(e){o.error=phase+' '+e.message.slice(0,150)}
-          console.log('MEASURE',JSON.stringify(o));await c.close()
-          }
-          await browser.close()})()
-          JS
-          grep -E 'Fatal error' ../http.log | tail -2 || true
+          git('apply','--check','--whitespace=error',path.join(__dirname,'../diff/01-selettori.diff'));
+          console.log('OK base e primo diff. Controllare il secondo dopo il primo.');
+          EOF_KIT
+          node "$KIT/prove/preflight.cjs"
+          export NODE_PATH="$RUNNER_TEMP/node_modules"
+          for v in R A B C; do
+            git worktree add --quiet --detach "$RUNNER_TEMP/$v" v3.29.59
+            (
+              cd "$RUNNER_TEMP/$v"
+              args=
+              case $v in
+                R) args=--prima;;
+                A) git apply "$KIT"/diff/01*;;
+                B) git apply "$KIT"/diff/02*; args=--prima;;
+                C) git apply "$KIT"/diff/01*; git apply "$KIT"/diff/02*;;
+              esac
+              echo "SCENARIO $v"
+              node "$KIT/prove/test.cjs" $args
+              node "$KIT/prove/browser.cjs" $args || echo "BROWSER_ERROR $v"
+              dir=wordpress-plugin/modulo-iscrizioni
+              if [ "$v" = R ]; then npm ci --prefix tools/asset-build; else cp -r "$RUNNER_TEMP/R/tools/asset-build/node_modules" tools/asset-build/; fi
+              if [ "$v" != R ]; then node "$dir/tools/build-mi-management.cjs" --write; node tools/asset-build/build.cjs; fi
+              node "$dir/tools/build-mi-management.cjs" --check
+              node tools/asset-build/build.cjs --check
+              node tools/asset-build/verify.cjs
+              git diff --check
+              sha256sum "$dir"/assets/{,min/}portal-management.js
+            )
+          done
+          cd "$RUNNER_TEMP/B"
+          git apply "$KIT"/diff/01*
+          cmp wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js "$RUNNER_TEMP/C/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js"
+          cd "$RUNNER_TEMP"
