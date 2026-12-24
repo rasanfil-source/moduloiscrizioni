@@ -1,0 +1,75 @@
+name: Compatibilità transazionale
+on:
+  push:
+    branches: [codex/mysql-compat-3.29.60]
+permissions:
+  contents: read
+jobs:
+  wordpress:
+    strategy:
+      fail-fast: false
+      matrix:
+        db: ['mysql:8.0.46', 'mariadb:11.4']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['127.0.0.1:16379:6379']
+      db:
+        image: ${{ matrix.db }}
+        env:
+          MYSQL_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: mi_atomic59
+        options: >-
+          --health-cmd="mysqladmin ping -h127.0.0.1 || healthcheck.sh --connect --innodb_initialized"
+          --health-interval=3s --health-timeout=5s --health-retries=30
+        ports: ['127.0.0.1:33559:3306']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: c2bc9978105c8a42a848212d3601a08c03c583af
+          path: comparison57
+          persist-credentials: false
+          sparse-checkout: wordpress-plugin/modulo-iscrizioni
+      - run: mv comparison57 "$RUNNER_TEMP/comparison57"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, gd, redis
+          tools: wp-cli
+      - name: WordPress isolato
+        run: |
+          set -eu
+          git grep -inE '@@in_transaction|START TRANSACTION|SAVEPOINT |GET_LOCK\(|RELEASE_LOCK\(|@@autocommit|SET TRANSACTION' -- 'wordpress-plugin/modulo-iscrizioni/*.php' | cut -c1-180
+          git status --short --branch
+          git rev-parse HEAD
+          git log -5 --oneline
+          root="$RUNNER_TEMP/wordpress"
+          mkdir "$root"
+          cd "$root"
+          wp core download --version=6.8.3
+          wp config create --dbname=mi_atomic59 --dbhost=127.0.0.1:33559 --dbuser=root --dbpass='' --skip-check
+          wp config set DISABLE_WP_CRON true --raw
+          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+          mkdir -p wp-content/mu-plugins
+          cat > wp-content/mu-plugins/isolation.php <<'PHP'
+          <?php
+          add_filter('pre_wp_mail','__return_true',PHP_INT_MAX);
+          add_filter('pre_http_request',static function(){return new WP_Error('offline');},PHP_INT_MAX);
+          PHP
+          wp core install --url=http://127.0.0.1:8059 --title=Atomic59 --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
+          ln -s "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
+          wp plugin activate modulo-iscrizioni
+          wp plugin path modulo-iscrizioni
+          wp db query "SELECT VERSION(), DATABASE(); SHOW TABLES LIKE 'wp_mi_rooms'"
+          google-chrome --version
+          wp eval 'global $wpdb; $wpdb->suppress_errors(); foreach(["SELECT 1","START TRANSACTION","ROLLBACK"] as $q){$wpdb->query($q); $v=$wpdb->get_var("SELECT @@in_transaction"); echo "$q ".json_encode([$v,$wpdb->last_error]).PHP_EOL;}'
+          wp eval 'foreach(["MI_Portal_Event_Save","MI_Room_Availability"] as $c){if(!class_exists($c))throw new Exception($c);} $s=new MI_Portal_Event_Save; try{$s->begin(0,0,"draft");echo "BEGIN OK\n";}catch(Throwable $e){echo "BEGIN ".$e->getMessage().PHP_EOL;}finally{$s->abort();} $id=wp_insert_post(["post_type"=>MI_Event_Post_Type::EVENT_TYPE,"post_title"=>"Lab"]); $r=MI_Room_Availability::apply_inventory_change($id,"1","PREBOOKED","KNOWN",["SINGOLA"=>2]);echo is_wp_error($r)?$r->get_error_message(): "INVENTORY OK";' --user=lab
+          grep -rin --include='*.php' '@@in_transaction' ../comparison57/wordpress-plugin/modulo-iscrizioni || true
+          ln -sfn "$RUNNER_TEMP/comparison57/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
+          wp eval 'echo "57 coordinator ".(int)class_exists("MI_Portal_Event_Save").PHP_EOL; $id=wp_insert_post(["post_type"=>MI_Event_Post_Type::EVENT_TYPE,"post_title"=>"Lab57"]); $r=MI_Room_Availability::apply_inventory_change($id,"1","PREBOOKED","KNOWN",["SINGOLA"=>2]);echo is_wp_error($r)?$r->get_error_message(): "INVENTORY OK";' --user=lab
