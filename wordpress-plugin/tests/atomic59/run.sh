@@ -485,7 +485,7 @@ p=Path("wp-content/plugins/modulo-iscrizioni/includes/class-mi-event-workspace-s
 s=p.read_text()
 needle="MI_Workspace_Client::request( 'PROIETTA_EVENTO', $request['payload'] )"
 assert needle in s
-p.write_text(s.replace(needle,"lab_prepare59($event_id)"))
+p.write_text(s.replace(needle,"lab_prepare59($event_id,$request['payload']['sheet_id'])"))
 PY
 cat > ../pub.php <<'PHP'
 <?php
@@ -495,12 +495,21 @@ if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_H
 $case=$argv[1];
 $id=(int)json_decode(file_get_contents('../ids.json'))[1];
 $called=0;
-function lab_prepare59($event){
+function lab_prepare59($event,$prior){
  global $called,$case;
  ++$called;
  if($case==='P01')return new WP_Error('lab','LAB refusal');
  if($case==='P02')update_post_meta($event,'_mi_portal_edit_version',1+(int)get_post_meta($event,'_mi_portal_edit_version',true));
  $sheet='SyntheticLabSheet00000000001';
+ $alloc='../sheet60-'.$event;
+ if($prior===''){
+  if(file_exists($alloc))throw new Exception('duplicate creation');
+  file_put_contents($alloc,'one');
+  echo "SHEET60 create $case\n";
+ }else{
+  if($prior!==$sheet||!file_exists($alloc))throw new Exception('sheet mismatch');
+  echo "SHEET60 reuse $case\n";
+ }
  return ['id_foglio'=>$sheet,'url_foglio'=>'https://docs.google.com/spreadsheets/d/'.$sheet.'/edit'];
 }
 if($case==='P01'){

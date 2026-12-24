@@ -22,6 +22,9 @@ jobs:
       matrix:
         php: ['7.4','8.4']
         db: ['mysql:8.0.46', 'mariadb:11.4']
+        include:
+          - {php: '8.4.29', db: 'mysql:8.0.46', hosting: true}
+          - {php: '8.4.29', db: 'mysql:8.4', hosting: true}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -52,9 +55,17 @@ jobs:
           sparse-checkout: wordpress-plugin/modulo-iscrizioni
       - if: github.event_name == 'workflow_dispatch' && inputs.original
         run: mv original59 "$RUNNER_TEMP/original59"
+      - uses: actions/checkout@v6
+        with:
+          ref: 2fc561d1e257f0f1d6e1acfc4fd9e9bb75ca7168
+          path: legacy60
+          sparse-checkout: wordpress-plugin/modulo-iscrizioni
+          persist-credentials: false
+      - run: mv legacy60 "$RUNNER_TEMP/legacy60"
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
+          ini-values: memory_limit=256M, opcache.enable=0, opcache.enable_cli=0
           extensions: mysqli, gd, redis
           tools: wp-cli
       - name: WordPress isolato
@@ -72,7 +83,7 @@ jobs:
           root="$RUNNER_TEMP/wordpress"
           mkdir "$root"
           cd "$root"
-          wp core download --version=6.8.3
+          wp core download --version=${{ matrix.hosting && '7.2' || '6.8.3' }}
           wp config create --dbname=mi_atomic59 --dbhost=127.0.0.1:33559 --dbuser=root --dbpass='' --skip-check
           wp config set DISABLE_WP_CRON true --raw
           wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
@@ -83,7 +94,11 @@ jobs:
           add_filter('pre_http_request',static function(){return new WP_Error('offline');},PHP_INT_MAX);
           PHP
           wp core install --url=http://127.0.0.1:8059 --title=Atomic59 --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
-          ln -s "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
+          wp config set WP_MAX_MEMORY_LIMIT 256M
+          ln -s "$RUNNER_TEMP/legacy60/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
+          wp plugin activate modulo-iscrizioni
+          wp eval '$id=wp_insert_post(["post_type"=>MI_Event_Post_Type::EVENT_TYPE,"post_status"=>"draft","post_title"=>"Legacy60"]); update_post_meta($id,"_mi_portal_edit_version",1);file_put_contents("../id60",$id);' --user=lab
+          ln -sfn "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
           wp plugin activate modulo-iscrizioni
           wp plugin path modulo-iscrizioni
           wp core version
@@ -92,4 +107,30 @@ jobs:
           if [[ "${{ matrix.db }}" == mysql:* ]]; then
             wp db query "UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_transactions_current'; UPDATE performance_schema.setup_instruments SET ENABLED='YES' WHERE NAME='transaction'"
           fi
+          wp db query "CREATE USER 'lab60'@'%'; GRANT SELECT, INSERT, UPDATE, DELETE ON mi_atomic59.* TO 'lab60'@'%'"
+          wp config set DB_USER lab60
+          php -d log_errors=1 -d error_log=../php60.log "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/preflight60.php"
+          cp -a "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" ../meter60
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('../meter60/includes/class-mi-transaction.php')
+          s=p.read_text()
+          a='return $this->probe();'
+          b='if ( false !== $ok || 1305'
+          assert s.count(a)==s.count(b)==1
+          s=s.replace(a,"$start=hrtime(true); try { return $this->probe(); } finally { ++$GLOBALS['metrics60'][0]; $GLOBALS['metrics60'][1]+=hrtime(true)-$start; }")
+          s=s.replace(b,"++$GLOBALS['metrics60'][2]; "+b)
+          p.write_text(s+"\n$GLOBALS['instrument60']=true;\n")
+          PY
+          ln -sfn "$RUNNER_TEMP/meter60" wp-content/plugins/modulo-iscrizioni
+          wp config set WP_DEBUG true --raw
+          wp config set WP_DEBUG_LOG true --raw
+          wp config set WP_DEBUG_DISPLAY false --raw
+          php -d log_errors=1 -d error_log=../php60.log "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/preflight60.php"
+          for log in ../php60.log wp-content/debug.log; do touch "$log"; echo "LOG60 $log $(grep -Eic '1305|mi_probe_' "$log" || true)"; done
+          docker logs "${{ job.services.db.id }}" > ../server60.log 2>&1
+          echo "LOG60 server $(grep -Eic '1305|mi_probe_' ../server60.log || true)"
+          ln -sfn "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
+          wp config set WP_DEBUG false --raw
+          wp config set DB_USER root
           bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh"
