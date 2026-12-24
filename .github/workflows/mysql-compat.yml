@@ -9,6 +9,10 @@ on:
       - '.github/workflows/mysql-compat.yml'
   workflow_dispatch:
     inputs:
+      latency:
+        type: boolean
+        description: 'Misura latenza 0/1/2/5 ms sul banco MySQL 8.0.46'
+        default: false
       original:
         type: boolean
         description: 'Confronto storico sul tag 3.29.59'
@@ -70,7 +74,7 @@ jobs:
           tools: wp-cli
       - name: WordPress isolato
         env:
-          LATENCY60: ${{ matrix.hosting && matrix.db == 'mysql:8.0.46' && 'yes' || 'no' }}
+          LATENCY60: ${{ inputs.latency && !inputs.original && matrix.hosting && matrix.db == 'mysql:8.0.46' && 'yes' || 'no' }}
           LAB_ENGINE: ${{ matrix.db }}
         run: |
           set -eu

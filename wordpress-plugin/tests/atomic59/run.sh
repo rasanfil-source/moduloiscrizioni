@@ -172,6 +172,12 @@ add_filter('update_post_metadata',static function($pre,$post,$key)use($case,$id,
  return $pre;
 },PHP_INT_MAX,3);
 add_filter('query',static function($q)use($case,&$hit){
+ if(!$hit && $case==='lostcover' && $q==='COMMIT' && DB_NAME==='mi_atomic59' && DB_HOST==='127.0.0.1:33559' && getenv('GITHUB_ACTIONS')==='true'){
+  $observer=new mysqli('127.0.0.1','root', '',DB_NAME,33559);
+  $cid=(int)$GLOBALS['wpdb']->dbh->thread_id;
+  $hit=$observer->query("KILL CONNECTION $cid");
+  usleep(30000);
+ }
  if(!$hit && (($case==='commit' && $q==='COMMIT')||($case==='room' && strpos($q,'UPDATE wp_mi_management_state SET revision = revision + 1')===0))){
   $hit=true;
   if($case==='room')return 'UPDATE wp_mi_management_state SET revision=revision WHERE 0';
@@ -198,6 +204,7 @@ add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59,&$rolled,&$le
  header('X-Release: '.substr(MI_VERSION,-2));
  header('X-Queries: '.$wpdb->num_queries);
  header('X-Tx: '.$tx59);
+ if(($_POST['lab_case']??'')==='lostcover' && $hit)$wpdb->check_connection(false);
  $idle=lab_transaction59();
  $title=$wpdb->get_var($wpdb->prepare("SELECT post_title FROM wp_posts WHERE ID=%d",$id));
  $cache=lab_consistent59($id);
@@ -324,7 +331,7 @@ function snapshot(id){
 for (const mode of ['wizard','quick']){
  const id=JSON.parse(fs.readFileSync('../ids.json'))[0];
  const wizard=mode==='wizard';
- for(const key of ['stale','update-error','version','meta',...(wizard?['room','w05','demand','deferred','remove0','remove300','maps','increase','email','media','slug']:[]),'rev','token','commit',...(wizard?['cover']:[]),'ok','replay']){
+ for(const key of ['stale','update-error','version','meta',...(wizard?['room','w05','demand','deferred','remove0','remove300','maps','increase','email','media','slug']:[]),'rev','token','commit',...(wizard&&process.env.MI_FAULT60?['lostcover']:[]),...(wizard?['cover']:[]),'ok','replay']){
  await page.goto(url+'/?mi_portal=1&mi_portal_view='+(wizard?'create&mi_portal_edit=':'manage&mi_portal_event=')+id);
  await page.waitForTimeout(300);
  let form=page.locator('form:has(input[name="mi_portal_action"][value="'+(wizard?'create_event':'update_event')+'"])').first();
@@ -349,10 +356,10 @@ for (const mode of ['wizard','quick']){
  let before=snapshot(id);
  if(wizard&&key==='update-error'){let f=new URLSearchParams(fields);f.delete('mi_portal_nonce');fs.writeFileSync('../update.form',f.toString(),{mode:0o600})}
  let opts={data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0};
- if(key==='media'||key==='cover'){
+ if(['media','cover','lostcover'].includes(key)){
   const multi=new FormData();
   for(let [k,v] of fields)multi.append(k,v);
-  multi.append('cover_image',new Blob([fs.readFileSync('../lab.png')],{type:'image/png'} ),key==='cover'?'confirmed.png':'lab-new.png');
+  multi.append('cover_image',new Blob([fs.readFileSync('../lab.png')],{type:'image/png'} ),key==='lostcover'?'interrupted.png':key==='cover'?'confirmed.png':'lab-new.png');
   opts={multipart:multi,maxRedirects:0};
  }
  let result=await page.request.post(url+'/?mi_portal=1',opts);
@@ -363,6 +370,12 @@ for (const mode of ['wizard','quick']){
  if(key==='room')pass=pass&&/^ROLLBACK TO SAVEPOINT mi_inventory(?:_[0-9a-f]{24})?,ROLLBACK$/.test(h['x-rollbacks']);
  if(key==='remove300')pass=pass&&/tipologia|impegn/.test(d.get('mi_portal_message'));
  if(['demand','deferred','remove0','w05'].includes(key))pass=pass&&/impegn/i.test(d.get('mi_portal_message'));
+ if(key==='lostcover'){
+  const files=fs.readdirSync('wp-content/uploads',{recursive:true}).filter(x=>x.includes('interrupted'));
+  const uncertain=/incerto.*ricarica.*verifica/i.test(d.get('mi_portal_message'));
+  console.log('COVER60',result.status(),h['x-lab'],JSON.stringify(before)===JSON.stringify(after),uncertain,files.length);
+  pass=pass&&uncertain;
+ }
  if(key==='media'){
   const files=fs.readdirSync('wp-content/uploads',{recursive:true}).filter(x=>x.includes('lab-new'));
   console.log('LAB M01 files',JSON.stringify(files));
@@ -656,6 +669,27 @@ foreach(['','S299','S300'] as $dest){
 }
 $r=MI_Payment_Ledger::save($rid,['request_id'=>'wp_1_'.wp_generate_uuid4(),'participant_ids'=>json_encode([(int)$wpdb->get_var("SELECT id FROM wp_mi_participants WHERE registration_id=$rid")]),'rata'=>'FULL','importo'=>'10','tipo'=>'INCASSO','metodo'=>'BONIFICO','data'=>current_time('Y-m-d')]);
 verify_tx_case($r,'payment',!is_wp_error($r)&&!empty($r['saved'])&&MI_Payment_Ledger::net_paid($rid)===1000);
+if(class_exists('MI_Transaction')){
+ $i=998;
+
+  $person=['first_name'=>'Labo','last_name'=>'Prova','phone'=>'+393331234567','email'=>"lab$i@example.invalid"];
+  $person['fields']=['phone'=>$person['phone'],'email'=>$person['email']];
+  $result=MI_Registration_Service::create($id,['buyer'=>$person,'tickets'=>['standard'=>1],'privacy_accepted'=>true,'confirm_duplicate'=>true,'participants'=>[$person+['ticket_type_code'=>'standard','ticket_index'=>1,'options'=>['alloggio-singola'=>1]]]],wp_generate_uuid4(),false,'PUBLIC_FORM',true);
+
+ $second=$wpdb->get_row("SELECT id,order_code FROM wp_mi_registrations WHERE id>$rid AND event_id=$id");
+ verify_tx_case($result,'second',(bool)$second);
+ if(!$second)exit(1);
+ $otherRoom=fn()=>(string)$wpdb->get_var("SELECT room_code FROM wp_mi_participants WHERE registration_id=".(int)$second->id);
+ $patch2=['order_code'=>$second->order_code,'number'=>1,'key'=>'room','before'=>$otherRoom(),'after'=>'S299','type'=>'alloggio-singola'];
+ if($otherRoom()!=='S299'){
+  $result=MI_Management_Service::save_sheet($id,[$patch2],'wp_1_'.wp_generate_uuid4(),'ROOM_ASSIGN');
+  verify_tx_case($result,'second-room',$otherRoom()==='S299');
+ }
+ $patch['before']='S300';$patch['after']='S299';
+ $patch2['before']='S299';$patch2['after']='S300';
+ $r=MI_Management_Service::save_sheet($id,[$patch,$patch2],'wp_1_'.wp_generate_uuid4(),'ROOM_SWAP');
+ verify_tx_case($r,'swap',!is_wp_error($r)&&!empty($r['saved'])&&$room()==='S299'&&$otherRoom()==='S300');
+}
 exit($GLOBALS['bad']??0);
 PHP
 # Different runners for the reference and the candidate. No shared DB or cache.
@@ -675,7 +709,7 @@ if [[ -d "$RUNNER_TEMP/original59" ]]; then
  exit "$status"
 fi
 echo 'BEGIN candidate'
-node ../browser.cjs || status=1
+MI_FAULT60=yes node ../browser.cjs || status=1
 if [[ "${LATENCY60:-}" == yes ]]; then
  t="$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59"
  cp "$t/latency.cjs" ../latency.cjs

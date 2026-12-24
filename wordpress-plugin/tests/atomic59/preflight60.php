@@ -24,13 +24,24 @@ if(!isset($GLOBALS['instrument60'])){
   $late=function($sql)use($swap){if($sql==='COMMIT')$swap();return $sql;};
   if($mode==='late')add_filter('query',$late,PHP_INT_MAX);
   else add_action('added_post_meta',$hook,10,3);
-  $out='success';
+  $effects=0;
+  $monitor=function($q)use(&$effects,&$fired){
+   if($fired&&preg_match('/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i',$q))$effects++;
+   return $q;
+  };
+  $side=function($v)use(&$effects,&$fired){if($fired)$effects++;return $v;};
+  add_filter('query',$monitor);
+  foreach(['pre_wp_mail','pre_schedule_event','pre_http_request'] as $name)add_filter($name,$side);
+  $out='success';$notice='';
   try{
    add_post_meta($id,$key,'first',true);
    if($mode==='abort')throw new RuntimeException('fixture');
    $save->commit('draft');
    $save->after(false);
-  }catch(Throwable $e){$out=strpos($save->failure($e),'incerto')!==false?'uncertain':'failure';}
+  }catch(Throwable $e){$notice=$save->failure($e);$out=strpos($notice,'incerto')!==false?'uncertain':'failure';}
+  remove_filter('query',$monitor);
+  foreach(['pre_wp_mail','pre_schedule_event','pre_http_request'] as $name)remove_filter($name,$side);
+  require60(!$effects&&preg_match('/Ricarica.*verifica.*prima di riprovare/',$notice),'T15 effects or notice');
   remove_action('added_post_meta',$hook,10);
   remove_filter('query',$late,PHP_INT_MAX);
   $seen=$reader->query("SELECT COUNT(*) FROM wp_postmeta WHERE post_id=$id AND meta_key='$key'")->fetch_row()[0];
