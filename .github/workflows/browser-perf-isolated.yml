@@ -1,34 +1,21 @@
 name: Browser performance isolated
 on:
   push:
+    paths: ['.github/workflows/browser-perf-isolated.yml']
     branches: [codex/browser-perf-isolated-20261223]
 permissions:
   contents: read
 jobs:
   probe:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [a,b]
-        width: [375,1366]
-        net: [1]
-        redis: [0,1]
+    timeout-minutes: 12
     env:
-      GROUP: ${{ matrix.group }}
-      WIDTH: ${{ matrix.width }}
-      NET: ${{ matrix.net }}
-      REDIS: ${{ matrix.redis }}
-      REPS: '10'
-    timeout-minutes: 55
-    services:
-      db:
-        image: mariadb:11.4
-        env:
-          MARIADB_DATABASE: lab
-          MARIADB_ROOT_PASSWORD: lab
-        ports: ['127.0.0.1:33559:3306']
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-retries=20
+      GROUP: a
+      WIDTH: '375'
+      NET: '1'
+      REDIS: '0'
+      REPS: '1'
+      IMAGE: mariadb:11.4
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,16 +28,31 @@ jobs:
           coverage: none
       - name: WordPress and browser
         run: |
+          set -euo pipefail
+          umask 077
+          db_key=$(openssl rand -hex 24)
+          admin_key=$(openssl rand -hex 24)
+          echo "::add-mask::$db_key"
+          echo "::add-mask::$admin_key"
+          export MYSQL_ROOT_PASSWORD="$db_key"
+          db=$(docker run -d -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=lab -p 127.0.0.1:33559:3306 "$IMAGE")
+          trap 'docker rm -f "$db" >/dev/null; rm -f "$RUNNER_TEMP/wordpress/wp-config.php"' EXIT
+          unset MYSQL_ROOT_PASSWORD
+          for i in {1..90}; do
+            if MYSQL_PWD="$db_key" mysql -h127.0.0.1 -P33559 -uroot lab -Nse 'SELECT VERSION()' 2>/dev/null; then break; fi
+            sleep 1
+          done
+          MYSQL_PWD="$db_key" mysql -h127.0.0.1 -P33559 -uroot lab -Nse 'SELECT 1' >/dev/null
           cd "$RUNNER_TEMP"
-          npm install playwright
+          npm install playwright@1.66.1
           npx playwright install chromium
           mkdir wordpress
           cd wordpress
-          wp core download
-          wp config create --dbname=lab --dbhost=127.0.0.1:33559 --dbuser=root --dbpass=lab
+          wp core download --version=7.2
+          wp config create --dbname=lab --dbhost=127.0.0.1:33559 --dbuser=root --dbpass="$db_key"
           wp config set DISABLE_WP_CRON true --raw
 
-          wp core install --url=https://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_password="$(openssl rand -hex 20)" --admin_email=lab@example.invalid --skip-email
+          wp core install --url=https://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_password=$admin_key --admin_email=lab@example.invalid --skip-email
           if [ "$REDIS" = 1 ]; then wp plugin install redis-cache; fi
           wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
           mkdir -p wp-content/mu-plugins
@@ -106,7 +108,7 @@ jobs:
           $group=wp_insert_post(['post_type'=>MI_Event_Post_Type::GROUP_TYPE,'post_status'=>'publish','post_title'=>'Lab Group','post_author'=>1],true);
           check59($group,'group');
           
-          $urls=[];foreach([20,50,100,300,1500] as $size){
+          $urls=[];foreach([20] as $size){
            $base='canonical';
            $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
            check59($id,"event $base");
@@ -190,11 +192,10 @@ jobs:
           await browser.close()})()
           JS
           python - <<'PY'
-          import json,base64,gzip
+          import json
           rows=[json.loads(l[7:]) for l in open('../results.log') if l.startswith('RESULT ')]
           print('COUNT',len(rows))
-          for r in rows:
-              if not r['i']: print('CHECK', {k:v for k,v in r.items() if k!='rows'})
-          body=base64.b64encode(gzip.compress(json.dumps(rows,separators=(',',':')).encode())).decode()
-          for n in range(0,len(body),4096):print('B64DATA',body[n:n+4096])
+          if len(rows)!=2 or not all('wizard0' in r and 'wizard1' in r and 'wizardError' not in r for r in rows):
+              raise SystemExit('Wizard smoke failed')
+          print('Wizard confirmed with and without cover, both visits')
           PY
