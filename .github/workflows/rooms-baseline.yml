@@ -1,0 +1,212 @@
+name: Rooms 32959 baseline
+on:
+  push:
+    branches: [codex/rooms-lab-32960-20261224]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [history,infra,plugins]
+        width: [375,1366]
+        net: [0,1]
+        redis: [0]
+    env:
+      GROUP: ${{ matrix.group }}
+      WIDTH: ${{ matrix.width }}
+      NET: ${{ matrix.net }}
+      REDIS: ${{ matrix.redis }}
+      REPS: '3'
+    timeout-minutes: 55
+    services:
+      db:
+        image: ${{ matrix.group == 'history' && 'mariadb:11.4' || 'mysql:8.0.46' }}
+        env:
+          MYSQL_DATABASE: lab
+          MYSQL_ROOT_PASSWORD: lab
+        ports: ['127.0.0.1:33559:3306']
+        options: --health-cmd="mysqladmin ping -plab || mariadb-admin ping -plab" --health-interval=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.group == 'history' && '8.3.38' || '8.4.29' }}
+          extensions: mysqli, redis
+          tools: wp-cli
+          coverage: none
+      - name: WordPress and browser
+        run: |
+          git fetch origin tag v3.29.59
+          git rev-parse HEAD v3.29.59^{commit}
+          git diff --exit-code v3.29.59 -- wordpress-plugin
+          git ls-files | grep -Ei 'divi|\.diff$|\.patch$|32960|3.29.60' | head -30 || true
+          cd "$RUNNER_TEMP"
+          npm install playwright
+          npx playwright install chromium
+          mkdir wordpress
+          cd wordpress
+          wp core download --version=7.2
+          wp config create --dbname=lab --dbhost=127.0.0.1:33559 --dbuser=root --dbpass=lab
+          wp config set DISABLE_WP_CRON true --raw
+
+          wp core install --url=https://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_password="$(openssl rand -hex 20)" --admin_email=lab@example.invalid --skip-email
+          if [ "$REDIS" = 1 ]; then wp plugin install redis-cache; fi
+          if [ "$GROUP" = plugins ]; then
+            wp plugin install woocommerce --version=11.4.1
+            wp plugin install wp-fastest-cache --version=1.5.7
+          fi
+          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+          mkdir -p wp-content/mu-plugins
+          echo '<?php add_filter("pre_wp_mail","__return_true");' > wp-content/mu-plugins/lab.php
+          cp -r "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
+          if [ "$GROUP" = plugins ]; then wp plugin activate woocommerce wp-fastest-cache; fi
+          wp plugin activate modulo-iscrizioni
+          if [ "$REDIS" = 1 ]; then
+            sudo apt-get update -qq || true
+            sudo apt-get install -y redis-server
+            sudo service redis-server start
+            wp plugin activate redis-cache
+            wp redis enable
+            wp eval 'if(!wp_using_ext_object_cache()) exit(1);'
+          fi
+          cat >> wp-content/mu-plugins/lab.php <<'PHP'
+          if(PHP_SAPI==='cli-server'){ $_SERVER['HTTPS']='on';
+            if(empty($_GET['mi_status']) && empty($_GET['mi_public_balance']))add_filter('determine_current_user',fn()=>1,100);
+            ob_start();
+            header_register_callback(function(){header('Server-Timing: php;dur='.round(1000*(microtime(true)-$_SERVER['REQUEST_TIME_FLOAT']),2));});
+          }
+          PHP
+          cat > ../probe.php <<'PHP'
+          <?php
+          use MI_Room_Availability as Rooms;
+          global $wpdb;
+          wp_set_current_user(1);
+          function check59($ok,$label){
+           if(is_wp_error($ok))throw new Exception($label.' '.$ok->get_error_message());
+           if(!$ok)throw new Exception($label);
+           echo "LAB OK $label\n";
+          }
+          
+          function seed59($table,$data,$n){
+           global $wpdb;
+           static $fields=[];
+           $fields[$table]??=$wpdb->get_results("SHOW COLUMNS FROM $table");
+           $row=[];
+           foreach($fields[$table] as $f){
+            $k=$f->Field;
+            if(isset($data[$k]))$row[$k]=$data[$k];
+            elseif($f->Null==='NO' && $f->Default===null && !$f->Extra){
+             $row[$k]=preg_match('/date|time/',$f->Type)?'2025-01-01 10:00:00':(preg_match('/int|decimal/',$f->Type)?1:"L$n");
+            }
+           }
+           if(!$wpdb->insert($table,$row))throw new Exception($wpdb->last_error);
+           return $wpdb->insert_id;
+          }
+          
+          $privacy=wp_insert_post(['post_type'=>'page','post_status'=>'publish','post_title'=>'Privacy Lab','post_content'=>'Synthetic lab policy'],true);
+          check59($privacy,'privacy page');
+          update_option('wp_page_for_privacy_policy',$privacy);
+          check59(get_privacy_policy_url(),'privacy URL');
+          $group=wp_insert_post(['post_type'=>MI_Event_Post_Type::GROUP_TYPE,'post_status'=>'publish','post_title'=>'Lab Group','post_author'=>1],true);
+          check59($group,'group');
+          
+          $urls=[];foreach([20,50,100,300,1500] as $size){
+           $base='canonical';
+           $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
+           check59($id,"event $base");
+           $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
+           foreach(['activity_id'=>$group,'economic_mode'=>'FULL_PAYMENT','balance_phone_check'=>'1','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>$size,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+          
+           check59(Rooms::apply_inventory_change($id,'1','PREBOOKED','KNOWN',Rooms::sanitize_quantities(['SINGOLA'=>$size])),'rooms');
+           for($i=1;$i<=$size;$i++){
+            $n=$id*10000+$i;
+            $rid=seed59('wp_mi_registrations',['event_id'=>$id,'buyer_email'=>'lab@example.invalid','buyer_first_name'=>'Mario','buyer_last_name'=>'Test','special_requests'=>$i===1?'Prova':'','order_code'=>"LAB$n",'status'=>false?'PENDING_PAYMENT':'CONFIRMED','payment_deadline_at'=>'2025-01-01 10:00:00','payment_expires_at'=>'2025-01-01 10:00:00','expires_at'=>'2025-01-01 10:00:00','created_at'=>'2025-01-01 09:00:00'],$n);
+            seed59('wp_mi_participants',['first_name'=>$i===1?'Univoco':'Mario','last_name'=>"Persona$n",'registration_id'=>$rid,'status'=>'ACTIVE','room_code'=>false?'':sprintf($base==='canonical'?'S%d':'S%03d',$i),'options_json'=>wp_json_encode([$opt])],$n);
+           }
+          
+           update_post_meta($id,'_mi_payment_methods',['CASH']);
+           update_post_meta($id,'_mi_full_payment_deadline_at','2030-06-15T10:00');
+           $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$id]);clean_post_cache($id);
+           $urls[]=['id'=>$id,'n'=>$size,'home'=>MI_Portal::url(),'url'=>MI_Portal_Management::url($id),'balance'=>add_query_arg(['mi_status'=>'balance','evento'=>$id],home_url('/'))];
+           $key="mi_read_267_$id";
+           delete_transient($key);
+           check59(false===get_transient($key),'cold');
+           $a=MI_Management_Service::summary($id);
+           check59($a,'summary');
+           $t=MI_Event_Read_Cache::state($id)['token'];
+           $v=get_transient($key);
+           $limit=min(524288,max(0,(int)(($wpdb->get_var('SELECT @@max_allowed_packet')-8192)/2)));
+           echo "size=$size limit=$limit ";
+           if(false===$v){echo "MISS absent\n";continue;}
+           $bytes=strlen(serialize($v));
+           check59($bytes<=$limit && $v['token']===$t,'size and token');
+           $json=gzuncompress(base64_decode($v['data'],true),32000000);
+           $data=json_decode($json,true,512,JSON_THROW_ON_ERROR);
+           check59(is_array($data)&&$data===MI_Event_Read_Cache::get($id,$t),'decode');
+           $reads=0;
+           $watch=function($value)use(&$reads,$v){if($value===$v)$reads++;return $value;};
+           add_filter("transient_$key",$watch);
+           $b=MI_Management_Service::summary($id,null,null,$token);
+           remove_filter("transient_$key",$watch);
+           $data['registration_url']=MI_Shortcode::url_iscrizione($id);
+           check59($reads===1 && $token===$t && $b===$data,'HIT bytes='.$bytes);
+          }
+          
+          file_put_contents('../urls.json',json_encode($urls));
+          PHP
+          wp eval-file ../probe.php --user=1
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ../key.pem -out ../cert.pem -subj /CN=127.0.0.1
+          node -e "const fs=require('fs');require('https').createServer({key:fs.readFileSync('../key.pem'),cert:fs.readFileSync('../cert.pem')},(q,s)=>{let r=require('http').request({host:'127.0.0.1',port:8060,path:q.url,method:q.method,headers:q.headers},a=>{s.writeHead(a.statusCode,a.headers);a.pipe(s)});r.on('error',()=>s.end());q.pipe(r)}).listen(8059,'127.0.0.1')" &
+          wp core version
+          wp db query 'SELECT VERSION()' --skip-column-names
+          wp plugin list --status=active
+          wp theme list --status=active
+          php -v
+          node -p "require('playwright/package.json').version"
+          echo '<?php echo json_encode([PHP_VERSION,PHP_SAPI,ini_get("memory_limit"),ini_get("opcache.enable"),ini_get("opcache.enable_cli"),extension_loaded("redis")]);' > info.php
+          opts='-d memory_limit=1024M'
+          if [ "$GROUP" != history ]; then opts='-d memory_limit=256M -d opcache.enable=0 -d opcache.enable_cli=0'; fi
+          PHP_CLI_SERVER_WORKERS=4 php $opts -S 127.0.0.1:8060 > ../http.log 2>&1 &
+          sleep 1
+          curl -fsS http://127.0.0.1:8060/info.php; echo
+          node <<'JS'
+          const {chromium}=require('playwright'),fs=require('fs'),{execFileSync}=require('child_process');
+          (async()=>{
+          const browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+          console.log("Chromium",browser.version());
+          const width=+process.env.WIDTH,mobile=+process.env.NET;
+          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<(f.n===1500?1:+process.env.REPS);i++){
+          execFileSync('wp',['transient','delete','mi_read_267_'+f.id],{stdio:'ignore'});
+          const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:width===375?812:768},serviceWorkers:'block'});
+          const p=await c.newPage(), d=await c.newCDPSession(p);
+          p.setDefaultTimeout(120000);
+          await d.send('Network.enable');await d.send('Performance.enable');
+          if(mobile)await d.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:1250000,uploadThroughput:250000,connectionType:'cellular4g'});
+          let o={n:f.n,i},phase='open';
+          try{
+          await p.goto(f.url);await p.locator('[data-open]').first().waitFor();
+          const fields=p.locator('select[data-room-person]'),btn=p.locator('[data-room-section]>summary'),now=()=>performance.now(),frame=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+          const start=now();await btn.click();await fields.first().waitFor();await frame();o.open=Math.round(now()-start);
+          o.count=await fields.count();if(o.count!==f.n)throw Error('count');
+          phase='select';
+          let vals=await fields.evaluateAll(a=>a.slice(0,10).map(e=>e.value));
+          for(let k=0;k<10;k++){
+          let el=fields.nth(k),t=now();if(k<2){await el.focus();await el.press('Alt+ArrowDown');await p.keyboard.press('Escape');o['focus'+k]=Math.round(now()-t)}
+          await el.selectOption(vals[(k+1)%10]);if(!k)o.first=Math.round(now()-start)
+          }
+          o.ten=Math.round(now()-start);phase='save';
+          let submit=fields.first().locator('xpath=ancestor::form').locator('button[type=submit]').first();
+          let res=p.waitForResponse(r=>r.request().postData()?.includes('room_assign'),{timeout:10000}).catch(()=>null);
+          let t=now();await submit.click({timeout:5000});let r=await res;if(!r||!(await r.json()).success)throw Error('save refused');
+          o.save=Math.round(now()-t);o.total=Math.round(now()-start);
+          }catch(e){o.error=phase+' '+e.message.slice(0,150)}
+          console.log('MEASURE',JSON.stringify(o));await c.close()
+          }
+          await browser.close()})()
+          JS
+          grep -E 'Fatal error' ../http.log | tail -2 || true
