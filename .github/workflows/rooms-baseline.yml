@@ -12,24 +12,15 @@ jobs:
         with:
           ref: v3.29.59
           persist-credentials: false
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.4.29'
-          extensions: mysqli,gd,mbstring,curl,zip,dom,xml
-          tools: wp-cli
-          coverage: none
       - run: |
-          set -eu
-          git ls-files wordpress-plugin/modulo-iscrizioni | grep -vE '/(tests|tools|src)/' | sed 's/^/MI_FILE /'
-          mkdir -p extra/{ext,lib}
-          cp "$(php-config --extension-dir)"/*.so extra/ext/
-          ldd extra/ext/*.so | awk '/=> \/.*\// {print $3}' | sort -u | xargs -I{} cp -L {} extra/lib/
-          rm -f extra/lib/lib{c,m,pthread,dl,rt}.so.*
-          tar czf extra.tgz extra
-          sha256sum extra.tgz
+          git ls-files wordpress-plugin/modulo-iscrizioni/src/management | sed 's/^/MI_FILE /'
+          cd tools/asset-build
+          npm ci
+          tar czf "$RUNNER_TEMP/toolchain.tgz" node_modules
+          sha256sum "$RUNNER_TEMP/toolchain.tgz"
       - uses: actions/upload-artifact@v4
         with:
-          name: php-extensions
-          path: extra.tgz
+          name: build-dependencies
+          path: ${{ runner.temp }}/toolchain.tgz
           retention-days: 1
           compression-level: 0
