@@ -1,435 +1,50 @@
-name: Rooms 32959 baseline
+name: Rooms runtime
 on:
   push:
     branches: [codex/rooms-lab-32960-20261224]
 permissions:
   contents: read
 jobs:
-  probe:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [infra]
-        width: [375]
-        net: [0]
-        redis: [0]
-    env:
-      GROUP: ${{ matrix.group }}
-      WIDTH: ${{ matrix.width }}
-      NET: ${{ matrix.net }}
-      REDIS: ${{ matrix.redis }}
-      REPS: '3'
-    timeout-minutes: 55
-    services:
-      db:
-        image: ${{ matrix.group == 'history' && 'mariadb:11.4' || 'mysql:8.0.46' }}
-        env:
-          MYSQL_DATABASE: lab
-          MYSQL_ROOT_PASSWORD: lab
-        ports: ['127.0.0.1:33559:3306']
-        options: --health-cmd="mysqladmin ping -plab || mariadb-admin ping -plab" --health-interval=5s --health-retries=20
+  runtime:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: ${{ matrix.group == 'history' && '8.3.38' || '8.4.29' }}
-          extensions: mysqli, redis
+          php-version: '8.4.29'
+          extensions: mysqli,gd,mbstring,curl,zip,dom,xml
           tools: wp-cli
           coverage: none
-      - name: WordPress and browser
-        run: |
-          git fetch origin tag v3.29.59
-          git rev-parse HEAD v3.29.59^{commit}
-          git diff --exit-code v3.29.59 -- wordpress-plugin
-          git ls-files | grep -Ei 'divi|\.diff$|\.patch$|32960|3.29.60' | head -30 || true
-          cd "$RUNNER_TEMP"
-          sudo apt-get install -y poppler-utils
-          npm install playwright@1.66.1
-          npx playwright install chromium
-          cd "$GITHUB_WORKSPACE"
-          mkdir -p "$RUNNER_TEMP/kit/"{prove,diff}
-          KIT="$RUNNER_TEMP/kit"
-          cat > "$KIT/diff/01-selettori.diff" <<'EOF_KIT'
-          diff --git a/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js b/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
-          index b072505..1e2fd34 100644
-          --- a/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
-          +++ b/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
-          @@ -93,18 +93,18 @@
-                         return [...numbers].sort((a,b) => a - b);
-                       }
-           
-          +            // Una sola lista completa per tipo. Con molte scelte espandiamo solo il campo attivo.
-          +            const inlineLimit = 32;
-                       function roomOptions(typeCode, type, number) {
-                         if (!optionsByType.has(typeCode)) {
-          -                const choices = availableNumbers(type.prefix).map(value => [String(value), fillPanel(option, {number: value})]);
-          -                optionsByType.set(typeCode, {choices, selections: new Map()});
-          +                const choices = new Map(availableNumbers(type.prefix).map(value =>
-          +                  [String(value), fillPanel(option, {number: value})]));
-          +                optionsByType.set(typeCode, choices);
-                         }
-          -              const {choices, selections} = optionsByType.get(typeCode);
-          -              if (!selections.has(number)) {
-          -                selections.set(number, choices.map(([value, html]) =>
-          -                  value === number ? html.replace('<option ', '<option selected ') : html
-          -                ).join(''));
-          -              }
-          -              return selections.get(number);
-          +              const choices = optionsByType.get(typeCode);
-          +              const selected = choices.get(number)?.replace('<option ', '<option selected ') || '';
-          +              if (choices.size > inlineLimit) return selected;
-          +              return Array.from(choices, ([value, html]) => value === number ? selected : html).join('');
-                       }
-                       let previousType = '';
-                       const planRows = ordered.map((group, groupIndex) => {
-          @@ -137,6 +137,31 @@
-                       // Parse the table once, avoiding a second attachment of all the select options.
-                       host.innerHTML = plan.replace('</tbody>', () => planRows + '</tbody>');
-                       const form=host.querySelector('form');
-          +            // Lascia intatti il select, la voce vuota, la validità e il valore della bozza.
-          +            let expanded = null;
-          +            const expandRoom = event => {
-          +              const field = event.target;
-          +              if (!field.matches('select[data-room-person]') || field === expanded) return;
-          +              const choices = optionsByType.get(field.dataset.roomType);
-          +              if (!choices || choices.size <= inlineLimit) return;
-          +              if (expanded) {
-          +                const keep = expanded.value;
-          +                const current = expanded.selectedOptions[0];
-          +                const blank = expanded.options[0];
-          +                expanded.replaceChildren(blank);
-          +                if (keep) expanded.append(current);
-          +                expanded.value = keep;
-          +              }
-          +              const value = field.value;
-          +              const blank = field.options[0];
-          +              field.replaceChildren(blank);
-          +              field.insertAdjacentHTML('beforeend', Array.from(choices.values()).join(''));
-          +              field.value = value;
-          +              expanded = field;
-          +            };
-          +            for (const name of ['pointerdown', 'mousedown', 'focus', 'keydown', 'click']) {
-          +              form.addEventListener(name, expandRoom, true);
-          +            }
-                       const validateRooms=()=>{
-                         const fields=[...form.querySelectorAll('[data-room-person]')];
-                         const destination=roomValue;
-          EOF_KIT
-          cat > "$KIT/diff/02-indici.diff" <<'EOF_KIT'
-          diff --git a/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js b/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
-          index 1e2fd34..93eb901 100644
-          --- a/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
-          +++ b/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js
-          @@ -1,5 +1,17 @@
-                   const renderRoomPanels=()=>{
-          +        // Indici locali al pannello, ricreati al caricamento dei dati.
-          +        const groupByRoom = people => {
-          +          const index = new Map();
-          +          for (const person of people) {
-          +            if (!index.has(person.room)) index.set(person.room, []);
-          +            index.get(person.room).push(person);
-          +          }
-          +          return index;
-          +        };
-                   if(features.rooms&&Object.keys(data.room_types||{}).length){
-          +          const byCode = new Map();
-          +          for (const room of rooms) if (!byCode.has(room.code)) byCode.set(room.code, room);
-          +          const admittedByRoom = groupByRoom(admitted);
-                     const types = data.room_types;
-                     const planner = roomPlanner(root, data);
-                     planner.querySelectorAll('[data-reconfigure-room]').forEach(btn=>{
-          @@ -40,7 +52,7 @@
-                       const assignedType=p=>p.room&&Object.entries(types).find(([,candidate])=>new RegExp('^'+candidate.prefix+'[1-9][0-9]{0,5}$').test(p.room));
-                       const requestedType=p=>(p.options||[]).find(o=>types[o.code]&&Number(o.quantity)>0)?.code||'';
-                       const typeFor=p=>assignedType(p)?.[0]||requestedType(p);
-          -            const isPartial=p=>{const room=rooms.find(candidate=>candidate.code===p.room);return !!(room&&Number(room.occupied)<Number(room.capacity));};
-          +            const isPartial=p=>{const room=byCode.get(p.room);return !!(room&&Number(room.occupied)<Number(room.capacity));};
-                       const persons = admitted.filter(person => {
-                         const code = typeFor(person);
-                         if (!code || (selectedType && code !== selectedType)) return false;
-          @@ -56,9 +68,10 @@
-                         host.replaceChildren(panelFragment(root, 'room-empty'));
-                         return;
-                       }
-          +            const personById = new Map(persons.map(person=>[String(person.id),person]));
-                       const editableRooms=new Set(persons.map(person=>person.room).filter(Boolean));
-                       const groups=new Map();for(const person of persons){const typeCode=typeFor(person),key=typeCode+'|'+(person.room||'');if(!groups.has(key))groups.set(key,{typeCode,code:person.room||'',people:[]});groups.get(key).people.push(person);}
-          -            const ordered=[...groups.values()].sort((a,b)=>{const typeOrder=types[a.typeCode].name.localeCompare(types[b.typeCode].name,'it');if(typeOrder)return typeOrder;const rank=group=>{const room=rooms.find(r=>r.code===group.code);return !group.code?1:(room&&Number(room.occupied)<Number(room.capacity)?0:2);},rankOrder=rank(a)-rank(b);if(rankOrder)return rankOrder;return !a.code?-1:!b.code?1:a.code.localeCompare(b.code,'it',{numeric:true});});
-          +            const ordered=[...groups.values()].sort((a,b)=>{const typeOrder=types[a.typeCode].name.localeCompare(types[b.typeCode].name,'it');if(typeOrder)return typeOrder;const rank=group=>{const room=byCode.get(group.code);return !group.code?1:(room&&Number(room.occupied)<Number(room.capacity)?0:2);},rankOrder=rank(a)-rank(b);if(rankOrder)return rankOrder;return !a.code?-1:!b.code?1:a.code.localeCompare(b.code,'it',{numeric:true});});
-                       const plan = root.querySelector('template[data-mi-panel="room-plan"]').innerHTML;
-                       const heading = panelFragment(root, 'room-heading').firstElementChild.outerHTML;
-                       const vacancy = panelFragment(root, 'room-vacancy').firstElementChild.outerHTML;
-          @@ -109,7 +122,7 @@
-                       let previousType = '';
-                       const planRows = ordered.map((group, groupIndex) => {
-                         const type = types[group.typeCode];
-          -              const room = rooms.find(r => r.code === group.code);
-          +              const room = byCode.get(group.code);
-                         const partial = room && room.occupied < room.capacity;
-                         const title = group.typeCode === previousType ? '' : fillPanel(heading, {title: type.name});
-                         previousType = group.typeCode;
-          @@ -193,7 +206,7 @@
-                         e.preventDefault();e.stopPropagation();if(busy||pending)return;
-                         validateRooms();const invalid=[...form.querySelectorAll('[data-room-person]')].find(el=>!el.checkValidity());if(invalid){invalid.reportValidity();return;}
-                         const changes=[];for(const el of form.querySelectorAll('[data-room-person]')){
-          -                if(el.value===el.dataset.initial)continue;const person=persons.find(p=>String(p.id)===el.dataset.roomPerson);
-          +                if(el.value===el.dataset.initial)continue;const person=personById.get(el.dataset.roomPerson);
-                           const type=types[el.dataset.roomType];changes.push({order_code:person.code,number:person.number,key:'room',before:person.room||'',after:roomValue(el),type:el.dataset.roomType});
-                         }
-                         if(!changes.length){dirty=false;dirtyForm=null;content.querySelectorAll('[data-draft-locked]').forEach(el=>{el.disabled=false;delete el.dataset.draftLocked;});say('Nessuna assegnazione da modificare.');return;}
-          @@ -254,7 +267,7 @@
-                       destination.replaceChildren(new Option('Crea nuova camera (numero automatico)',''));
-                       for(const room of rooms){
-                         const match=room.code.match(new RegExp('^'+type.prefix+'([1-9][0-9]{0,5})$'));if(!match)continue;
-          -              const occupants=admitted.filter(p=>p.room===room.code),leaving=occupants.filter(p=>selected.has(String(p.id))).length;
-          +              const occupants=admittedByRoom.get(room.code)||[],leaving=occupants.filter(p=>selected.has(String(p.id))).length;
-                         const free=Math.max(0,Number(room.capacity)-Number(room.occupied)),needed=selected.size-leaving;
-                         const text=room.code+' — '+(occupants.map(p=>p.name).join(', ')||'Vuota')+' — '+(free?free+(free===1?' posto libero':' posti liberi'):'completa');
-                         const option=new Option(text,match[1]);option.disabled=(free===0&&leaving===0)||needed>free||(type.individual&&selected.size>1);destination.append(option);
-          @@ -312,8 +325,9 @@
-                   content.querySelectorAll('[data-edit-inventory]').forEach(button=>button.onclick=()=>{if(dirty||pending||busy){say('Completa o scarta prima la modifica in corso.');return;}const room=rooms.find(r=>r.code===button.dataset.editInventory),form=content.querySelector('[data-room]');for(const key of ['code','name','capacity'])form.elements.namedItem(key).value=room[key];form.elements.namedItem('name').focus();});
-                   if(features.rooms&&rooms.length){
-                     const occupants=roomPeople.filter(p=>!['CANCELLED','EXPIRED'].includes(p.status));
-          +          const occupantsByRoom = groupByRoom(occupants);
-                     const choices='<option value="">Scegli una persona</option>'+occupants.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' · '+esc(p.code)+' · '+esc(p.room||'senza camera')+'</option>').join('');
-          -          content.querySelector('[data-list]').insertAdjacentHTML('beforebegin','<details data-room-occupants><summary>Camere e occupanti</summary>'+rooms.map(r=>'<h3>'+esc(r.name)+' · '+r.occupied+'/'+r.capacity+' posti</h3><ul>'+occupants.filter(p=>p.room===r.code).map(p=>'<li>'+esc(p.name)+' · '+esc(p.code)+'</li>').join('')+'</ul>').join('')+'<p>'+admitted.filter(p=>!p.room).length+' persone ammesse senza camera.</p><label>Prima persona<select data-swap-first>'+choices+'</select></label><label>Seconda persona<select data-swap-second>'+choices+'</select></label><button data-swap>Scambia le camere</button></details>');
-          +          content.querySelector('[data-list]').insertAdjacentHTML('beforebegin','<details data-room-occupants><summary>Camere e occupanti</summary>'+rooms.map(r=>'<h3>'+esc(r.name)+' · '+r.occupied+'/'+r.capacity+' posti</h3><ul>'+(occupantsByRoom.get(r.code)||[]).map(p=>'<li>'+esc(p.name)+' · '+esc(p.code)+'</li>').join('')+'</ul>').join('')+'<p>'+admitted.filter(p=>!p.room).length+' persone ammesse senza camera.</p><label>Prima persona<select data-swap-first>'+choices+'</select></label><label>Seconda persona<select data-swap-second>'+choices+'</select></label><button data-swap>Scambia le camere</button></details>');
-                     const swap=content.querySelector('[data-swap]');swap.onclick=async()=>{
-                       if(busy)return;if(dirty||(pending&&pending.operation!=='room_swap')){say('Completa o scarta la modifica in corso prima di scambiare le camere.');return;}
-                       const a=occupants.find(p=>String(p.id)===content.querySelector('[data-swap-first]').value),b=occupants.find(p=>String(p.id)===content.querySelector('[data-swap-second]').value);
-          EOF_KIT
-          cat > "$KIT/prove/test.cjs" <<'EOF_KIT'
-          const {dataset,code,panels,src}=require('./fixture.cjs');
-          const assert=require('node:assert/strict');
-          const before=process.argv.includes('--prima');
-          assert.equal(src.includes('const expandRoom ='),!before);
-          const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-          const fillPanel=(s,obj)=>s.replace(/{{([a-z]+)}}/g,(_,k)=>esc(obj[k]));
-          const panelFragment=(_,k)=>{
-            const el={outerHTML:panels[k],querySelector:()=>({append:x=>el.outerHTML=el.outerHTML.replace('</select>',x+'</select>')})};
-            return {firstElementChild:el};
-          };
-          const opt=s=>[...s.matchAll(/<option( selected)? value="([^"]*)">/g)].map(m=>({value:m[2],selected:!!m[1]}));
-          function field(m){
-           const options=opt(m[4]),preview={};
-           return {dataset:{roomPerson:m[1],roomType:m[2],initial:m[3]},options,value:options.find(o=>o.selected)?.value||'',
-             matches:()=>true,closest:()=>({querySelector:()=>preview}),get selectedOptions(){return this.options.filter(o=>o.value===this.value)},
-             replaceChildren(blank){this.options=[blank];this.value=''},append(o){this.options.push(o)},
-             insertAdjacentHTML(where,s){this.options.push(...opt(s))},setCustomValidity(v){this.err=v},checkValidity(){return !this.err},reportValidity(){}};
-          }
-          function run(d){
-           let fields,events,form,status,discard,lastHTML;
-           const result={sent:[],messages:[]};
-           const host={set innerHTML(s){
-            lastHTML=s;fields=Array.from(s.matchAll(/<select data-room-person="(.*?)" data-room-type="(.*?)" data-initial="(.*?)"[^>]*>(.*?)<\/select>/gs),field);
-            events={};status={};discard={};form={addEventListener:(k,cb)=>events[k]=cb,querySelectorAll:()=>fields,querySelector:k=>k.includes('discard')?discard:status};
-           },querySelector:()=>form,replaceChildren(){fields=[]}};
-           const filter={value:'all'},ctx={...d,root:{querySelector:()=>({innerHTML:panels['room-plan']})},panelFragment,esc,fillPanel,host,typeSelect:{value:''},assignmentFilter:filter,listContext:{},busy:false,pending:null,dirty:false,dirtyForm:null,content:{querySelectorAll:()=>[]},say:t=>result.messages.push(t),mutate:(k,c)=>result.sent.push([k,c])};
-           Function(...Object.keys(ctx),'"use strict";'+code)(...Object.values(ctx));
-           return Object.assign(result,{fields:()=>fields,html:()=>lastHTML,filter,discard:()=>discard.onclick(),submit:()=>form.onsubmit({preventDefault(){},stopPropagation(){}}),
-           open:(el,k='focus')=>events[k]?.({target:el}),change(el,v){assert.ok(el.options.some(o=>o.value===v));el.value=v;form.onchange({target:el})}});
-          }
-          function test(label,fn){fn();console.log('PASS',label)}
-          for(const n of before?[20,32,33,50,100,300]:[20,32,33,50,100,300,1500]){
-           test('N='+n,()=>{
-           const r=run(dataset(n)),fields=r.fields();
-           assert.equal(fields.length,n);const count=()=>fields.reduce((s,f)=>s+f.options.length,0);
-           const lazy=!before&&n>32;
-           assert.equal(count(),lazy?2*n:n*(n+1));
-           console.log('opzioni iniziali',count(),'caratteri HTML',r.html().length);
-           for(const f of fields)assert.equal(f.value,f.dataset.initial);
-           for(const [i,k] of ['pointerdown','mousedown','focus','keydown','click'].entries()){
-            const f=fields[i];r.open(f,k);r.open(f,k);assert.equal(f.options.length,n+1);
-            assert.deepEqual(f.options.map(x=>x.value),['',...Array.from({length:n},(_,j)=>'S'+(j+1))]);
-            assert.equal(count(),lazy?3*n-1:n*(n+1));
-           }
-           r.submit();assert.equal(r.sent.length,0);
-           });
-          }
-          test('sovracapienza bloccata e scambio cumulativo',()=>{
-           const r=run(dataset(50)),[a,b,c]=r.fields();r.open(a);r.change(a,'S2');r.submit();assert.ok(a.err);assert.equal(r.sent.length,0);
-           r.open(b);r.change(b,'S1');r.open(c);r.open(a);assert.equal(a.value,'S2');assert.equal(b.value,'S1');r.submit();
-           assert.deepEqual(r.sent,[['room_assign',[1,2].map(i=>({order_code:'Ord'+i,number:1,key:'room',before:'S'+i,after:'S'+(3-i),type:'alloggio-S'}))]]);
-          });
-          test('rimozione, riapertura, annulla',()=>{
-           const r=run(dataset(50)),[a,b]=r.fields();r.open(a);r.change(a,'');r.open(b);r.open(a);assert.equal(a.value,'');r.discard();assert.equal(r.fields()[0].value,'S1');r.submit();assert.equal(r.sent.length,0);
-          });
-          test('non vincolante, numeri e prefisso',()=>{
-           const r=run(dataset(50,'free')),[a,b]=r.fields();r.open(a);assert.equal(a.value,'1');r.change(a,'51');r.open(b);r.submit();assert.equal(r.sent[0][1][0].after,'S51');
-          });
-          test('camera piena fuori filtro e nome con markup',()=>{
-           const d=dataset(50);d.admitted[0].room='';d.admitted[0].name='<img src=x>';d.rooms[0].occupied=0;d.rooms[0].available=1;
-           const r=run(d);r.filter.value='unassigned';r.filter.onchange();assert.equal(r.fields().length,1);const a=r.fields()[0];r.open(a);assert.deepEqual(a.options.map(o=>o.value),['','S1']);assert.ok(!r.html().includes('<img'));r.change(a,'S1');r.submit();assert.equal(r.sent[0][1][0].before,'');
-          });
-          test('doppie DS, DM e D libera',()=>{
-           const d=dataset(50,'DS');d.rooms.push({code:'D59',occupied:0,available:2},{code:'DM60',config:'DM',occupied:1,available:1});
-           const r=run(d),a=r.fields()[0];r.open(a);assert.ok(a.options.some(o=>o.value==='D59'));assert.ok(!a.options.some(o=>o.value==='DM60'));
-          });
-          if(!before)test('limite 500',()=>{
-           const r=run(dataset(501));for(const a of r.fields())r.change(a,'');r.submit();assert.equal(r.sent.length,0);assert.match(r.messages.at(-1),/500/);
-          });
-          test('destinazioni, uscita da camera piena e nomi dei presenti',()=>{
-           const d=dataset(50);d.rooms.push({code:'S51',capacity:1,occupied:0});
-           const slice=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
-           const indexes=src.includes('const groupByRoom =')?slice('const groupByRoom =','if(features.rooms&&Object.keys')+'const admittedByRoom=groupByRoom(admitted);':'';
-           const destination={value:'1',replaceChildren(o){this.options=[o];this.value=''},append(o){this.options.push(o)}};
-           const changeForm={elements:{namedItem:()=>({value:'alloggio-S'})},querySelectorAll:()=>[{value:'1'}]};
-           const params={...d,destination,changeForm,Option:class{constructor(text,value){Object.assign(this,{text,value})}}};
-           Function(...Object.keys(params),indexes+slice('const refreshDestinations=','changeForm.addEventListener')+'refreshDestinations();')(...Object.values(params));
-           assert.equal(destination.value,'1');assert.equal(destination.options.length,52);
-           assert.equal(destination.options[1].disabled,false);assert.equal(destination.options[2].disabled,true);
-           assert.match(destination.options[2].text,/Persona 2 /);assert.equal(destination.options[51].disabled,false);
-          });
-          test('filtri assegnati e camere parzialmente occupate',()=>{
-           const d=dataset(50,'DS');d.rooms[0].occupied=2;d.admitted[1].room='';
-           const r=run(d);r.filter.value='partial';r.filter.onchange();assert.equal(r.fields().length,48);
-           r.filter.value='assigned';r.filter.onchange();assert.equal(r.fields().length,49);
-          });
-          EOF_KIT
-          cat > "$KIT/prove/browser.cjs" <<'EOF_KIT'
-          // Esecuzione dalla radice Git con Playwright disponibile nel progetto.
-          const {dataset,code,panels,src}=require('./fixture.cjs');
-          const assert=require('node:assert/strict');
-          const pw=require(require.resolve('playwright',{paths:[process.cwd(),__dirname]}));
-          const before=process.argv.includes('--prima');
-          assert.equal(src.includes('const expandRoom ='),!before);
-          const setup=`
-           const root=document, host=document.querySelector('main'), content=document;
-           const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-           const fillPanel=(markup,values)=>markup.replace(/{{([a-z]+)}}/g,(_,k)=>esc(values[k]));
-           const panelFragment=(root,k)=>document.importNode(root.querySelector('template[data-mi-panel="'+k+'"]').content,true);
-           const typeSelect={value:''},assignmentFilter={value:'all'},listContext={};
-           let busy=false,pending=null,dirty=false,dirtyForm=null;
-           window.sent=[];const mutate=(k,c)=>sent.push([k,c]),say=t=>window.message=t;
-          `;
-          async function main(){
-           const browser=await pw.chromium.launch({headless:true});
-           try {
-            for(const mobile of [false,true]){
-             const page=await browser.newPage({viewport:mobile?{width:375,height:812}:{width:1366,height:768},isMobile:mobile,hasTouch:mobile});
-             const errors=[];page.on('pageerror',e=>errors.push(String(e)));
-             const markup='<meta name="viewport" content="width=device-width, initial-scale=1">'+Object.entries(panels).map(([k,s])=>'<template data-mi-panel="'+k+'">'+s+'</template>').join('')+'<main></main>';
-             for(const n of [32,33,100,501]){
-              await page.setContent(markup);
-              const outcome=await page.evaluate(async({fixture,setup,code})=>{
-               const render=Function(...Object.keys(fixture),setup+code);
-               const start=performance.now();render(...Object.values(fixture));
-               await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-               return {ms:performance.now()-start,count:document.querySelectorAll('[data-room-person] option').length};
-              },{fixture:dataset(n),setup,code});
-              const lazy=!before&&n>32;
-              assert.equal(outcome.count,lazy?2*n:n*(n+1));
-              const inputs=page.locator('[data-room-person]'),a=inputs.first(),b=inputs.nth(1);
-              assert.equal(await inputs.count(),n);
-              if(n===100){
-                let z=await inputs.evaluateAll(els=>{for(let k=0;k<100;k++){let el=els[k],y=el.getBoundingClientRect().height;el.focus();if(el.options.length!==101||el.value!=='S'+(k+1)||el.getBoundingClientRect().height!==y||!el.getAttribute('aria-label'))return k}return document.querySelectorAll('[data-room-person] option').length});
-                assert.equal(z,lazy?299:10100);
-                await page.locator('[role=region]').focus();
-              }
-              if(n===501){
-                await inputs.evaluateAll(a=>a.forEach((el,k)=>{el.focus();el.value='S'+((k+1)%501+1)}));
-                await page.locator('form').evaluate(f=>f.requestSubmit());assert.equal(await page.evaluate(()=>sent.length),0);assert.match(await page.evaluate(()=>window.message),/500/);
-                await page.locator('[data-discard-room-assignments]').click();
-              }
-              if(mobile){await a.tap({timeout:5000});await page.keyboard.press('Escape')}
-              else {await page.locator('[role=region]').focus();await page.keyboard.press('Tab');assert.ok(await a.evaluate(el=>el===document.activeElement))}
-              assert.equal(await a.locator('option').count(),n+1);
-              assert.equal(await a.inputValue(),'S1');
-              await a.selectOption('S2');assert.equal(await a.evaluate(e=>e.validity.valid),false);
-              await b.focus();await b.selectOption('S1');assert.equal(await a.inputValue(),'S2');
-              assert.equal(await a.evaluate(e=>e.validity.valid),true);
-              if(lazy)assert.equal(await a.locator('option').count(),2);
-              await page.locator('form').evaluate(f=>f.requestSubmit());
-              const sent=await page.evaluate(()=>window.sent);
-              assert.equal(sent.length,1);assert.equal(sent[0][0],'room_assign');assert.deepEqual(sent[0][1].map(x=>x.after),['S2','S1']);
-              await page.locator('[data-discard-room-assignments]').click();
-              assert.equal(await a.inputValue(),'S1');assert.equal(await b.inputValue(),'S2');
-              assert.deepEqual(errors,[]);console.log(JSON.stringify({mobile,n,...outcome}));
-             }
-             await page.close();
-            }
-           } finally {await browser.close()}
-          }
-          main().catch(e=>{console.error(e);process.exitCode=1});
-          EOF_KIT
-          cat > "$KIT/prove/fixture.cjs" <<'EOF_KIT'
-          const fs=require('node:fs'), path=require('node:path');
-          const dir=path.resolve('wordpress-plugin/modulo-iscrizioni');
-          const read=f=>fs.readFileSync(path.join(dir,f),'utf8').replace(/\r\n/g,'\n');
-          const src=read('src/management/management-assignments.js');
-          const templates=read('templates/portal-management-panels.php');
-          const html=key=>{
-            const match=templates.match(new RegExp('<template data-mi-panel="'+key+'">([\\s\\S]*?)</template>'));
-            if(!match) throw Error(key);
-            return match[1];
-          };
-          function section(start,end){
-            const i=src.indexOf(start), j=src.indexOf(end,i+1);
-            if(i<0||j<i)throw Error('Frammento assente '+start);
-            return src.slice(i,j);
-          }
-          const code=(src.includes('const byCode = new Map()')?section('const byCode = new Map()', 'const admittedByRoom'): '')+
-            section('const renderAssignments=','if(!features.room_inventory)');
-          function dataset(n,mode='S'){
-           const stocked=mode!=='free',prefix=mode==='DS'?'DS':'S',key='alloggio-'+prefix;
-           const types={[key]:{name:prefix,individual:prefix==='S',capacity:prefix==='S'?1:2,prefix}};
-           const rooms=Array.from({length:n},(_,i)=>({code:prefix+(i+1),capacity:types[key].capacity,occupied:1,available:0,config:prefix}));
-           const admitted=rooms.map(({code},i)=>({id:i+1,name:'Persona '+(i+1),room:code,number:1,code:'Ord'+(i+1),options:[{quantity:1,code:key}]}));
-           return {rooms,admitted,types,data:{room_summary:{config:{enforced:stocked}}}};
-          }
-          const panels=Object.fromEntries(['room-plan','room-member','room-number','room-heading','room-vacancy','room-empty'].map(k=>[k,html(k)]));
-          module.exports={dataset,code,panels,src};
-          EOF_KIT
-          cat > "$KIT/prove/preflight.cjs" <<'EOF_KIT'
-          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{execFileSync:exec}=require('node:child_process');
-          const git=(...args)=>exec('git',args,{encoding:'utf8',maxBuffer:4000000}).trimEnd();
-          const tag='v3.29.59',base='wordpress-plugin/modulo-iscrizioni/';
-          const commit=git('rev-parse',tag+'^{commit}');
-          if(commit!=='2fc561d1e257f0f1d6e1acfc4fd9e9bb75ca7168')throw Error('Tag inatteso '+commit);
-          const hash=s=>crypto.createHash('sha256').update(s.replace(/\r\n/g,'\n')).digest('hex');
-          for(const [file,expected] of [
-           ['src/management/management-assignments.js','87cc0d77cf663e3f1bc05a3f5a3ee93d5d42979395a3783bc70acd464c1f1838'],
-           ['assets/portal-management.js','067542f66ce1973232a67eb5112bb59531ed1b27227c981f7e66c5e38fbcdfa1'],
-           ['templates/portal-management-panels.php','bc2a93f007cee90b89a7e31ab5388735a519a0494089883770850bd804341b2f']]){
-           const filePath=base+file;
-           const tagged=hash(exec('git',['show',tag+':'+filePath],{encoding:'utf8',maxBuffer:4000000}));
-           const work=hash(fs.readFileSync(filePath,'utf8'));
-           console.log(file,tagged,work);
-           if(tagged!==expected||work!==expected)throw Error('Confrontare le differenze prima di riallineare i diff. '+file);
-          }
-          git('apply','--check','--whitespace=error',path.join(__dirname,'../diff/01-selettori.diff'));
-          console.log('OK base e primo diff. Controllare il secondo dopo il primo.');
-          EOF_KIT
-          node "$KIT/prove/preflight.cjs"
-          export NODE_PATH="$RUNNER_TEMP/node_modules"
-          for v in R A B C; do
-            git worktree add --quiet --detach "$RUNNER_TEMP/$v" v3.29.59
-            (
-              cd "$RUNNER_TEMP/$v"
-              args=
-              case $v in
-                R) args=--prima;;
-                A) git apply "$KIT"/diff/01*;;
-                B) git apply "$KIT"/diff/02*; args=--prima;;
-                C) git apply "$KIT"/diff/01*; git apply "$KIT"/diff/02*;;
-              esac
-              echo "SCENARIO $v"
-              node "$KIT/prove/test.cjs" $args
-              node "$KIT/prove/browser.cjs" $args
-              dir=wordpress-plugin/modulo-iscrizioni
-              if [ "$v" = R ]; then npm ci --prefix tools/asset-build; else cp -r "$RUNNER_TEMP/R/tools/asset-build/node_modules" tools/asset-build/; fi
-              if [ "$v" != R ]; then node "$dir/tools/build-mi-management.cjs" --write; node tools/asset-build/build.cjs; fi
-              node "$dir/tools/build-mi-management.cjs" --check
-              node tools/asset-build/build.cjs --check
-              node tools/asset-build/verify.cjs
-              git diff --check
-              sha256sum "$dir"/assets/{,min/}portal-management.js
-            )
+      - run: |
+          set -eu
+          mkdir -p runtime/{lib,ext,wp}
+          cp -L "$(which php)" runtime/php
+          cp -L "$(which wp)" runtime/wp-cli.phar
+          for e in mysqli mysqlnd gd mbstring curl zip dom xml simplexml xmlreader xmlwriter iconv tokenizer exif fileinfo ctype intl;do
+            f="$(php-config --extension-dir)/$e.so"
+            if test -f "$f";then cp "$f" runtime/ext/;fi
           done
-          cd "$RUNNER_TEMP/B"
-          git apply "$KIT"/diff/01*
-          cmp wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js "$RUNNER_TEMP/C/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js"
-          cd "$RUNNER_TEMP"
+          ldd runtime/php runtime/ext/*.so | awk '/=> \/.*\// {print $3}' | sort -u | xargs -I{} cp -L {} runtime/lib/
+          rm -f runtime/lib/lib{c,m,pthread,dl,rt}.so.*
+          wp core download --version=7.2 --path=runtime/wp
+          curl -fsSL https://downloads.wordpress.org/plugin/woocommerce.11.4.1.zip -o /tmp/wc
+          curl -fsSL https://downloads.wordpress.org/plugin/wp-fastest-cache.1.5.7.zip -o /tmp/cache
+          for f in /tmp/wc /tmp/cache; do unzip -q "$f" -d runtime/wp/wp-content/plugins; done
+          cd runtime
+          npm install playwright@1.66.1
+          PLAYWRIGHT_BROWSERS_PATH="$PWD/browsers" npx playwright install chromium --only-shell
+          docker pull mysql:8.0.46
+          id=$(docker create mysql:8.0.46)
+          mkdir -p db
+          docker cp $id:/usr/sbin/mysqld db/
+          docker cp $id:/usr/share/mysql-8.0 db/share || docker cp $id:/usr/share/mysql db/share
+          docker cp $id:/usr/lib64/mysql db/lib
+          docker cp -L $id:/usr/lib64/libaio.so.1 lib/
+          cd ..
+          tar czf runner.tgz runtime
+          sha256sum runner.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime
+          path: runner.tgz
+          retention-days: 1
+          compression-level: 0
