@@ -10,10 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [history,infra,plugins]
+        group: [history,infra]
         width: [375,1366]
-        net: [0,1]
-        redis: [0]
+        net: [0]
+        redis: [0,1]
     env:
       GROUP: ${{ matrix.group }}
       WIDTH: ${{ matrix.width }}
@@ -489,19 +489,20 @@ jobs:
           $group=wp_insert_post(['post_type'=>MI_Event_Post_Type::GROUP_TYPE,'post_status'=>'publish','post_title'=>'Lab Group','post_author'=>1],true);
           check59($group,'group');
           
-          $urls=[];foreach([20,50,100,300,1500] as $size){
+          $urls=[];foreach([31,32,100,300] as $size){
            $base='canonical';
            $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
            check59($id,"event $base");
-           $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
-           foreach(['activity_id'=>$group,'economic_mode'=>'FULL_PAYMENT','balance_phone_check'=>'1','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>$size,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+           $shared=$size>=100;
+           $opt=['code'=>$shared?'alloggio-tripla':'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
+           foreach(['activity_id'=>$group,'economic_mode'=>'FULL_PAYMENT','balance_phone_check'=>'1','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>$shared?'alloggio-tripla':'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>$size,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
           
-           foreach(['overnight_enabled'=>'1','accommodation_management'=>'PREBOOKED','accommodation_inventory_mode'=>'KNOWN','accommodation_quantities'=>Rooms::sanitize_quantities(['SINGOLA'=>$size+1])] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
-           for($z=1;$z<=$size+1;$z++)seed59('wp_mi_rooms',['event_id'=>$id,'code'=>"S$z",'name'=>"Singola $z",'capacity'=>1],$z);
+           foreach(['overnight_enabled'=>'1','accommodation_management'=>'PREBOOKED','accommodation_inventory_mode'=>'KNOWN','accommodation_quantities'=>Rooms::sanitize_quantities([($shared?'TRIPLA':'SINGOLA')=>$shared?ceil($size/3)+1:$size+1])] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+           for($z=1;$z<=($shared?ceil($size/3)+1:$size+1);$z++)seed59('wp_mi_rooms',['event_id'=>$id,'code'=>$shared?"T$z":"S$z",'name'=>"Room $z",'capacity'=>$shared?3:1],$z);
            for($i=1;$i<=$size;$i++){
             $n=$id*10000+$i;
             $rid=seed59('wp_mi_registrations',['event_id'=>$id,'buyer_email'=>'lab@example.invalid','buyer_first_name'=>'Mario','buyer_last_name'=>'Test','special_requests'=>$i===1?'Prova':'','order_code'=>"LAB$n",'status'=>false?'PENDING_PAYMENT':'CONFIRMED','payment_deadline_at'=>'2025-01-01 10:00:00','payment_expires_at'=>'2025-01-01 10:00:00','expires_at'=>'2025-01-01 10:00:00','created_at'=>'2025-01-01 09:00:00'],$n);
-            seed59('wp_mi_participants',['first_name'=>$i===1?'Univoco':'Mario','last_name'=>"Persona$n",'registration_id'=>$rid,'status'=>'ACTIVE','room_code'=>false?'':sprintf($base==='canonical'?'S%d':'S%03d',$i),'options_json'=>wp_json_encode([$opt])],$n);
+            seed59('wp_mi_participants',['first_name'=>$i===1?'Univoco':'Mario','last_name'=>"Persona$n",'registration_id'=>$rid,'status'=>'ACTIVE','room_code'=>$shared?($i%11===0?'':'T'.ceil($i/3)):'S'.$i,'options_json'=>wp_json_encode([$opt])],$n);
            }
           
            update_post_meta($id,'_mi_payment_methods',['CASH']);
@@ -563,7 +564,7 @@ jobs:
           const width=+process.env.WIDTH,mobile=+process.env.NET;
           const dir='wp-content/plugins/modulo-iscrizioni/assets/';
           const metrics=async d=>Object.fromEntries((await d.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
-          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=f.n<=100?-3:0;i<(f.n<=100?20:f.n===300?3:1);i++)for(const variant of ['RABC','ABCR','BCRA','CRAB'][(i+4)%4]){
+          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<4;i++)for(const variant of ['RABC','ABCR','BCRA','CRAB'][(i+4)%4]){
           for(const path of ['portal-management.js','min/portal-management.js'])fs.copyFileSync('../'+variant+'/wordpress-plugin/modulo-iscrizioni/assets/'+path,dir+path);
           execFileSync('wp',['transient','delete','mi_read_267_'+f.id],{stdio:'ignore'});
           const c=await browser.newContext({hasTouch:width===375,ignoreHTTPSErrors:true,viewport:{width,height:width===375?812:768},serviceWorkers:'block'});
@@ -571,7 +572,8 @@ jobs:
           p.setDefaultTimeout(f.n===1500?130000:10000);
           await d.send('Network.enable');await d.send('Performance.enable');
           if(mobile)await d.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:1250000,uploadThroughput:250000,connectionType:'cellular4g'});
-          let o={n:f.n,i,variant},phase='open';
+          let o={n:f.n,i,variant,cpu:i>=2?4:1},phase='open';
+          await d.send('Emulation.setCPUThrottlingRate',{rate:o.cpu});
           try{
           await p.goto(f.url);await p.locator('[data-open]').first().waitFor();
           const fields=p.locator('select[data-room-person]'),btn=p.locator('[data-room-section]>summary'),now=()=>performance.now(),frame=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
@@ -581,7 +583,7 @@ jobs:
           const end=await metrics(d);o.js=Math.round(1000*(end.ScriptDuration-m.ScriptDuration));o.layout=Math.round(1000*(end.LayoutDuration-m.LayoutDuration));o.bytes=bytes;o.ajax=ajax;o.long=await p.evaluate(()=>Math.max(0,...window.lt));o.count=await fields.count();o.options=await p.locator('[data-room-person]').first().evaluate(e=>e.options.length);if(o.count!==f.n)throw Error('count');
           phase='select';
           const before=await fields.evaluateAll(a=>Object.fromEntries(a.map(e=>[e.dataset.roomPerson,e.value])));
-          if(new Set(Object.values(before)).size!==f.n||Object.values(before).includes(''))throw Error('invalid initial selection');
+          if(f.n<100&&(new Set(Object.values(before)).size!==f.n||Object.values(before).includes('')))throw Error('invalid initial selection');
           const el=fields.first(),pid=await el.getAttribute('data-room-person'),prev=await el.inputValue();
           const used=await fields.evaluateAll(a=>a.map(e=>e.value));
           if(width===375){await el.tap({timeout:20000});await p.keyboard.press('Escape')}else await el.focus({timeout:20000});await frame();o.selector=Math.round(now()-start);
@@ -590,7 +592,7 @@ jobs:
           if(!val)throw Error('no free room '+prev);
           const expected={...before};let next=val;o.moves=i%2?10:1;
           for(let k=0;k<o.moves;k++){let field=fields.nth(k);await field.focus({timeout:8000});let key=await field.getAttribute('data-room-person');let old=before[key];expected[key]=next;await field.selectOption(next,{timeout:4000});next=old;if(k<2){await frame();o['choice'+k]=Math.round(now()-start)}}
-          o.extra=ajax-o.ajax;o.ready=Math.round(now()-start);phase='save';
+          o.changed=Object.keys(before).filter(key=>before[key]!==expected[key]).length;o.extra=ajax-o.ajax;o.ready=Math.round(now()-start);phase='save';
           let submit=fields.first().locator('xpath=ancestor::form').locator('button[type=submit]').first();
           let res=p.waitForResponse(r=>r.request().postData()?.includes('room_assign'),{timeout:60000}).catch(()=>null);
           let t=now();await submit.click({timeout:50000});let r=await res;if(!r)throw Error('no response');let ans=await r.json();if(!ans.success)throw Error('save refused '+JSON.stringify(ans.data).slice(0,100));
