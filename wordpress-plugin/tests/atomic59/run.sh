@@ -70,23 +70,29 @@ check59(get_privacy_policy_url(),'privacy URL');
 $group=wp_insert_post(['post_type'=>MI_Event_Post_Type::GROUP_TYPE,'post_status'=>'publish','post_title'=>'Lab Group','post_author'=>1],true);
 check59($group,'group');
 $ids=[];
-foreach(['canonical','aggregate','fresh'] as $fixture){
- $base=$fixture==='fresh'?'aggregate':$fixture;
+$latids=[];
+foreach(array_merge(['canonical','aggregate','fresh'],getenv('LATENCY60')==='yes'?[20,50,100]:[]) as $fixture){
+ $size=is_int($fixture)?$fixture:300;
+ $base=$size<300?'canonical':($fixture==='fresh'?'aggregate':$fixture);
  $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
  check59($id,"event $base");
  $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
  foreach(['activity_id'=>$group,'economic_mode'=>'PRICE_ONLY','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1,'scope'=>'TICKET']],'capacity'=>310,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
  $apply=fn($n=300,$overnight='1',$management='PREBOOKED',$mode='KNOWN')=>Rooms::apply_inventory_change($id,$overnight,$management,$mode,Rooms::sanitize_quantities(['SINGOLA'=>$n]));
- if($base==='canonical')check59($apply(),'plugin creates inventory');
+ if($base==='canonical')check59($apply($size),'plugin creates inventory');
  else{
   foreach(['overnight_enabled'=>'1','accommodation_management'=>'PREBOOKED','accommodation_inventory_mode'=>'KNOWN','accommodation_quantities'=>['SINGOLA'=>300]] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
   update_post_meta($id,Rooms::META_QUANTITIES,['SINGOLA'=>300]);
   seed59('wp_mi_rooms',['event_id'=>$id,'code'=>'SINGOLA','name'=>'Singola','capacity'=>300],1);
  }
- for($i=1;$i<=300;$i++){
+ for($i=1;$i<=$size;$i++){
   $n=$id*1000+$i;
   $rid=seed59('wp_mi_registrations',['event_id'=>$id,'order_code'=>"LAB$n",'status'=>$i===300?'PENDING_PAYMENT':'CONFIRMED','payment_deadline_at'=>'2025-01-01 10:00:00','payment_expires_at'=>'2025-01-01 10:00:00','expires_at'=>'2025-01-01 10:00:00','created_at'=>'2025-01-01 09:00:00'],$n);
   seed59('wp_mi_participants',['registration_id'=>$rid,'status'=>'ACTIVE','room_code'=>$i===300?'':sprintf($base==='canonical'?'S%d':'S%03d',$i),'options_json'=>wp_json_encode([$opt])],$n);
+ }
+ if($size<300){
+  $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$id]);
+  clean_post_cache($id);$latids[$size]=$id;continue;
  }
  $group59=Rooms::admin_summary($id)['groups']['SINGOLA'];
  check59($group59['committed']===300 && $group59['free_beds']===0 && $group59['unassigned']===1,'300 committed, one unassigned, zero free');
@@ -137,6 +143,7 @@ foreach(['canonical','aggregate','fresh'] as $fixture){
  $wpdb->update('wp_mi_registrations',['capacity_released_at'=>null],['id'=>$rid]);
  check59($apply(),'restore 300');
 }
+file_put_contents(getenv('RUNNER_TEMP').'/latids.json',json_encode($latids));
 foreach($ids as $event){
  $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$event]);
  clean_post_cache($event);
@@ -184,6 +191,7 @@ add_filter('query',static function($q)use(&$start59,&$tx59,&$lease59,&$held59,$l
  return $q;
 });
 add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59,&$rolled,&$lease59,&$held59){
+ if(isset($_SERVER['HTTP_X_DELAY60']))header('X-Meter60: '.json_encode([...mi_count60(),memory_get_peak_usage(true),$GLOBALS['nested60']??null]));
  header('X-Lease: '.($held59+($lease59?1000*(microtime(true)-$lease59):0)));
  global $wpdb;
  header('X-Rollbacks: '.implode(',',$rolled));
@@ -668,6 +676,14 @@ if [[ -d "$RUNNER_TEMP/original59" ]]; then
 fi
 echo 'BEGIN candidate'
 node ../browser.cjs || status=1
+if [[ "${LATENCY60:-}" == yes ]]; then
+ t="$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59"
+ cp "$t/latency.cjs" ../latency.cjs
+ python3 "$t/latency.py"
+ node ../latency.cjs || status=1
+ ln -sfn "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
+ cp ../wpdb.orig wp-includes/class-wpdb.php
+fi
 cat > ../race.php <<'PHP'
 <?php
 require getcwd().'/wp-load.php';

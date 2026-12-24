@@ -6,6 +6,41 @@ final class MI_Transaction {
 	private $socket;
 	private $id;
 	private $marker;
+	private $report_mode;
+	private $writer_filter;
+
+	/**
+	 * wpdb retries a failed statement on error 2006, including INSERT and
+	 * UPDATE. Raise the driver exception before that retry can run on a new
+	 * autocommit socket. Keep the driver's prior flags outside our scope.
+	 */
+	private function pin_writer() {
+		if ( ! ( $this->socket instanceof mysqli ) || null !== $this->report_mode ) return;
+		$socket = $this->socket;
+		$id = $this->id;
+		$this->report_mode = ( new mysqli_driver() )->report_mode;
+		$strict = $this->report_mode | MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT;
+		$this->writer_filter = static function ( $sql ) use ( $socket, $id, $strict ) {
+			global $wpdb;
+			if ( $wpdb->dbh !== $socket || $socket->thread_id !== $id ) throw new RuntimeException( 'session' );
+			mysqli_report( $strict );
+			return $sql;
+		};
+		mysqli_report( $strict );
+		add_filter( 'query', $this->writer_filter, PHP_INT_MAX - 1 );
+	}
+
+	private function unpin_writer() {
+		if ( null === $this->report_mode ) return;
+		mysqli_report( $this->report_mode );
+		$this->report_mode = null;
+		remove_filter( 'query', $this->writer_filter, PHP_INT_MAX - 1 );
+		$this->writer_filter = null;
+	}
+
+	public function __destruct() {
+		$this->unpin_writer();
+	}
 
 	public function __construct() {
 		global $wpdb;
@@ -94,6 +129,20 @@ final class MI_Transaction {
 	}
 
 	public function control( $sql, $before, $after ) {
+		$start = 'START TRANSACTION' === $sql;
+		$done = false;
+		try {
+			if ( $start ) $this->pin_writer();
+			$this->dispatch( $sql, $before, $after );
+			$done = true;
+		} finally {
+			if ( ( $start && ! $done ) || 'ROLLBACK' === $sql || ( 'COMMIT' === $sql && $done ) ) {
+				$this->unpin_writer();
+			}
+		}
+	}
+
+	private function dispatch( $sql, $before, $after ) {
 		global $wpdb;
 		$this->expect( $before );
 		$guard = function ( $query ) use ( $sql ) {

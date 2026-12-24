@@ -70,6 +70,7 @@ jobs:
           tools: wp-cli
       - name: WordPress isolato
         env:
+          LATENCY60: ${{ matrix.hosting && matrix.db == 'mysql:8.0.46' && 'yes' || 'no' }}
           LAB_ENGINE: ${{ matrix.db }}
         run: |
           set -eu
@@ -108,6 +109,7 @@ jobs:
             wp db query "UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_transactions_current'; UPDATE performance_schema.setup_instruments SET ENABLED='YES' WHERE NAME='transaction'"
           fi
           wp db query "CREATE USER 'lab60'@'%'; GRANT SELECT, INSERT, UPDATE, DELETE ON mi_atomic59.* TO 'lab60'@'%'"
+          cp "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/hooks60.php" wp-content/mu-plugins/
           wp config set DB_USER lab60
           php -d log_errors=1 -d error_log=../php60.log "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/preflight60.php"
           cp -a "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" ../meter60
@@ -136,7 +138,6 @@ jobs:
           ln -sfn "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
           wp config set WP_DEBUG false --raw
           wp config set DB_USER root
-          cp "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/hooks60.php" wp-content/mu-plugins/
           status=0
           bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh" || status=$?
           python3 - <<'PY'

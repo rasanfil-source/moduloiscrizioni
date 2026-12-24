@@ -723,7 +723,7 @@ final class MI_Room_Availability {
 			}
 			wp_cache_delete( $event_id, 'post_meta' );
 			if ( ! empty( $closing ) ) return new WP_Error( 'mi_room_uncertain', 'Esito incerto. Ricarica e verifica lo stato prima di riprovare.' );
-			if ( 'session' === $error->getMessage() ) return new WP_Error( 'mi_room_session', 'Stato della transazione non verificabile. Ricarica e verifica i dati.' );
+			if ( $error instanceof mysqli_sql_exception || 'session' === $error->getMessage() ) return new WP_Error( 'mi_room_session', 'Stato della transazione non verificabile. Ricarica e verifica i dati.' );
 			return new WP_Error( 'mi_room_inventory_save', $error->getMessage() );
 		} finally {
 			if ( $owns_lease && class_exists( 'MI_Event_Deletion' ) ) {

@@ -24,6 +24,7 @@ $state=function()use($obs,$id){
  }
  return $out;
 };
+$flags=(new mysqli_driver)->report_mode;
 $before=$state();$hit=false;$seen=false;$after=false;$writes=0;$sent=0;$out='unknown';
 add_filter('pre_wp_mail',function()use(&$sent){$sent++;return true;});
 $kill=function()use(&$hit,$obs,$cid,$socket,$case){
@@ -35,7 +36,7 @@ $kill=function()use(&$hit,$obs,$cid,$socket,$case){
  if($case==='replay')try{@$socket->query('DO 1');}catch(Throwable $e){}
 };
 $filter=function($q)use($case,$kill,&$hit,&$seen,&$writes,$socket){
- if($hit&&preg_match('/^(INSERT|UPDATE|DELETE|REPLACE)/i',ltrim($q)))$writes++;
+ if($hit&&$GLOBALS['wpdb']->dbh!==$socket&&preg_match('/^(INSERT|UPDATE|DELETE|REPLACE)/i',ltrim($q)))$writes++;
  if($hit)return $q;
  $sql=str_replace(chr(96),'',$q);
  if($case==='inventory'&&preg_match('/^INSERT INTO wp_mi_rooms/i',$sql))$kill();
@@ -76,3 +77,6 @@ $restored=$cache===$GLOBALS['wp_object_cache'];
 echo 'T14 '.json_encode([$case,(int)wp_using_ext_object_cache(),$cid,$next,$still,$hit,$out,$changes,$writes,$after,$sent,$restored])."\n";
 if(!$hit||$still||$after||$sent||!$restored)exit(4);
 if($case==='lost-reply'&&!in_array('mi_event_revisions',$changes,true))exit(5);
+if($out!=='uncertain'||$writes||$flags!==(new mysqli_driver)->report_mode)exit(6);
+if($case!=='lost-reply'&&$changes)exit(7);
+if($case==='lost-reply'&&array_diff(['posts','postmeta','mi_rooms','mi_management_state','mi_event_revisions'],$changes))exit(8);
