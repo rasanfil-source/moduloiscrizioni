@@ -64,7 +64,6 @@ jobs:
           mkdir -p wp-content/mu-plugins
           echo '<?php add_filter("pre_wp_mail","__return_true");' > wp-content/mu-plugins/lab.php
           cp -r "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
-          if [ "$GROUP" = plugins ]; then wp plugin activate woocommerce wp-fastest-cache; fi
           wp plugin activate modulo-iscrizioni
           if [ "$REDIS" = 1 ]; then
             sudo apt-get update -qq || true
@@ -122,7 +121,8 @@ jobs:
            $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
            foreach(['activity_id'=>$group,'economic_mode'=>'FULL_PAYMENT','balance_phone_check'=>'1','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>$size,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
           
-           check59(Rooms::apply_inventory_change($id,'1','PREBOOKED','KNOWN',Rooms::sanitize_quantities(['SINGOLA'=>$size])),'rooms');
+           foreach(['overnight_enabled'=>'1','accommodation_management'=>'PREBOOKED','accommodation_inventory_mode'=>'KNOWN','accommodation_quantities'=>Rooms::sanitize_quantities(['SINGOLA'=>$size])] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+           for($z=1;$z<=$size;$z++)seed59('wp_mi_rooms',['event_id'=>$id,'code'=>"S$z",'name'=>"Singola $z",'capacity'=>1],$z);
            for($i=1;$i<=$size;$i++){
             $n=$id*10000+$i;
             $rid=seed59('wp_mi_registrations',['event_id'=>$id,'buyer_email'=>'lab@example.invalid','buyer_first_name'=>'Mario','buyer_last_name'=>'Test','special_requests'=>$i===1?'Prova':'','order_code'=>"LAB$n",'status'=>false?'PENDING_PAYMENT':'CONFIRMED','payment_deadline_at'=>'2025-01-01 10:00:00','payment_expires_at'=>'2025-01-01 10:00:00','expires_at'=>'2025-01-01 10:00:00','created_at'=>'2025-01-01 09:00:00'],$n);
@@ -159,11 +159,17 @@ jobs:
           
           file_put_contents('../urls.json',json_encode($urls));
           PHP
+          wp plugin is-active modulo-iscrizioni
           wp eval-file ../probe.php --user=1
+          if [ "$GROUP" = plugins ]; then
+            wp plugin activate woocommerce
+            wp plugin activate wp-fastest-cache
+          fi
+          wp plugin is-active modulo-iscrizioni
           openssl req -x509 -newkey rsa:2048 -nodes -keyout ../key.pem -out ../cert.pem -subj /CN=127.0.0.1
           node -e "const fs=require('fs');require('https').createServer({key:fs.readFileSync('../key.pem'),cert:fs.readFileSync('../cert.pem')},(q,s)=>{let r=require('http').request({host:'127.0.0.1',port:8060,path:q.url,method:q.method,headers:q.headers},a=>{s.writeHead(a.statusCode,a.headers);a.pipe(s)});r.on('error',()=>s.end());q.pipe(r)}).listen(8059,'127.0.0.1')" &
           wp core version
-          wp db query 'SELECT VERSION()' --skip-column-names
+          wp eval 'global $wpdb;echo $wpdb->get_var("SELECT VERSION()").PHP_EOL;'
           wp plugin list --status=active
           wp theme list --status=active
           php -v
@@ -180,30 +186,48 @@ jobs:
           const browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
           console.log("Chromium",browser.version());
           const width=+process.env.WIDTH,mobile=+process.env.NET;
-          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<(f.n===1500?1:+process.env.REPS);i++){
+          const dir='wp-content/plugins/modulo-iscrizioni/assets/',base=fs.readFileSync(dir+'portal-management.js','utf8');
+          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<(f.n===1500?1:f.n===300?3:6);i++)for(const variant of (i%2?['C','B','A','R']:['R','A','B','C'])){
+          let src=base;
+          if('AC'.includes(variant)){
+            src=src.replace('choices: roomOptions(group.typeCode, type, number)',"choices: number?fillPanel(option,{number:number}):''").replace("const form=host.querySelector('form');",`const form=host.querySelector('form');
+              const expandLab=e=>{const el=e.target;if(!el.matches('select[data-room-person]')||el.dataset.expanded)return;
+              const old=el.value;el.innerHTML='<option value="">—</option>'+roomOptions(el.dataset.roomType,types[el.dataset.roomType],old);el.value=old;el.dataset.expanded='1'};
+              form.addEventListener('focusin',expandLab);form.addEventListener('pointerdown',expandLab,true);`);
+            if(!src.includes('expandLab'))throw Error('missing A')
+          }
+          if('BC'.includes(variant)){
+            src=src.replace('const isPartial=p=>','const roomIndexLab=new Map(rooms.map(r=>[r.code,r]));const isPartial=p=>').replace('rooms.find(candidate=>candidate.code===p.room)','roomIndexLab.get(p.room)').replace('rooms.find(r=>r.code===group.code)','roomIndexLab.get(group.code)').replace('rooms.find(r => r.code === group.code)','roomIndexLab.get(group.code)');
+            if(!src.includes('roomIndexLab'))throw Error('missing B')
+          }
+          for(let path of ['portal-management.js','min/portal-management.js'])fs.writeFileSync(dir+path,src+'\nwindow.roomLab="'+variant+'";');
+          
           execFileSync('wp',['transient','delete','mi_read_267_'+f.id],{stdio:'ignore'});
           const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:width===375?812:768},serviceWorkers:'block'});
           const p=await c.newPage(), d=await c.newCDPSession(p);
-          p.setDefaultTimeout(120000);
+          p.setDefaultTimeout(f.n===1500?130000:10000);
           await d.send('Network.enable');await d.send('Performance.enable');
           if(mobile)await d.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:1250000,uploadThroughput:250000,connectionType:'cellular4g'});
-          let o={n:f.n,i},phase='open';
+          let o={n:f.n,i,variant},phase='open';
           try{
           await p.goto(f.url);await p.locator('[data-open]').first().waitFor();
+          if(await p.evaluate(()=>window.roomLab)!==variant)throw Error('variant mismatch');
           const fields=p.locator('select[data-room-person]'),btn=p.locator('[data-room-section]>summary'),now=()=>performance.now(),frame=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
           const start=now();await btn.click();await fields.first().waitFor();await frame();o.open=Math.round(now()-start);
-          o.count=await fields.count();if(o.count!==f.n)throw Error('count');
+          o.count=await fields.count();o.options=await p.locator('[data-room-person]').first().evaluate(e=>e.options.length);if(o.count!==f.n)throw Error('count');
           phase='select';
           let vals=await fields.evaluateAll(a=>a.slice(0,10).map(e=>e.value));
-          for(let k=0;k<10;k++){
-          let el=fields.nth(k),t=now();if(k<2){await el.focus();await el.press('Alt+ArrowDown');await p.keyboard.press('Escape');o['focus'+k]=Math.round(now()-t)}
-          await el.selectOption(vals[(k+1)%10]);if(!k)o.first=Math.round(now()-start)
+          const expected=await fields.evaluateAll(a=>Object.fromEntries(a.slice(0,10).map((e,k)=>[e.dataset.roomPerson,a[(k+1)%10].value])));for(let k=0;k<10;k++){
+          let el=fields.nth(k),t=now();if(k<2){await el.focus({timeout:5000});await el.press('Alt+ArrowDown');await p.keyboard.press('Escape');o['focus'+k]=Math.round(now()-t)}
+          await el.selectOption(vals[(k+1)%10],{timeout:5000});if(!k)o.first=Math.round(now()-start)
           }
           o.ten=Math.round(now()-start);phase='save';
           let submit=fields.first().locator('xpath=ancestor::form').locator('button[type=submit]').first();
           let res=p.waitForResponse(r=>r.request().postData()?.includes('room_assign'),{timeout:10000}).catch(()=>null);
           let t=now();await submit.click({timeout:5000});let r=await res;if(!r||!(await r.json()).success)throw Error('save refused');
           o.save=Math.round(now()-t);o.total=Math.round(now()-start);
+          phase='verify';if(f.n===1500){o.persist=Object.entries(expected).every(([id,val])=>execFileSync('wp',['db','query','SELECT room_code FROM wp_mi_participants WHERE id='+Number(id),'--skip-column-names'],{encoding:'utf8'}).trim()==='S'+val); }else{await p.reload();await p.locator('[data-open]').first().waitFor();let reopen=now();await btn.click();await fields.first().waitFor();await frame();o.reopen=Math.round(now()-reopen);
+          o.persist=await p.evaluate(expected=>[...document.querySelectorAll("select[data-room-person]")].filter(e=>e.dataset.roomPerson in expected).filter(e=>expected[e.dataset.roomPerson]===e.value).length===10,expected);}
           }catch(e){o.error=phase+' '+e.message.slice(0,150)}
           console.log('MEASURE',JSON.stringify(o));await c.close()
           }
