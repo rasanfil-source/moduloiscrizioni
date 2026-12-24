@@ -19,7 +19,8 @@ jobs:
       db:
         image: ${{ matrix.db }}
         env:
-          MYSQL_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MYSQL_ALLOW_EMPTY_PASSWORD: '1'
           MYSQL_ROOT_HOST: '%'
           MYSQL_DATABASE: mi_atomic59
         options: >-
