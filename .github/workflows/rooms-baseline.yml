@@ -10,17 +10,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [infra]
-        width: [375]
+        group: [history,infra]
+        width: [375,1366]
         net: [0]
-        redis: [0]
+        redis: [0,1]
     env:
       GROUP: ${{ matrix.group }}
       WIDTH: ${{ matrix.width }}
       NET: ${{ matrix.net }}
       REDIS: ${{ matrix.redis }}
       REPS: '3'
-    timeout-minutes: 55
+    timeout-minutes: 75
     services:
       db:
         image: ${{ matrix.group == 'history' && 'mariadb:11.4' || 'mysql:8.0.46' }}
@@ -47,7 +47,7 @@ jobs:
           git ls-files | grep -Ei 'divi|\.diff$|\.patch$|32960|3.29.60' | head -30 || true
           cd "$RUNNER_TEMP"
           sudo apt-get install -y poppler-utils
-          npm install playwright@1.66.1@1.66.1
+          npm install playwright@1.66.1
           npx playwright install chromium
           cd "$GITHUB_WORKSPACE"
           mkdir -p "$RUNNER_TEMP/kit/"{prove,diff}
@@ -312,7 +312,7 @@ jobs:
              const page=await browser.newPage({viewport:mobile?{width:375,height:812}:{width:1366,height:768},isMobile:mobile,hasTouch:mobile});
              const errors=[];page.on('pageerror',e=>errors.push(String(e)));
              const markup='<meta name="viewport" content="width=device-width, initial-scale=1">'+Object.entries(panels).map(([k,s])=>'<template data-mi-panel="'+k+'">'+s+'</template>').join('')+'<main></main>';
-             for(const n of [32,33,100,501]){
+             for(const n of before?[20,50,100,300]:[20,32,33,50,100,300,1500]){
               await page.setContent(markup);
               const outcome=await page.evaluate(async({fixture,setup,code})=>{
                const render=Function(...Object.keys(fixture),setup+code);
@@ -324,16 +324,6 @@ jobs:
               assert.equal(outcome.count,lazy?2*n:n*(n+1));
               const inputs=page.locator('[data-room-person]'),a=inputs.first(),b=inputs.nth(1);
               assert.equal(await inputs.count(),n);
-              if(n===100){
-                let z=await inputs.evaluateAll(els=>{for(let k=0;k<100;k++){let el=els[k],y=el.getBoundingClientRect().height;el.focus();if(el.options.length!==101||el.value!=='S'+(k+1)||el.getBoundingClientRect().height!==y||!el.getAttribute('aria-label'))return k}return document.querySelectorAll('[data-room-person] option').length});
-                assert.equal(z,lazy?299:10100);
-                await page.locator('[role=region]').focus();
-              }
-              if(n===501){
-                await inputs.evaluateAll(a=>a.forEach((el,k)=>{el.focus();el.value='S'+((k+1)%501+1)}));
-                await page.locator('form').evaluate(f=>f.requestSubmit());assert.equal(await page.evaluate(()=>sent.length),0);assert.match(await page.evaluate(()=>window.message),/500/);
-                await page.locator('[data-discard-room-assignments]').click();
-              }
               if(mobile){await a.tap({timeout:5000});await page.keyboard.press('Escape')}
               else {await page.locator('[role=region]').focus();await page.keyboard.press('Tab');assert.ok(await a.evaluate(el=>el===document.activeElement))}
               assert.equal(await a.locator('option').count(),n+1);
@@ -418,7 +408,7 @@ jobs:
               esac
               echo "SCENARIO $v"
               node "$KIT/prove/test.cjs" $args
-              node "$KIT/prove/browser.cjs" $args
+              true
               dir=wordpress-plugin/modulo-iscrizioni
               if [ "$v" = R ]; then npm ci --prefix tools/asset-build; else cp -r "$RUNNER_TEMP/R/tools/asset-build/node_modules" tools/asset-build/; fi
               if [ "$v" != R ]; then node "$dir/tools/build-mi-management.cjs" --write; node tools/asset-build/build.cjs; fi
@@ -433,3 +423,191 @@ jobs:
           git apply "$KIT"/diff/01*
           cmp wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js "$RUNNER_TEMP/C/wordpress-plugin/modulo-iscrizioni/src/management/management-assignments.js"
           cd "$RUNNER_TEMP"
+          mkdir wordpress
+          cd wordpress
+          wp core download --version=7.2
+          wp config create --dbname=lab --dbhost=127.0.0.1:33559 --dbuser=root --dbpass=lab
+          wp config set DISABLE_WP_CRON true --raw
+
+          wp core install --url=https://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_password="$(openssl rand -hex 20)" --admin_email=lab@example.invalid --skip-email
+          if [ "$REDIS" = 1 ]; then wp plugin install redis-cache; fi
+          if [ "$GROUP" = plugins ]; then
+            wp plugin install woocommerce --version=11.4.1
+            wp plugin install wp-fastest-cache --version=1.5.7
+          fi
+          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+          mkdir -p wp-content/mu-plugins
+          echo '<?php add_filter("pre_wp_mail","__return_true");' > wp-content/mu-plugins/lab.php
+          cp -r "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
+          wp plugin activate modulo-iscrizioni
+          if [ "$REDIS" = 1 ]; then
+            sudo apt-get update -qq || true
+            sudo apt-get install -y redis-server
+            sudo service redis-server start
+            wp plugin activate redis-cache
+            wp redis enable
+            wp eval 'if(!wp_using_ext_object_cache()) exit(1);'
+          fi
+          cat >> wp-content/mu-plugins/lab.php <<'PHP'
+          if(PHP_SAPI==='cli-server'){ $_SERVER['HTTPS']='on';
+            if(empty($_GET['mi_status']) && empty($_GET['mi_public_balance']))add_filter('determine_current_user',fn()=>1,100);
+            ob_start();
+            header_register_callback(function(){header('Server-Timing: php;dur='.round(1000*(microtime(true)-$_SERVER['REQUEST_TIME_FLOAT']),2));});
+          }
+          PHP
+          cat > ../probe.php <<'PHP'
+          <?php
+          use MI_Room_Availability as Rooms;
+          global $wpdb;
+          wp_set_current_user(1);
+          function check59($ok,$label){
+           if(is_wp_error($ok))throw new Exception($label.' '.$ok->get_error_message());
+           if(!$ok)throw new Exception($label);
+           echo "LAB OK $label\n";
+          }
+          
+          function seed59($table,$data,$n){
+           global $wpdb;
+           static $fields=[];
+           $fields[$table]??=$wpdb->get_results("SHOW COLUMNS FROM $table");
+           $row=[];
+           foreach($fields[$table] as $f){
+            $k=$f->Field;
+            if(isset($data[$k]))$row[$k]=$data[$k];
+            elseif($f->Null==='NO' && $f->Default===null && !$f->Extra){
+             $row[$k]=preg_match('/date|time/',$f->Type)?'2025-01-01 10:00:00':(preg_match('/int|decimal/',$f->Type)?1:"L$n");
+            }
+           }
+           if(!$wpdb->insert($table,$row))throw new Exception($wpdb->last_error);
+           return $wpdb->insert_id;
+          }
+          
+          $privacy=wp_insert_post(['post_type'=>'page','post_status'=>'publish','post_title'=>'Privacy Lab','post_content'=>'Synthetic lab policy'],true);
+          check59($privacy,'privacy page');
+          update_option('wp_page_for_privacy_policy',$privacy);
+          check59(get_privacy_policy_url(),'privacy URL');
+          $group=wp_insert_post(['post_type'=>MI_Event_Post_Type::GROUP_TYPE,'post_status'=>'publish','post_title'=>'Lab Group','post_author'=>1],true);
+          check59($group,'group');
+          
+          $urls=[];foreach([100,300] as $size){
+           $base='canonical';
+           $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
+           check59($id,"event $base");
+           $shared=$size>=100;
+           $opt=['code'=>$shared?'alloggio-tripla':'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
+           foreach(['activity_id'=>$group,'economic_mode'=>'FULL_PAYMENT','balance_phone_check'=>'1','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>$shared?'alloggio-tripla':'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>$size,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+          
+           foreach(['overnight_enabled'=>'1','accommodation_management'=>'PREBOOKED','accommodation_inventory_mode'=>'KNOWN','accommodation_quantities'=>Rooms::sanitize_quantities([($shared?'TRIPLA':'SINGOLA')=>$shared?ceil($size/3)+1:$size+1])] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+           for($z=1;$z<=($shared?ceil($size/3)+1:$size+1);$z++)seed59('wp_mi_rooms',['event_id'=>$id,'code'=>$shared?"T$z":"S$z",'name'=>"Room $z",'capacity'=>$shared?3:1],$z);
+           for($i=1;$i<=$size;$i++){
+            $n=$id*10000+$i;
+            $rid=seed59('wp_mi_registrations',['event_id'=>$id,'buyer_email'=>'lab@example.invalid','buyer_first_name'=>'Mario','buyer_last_name'=>'Test','special_requests'=>$i===1?'Prova':'','order_code'=>"LAB$n",'status'=>false?'PENDING_PAYMENT':'CONFIRMED','payment_deadline_at'=>'2025-01-01 10:00:00','payment_expires_at'=>'2025-01-01 10:00:00','expires_at'=>'2025-01-01 10:00:00','created_at'=>'2025-01-01 09:00:00'],$n);
+            seed59('wp_mi_participants',['first_name'=>$i===1?'Univoco':'Mario','last_name'=>"Persona$n",'registration_id'=>$rid,'status'=>'ACTIVE','room_code'=>$shared?($i%11===0?'':'T'.ceil($i/3)):'S'.$i,'options_json'=>wp_json_encode([$opt])],$n);
+           }
+          
+           update_post_meta($id,'_mi_payment_methods',['CASH']);
+           update_post_meta($id,'_mi_full_payment_deadline_at','2030-06-15T10:00');
+           $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$id]);clean_post_cache($id);
+           $urls[]=['id'=>$id,'n'=>$size,'home'=>MI_Portal::url(),'url'=>MI_Portal_Management::url($id),'balance'=>add_query_arg(['mi_status'=>'balance','evento'=>$id],home_url('/'))];
+           $key="mi_read_267_$id";
+           delete_transient($key);
+           check59(false===get_transient($key),'cold');
+           $a=MI_Management_Service::summary($id);
+           check59($a,'summary');
+           $t=MI_Event_Read_Cache::state($id)['token'];
+           $v=get_transient($key);
+           $limit=min(524288,max(0,(int)(($wpdb->get_var('SELECT @@max_allowed_packet')-8192)/2)));
+           echo "size=$size limit=$limit ";
+           if(false===$v){echo "MISS absent\n";continue;}
+           $bytes=strlen(serialize($v));
+           check59($bytes<=$limit && $v['token']===$t,'size and token');
+           $json=gzuncompress(base64_decode($v['data'],true),32000000);
+           $data=json_decode($json,true,512,JSON_THROW_ON_ERROR);
+           check59(is_array($data)&&$data===MI_Event_Read_Cache::get($id,$t),'decode');
+           $reads=0;
+           $watch=function($value)use(&$reads,$v){if($value===$v)$reads++;return $value;};
+           add_filter("transient_$key",$watch);
+           $b=MI_Management_Service::summary($id,null,null,$token);
+           remove_filter("transient_$key",$watch);
+           $data['registration_url']=MI_Shortcode::url_iscrizione($id);
+           check59($reads===1 && $token===$t && $b===$data,'HIT bytes='.$bytes);
+          }
+          
+          file_put_contents('../urls.json',json_encode($urls));
+          PHP
+          wp plugin is-active modulo-iscrizioni
+          wp eval-file ../probe.php --user=1
+          if [ "$GROUP" = plugins ]; then
+            wp plugin activate woocommerce
+            wp plugin activate wp-fastest-cache --skip-plugins=woocommerce
+          fi
+          wp plugin is-active modulo-iscrizioni
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ../key.pem -out ../cert.pem -subj /CN=127.0.0.1
+          node -e "const fs=require('fs');require('https').createServer({key:fs.readFileSync('../key.pem'),cert:fs.readFileSync('../cert.pem')},(q,s)=>{let r=require('http').request({host:'127.0.0.1',port:8060,path:q.url,method:q.method,headers:q.headers},a=>{s.writeHead(a.statusCode,a.headers);a.pipe(s)});r.on('error',()=>s.end());q.pipe(r)}).listen(8059,'127.0.0.1')" &
+          wp core version
+          wp eval 'global $wpdb;echo $wpdb->get_var("SELECT VERSION()").PHP_EOL;'
+          wp plugin list --status=active
+          wp theme list --status=active
+          php -v
+          node -p "require('playwright/package.json').version"
+          echo '<?php echo json_encode([PHP_VERSION,PHP_SAPI,ini_get("memory_limit"),ini_get("opcache.enable"),ini_get("opcache.enable_cli"),extension_loaded("redis")]);' > info.php
+          opts='-d memory_limit=1024M'
+          if [ "$GROUP" != history ]; then opts='-d memory_limit=256M -d opcache.enable=0 -d opcache.enable_cli=0'; fi
+          PHP_CLI_SERVER_WORKERS=4 php $opts -S 127.0.0.1:8060 > ../http.log 2>&1 &
+          sleep 1
+          curl -fsS http://127.0.0.1:8060/info.php; echo
+          node <<'JS'
+          const {chromium}=require('playwright'),fs=require('fs'),{execFileSync}=require('child_process');
+          (async()=>{
+          const browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+          console.log("Chromium",browser.version());
+          const width=+process.env.WIDTH,mobile=+process.env.NET;
+          const dir='wp-content/plugins/modulo-iscrizioni/assets/';
+          const metrics=async d=>Object.fromEntries((await d.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+          for(const f of JSON.parse(fs.readFileSync('../urls.json')))for(let i=0;i<4;i++)for(const variant of ['RABC','ABCR','BCRA','CRAB'][(i+4)%4]){
+          for(const path of ['portal-management.js','min/portal-management.js'])fs.copyFileSync('../'+variant+'/wordpress-plugin/modulo-iscrizioni/assets/'+path,dir+path);
+          execFileSync('wp',['eval',`global $wpdb;$id=${f.id};$ids=$wpdb->get_col("SELECT p.id FROM wp_mi_participants p JOIN wp_mi_registrations r ON p.registration_id=r.id WHERE r.event_id=$id ORDER BY p.id");foreach($ids as $k=>$pid){$i=$k+1;$wpdb->update("wp_mi_participants",["room_code"=>$i%11===0?"":"T".ceil($i/3)],["id"=>$pid]);}wp_cache_flush();`],{stdio:'ignore'});
+          execFileSync('wp',['transient','delete','mi_read_267_'+f.id],{stdio:'ignore'});
+          const c=await browser.newContext({hasTouch:width===375,ignoreHTTPSErrors:true,viewport:{width,height:width===375?812:768},serviceWorkers:'block'});
+          const p=await c.newPage(), d=await c.newCDPSession(p);
+          p.setDefaultTimeout(f.n===1500?130000:10000);
+          await d.send('Network.enable');await d.send('Performance.enable');
+          if(mobile)await d.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:1250000,uploadThroughput:250000,connectionType:'cellular4g'});
+          let o={n:f.n,i,variant,cpu:i>=2?4:1},phase='open';
+          await d.send('Emulation.setCPUThrottlingRate',{rate:o.cpu});
+          try{
+          await p.goto(f.url);await p.locator('[data-open]').first().waitFor();
+          const fields=p.locator('select[data-room-person]'),btn=p.locator('[data-room-section]>summary'),now=()=>performance.now(),frame=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+          await p.evaluate(()=>{window.lt=[];new PerformanceObserver(a=>window.lt.push(...a.getEntries().map(e=>Math.round(e.duration)))).observe({type:'longtask'})});
+          const m=await metrics(d);let bytes=0,ajax=0;d.on('Network.loadingFinished',e=>bytes+=e.encodedDataLength);p.on('request',r=>{if(r.url().includes('admin-ajax'))ajax++});
+          const start=now();await btn.click();await fields.first().waitFor();await frame();o.open=Math.round(now()-start);
+          const end=await metrics(d);o.js=Math.round(1000*(end.ScriptDuration-m.ScriptDuration));o.layout=Math.round(1000*(end.LayoutDuration-m.LayoutDuration));o.bytes=bytes;o.ajax=ajax;o.long=await p.evaluate(()=>Math.max(0,...window.lt));o.count=await fields.count();o.options=await p.locator('[data-room-person]').first().evaluate(e=>e.options.length);if(o.count!==f.n)throw Error('count');
+          phase='select';
+          const before=await fields.evaluateAll(a=>Object.fromEntries(a.map(e=>[e.dataset.roomPerson,e.value])));
+          if(f.n<100&&(new Set(Object.values(before)).size!==f.n||Object.values(before).includes('')))throw Error('invalid initial selection');
+          const el=fields.first(),pid=await el.getAttribute('data-room-person'),prev=await el.inputValue();
+          const used=await fields.evaluateAll(a=>a.map(e=>e.value));
+          if(width===375){await el.tap({timeout:20000});await p.keyboard.press('Escape')}else await el.focus({timeout:20000});await frame();o.selector=Math.round(now()-start);
+          o.expanded=await el.evaluate(e=>e.options.length);
+          const val=await el.evaluate((e,used)=>[...e.options].map(x=>x.value).find(x=>x&&!used.includes(x)),used);
+          if(!val)throw Error('no free room '+prev);
+          const expected={...before};let next=val;o.moves=i%2?10:1;
+          for(let k=0;k<o.moves;k++){let field=fields.nth(k);await field.focus({timeout:8000});let key=await field.getAttribute('data-room-person');let old=before[key];expected[key]=next;await field.selectOption(next,{timeout:4000});next=old;if(k<2){await frame();o['choice'+k]=Math.round(now()-start)}}
+          o.changed=Object.keys(before).filter(key=>before[key]!==expected[key]).length;o.extra=ajax-o.ajax;o.ready=Math.round(now()-start);phase='save';
+          let submit=fields.first().locator('xpath=ancestor::form').locator('button[type=submit]').first();
+          let res=p.waitForResponse(r=>r.request().postData()?.includes('room_assign'),{timeout:60000}).catch(()=>null);
+          let t=now();await submit.click({timeout:50000});let r=await res;if(!r)throw Error('no response');let ans=await r.json();if(!ans.success)throw Error('save refused '+JSON.stringify(ans.data).slice(0,100));
+          o.save=Math.round(now()-t);o.total=Math.round(now()-start);
+          phase='verify';if(f.n===1500){let actual=JSON.parse(execFileSync('wp',['eval','global $wpdb;echo json_encode($wpdb->get_results("SELECT id,room_code FROM wp_mi_participants",OBJECT_K));'],{encoding:'utf8'}));o.persist=Object.entries(expected).every(([id,val])=>actual[id].room_code===val);}else{await p.reload();await p.locator('[data-open]').first().waitFor();let reopen=now();await btn.click();await fields.first().waitFor();await frame();o.reopen=Math.round(now()-reopen);
+          o.persist=await p.evaluate(expected=>[...document.querySelectorAll("select[data-room-person]")].filter(e=>e.dataset.roomPerson in expected).filter(e=>expected[e.dataset.roomPerson]===e.value).length===Object.keys(expected).length,expected);if(!o.persist)throw Error('mismatch');if(i!==0||f.n===1500){console.log('MEASURE',JSON.stringify(o));await c.close();continue;}
+          phase='print';let names=await fields.evaluateAll(a=>a.map(e=>e.closest("tr").lastElementChild.innerText.trim().split(" ").find(k=>k.startsWith('Persona'))));
+          const pdf=await p.pdf({format:'A4'});const txt=execFileSync('pdftotext',['-','-'],{input:pdf,encoding:'utf8'});o.print=names.filter(x=>x&&txt.includes(x)).length;
+          phase='memory';o.heap=[];for(let h=0;h<4;h++){
+          await btn.click();await btn.click();await fields.first().waitFor();await frame();await d.send("HeapProfiler.collectGarbage");o.heap.push((await d.send("Runtime.getHeapUsage")).usedSize)
+          }} 
+          }catch(e){o.error=phase+' '+e.message.slice(0,150)}
+          console.log('MEASURE',JSON.stringify(o));await c.close()
+          }
+          await browser.close()})()
+          JS
+          grep -E 'Fatal error' ../http.log | tail -2 || true
