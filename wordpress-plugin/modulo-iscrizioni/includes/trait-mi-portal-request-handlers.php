@@ -341,7 +341,7 @@ trait MI_Portal_Request_Handlers {
 				update_post_meta( $event_id, '_mi_overnight_enabled', $effective_overnight );
 				update_post_meta( $event_id, '_mi_accommodation_management', $accommodation_management );
 			} else {
-				$inv_saved = MI_Room_Availability::apply_inventory_change( $event_id, $effective_overnight, $accommodation_management, $submitted_inv_mode, $submitted_quantities, ! empty( $_POST['room_required'] ) );
+				$inv_saved = MI_Room_Availability::apply_inventory_change( $event_id, $effective_overnight, $accommodation_management, $submitted_inv_mode, $submitted_quantities, ! empty( $_POST['room_required'] ), $save->inventory_parent() );
 				if ( is_wp_error( $inv_saved ) ) {
 					$failed_field = 'accommodation_management';
 					throw new MI_Event_Save_Rejected( $inv_saved->get_error_message() );

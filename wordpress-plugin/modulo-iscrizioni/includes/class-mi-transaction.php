@@ -5,6 +5,7 @@ defined( 'ABSPATH' ) || exit;
 final class MI_Transaction {
 	private $socket;
 	private $id;
+	private $marker;
 
 	public function __construct() {
 		global $wpdb;
@@ -74,16 +75,49 @@ final class MI_Transaction {
 		return false;
 	}
 
+	// A fresh probe only checks the current state. This marker belongs to
+	// the transaction we started, and disappears on COMMIT or ROLLBACK.
+	private function renew() {
+		$this->identity();
+		if ( ! $this->marker ) throw new RuntimeException( 'session' );
+		try {
+			if ( true !== @$this->socket->query( 'RELEASE SAVEPOINT ' . $this->marker ) ||
+				true !== $this->socket->query( 'SAVEPOINT ' . $this->marker ) ) throw new RuntimeException( 'session' );
+		} catch ( Throwable $e ) {
+			throw new RuntimeException( 'session', 0, $e );
+		}
+	}
+
 	public function expect( $active ) {
 		if ( $this->active() !== $active ) throw new RuntimeException( 'session' );
+		if ( $active && $this->marker ) $this->renew();
 	}
 
 	public function control( $sql, $before, $after ) {
 		global $wpdb;
 		$this->expect( $before );
-		if ( false === $wpdb->query( $sql ) || $wpdb->last_query !== $sql ) throw new RuntimeException( 'session' );
+		$guard = function ( $query ) use ( $sql ) {
+			if ( $query !== $sql ) throw new RuntimeException( 'session' );
+			if ( 'START TRANSACTION' === $sql ) $this->expect( false );
+			else $this->renew();
+			return $query;
+		};
+		// Check again after callbacks on wpdb's query filter, immediately before dispatch.
+		$watch = 'START TRANSACTION' === $sql || $this->marker;
+		if ( $watch ) add_filter( 'query', $guard, PHP_INT_MAX );
+		try {
+			if ( false === $wpdb->query( $sql ) || $wpdb->last_query !== $sql ) throw new RuntimeException( 'session' );
+		} finally {
+			if ( $watch ) remove_filter( 'query', $guard, PHP_INT_MAX );
+		}
 		try {
 			$this->expect( $after );
+			if ( 'START TRANSACTION' === $sql ) {
+				$this->marker = 'mi_owner_' . bin2hex( random_bytes( 16 ) );
+				if ( true !== $this->socket->query( 'SAVEPOINT ' . $this->marker ) ) throw new RuntimeException( 'session' );
+			} elseif ( ! $after ) {
+				$this->marker = null;
+			}
 		} catch ( Throwable $e ) {
 			// Acknowledged START on a previously idle session. Never roll back
 			// a caller's outer transaction or a replacement connection.

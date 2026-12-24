@@ -9,6 +9,7 @@ final class MI_Test_Socket {
 		return $this->db->get_var( 'SELECT CONNECTION_ID()' );
 	}
 	public function query( $sql ) {
+		if ( preg_match( '/^(RELEASE )?SAVEPOINT mi_owner_[a-f0-9]{32}$/D', $sql ) ) return '1' === (string) $this->db->get_var( 'SELECT @@in_transaction' );
 		if ( 'SELECT CONNECTION_ID(), @@session.autocommit, @@session.completion_type' === $sql ) {
 			$row = array( $this->thread_id, '1', 'NO_CHAIN' );
 		} elseif ( 'SELECT @@session.in_transaction' === $sql ) {

@@ -620,7 +620,7 @@ final class MI_Room_Availability {
 	 * Applica atomicamente pernottamento, modalità gestione, inventario, quantità e righe mi_rooms
 	 * dentro una sola transazione usando gli stessi lock delle iscrizioni.
 	 */
-	public static function apply_inventory_change( $event_id, $overnight, $management, $inv_mode, array $quantities, $required = null ) {
+	public static function apply_inventory_change( $event_id, $overnight, $management, $inv_mode, array $quantities, $required = null, $parent = false ) {
 		global $wpdb;
 		$event_id   = absint( $event_id );
 		$overnight  = '1' === (string) $overnight ? '1' : '0';
@@ -647,8 +647,13 @@ final class MI_Room_Availability {
 		$sync = true;
 		$locked = null;
 		try {
+			if ( false !== $parent ) {
+				if ( ! ( $parent instanceof MI_Transaction ) ) throw new RuntimeException( 'session' );
+				$parent->expect( true );
+			}
 			$tx = new MI_Transaction();
 			$nested = $tx->active();
+			if ( false !== $parent && ! $nested ) throw new RuntimeException( 'session' );
 			$point = 'mi_inventory_' . bin2hex( random_bytes( 12 ) );
 			$tx->control( $nested ? "SAVEPOINT $point" : 'START TRANSACTION', $nested, true );
 			$tx_started = true;

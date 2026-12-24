@@ -771,7 +771,13 @@ final class MI_Management_Service {
 		if ( ! MI_Portal_Management::allowed() || ! MI_Access::can_access_event( $event_id ) || ! in_array( $operation, array( 'room_save', 'room_delete' ), true ) || ! is_array( $data ) || ! preg_match( '/^wp_' . get_current_user_id() . '_[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $request_id ) ) return new WP_Error( 'mi_room_scope', 'Richiesta non consentita.' );
 		if ( class_exists( 'MI_Event_Deletion' ) ) { $lease = MI_Event_Deletion::enter( $event_id ); if ( is_wp_error( $lease ) ) return $lease; }
 		$hash = hash( 'sha256', wp_json_encode( array( 'event_room', $event_id, $operation, $data, $version ) ) );
-		if ( false === $writes->begin() ) return new WP_Error( 'mi_room_busy', 'Registro non disponibile.' );
+		try {
+			$owner = new MI_Transaction();
+			$owner->control( 'START TRANSACTION', false, true );
+		} catch ( Throwable $error ) {
+			return new WP_Error( 'mi_room_busy', 'Registro non disponibile.' );
+		}
+		$closing = false;
 		try {
 			if ( false === $writes->lock_event( $event_id ) ) throw new RuntimeException();
 			$previous = $writes->previous_request( $request_id );
@@ -786,7 +792,7 @@ final class MI_Management_Service {
                     $qty = MI_Room_Availability::sanitize_quantities( (array) $data['inventory'] );
                     $keys = MI_Room_Availability::inventory_keys( $event_id );
                     if ( ! $keys || array_diff( $keys, array_keys( $qty ) ) || array_diff( array_keys( $qty ), $keys ) ) throw new InvalidArgumentException( 'Controlla le quantità.' );
-                    $saved = MI_Room_Availability::apply_inventory_change( $event_id, '1', 'PREBOOKED', 'KNOWN', $qty );
+                    $saved = MI_Room_Availability::apply_inventory_change( $event_id, '1', 'PREBOOKED', 'KNOWN', $qty, null, $owner );
                     if ( is_wp_error( $saved ) ) throw new InvalidArgumentException( $saved->get_error_message() );
                 } else {
                     self::save_room( array( 'event_id' => $event_id, 'accommodations' => $rooms ), $operation, $data );
@@ -795,9 +801,16 @@ final class MI_Management_Service {
 				if ( false === $writes->queue_workspace( $event_id ) ) throw new RuntimeException();
 				if ( false === $writes->record_request( $request_id, $event_id, 0, $hash ) ) throw new RuntimeException();
 			}
-			if ( false === $writes->commit() ) throw new RuntimeException();
+			$closing = true;
+			$owner->control( 'COMMIT', true, false );
 		} catch ( Throwable $error ) {
-			$writes->rollback();
+			try {
+				$owner->control( 'ROLLBACK', true, false );
+			} catch ( Throwable $ignored ) {
+				$closing = true;
+			}
+			wp_cache_delete( $event_id, 'post_meta' );
+			if ( $closing ) return new WP_Error( 'mi_room_uncertain', 'Esito incerto. Ricarica e verifica lo stato prima di riprovare.' );
 			if ( $error instanceof InvalidArgumentException ) return array( 'saved' => false, 'rejected' => true, 'message' => $error->getMessage() );
 			return new WP_Error( 'mi_room_save', 'Salvataggio non confermato. Riprova la stessa richiesta.' );
 		}

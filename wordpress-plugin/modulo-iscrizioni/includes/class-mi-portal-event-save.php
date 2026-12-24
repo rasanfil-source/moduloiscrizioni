@@ -9,6 +9,7 @@ final class MI_Portal_Event_Save {
 	private $id = 0;
 	private $active = false;
 	private $cache_was_suspended;
+	private $shared_cache;
 	private $connection;
 	private $uncertain = false;
 	private $expected = array();
@@ -66,6 +67,20 @@ final class MI_Portal_Event_Save {
 		$this->active = true;
 		register_shutdown_function( array( $this, 'abort' ) );
 		$this->check();
+		// WP_Post::get_instance can use wp_cache_set even when additions are suspended.
+		// Keep Redis post groups request-local until the transaction has ended.
+		$cache = $GLOBALS['wp_object_cache'] ?? null;
+		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() &&
+			is_object( $cache ) && method_exists( $cache, 'redis_instance' ) &&
+			method_exists( $cache, 'add_non_persistent_groups' ) ) {
+			$local = clone $cache;
+			$local->add_non_persistent_groups( array( 'posts', 'post_meta' ) );
+			if ( isset( $local->ignored_groups ) && array_diff( array( 'posts', 'post_meta' ), $local->ignored_groups ) ) {
+				throw new RuntimeException( 'cache' );
+			}
+			$this->shared_cache = $cache;
+			$GLOBALS['wp_object_cache'] = $local;
+		}
 		if ( $id ) {
 			$row = $wpdb->get_row( $wpdb->prepare( "SELECT post_status,post_type FROM {$wpdb->posts} WHERE ID=%d FOR UPDATE", $id ) );
 			if ( ! $row || $row->post_status !== $status || MI_Event_Post_Type::EVENT_TYPE !== $row->post_type ) throw new MI_Event_Save_Rejected( 'Stato evento cambiato. Ricarica la scheda.' );
@@ -93,6 +108,11 @@ final class MI_Portal_Event_Save {
 
 	public function created( $id ) {
 		$this->id = (int) $id;
+	}
+
+	public function inventory_parent() {
+		$this->check();
+		return $this->connection;
 	}
 
 	private function check() {
@@ -169,6 +189,10 @@ final class MI_Portal_Event_Save {
 	}
 
 	private function cleanup() {
+		if ( $this->shared_cache ) {
+			$GLOBALS['wp_object_cache'] = $this->shared_cache;
+			$this->shared_cache = null;
+		}
 		if ( null !== $this->cache_was_suspended ) wp_suspend_cache_addition( $this->cache_was_suspended );
 		if ( $this->attached ) {
 			remove_filter( 'wp_handle_upload_prefilter', array( $this, 'name_cover' ), PHP_INT_MAX );

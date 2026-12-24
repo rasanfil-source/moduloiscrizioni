@@ -967,6 +967,7 @@ if($argc>1){
 wp_set_current_user(1);
 $expected=observed59($id);
 file_put_contents('../expected59',json_encode($expected));
+$shared60=$GLOBALS['wp_object_cache'];
 for($i=0;$i<20;$i++){
  $marker=wp_generate_uuid4();
  wp_cache_set('shared59',$marker,'lab',60);
@@ -982,10 +983,21 @@ for($i=0;$i<20;$i++){
   if(is_wp_error($r)||observed59($id)!==['TEMPORARY','posto22','9999',['SINGOLA'=>301],301])throw new Exception('cache writer preconditions');
   $during=$read();
  }finally{$save->abort();}
+ if($shared60!==$GLOBALS['wp_object_cache'])throw new Exception('cache identity');
  $after=$read();
  if($during||$after)throw new Exception("LAB R03 observer codes $during $after");
 }
-echo "LAB R03 shared 20/20 during and after\n";
+$save=new MI_Portal_Event_Save;
+$save->begin($id,(int)get_post_meta($id,'_mi_portal_edit_version',true),'publish');
+$wpdb->update($wpdb->posts,['post_title'=>'TX60 committed'],['ID'=>$id]);
+clean_post_cache($id);
+if(get_post_field('post_title',$id,'raw')!=='TX60 committed'||$read())throw new Exception('cache before commit');
+$save->commit('publish');
+$save->after(false);
+$expected[0]='TX60 committed';
+file_put_contents('../expected59',json_encode($expected));
+if($shared60!==$GLOBALS['wp_object_cache']||$read())throw new Exception('cache after commit');
+echo "LAB R03 shared 20/20 during and after, commit visible\n";
 PHP
 timeout 240 php ../shared.php
 php ../functional.php || status=1

@@ -36,13 +36,54 @@ if(!isset($GLOBALS['instrument60'])){
   $seen=$reader->query("SELECT COUNT(*) FROM wp_postmeta WHERE post_id=$id AND meta_key='$key'")->fetch_row()[0];
   $active=(new MI_Transaction)->active();
   echo "T15 $mode fired=".(int)$fired." same=".(int)($session===$db->thread_id)." visible=$seen outcome=$out replacement_active=".(int)$active."\n";
-  if($active)$db->rollback();
+  require60($active&&$out==='uncertain','T15 foreign transaction');
+  $db->rollback();
   require60($fired&&$session===$db->thread_id&&$seen==1,'T15 fixture');
  }
+ // T09: a required parent may not silently turn into a standalone write.
+ $owner=new MI_Transaction;
+ $owner->control('START TRANSACTION',false,true);
+ $db->rollback();
+ $apply=fn($n,$parent=false)=>MI_Room_Availability::apply_inventory_change($id,'1','PREBOOKED','KNOWN',['SINGOLA'=>$n],null,$parent);
+ $rows=fn()=>(int)$reader->query("SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id=$id")->fetch_row()[0];
+ require60(is_wp_error($apply(2,$owner))&&$rows()===0&&!$owner->active(),'T09');
+ echo "T09 OK\n";
+ update_post_meta($id,'_mi_options',[['code'=>'alloggio-singola','scope'=>'TICKET','name'=>'Singola','price_cents'=>8000,'max_quantity'=>1]]);
+ require60(true===$apply(2)&&$rows()===2,'T08');
+ $owner=new MI_Transaction;
+ $owner->control('START TRANSACTION',false,true);
+ $db->query("UPDATE wp_posts SET post_title='BeforeChild' WHERE ID=$id");
+ $hit=false;
+ $fault=function($sql)use(&$hit){if(strpos($sql,'UPDATE wp_mi_management_state SET revision = revision + 1')===0){$hit=true;throw new RuntimeException('fixture');}return $sql;};
+ add_filter('query',$fault);
+ $bad=$apply(3,$owner);
+ remove_filter('query',$fault);
+ require60($hit&&is_wp_error($bad)&&$owner->active()&&$wpdb->get_var("SELECT post_title FROM wp_posts WHERE ID=$id")==='BeforeChild'&&(int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id=$id")===2,'T12');
+ $owner->control('ROLLBACK',true,false);
+ require60($rows()===2&&$reader->query("SELECT post_title FROM wp_posts WHERE ID=$id")->fetch_row()[0]==='Legacy60','T12 rollback');
+ echo "T12 OK\n";
+ $method=new ReflectionMethod('MI_Management_Service','rooms');
+ $method->setAccessible(true);
+ $version=hash('sha256',wp_json_encode($method->invoke(null,$id)));
+ $key='wp_1_'.wp_generate_uuid4();
+ $do=fn($n)=>MI_Management_Service::save_event_room($id,'room_save',['inventory'=>['SINGOLA'=>$n]],$version,$key);
+ $state=fn()=>[$rows(),$reader->query("SELECT * FROM wp_mi_management_state WHERE event_id=$id")->fetch_assoc(),$reader->query("SELECT COUNT(*) FROM wp_mi_management_requests WHERE event_id=$id")->fetch_row()[0],$reader->query("SELECT meta_key,meta_value FROM wp_postmeta WHERE post_id=$id ORDER BY meta_id")->fetch_all()];
+ $before=$state();$hit=false;
+ $fault=function($sql)use(&$hit){if(strpos($sql,'INSERT INTO')===0&&strpos($sql,'mi_management_requests')!==false){$hit=true;throw new RuntimeException('fixture');}return $sql;};
+ add_filter('query',$fault);
+ $bad=$do(3);
+ remove_filter('query',$fault);
+ require60($hit&&is_wp_error($bad)&&$state()===$before&&!$owner->active(),'W06');
+ echo "W06 OK\n";
+ $ok=$do(3);$after=$state();
+ $again=$do(3);$conflict=$do(4);
+ require60(!is_wp_error($ok)&&!empty($ok['saved'])&&$rows()===3&&!is_wp_error($again)&&!empty($again['replayed'])&&!is_wp_error($conflict)&&!empty($conflict['rejected'])&&$state()===$after&&!$owner->active(),'W07');
+ echo "W06 W07 OK\n";
  return;
 }
 function questions60($db){return (int)$db->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch_row()[1];}
 function quant60($a,$p){sort($a);return round($a[(int)ceil(count($a)*$p)-1],3);}
+echo "CLIENT60 ".mysqli_get_client_info()."\n";
 foreach([MYSQLI_REPORT_OFF,MYSQLI_REPORT_ERROR,MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT] as $flags){
  mysqli_report($flags);
  $guard=new MI_Transaction;
