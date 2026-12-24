@@ -8,6 +8,10 @@ jobs:
   runtime:
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v3.29.59
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4.29'
@@ -16,35 +20,16 @@ jobs:
           coverage: none
       - run: |
           set -eu
-          mkdir -p runtime/{lib,ext,wp}
-          cp -L "$(which php)" runtime/php
-          cp -L "$(which wp)" runtime/wp-cli.phar
-          for e in mysqli mysqlnd gd mbstring curl zip dom xml simplexml xmlreader xmlwriter iconv tokenizer exif fileinfo ctype intl;do
-            f="$(php-config --extension-dir)/$e.so"
-            if test -f "$f";then cp "$f" runtime/ext/;fi
-          done
-          ldd runtime/php runtime/ext/*.so | awk '/=> \/.*\// {print $3}' | sort -u | xargs -I{} cp -L {} runtime/lib/
-          rm -f runtime/lib/lib{c,m,pthread,dl,rt}.so.*
-          wp core download --version=7.2 --path=runtime/wp
-          curl -fsSL https://downloads.wordpress.org/plugin/woocommerce.11.4.1.zip -o /tmp/wc
-          curl -fsSL https://downloads.wordpress.org/plugin/wp-fastest-cache.1.5.7.zip -o /tmp/cache
-          for f in /tmp/wc /tmp/cache; do unzip -q "$f" -d runtime/wp/wp-content/plugins; done
-          cd runtime
-          npm install playwright@1.66.1
-          PLAYWRIGHT_BROWSERS_PATH="$PWD/browsers" npx playwright install chromium --only-shell
-          docker pull mysql:8.0.46
-          id=$(docker create mysql:8.0.46)
-          mkdir -p db
-          docker cp $id:/usr/sbin/mysqld db/
-          docker cp $id:/usr/share/mysql-8.0 db/share || docker cp $id:/usr/share/mysql db/share
-          docker cp $id:/usr/lib64/mysql db/lib
-          docker cp -L $id:/usr/lib64/libaio.so.1 lib/
-          cd ..
-          tar czf runner.tgz runtime
-          sha256sum runner.tgz
+          git ls-files wordpress-plugin/modulo-iscrizioni | grep -vE '/(tests|tools|src)/' | sed 's/^/MI_FILE /'
+          mkdir -p extra/{ext,lib}
+          cp "$(php-config --extension-dir)"/*.so extra/ext/
+          ldd extra/ext/*.so | awk '/=> \/.*\// {print $3}' | sort -u | xargs -I{} cp -L {} extra/lib/
+          rm -f extra/lib/lib{c,m,pthread,dl,rt}.so.*
+          tar czf extra.tgz extra
+          sha256sum extra.tgz
       - uses: actions/upload-artifact@v4
         with:
-          name: runtime
-          path: runner.tgz
+          name: php-extensions
+          path: extra.tgz
           retention-days: 1
           compression-level: 0
