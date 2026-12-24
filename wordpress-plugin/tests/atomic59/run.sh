@@ -62,7 +62,7 @@ foreach(['canonical','aggregate','fresh'] as $fixture){
  $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'publish','post_title'=>"Lab $base",'post_author'=>1],true);
  check59($id,"event $base");
  $opt=['code'=>'alloggio-singola','name'=>'Alloggio: Singola','quantity'=>1,'unit_price_cents'=>8000];
- foreach(['activity_id'=>$group,'economic_mode'=>'PRICE_ONLY','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1]],'capacity'=>310,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+ foreach(['activity_id'=>$group,'economic_mode'=>'PRICE_ONLY','pricing_mode'=>'CALCULATED','deposit_fixed_cents'=>1700,'ticket_types'=>[['code'=>'standard','name'=>'Quota di partecipazione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'options'=>[['code'=>'alloggio-singola','name'=>'Alloggio: Singola','price_cents'=>8000,'max_quantity'=>1,'scope'=>'TICKET']],'capacity'=>310,'event_location'=>'Lab','event_starts_at'=>'2030-07-01T10:00','registration_closes_at'=>'2030-06-01T10:00','portal_edit_version'=>1] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
  $apply=fn($n=300,$overnight='1',$management='PREBOOKED',$mode='KNOWN')=>Rooms::apply_inventory_change($id,$overnight,$management,$mode,Rooms::sanitize_quantities(['SINGOLA'=>$n]));
  if($base==='canonical')check59($apply(),'plugin creates inventory');
  else{
@@ -413,6 +413,135 @@ if(failed)throw Error('failed checks '+failed);
 })().catch(e=>{console.error(e.message);process.exitCode=1})
 JS
 status=0
+cat > ../native.php <<'PHP'
+<?php
+require getcwd().'/wp-load.php';
+wp_set_current_user(1);
+if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
+$case=$argv[1];
+if(strpos($case,'native')===0){
+ $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>'Before']);
+ update_post_meta($id,'_mi_capacity',30);
+ $_POST=['mi_event_nonce'=>wp_create_nonce('mi_save_event'),'mi_capacity'=>42,'mi_maps_place_alias'=>'posto9','mi_maps_place_url'=>'bad'];
+ if(get_post_type_object(MI_Event_Post_Type::EVENT_TYPE)->show_in_rest)exit(6);
+ if($case==='native-valid')unset($_POST['mi_maps_place_alias'],$_POST['mi_maps_place_url']);
+ if($case==='native-autosave')define('DOING_AUTOSAVE',true);
+ if($case==='native')add_filter('wp_insert_post_empty_content',static function($empty,$data)use($id){
+  if($id!==($data['ID']??0))return $empty;
+  $db=new mysqli('127.0.0.1','root','','mi_atomic59',33559);
+  $db->query("UPDATE wp_posts SET post_title='Concurrent' WHERE ID=$id");
+  $db->close();
+  return $empty;
+ },1,2);
+ $result=wp_update_post(['ID'=>$id,'post_title'=>'Native'],true);
+ clean_post_cache($id);
+ echo 'LAB N01 '.json_encode([$case,get_post_field('post_title',$id,'raw'),get_post_meta($id,'_mi_capacity',true),get_transient('mi_publication_error_1')],JSON_UNESCAPED_UNICODE)."\n";
+ $expected=['native'=>'Concurrent','native-alone'=>'Before','native-valid'=>'Native','native-autosave'=>'Native'];
+ $good=in_array($case,['native-valid','native-autosave'],true);
+ exit(get_post_field('post_title',$id,'raw')===$expected[$case] && (int)get_post_meta($id,'_mi_capacity',true)===($case==='native-valid'?42:30) && is_wp_error($result)!==$good ? 0:7);
+}
+if($case==='cancel'){
+ $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>'Cancel']);
+ $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$id]);clean_post_cache($id);
+ file_put_contents('../cancel-id',$id);
+}else $id=(int)file_get_contents('../cancel-id');
+$archive=strpos($case,'archive')===0;
+$hit=false;
+if($case==='archive')add_filter('update_post_metadata',function($v,$post,$key)use(&$hit){if($key==='_mi_event_archived_at'){$hit=true;return false;}return $v;},20,3);
+if($case==='cancel')add_filter('wp_insert_post_data',function($data,$raw)use(&$hit,$id){if(($raw['ID']??0)==$id && $data['post_status']==='draft'){$data['post_status']='publish';$hit=true;}return $data;},100,2);
+add_filter('wp_redirect',function($url)use($id,$case,$archive,&$hit){
+ parse_str(parse_url($url,PHP_URL_QUERY),$args);clean_post_cache($id);
+ $done=$archive?(bool)get_post_meta($id,'_mi_event_archived_at',true):get_post_status($id)==='draft';
+ echo 'LAB N02 '.json_encode([$case,$hit,$done,$args['mi_portal_error']??null,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
+ exit(($hit!==$done)&&($args['mi_portal_error']??null)===($done?'0':'1')?0:1);
+});
+$_SERVER['REQUEST_METHOD']='POST';
+$_POST=$_REQUEST=['mi_portal_action'=>$archive?'archive_event':'cancel_event','event_id'=>$id,'confirm_cancellation'=>1,'mi_portal_nonce'=>wp_create_nonce('mi_portal_manage_event_'.$id)];
+MI_Portal::handle_actions();
+exit(3);
+PHP
+lab_publication(){
+# Publication uses a separate copy of the WordPress tree with a local transport double.
+mkdir ../publication
+cp -aL . ../publication/
+(
+cd ../publication || exit 1
+python3 - <<'PY' || exit 1
+from pathlib import Path
+p=Path("wp-content/plugins/modulo-iscrizioni/includes/class-mi-event-workspace-sync.php")
+s=p.read_text()
+needle="MI_Workspace_Client::request( 'PROIETTA_EVENTO', $request['payload'] )"
+assert needle in s
+p.write_text(s.replace(needle,"lab_prepare59($event_id)"))
+PY
+cat > ../pub.php <<'PHP'
+<?php
+require getcwd().'/wp-load.php';
+wp_set_current_user(1);
+if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
+$case=$argv[1];
+$id=(int)json_decode(file_get_contents('../ids.json'))[1];
+$called=0;
+function lab_prepare59($event){
+ global $called,$case;
+ ++$called;
+ if($case==='P01')return new WP_Error('lab','LAB refusal');
+ if($case==='P02')update_post_meta($event,'_mi_portal_edit_version',1+(int)get_post_meta($event,'_mi_portal_edit_version',true));
+ $sheet='SyntheticLabSheet00000000001';
+ return ['id_foglio'=>$sheet,'url_foglio'=>'https://docs.google.com/spreadsheets/d/'.$sheet.'/edit'];
+}
+if($case==='P01'){
+ update_option('mi_email_segreteria_eventi','lab@example.invalid');
+ $wpdb->update($wpdb->posts,['post_status'=>'draft'],['ID'=>$id]);
+ clean_post_cache($id);
+ foreach(['pricing_mode'=>'ZERO','economic_mode'=>'FULL_PAYMENT','payment_methods'=>['CASH'],'payment_deadline_at'=>'2030-06-15T10:00','full_payment_deadline_at'=>'2030-06-15T10:00'] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+ delete_post_meta($id,'_mi_workspace_event_pending');
+ delete_post_meta($id,'_mi_published_revision_id');
+}
+if($case==='P01'){
+ foreach(['options'=>[],'ticket_types'=>[['code'=>'standard','name'=>'Iscrizione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'overnight_enabled'=>'0','accommodation_management'=>'ON_DEMAND'] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
+}
+if($case==='duplicate'){
+ $outbox=fn()=>$wpdb->get_results("SELECT recipient,status,payload_json FROM wp_mi_email_outbox WHERE template_type='EVENT_MANAGER_READY' AND JSON_EXTRACT(payload_json,'$.event_id')=$id",ARRAY_A);
+ $first=$outbox();
+ update_post_meta($id,'_mi_publication_notification_pending',1);
+ MI_Spedizione_Email::riprova_pubblicazione($id);
+ $after=$outbox();
+ $payload=json_decode($first[0]['payload_json']??'{}',true);
+ $text=html_entity_decode(json_encode($payload,JSON_UNESCAPED_SLASHES));
+ $links=strpos($text,MI_Shortcode::url_iscrizione($id))!==false && strpos($text,MI_Portal_Management::url($id))!==false;
+ $recipient=($first[0]['recipient']??'')==='lab@example.invalid';
+ echo 'LAB outbox '.json_encode([count($first),count($after),$recipient,$links,$first[0]['status']??'missing'])."\n";
+ if(count($first)!==1||$after!==$first||!$recipient||!$links||$first[0]['status']!=='PREVIEW')exit(4);
+}
+$hit=0;
+if($case==='P03')add_filter('update_post_metadata',function($v,$post,$k)use(&$hit){if($k==='_mi_published_revision_id'){$hit++;return false;}return $v;},PHP_INT_MAX,3);
+add_filter('wp_redirect',function($url)use($id,$case,&$called,&$hit){
+ global $wpdb;
+ parse_str(parse_url($url,PHP_URL_QUERY),$args);
+ clean_post_cache($id);
+ $meta=fn($k)=>get_post_meta($id,'_mi_'.$k,true);
+ $state=[get_post_status($id),$meta('economic_mode'),(bool)$meta('operational_sheet_id'),(bool)$meta('workspace_event_pending'),(bool)$meta('published_revision_id')];
+ echo 'LAB publication '.json_encode([$case,$called,$hit,$state,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
+ if(getenv('MI_ORIGINAL_MYSQL')==='1'&&$case==='P04'){
+  exit($called===1&&!lab_transaction59()&&$state[0]==='draft'&&!$state[3]&&!$state[4]&&($args['mi_portal_error']??'')==='1'?0:1);
+ }
+ $published=in_array($case,['P04','duplicate'],true);
+ $ok=$called===($case==='duplicate'?0:1)&&!lab_transaction59()&&($case!=='P03'||$hit>0)&&($published?$state===['publish','REGISTRATION_ONLY',true,true,true]:($state[0]==='draft'&&$state[1]==='FULL_PAYMENT'&&!$state[3]&&!$state[4]));
+ exit($ok?0:1);
+});
+$_SERVER['REQUEST_METHOD']='POST';
+$_POST=$_REQUEST=['mi_portal_action'=>'publish_event_portal','event_id'=>$id,'mi_portal_nonce'=>wp_create_nonce('mi_portal_publish_event_'.$id)];
+MI_Portal::handle_actions();
+exit(3);
+PHP
+cases=(P01 P02 P03 P04 duplicate)
+if [[ ${MI_ORIGINAL_MYSQL:-0} == 1 ]]; then cases=(P01 P04); fi
+for c in "${cases[@]}"; do php ../pub.php "$c" || status=1; done
+exit "$status"
+) || status=1
+
+}
 cat > ../functional.php <<'PHP'
 <?php
 require getcwd().'/wp-load.php';
@@ -424,7 +553,38 @@ function verify_tx_case($r,$label,$check){
  echo "TX $label ".($ok?'OK':(is_wp_error($r)?$r->get_error_code():($r['message']??'failed')))."\n";
  if(!$ok)$GLOBALS['bad']=1;
 }
-$wpdb->query("UPDATE wp_mi_registrations SET capacity_released_at=NOW() WHERE event_id=$id ORDER BY id DESC LIMIT 2");
+$probe=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_title'=>'TX inventory fixture'],true);
+if(is_wp_error($probe)||!$probe)exit(2);
+$count=fn()=>(int)$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id=$probe");
+$resize=fn($n)=>MI_Room_Availability::apply_inventory_change($probe,'1','PREBOOKED','KNOWN',['SINGOLA'=>$n]);
+$broken=getenv('MI_ORIGINAL_MYSQL')==='1';
+foreach([2,3] as $qty){
+ $result=$resize($qty);
+ $ok=($broken?is_wp_error($result):true===$result)&&$count()===($broken?0:$qty)&&!lab_transaction59();
+ echo "TX inventory $qty persisted=".$count()." error=".(int)is_wp_error($result)."\n";
+ if(!$ok)$GLOBALS['bad']=1;
+}
+if(class_exists('MI_Transaction')){
+ $wpdb->query('START TRANSACTION');
+ $wpdb->query('SAVEPOINT mi_inventory');
+ $result=$resize(4);
+ if(true!==$result||$count()!==4||!lab_transaction59())throw new Exception('outer transaction');
+ if(false===$wpdb->query('ROLLBACK TO SAVEPOINT mi_inventory')||$count()!==3)throw new Exception('caller savepoint');
+ $wpdb->query('ROLLBACK');
+ $wpdb->query('SET autocommit=0');
+ try{
+  $t=new MI_Transaction;
+  $t->active();
+  throw new LogicException('unsafe state accepted');
+ }catch(RuntimeException $e){
+  if($e->getMessage()!=='session')throw $e;
+ }finally{
+  $wpdb->query('ROLLBACK');
+  $wpdb->query('SET autocommit=1');
+ }
+ echo "TX external and unknown OK\n";
+}
+$wpdb->query("UPDATE wp_mi_registrations SET capacity_released_at=NOW() WHERE event_id=$id AND capacity_released_at IS NULL ORDER BY id DESC LIMIT 2");
 $wpdb->query("UPDATE wp_mi_participants SET room_code='' WHERE registration_id IN (SELECT id FROM wp_mi_registrations WHERE event_id=$id AND capacity_released_at IS NOT NULL)");
 $max=(int)$wpdb->get_var("SELECT MAX(id) FROM wp_mi_registrations");
 $i=999;
@@ -443,40 +603,28 @@ foreach(['','S299','S300'] as $dest){
  $r=MI_Management_Service::save_sheet($id,[$patch],'wp_1_'.wp_generate_uuid4(),'ROOM_ASSIGN');
  verify_tx_case($r,"assignment $dest",!is_wp_error($r)&&!empty($r['saved'])&&$room()===$dest);
 }
-$r=MI_Payment_Ledger::save($rid,['request_id'=>'wp_1_'.wp_generate_uuid4(),'importo'=>'10','tipo'=>'INCASSO','metodo'=>'BONIFICO','data'=>current_time('Y-m-d')]);
+$r=MI_Payment_Ledger::save($rid,['request_id'=>'wp_1_'.wp_generate_uuid4(),'participant_ids'=>json_encode([(int)$wpdb->get_var("SELECT id FROM wp_mi_participants WHERE registration_id=$rid")]),'rata'=>'FULL','importo'=>'10','tipo'=>'INCASSO','metodo'=>'BONIFICO','data'=>current_time('Y-m-d')]);
 verify_tx_case($r,'payment',!is_wp_error($r)&&!empty($r['saved'])&&MI_Payment_Ledger::net_paid($rid)===1000);
 exit($GLOBALS['bad']??0);
 PHP
-# Identical preloaded WP state, separate PHP requests and uncached plugin paths.
-dbargs=(-h127.0.0.1 -P33559 -uroot mi_atomic59)
-snapshot_db(){
- mysqldump --column-statistics=0 --no-tablespaces --set-gtid-purged=OFF --single-transaction "${dbargs[@]}" > ../clean.sql
-}
-restore_db(){
- mysql "${dbargs[@]}" < ../clean.sql
-}
+# Different runners for the reference and the candidate. No shared DB or cache.
 if [[ -d "$RUNNER_TEMP/original59" ]]; then
  echo 'BEGIN original v3.29.59'
- snapshot_db
- cp -a wp-content/uploads ../clean-uploads
  ln -sfn "$RUNNER_TEMP/original59/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
  if [[ ${LAB_ENGINE:-} == mysql:8.0.46 ]]; then
-  MI_ORIGINAL_MYSQL=1 node ../browser.cjs || status=1
+  export MI_ORIGINAL_MYSQL=1
+  node ../browser.cjs || status=1
  else
   node ../browser.cjs || status=1
  fi
  php ../functional.php || status=1
- ln -sfn "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
- restore_db
- mv wp-content/uploads ../original-uploads
- mv ../clean-uploads wp-content/uploads
- echo 'END original v3.29.59'
+ lab_publication
+ mv ../publication ../original-publication
+ for c in cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || status=1; done
+ exit "$status"
 fi
 echo 'BEGIN candidate'
 node ../browser.cjs || status=1
-snapshot_db
-php ../functional.php || status=1
-restore_db
 cat > ../race.php <<'PHP'
 <?php
 require getcwd().'/wp-load.php';
@@ -630,81 +778,7 @@ demand59((int)get_option('mi_public_slug_laboratorio59')===$other,'slug reuse');
 echo "LAB E04 slug reuse PASS\n";
 PHP
 timeout 180 php ../race.php || status=1
-# Publication uses a separate copy of the WordPress tree with a local transport double.
-mkdir ../publication
-cp -aL . ../publication/
-(
-cd ../publication || exit 1
-python3 - <<'PY' || exit 1
-from pathlib import Path
-p=Path("wp-content/plugins/modulo-iscrizioni/includes/class-mi-event-workspace-sync.php")
-s=p.read_text()
-needle="MI_Workspace_Client::request( 'PROIETTA_EVENTO', $request['payload'] )"
-assert needle in s
-p.write_text(s.replace(needle,"lab_prepare59($event_id)"))
-PY
-cat > ../pub.php <<'PHP'
-<?php
-require getcwd().'/wp-load.php';
-wp_set_current_user(1);
-if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
-$case=$argv[1];
-$id=(int)json_decode(file_get_contents('../ids.json'))[1];
-$called=0;
-function lab_prepare59($event){
- global $called,$case;
- ++$called;
- if($case==='P01')return new WP_Error('lab','LAB refusal');
- if($case==='P02')update_post_meta($event,'_mi_portal_edit_version',1+(int)get_post_meta($event,'_mi_portal_edit_version',true));
- $sheet='SyntheticLabSheet00000000001';
- return ['id_foglio'=>$sheet,'url_foglio'=>'https://docs.google.com/spreadsheets/d/'.$sheet.'/edit'];
-}
-if($case==='P01'){
- update_option('mi_email_segreteria_eventi','lab@example.invalid');
- $wpdb->update($wpdb->posts,['post_status'=>'draft'],['ID'=>$id]);
- clean_post_cache($id);
- foreach(['pricing_mode'=>'ZERO','economic_mode'=>'FULL_PAYMENT','payment_methods'=>['CASH'],'payment_deadline_at'=>'2030-06-15T10:00','full_payment_deadline_at'=>'2030-06-15T10:00'] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
- delete_post_meta($id,'_mi_workspace_event_pending');
- delete_post_meta($id,'_mi_published_revision_id');
-}
-if($case==='P01'){
- foreach(['options'=>[],'ticket_types'=>[['code'=>'standard','name'=>'Iscrizione','price_cents'=>0,'max_per_order'=>10,'capacity'=>0]],'overnight_enabled'=>'0','accommodation_management'=>'ON_DEMAND'] as $k=>$v)update_post_meta($id,'_mi_'.$k,$v);
-}
-if($case==='duplicate'){
- $outbox=fn()=>$wpdb->get_results("SELECT recipient,status,payload_json FROM wp_mi_email_outbox WHERE template_type='EVENT_MANAGER_READY' AND JSON_EXTRACT(payload_json,'$.event_id')=$id",ARRAY_A);
- $first=$outbox();
- update_post_meta($id,'_mi_publication_notification_pending',1);
- MI_Spedizione_Email::riprova_pubblicazione($id);
- $after=$outbox();
- $payload=json_decode($first[0]['payload_json']??'{}',true);
- $text=html_entity_decode(json_encode($payload,JSON_UNESCAPED_SLASHES));
- $links=strpos($text,MI_Shortcode::url_iscrizione($id))!==false && strpos($text,MI_Portal_Management::url($id))!==false;
- $recipient=($first[0]['recipient']??'')==='lab@example.invalid';
- echo 'LAB outbox '.json_encode([count($first),count($after),$recipient,$links,$first[0]['status']??'missing'])."\n";
- if(count($first)!==1||$after!==$first||!$recipient||!$links||$first[0]['status']!=='PREVIEW')exit(4);
-}
-$hit=0;
-if($case==='P03')add_filter('update_post_metadata',function($v,$post,$k)use(&$hit){if($k==='_mi_published_revision_id'){$hit++;return false;}return $v;},PHP_INT_MAX,3);
-add_filter('wp_redirect',function($url)use($id,$case,&$called,&$hit){
- global $wpdb;
- parse_str(parse_url($url,PHP_URL_QUERY),$args);
- clean_post_cache($id);
- $meta=fn($k)=>get_post_meta($id,'_mi_'.$k,true);
- $state=[get_post_status($id),$meta('economic_mode'),(bool)$meta('operational_sheet_id'),(bool)$meta('workspace_event_pending'),(bool)$meta('published_revision_id')];
- echo 'LAB publication '.json_encode([$case,$called,$hit,$state,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
- $published=in_array($case,['P04','duplicate'],true);
- $ok=$called===($case==='duplicate'?0:1)&&!lab_transaction59()&&($case!=='P03'||$hit>0)&&($published?$state===['publish','REGISTRATION_ONLY',true,true,true]:($state[0]==='draft'&&$state[1]==='FULL_PAYMENT'&&!$state[3]&&!$state[4]));
- exit($ok?0:1);
-});
-$_SERVER['REQUEST_METHOD']='POST';
-$_POST=$_REQUEST=['mi_portal_action'=>'publish_event_portal','event_id'=>$id,'mi_portal_nonce'=>wp_create_nonce('mi_portal_publish_event_'.$id)];
-MI_Portal::handle_actions();
-exit(3);
-PHP
-for c in P01 P02 P03 P04 duplicate; do php ../pub.php "$c" || status=1; done
-exit "$status"
-) || status=1
-
+lab_publication
 # Return zero only in the dedicated test copy and only at the two WP call sites.
 (
 cd ../publication || exit 1
@@ -753,53 +827,6 @@ PHP
 for c in insert update; do php ../zero.php "$c" || status=1; done
 exit "$status"
 ) || status=1
-cat > ../native.php <<'PHP'
-<?php
-require getcwd().'/wp-load.php';
-wp_set_current_user(1);
-if(DB_NAME!=='mi_atomic59'||DB_HOST!=='127.0.0.1:33559'||!DISABLE_WP_CRON||!WP_HTTP_BLOCK_EXTERNAL)exit(2);
-$case=$argv[1];
-if(strpos($case,'native')===0){
- $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>'Before']);
- update_post_meta($id,'_mi_capacity',30);
- $_POST=['mi_event_nonce'=>wp_create_nonce('mi_save_event'),'mi_capacity'=>42,'mi_maps_place_alias'=>'posto9','mi_maps_place_url'=>'bad'];
- if(get_post_type_object(MI_Event_Post_Type::EVENT_TYPE)->show_in_rest)exit(6);
- if($case==='native-valid')unset($_POST['mi_maps_place_alias'],$_POST['mi_maps_place_url']);
- if($case==='native-autosave')define('DOING_AUTOSAVE',true);
- if($case==='native')add_filter('wp_insert_post_empty_content',static function($empty,$data)use($id){
-  if($id!==($data['ID']??0))return $empty;
-  $db=new mysqli('127.0.0.1','root','','mi_atomic59',33559);
-  $db->query("UPDATE wp_posts SET post_title='Concurrent' WHERE ID=$id");
-  $db->close();
-  return $empty;
- },1,2);
- $result=wp_update_post(['ID'=>$id,'post_title'=>'Native'],true);
- clean_post_cache($id);
- echo 'LAB N01 '.json_encode([$case,get_post_field('post_title',$id,'raw'),get_post_meta($id,'_mi_capacity',true),get_transient('mi_publication_error_1')],JSON_UNESCAPED_UNICODE)."\n";
- $expected=['native'=>'Concurrent','native-alone'=>'Before','native-valid'=>'Native','native-autosave'=>'Native'];
- $good=in_array($case,['native-valid','native-autosave'],true);
- exit(get_post_field('post_title',$id,'raw')===$expected[$case] && (int)get_post_meta($id,'_mi_capacity',true)===($case==='native-valid'?42:30) && is_wp_error($result)!==$good ? 0:7);
-}
-if($case==='cancel'){
- $id=wp_insert_post(['post_type'=>MI_Event_Post_Type::EVENT_TYPE,'post_status'=>'draft','post_title'=>'Cancel']);
- $wpdb->update($wpdb->posts,['post_status'=>'publish'],['ID'=>$id]);clean_post_cache($id);
- file_put_contents('../cancel-id',$id);
-}else $id=(int)file_get_contents('../cancel-id');
-$archive=strpos($case,'archive')===0;
-$hit=false;
-if($case==='archive')add_filter('update_post_metadata',function($v,$post,$key)use(&$hit){if($key==='_mi_event_archived_at'){$hit=true;return false;}return $v;},20,3);
-if($case==='cancel')add_filter('wp_insert_post_data',function($data,$raw)use(&$hit,$id){if(($raw['ID']??0)==$id && $data['post_status']==='draft'){$data['post_status']='publish';$hit=true;}return $data;},100,2);
-add_filter('wp_redirect',function($url)use($id,$case,$archive,&$hit){
- parse_str(parse_url($url,PHP_URL_QUERY),$args);clean_post_cache($id);
- $done=$archive?(bool)get_post_meta($id,'_mi_event_archived_at',true):get_post_status($id)==='draft';
- echo 'LAB N02 '.json_encode([$case,$hit,$done,$args['mi_portal_error']??null,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
- exit(($hit!==$done)&&($args['mi_portal_error']??null)===($done?'0':'1')?0:1);
-});
-$_SERVER['REQUEST_METHOD']='POST';
-$_POST=$_REQUEST=['mi_portal_action'=>$archive?'archive_event':'cancel_event','event_id'=>$id,'confirm_cancellation'=>1,'mi_portal_nonce'=>wp_create_nonce('mi_portal_manage_event_'.$id)];
-MI_Portal::handle_actions();
-exit(3);
-PHP
 for c in native-alone native native-valid native-autosave cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || status=1; done
 cat > ../r2.php <<'PHP'
 <?php
@@ -918,4 +945,5 @@ for($i=0;$i<20;$i++){
 echo "LAB R03 shared 20/20 during and after\n";
 PHP
 timeout 240 php ../shared.php
+php ../functional.php || status=1
 exit "$status"

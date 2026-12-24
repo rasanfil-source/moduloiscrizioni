@@ -33,6 +33,14 @@ final class MI_Transaction {
 	}
 
 	public function active() {
+		try {
+			return $this->probe();
+		} catch ( Throwable $e ) {
+			throw new RuntimeException( 'session', 0, $e );
+		}
+	}
+
+	private function probe() {
 		$this->session();
 		$db = $this->socket;
 		if ( false !== stripos( $db->server_info, 'MariaDB' ) ) {
@@ -74,6 +82,16 @@ final class MI_Transaction {
 		global $wpdb;
 		$this->expect( $before );
 		if ( false === $wpdb->query( $sql ) || $wpdb->last_query !== $sql ) throw new RuntimeException( 'session' );
-		$this->expect( $after );
+		try {
+			$this->expect( $after );
+		} catch ( Throwable $e ) {
+			// Acknowledged START on a previously idle session. Never roll back
+			// a caller's outer transaction or a replacement connection.
+			if ( 'START TRANSACTION' === $sql && ! $before ) {
+				$this->identity();
+				$this->socket->rollback();
+			}
+			throw $e;
+		}
 	}
 }
