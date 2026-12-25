@@ -9,7 +9,9 @@ require_once __DIR__ . '/class-mi-field-schema.php';
 
 final class MI_Event_Post_Type {
 	private static $rejected_saves = array();
+	private static $publication_transition = array();
 	public static function reject_save( $post_id ) { self::$rejected_saves[(int) $post_id] = true; }
+	public static function mark_publication_transition( $post_id ) { self::$publication_transition[(int) $post_id] = true; }
 	const EVENT_TYPE = 'mi_event';
 	// Identificativo del tipo evento usato nelle query e nelle associazioni WordPress.
 	const ACTIVITY_TYPE = 'mi_activity';
@@ -649,6 +651,16 @@ final class MI_Event_Post_Type {
 		}
 		if ( ! current_user_can( 'edit_post', $post_id ) || ! MI_Access::can_access_event( $post_id ) ) {
 			return;
+		}
+		if ( ! empty( self::$publication_transition[ (int) $post_id ] ) ) {
+			unset( self::$publication_transition[ (int) $post_id ] );
+			$demo_error = MI_Event_Limits::demo_publication_error( $post_id );
+			if ( is_wp_error( $demo_error ) ) {
+				self::reject_save( $post_id );
+				set_transient( 'mi_publication_error_' . get_current_user_id(), $demo_error->get_error_message(), MINUTE_IN_SECONDS );
+				wp_update_post( array( 'ID' => $post_id, 'post_status' => 'draft' ) );
+				return;
+			}
 		}
 		$revision = MI_Registration_Service::ensure_published_revision( $post_id, true );
 		if ( is_wp_error( $revision ) || ! $revision ) {

@@ -238,4 +238,9 @@ if ( false === strpos( $html, 'Pubblicazione sospesa.' ) ) {
 	coherence_fail( 'Due operazioni concorrenti dello stesso operatore non devono scambiarsi gli avvisi.' );
 }
 
+$demo_message = MI_Event_Limits::demo_publication_error( 42 );
+if ( null !== $demo_message ) {
+	coherence_fail( 'Senza database delle iscrizioni il conteggio dimostrativo non deve inventare un blocco.' );
+}
+
 echo "PASS coerenza editor: domande a scelta, caparra inattiva e avviso non preso dalla query.\n";

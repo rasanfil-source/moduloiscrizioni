@@ -993,6 +993,7 @@ final class MI_Admin {
 				set_transient( 'mi_publication_error_' . get_current_user_id(), $demo_error->get_error_message(), MINUTE_IN_SECONDS );
 				return $data;
 			}
+			MI_Event_Post_Type::mark_publication_transition( $guard_id );
 		}
 		if ( ! isset( $_POST['mi_event_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) {
 			$id = absint( $postarr['ID'] ?? 0 );
