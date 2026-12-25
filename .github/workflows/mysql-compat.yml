@@ -72,6 +72,15 @@ jobs:
           ini-values: memory_limit=256M, opcache.enable=0, opcache.enable_cli=0
           extensions: mysqli, gd, redis
           tools: wp-cli
+      - name: Verifica WP-CLI
+        run: |
+          set -eu
+          if ! command -v wp >/dev/null 2>&1; then
+            curl -fsSL -o "$RUNNER_TEMP/wp-cli.phar" https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+            chmod +x "$RUNNER_TEMP/wp-cli.phar"
+            sudo mv "$RUNNER_TEMP/wp-cli.phar" /usr/local/bin/wp
+          fi
+          wp --version
       - name: WordPress isolato
         env:
           LATENCY60: ${{ inputs.latency && !inputs.original && matrix.hosting && matrix.db == 'mysql:8.0.46' && 'yes' || 'no' }}
@@ -221,6 +230,15 @@ jobs:
           ini-values: memory_limit=256M, opcache.enable=0, opcache.enable_cli=0
           extensions: mysqli, gd, redis
           tools: wp-cli
+      - name: Verifica WP-CLI
+        run: |
+          set -eu
+          if ! command -v wp >/dev/null 2>&1; then
+            curl -fsSL -o "$RUNNER_TEMP/wp-cli.phar" https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+            chmod +x "$RUNNER_TEMP/wp-cli.phar"
+            sudo mv "$RUNNER_TEMP/wp-cli.phar" /usr/local/bin/wp
+          fi
+          wp --version
       - name: Confeziona la sola variante pubblica
         run: |
           set -euo pipefail
