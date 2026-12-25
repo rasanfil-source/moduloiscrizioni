@@ -153,6 +153,7 @@ jobs:
           php wordpress-plugin/tests/publication-stored-config.php
           php wordpress-plugin/tests/place-links.php
           php wordpress-plugin/tests/event-transport-save.php
+          php wordpress-plugin/tests/portal-question-removal.php
           php wordpress-plugin/tests/management-list.php
           php wordpress-plugin/tests/management-page-sql.php
           php wordpress-plugin/tests/management-page-consistency.php

@@ -471,7 +471,17 @@ trait MI_Portal_Request_Handlers {
 					$custom_questions[] = array( 'key' => $question_key, 'label' => $label, 'type' => $question_types[ $index ] ?? ( $existing_question['type'] ?? 'text' ), 'options' => $question_options[ $index ] ?? $existing_options, 'required' => isset( $question_required[ $index ] ) ? ! empty( $question_required[ $index ] ) : ! empty( $existing_question['required'] ), 'retention' => $question_retentions[ $index ] ?? ( $existing_question['retention'] ?? 'STANDARD' ) );
 				}
 				if ( empty( $_POST['custom_questions_present'] ) ) {
-					$custom_questions = MI_Field_Schema::merge_partial_configuration( $custom_questions, $existing_questions, 'key' );
+					$removed_question_keys = array();
+					foreach ( (array) wp_unslash( $_POST['custom_question_removed'] ?? array() ) as $removed_index => $removed_flag ) {
+						if ( empty( $removed_flag ) ) continue;
+						$removed_question_key = sanitize_key( $question_keys[ $removed_index ] ?? '' );
+						if ( $removed_question_key ) $removed_question_keys[] = $removed_question_key;
+					}
+					$prior_questions = array();
+					foreach ( $existing_questions as $existing_question ) {
+						if ( ! in_array( $existing_question['key'], $removed_question_keys, true ) ) $prior_questions[] = $existing_question;
+					}
+					$custom_questions = MI_Field_Schema::merge_partial_configuration( $custom_questions, $prior_questions, 'key' );
 				} else {
 					foreach ( $existing_questions as $existing_question ) if ( ! in_array( $existing_question['key'], $submitted_question_keys, true ) ) $custom_questions[] = $existing_question;
 				}
