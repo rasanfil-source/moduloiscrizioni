@@ -165,12 +165,19 @@ jobs:
           php wordpress-plugin/tests/group-contacts-sync-order.php
           php wordpress-plugin/tests/portal-event-atomicity.php
           php wordpress-plugin/tests/portal-management-http-status.php
+          php wordpress-plugin/tests/save-coherence-32961.php
+          php wordpress-plugin/tests/save-coherence-waitlist.php
+          php wordpress-plugin/tests/save-coherence-title-only.php
+          php wordpress-plugin/tests/save-coherence-matrix.php
+          php wordpress-plugin/tests/save-coherence-legacy-order.php
+          php wordpress-plugin/tests/event-cancellation-retry.php
 
       - name: Verify consolidated audit regressions
         env:
           OPENSSL_CONF: wordpress-plugin/tests/openssl.cnf
         run: |
           php wordpress-plugin/tests/audit-275-rooms.php
+          php wordpress-plugin/tests/room-diagnostics-rules.php
           php wordpress-plugin/tests/audit-275-email-waitlist.php
           php wordpress-plugin/tests/audit-275-editor.php
           php wordpress-plugin/tests/audit-275-push.php

@@ -8,6 +8,8 @@ function is_ssl(){return true;}
 function wp_logout_url($url){return home_url('logout');}
 class MI_Email_Jobs {static function render_progress($id){} static function render_scheduled(){}}
 function get_current_user_id(){return 7;}
+function get_transient($key){return str_starts_with((string)$key,'mi_portal_notice_')?false:['event_id'=>42,'template_type'=>'SIMILAR_EVENTS_INVITE','recipient_source'=>'group','future_only'=>true,'message'=>'Prova'];}
+function delete_transient($key){return true;}
 class MI_Portal_Management {static function url($id=0){return home_url('?mi_portal_view=management');}}
 function absint($v){return abs((int)$v);}
 function wp_unslash($v){return $v;}
@@ -110,7 +112,6 @@ $no_events=true;$_GET=[];$method=new ReflectionMethod('MI_Portal','communication
 foreach([['OPERATIVO',true,''],['PROVA',true,'esclusivamente'],['PROVA',false,'Configura un indirizzo'],['ANTEPRIMA',false,'Preparazione senza invio']] as [$mode,$ready,$expected]){MI_Spedizione_Email::$mode=$mode;MI_Spedizione_Email::$ready=$ready;ob_start();$method->invoke(null);$html=ob_get_clean();check(!str_contains($html,'Modalità operativa'),'Operational notice remains');check($expected?str_contains($html,$expected):!str_contains($html,'mi-portal-notice'),'Other notice changed');}
 echo "PASS: report query parity, columns, escaping, totals, CSV filters and nonce, pagination, access and event scopes, communication notices.\n";
 
-function get_transient($key){return ['event_id'=>42,'template_type'=>'SIMILAR_EVENTS_INVITE','recipient_source'=>'group','future_only'=>true,'message'=>'Prova'];}
 function get_post_meta($id,$key,$single=true){return '';}
 function get_post_status($id){return 'publish';}
 MI_Access::$scope=[42];$_GET=['mi_comm_edit'=>'sample'];

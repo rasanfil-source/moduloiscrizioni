@@ -10,6 +10,7 @@ function wp_verify_nonce($v, $action) { return true; }
 function get_current_user_id() { return 1; }
 function get_privacy_policy_url() { return 'https://example.invalid/privacy'; }
 function get_post_type($id) { return MI_Event_Post_Type::ACTIVITY_TYPE; }
+function get_post_status($id) { return 'draft'; }
 function get_post_meta($id, $key, $single = true) { return $GLOBALS['audit_meta'][$id][$key] ?? ''; }
 function delete_post_meta($id, $key) { unset($GLOBALS['audit_meta'][$id][$key]); }
 function update_post_meta($id, $key, $value) { $GLOBALS['audit_meta'][$id][$key] = $value; }

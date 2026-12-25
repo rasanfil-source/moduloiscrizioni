@@ -43,6 +43,8 @@ trait MI_Portal_Event_Actions {
 		$before_prepare = absint( get_post_meta( $event_id, '_mi_portal_edit_version', true ) );
 		$event = get_post( $event_id );
 		if ( ! $event || MI_Event_Post_Type::EVENT_TYPE !== $event->post_type || 'draft' !== $event->post_status || ! MI_Access::can_access_event( $event_id ) ) return self::redirect_result( 'La bozza non è pubblicabile.', true, $event_id, true );
+		$demo_error = MI_Event_Limits::demo_publication_error( $event_id );
+		if ( is_wp_error( $demo_error ) ) return self::redirect_result( $demo_error->get_error_message(), true, $event_id, true );
 		$configuration = MI_Registration_Service::public_event( $event_id, true );
 		if ( is_wp_error( $configuration ) ) return self::redirect_result( 'Completa la configurazione prima di pubblicare: ' . $configuration->get_error_message(), true, $event_id, true );
 		$configuration_pricing_mode = strtoupper( (string) ( $configuration['pricing_mode'] ?? '' ) );
@@ -73,6 +75,8 @@ trait MI_Portal_Event_Actions {
 		delete_transient( $publication_error_key );
 		$lease = MI_Event_Deletion::enter( $event_id );
 		if ( is_wp_error( $lease ) ) return self::redirect_result( $lease->get_error_message(), true, $event_id, true );
+		$demo_error = MI_Event_Limits::demo_publication_error( $event_id );
+		if ( is_wp_error( $demo_error ) ) return self::redirect_result( $demo_error->get_error_message(), true, $event_id, true );
 		$save = new MI_Portal_Event_Save();
 		try {
 			$save->begin( $event_id, $before_prepare, 'draft' );

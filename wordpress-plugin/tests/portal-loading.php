@@ -5,6 +5,9 @@ define('MI_VERSION', 'test');
 function is_singular(){return false;}
 function get_post(){return null;}
 function is_user_logged_in(){return $GLOBALS['logged'];}
+function get_current_user_id(){return 1;}
+function get_transient($key){return false;}
+function delete_transient($key){return true;}
 function sanitize_key($v){return $v;}
 function wp_unslash($v){return $v;}
 function wp_enqueue_style($h,...$args){$GLOBALS['assets'][]=$h;}

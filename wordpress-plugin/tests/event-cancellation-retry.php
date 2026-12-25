@@ -6,13 +6,29 @@ function is_wp_error($v){return $v instanceof WP_Error;}
 function absint($v){return abs((int)$v);} function wp_unslash($v){return $v;}
 function sanitize_textarea_field($v){return $v;} function sanitize_text_field($v){return $v;}
 function is_user_logged_in(){return true;} function current_user_can(...$a){return true;}
+function get_current_user_id(){return 1;}
+function set_transient($key,$value,$ttl=0){$GLOBALS['transients'][$key]=$value;return true;}
+function get_transient($key){return $GLOBALS['transients'][$key]??false;}
+function delete_transient($key){unset($GLOBALS['transients'][$key]);return true;}
+function sanitize_key($v){return preg_replace('/[^a-z0-9_-]/','',strtolower((string)$v));}
+if(!defined('MINUTE_IN_SECONDS'))define('MINUTE_IN_SECONDS',60);
 function check_admin_referer(...$a){} function wp_get_current_user(){return (object)['display_name'=>'TEST'];}
+function get_option($key,$default=false){return $default;}
+function update_option($key,$value,$autoload=null){return true;}
+function has_shortcode($content,$tag){return false;}
+function wp_cache_delete($key,$group=''){return true;}
+function get_post_status($id){return $GLOBALS['post_status'];}
 function get_post_meta($id,$key,$single){return $GLOBALS['meta'][$key]??'';}
 function update_post_meta($id,$key,$value){$GLOBALS['meta'][$key]=$value;return true;}
 function current_time(...$a){return '2026-09-22 12:00:00';}
 function wp_update_post($data){$GLOBALS['post_status']=$data['post_status'];return $data['ID'];}
 function get_posts(...$a){return [];} function home_url(...$a){return 'https://example.invalid/';}
-function add_query_arg($args,$url){return $args;} function wp_safe_redirect($result){throw new RedirectResult($result);}
+function add_query_arg($args,$url){return $args;} function wp_safe_redirect($result){
+ $token=is_array($result)?($result['mi_portal_notice']??''):'';
+ $flash=$token?get_transient('mi_portal_notice_'.get_current_user_id().'_'.$token):false;
+ if(is_array($result)&&is_array($flash)){$result['mi_portal_error']=!empty($flash['error'])?'1':'0';$result['mi_portal_message']=$flash['message']??'';}
+ throw new RedirectResult($result);
+}
 class MI_Access {static function can_access_event($id){return true;}}
 class MI_Registration_Service {
  static function cancel_registration($id,...$args){

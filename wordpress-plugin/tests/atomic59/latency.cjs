@@ -1,5 +1,13 @@
 const {chromium}=require('playwright-core'),fs=require('fs');
 const sql=q=>require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-BN','mi_atomic59','-e',q],{encoding:'utf8'}).trim();
+function noticeParams(d){
+ const token=d.get('mi_portal_notice');
+ if(!token)return d;
+ const raw=sql("SELECT option_value FROM wp_options WHERE option_name='_transient_mi_portal_notice_1_"+token.replace(/[^a-f0-9]/g,'')+"'");
+ if(!raw)return d;
+ const flash=JSON.parse(require('child_process').execFileSync('php',['-r','echo json_encode(unserialize(stream_get_contents(STDIN)));'],{input:raw,encoding:'utf8'}));
+ return {get(k){if(k==='mi_portal_error')return flash&&flash.error?'1':'0';if(k==='mi_portal_message')return flash&&flash.message||'';return d.get(k);}};
+}
 const quant=(a,p)=>a.sort((a,b)=>a-b)[Math.ceil(a.length*p)-1];
 (async()=>{
  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--disable-background-networking']});
@@ -22,7 +30,7 @@ const quant=(a,p)=>a.sort((a,b)=>a-b)[Math.ceil(a.length*p)-1];
  fields.set('event_edit_version',sql("SELECT meta_value FROM wp_postmeta WHERE post_id="+id+" AND meta_key='_mi_portal_edit_version'"));
  const start=performance.now();
  const r=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','X-Delay60':String(delay)},maxRedirects:0});
- const ms=performance.now()-start,h=r.headers(),d=new URL(h.location||url,url).searchParams;
+ const ms=performance.now()-start,h=r.headers(),d=noticeParams(new URL(h.location||url,url).searchParams);
  if(d.get('mi_portal_error')!=='0'||sql('SELECT post_title FROM wp_posts WHERE ID='+id)!==title)throw Error('latency '+mode+' '+size+' '+d.get('mi_portal_message'));
  const [total,direct,mem,inner]=JSON.parse(h['x-meter60']);
  if(!direct||!total||wizard&&!inner)throw Error('meter');

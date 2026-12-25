@@ -85,11 +85,10 @@ trait MI_Portal_Request_Handlers {
 		}
 		foreach ( array_slice( (array) ( $_POST['custom_question_label'] ?? array() ), 0, 20, true ) as $index => $label ) {
 			if ( ! empty( $_POST['custom_question_removed'][ $index ] ) ) { $_POST['custom_question_label'][ $index ] = ''; continue; }
-			if ( 'select' !== ( $_POST['custom_question_type'][ $index ] ?? '' ) ) continue;
-			if ( '' === sanitize_text_field( wp_unslash( $label ) ) ) return self::wizard_field_error( 'custom_question_label[' . (int) $index . ']', 'Inserisci il testo della domanda a scelta.' );
-			$options = wp_unslash( $_POST['custom_question_options'][ $index ] ?? '' );
-			if ( count( MI_Field_Schema::choice_options( $options ) ) < 2 ) {
-				return self::wizard_field_error( 'custom_question_options[' . (int) $index . ']', sprintf( 'Domanda %d: inserisci almeno due opzioni diverse, una per riga.', 1 + (int) $index ) );
+			$choice_error = MI_Field_Schema::choice_question_error( wp_unslash( $label ), $_POST['custom_question_type'][ $index ] ?? '', wp_unslash( $_POST['custom_question_options'][ $index ] ?? '' ), $index, true );
+			if ( ! empty( $choice_error['code'] ) ) {
+				$choice_field = 'mi_choice_label_missing' === $choice_error['code'] ? 'custom_question_label[' . (int) $index . ']' : 'custom_question_options[' . (int) $index . ']';
+				return self::wizard_field_error( $choice_field, $choice_error['message'] );
 			}
 		}
 		$title = sanitize_text_field( wp_unslash( $_POST['title'] ?? '' ) );
@@ -106,8 +105,8 @@ trait MI_Portal_Request_Handlers {
 		if ( $ends_input && ! $ends_at ) return self::wizard_field_error( 'ends_at', 'Controlla la data e l’ora di conclusione dell’evento.' );
 		$end_valid = '' === $ends_at ? true : MI_Registration_Service::validate_event_end( $starts_at, $ends_at );
 		if ( is_wp_error( $end_valid ) ) return self::wizard_field_error( 'ends_at', $end_valid->get_error_message() );
-		$opens_input = sanitize_text_field( wp_unslash( $_POST['opens_at'] ?? '' ) );
-		$closes_input = sanitize_text_field( wp_unslash( $_POST['closes_at'] ?? '' ) );
+		$opens_input = sanitize_text_field( wp_unslash( $_POST['opens_at'] ?? ( $existing_event ? get_post_meta( $existing_event_id, '_mi_registration_opens_at', true ) : '' ) ) );
+		$closes_input = sanitize_text_field( wp_unslash( $_POST['closes_at'] ?? ( $existing_event ? get_post_meta( $existing_event_id, '_mi_registration_closes_at', true ) : '' ) ) );
 		$opens_at = $opens_input ? self::normalize_portal_date( $opens_input ) : '';
 		$closes_auto = '' === $closes_input;
 		$closes_at = $closes_auto ? '' : self::normalize_portal_date( $closes_input );
@@ -134,8 +133,10 @@ trait MI_Portal_Request_Handlers {
 		}
 		if ( $bus_requested && empty( $_POST['bus_route_code'] ) ) return self::wizard_field_error( 'bus_enabled', 'Aggiungi almeno una tratta per il pullman, oppure disattiva il pullman.' );
 		$fixed_price = self::parse_euro_cents( wp_unslash( $_POST['fixed_price'] ?? '' ) );
+		if ( $existing_event && ! isset( $_POST['fixed_price'] ) ) $fixed_price = absint( get_post_meta( $existing_event_id, '_mi_fixed_price_cents', true ) );
 		if ( 'FIXED' === $portal_pricing_mode && ( is_wp_error( $fixed_price ) || $fixed_price < 1 ) ) return self::wizard_field_error( 'fixed_price', 'Indica una quota valida, uguale per tutti.' );
 		$participation_price = self::parse_euro_cents( wp_unslash( $_POST['participation_price'] ?? '' ) );
+		if ( $existing_event && ! isset( $_POST['participation_price'] ) ) $participation_price = self::wizard_standard_price( $existing_event_id, $portal_pricing_mode );
 		if ( 'CALCULATED' === $portal_pricing_mode && is_wp_error( $participation_price ) ) return self::wizard_field_error( 'participation_price', 'Indica una quota di partecipazione valida.' );
 		if ( 'CALCULATED' === $portal_pricing_mode ) {
 			foreach ( array( 'colazione' => 'Colazione', 'assicurazione-disdetta' => 'Assicurazione disdetta', 'assicurazione-sanitaria' => 'Assicurazione sanitaria', 'pranzo' => 'Pranzo', 'rimborso-spese' => 'Rimborso spese' ) as $service_code => $service_label ) {
@@ -162,12 +163,13 @@ trait MI_Portal_Request_Handlers {
 		$portal_deposit_mode = strtoupper( sanitize_key( wp_unslash( $_POST['deposit_mode'] ?? $deposit_mode_default ) ) );
 		if ( ! in_array( $portal_deposit_mode, array( 'FIXED', 'PERCENTAGE' ), true ) ) return self::wizard_field_error( 'deposit_mode', 'La modalità della caparra non è valida. Le impostazioni precedenti sono state conservate.' );
 		$deposit_fixed = self::parse_euro_cents( wp_unslash( $_POST['deposit_fixed'] ?? '' ) );
+		if ( $existing_event && ! isset( $_POST['deposit_fixed'] ) ) $deposit_fixed = absint( get_post_meta( $existing_event_id, '_mi_deposit_fixed_cents', true ) );
 		$quote_copy_id = absint( $_POST['copy_event_id'] ?? 0 );
 		if ( $quote_copy_id && ! MI_Access::can_access_event( $quote_copy_id ) ) wp_die( 'Evento modello non accessibile.', 403 );
 		list( $max_ticket_cents, $max_selectable_cents, $has_positive_amount ) = self::wizard_quote_limits( $_POST, $existing_event_id ?: $quote_copy_id, $portal_pricing_mode, $fixed_price, $participation_price, $extra_services, $transport_settings_present, $bus_requested );
 		if ( $has_positive_amount && 'REGISTRATION_ONLY' === $portal_economic_mode ) $portal_economic_mode = 'FULL_PAYMENT';
 		$collects_payment = $has_positive_amount && in_array( $portal_economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true );
-		$payment_methods = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $_POST['payment_methods'] ?? array() ) ) ) ) );
+		$payment_methods = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $_POST['payment_methods'] ?? ( $existing_event && empty( $_POST['payment_methods_present'] ) ? get_post_meta( $existing_event_id, '_mi_payment_methods', true ) : array() ) ) ) ) ) );
 		$payment_issues = self::wizard_payment_method_issues( $collects_payment, $payment_methods, $existing_event_id );
 		if ( $payment_issues ) return self::wizard_field_error( $payment_methods ? 'payment_methods[1]' : 'payment_methods[]', $payment_issues[0] );
 		if ( $collects_payment && 'DEPOSIT_BALANCE' === $portal_economic_mode && 'FIXED' === $portal_deposit_mode ) {
@@ -175,10 +177,17 @@ trait MI_Portal_Request_Handlers {
 			$deposit_limit_cents = 'FIXED' === $portal_pricing_mode ? $max_ticket_cents : $max_selectable_cents;
 			if ( ! MI_Event_Limits::valid_fixed_deposit( $deposit_fixed, $deposit_limit_cents ) ) return self::wizard_field_error( 'deposit_fixed', sprintf( 'La caparra fissa deve essere inferiore a %s € (%s).', number_format( $deposit_limit_cents / 100, 2, ',', '.' ), 'FIXED' === $portal_pricing_mode ? 'quota per persona senza supplementi' : 'quota massima selezionabile' ) );
 		}
-		$full_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['full_payment_deadline_at'] ?? '' ) ) );
-		$deposit_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['deposit_payment_deadline_at'] ?? '' ) ) );
-		$balance_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['balance_payment_deadline_at'] ?? '' ) ) );
-		$previous_dates = MI_Event_Payment_Schedule::stored( $existing_event_id, $portal_economic_mode );
+		if ( $collects_payment && 'DEPOSIT_BALANCE' === $portal_economic_mode && 'PERCENTAGE' === $portal_deposit_mode && isset( $_POST['deposit_percentage'] ) && '' !== trim( (string) wp_unslash( $_POST['deposit_percentage'] ) ) ) {
+			$raw_percentage = trim( (string) wp_unslash( $_POST['deposit_percentage'] ) );
+			$parsed_percentage = absint( $raw_percentage );
+			if ( ! preg_match( '/^\d+$/', $raw_percentage ) || $parsed_percentage < 1 || $parsed_percentage > 99 ) {
+				return self::wizard_field_error( 'deposit_percentage', 'La percentuale della caparra deve essere un numero intero da 1 a 99.' );
+			}
+		}
+		$full_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['full_payment_deadline_at'] ?? ( $existing_event ? get_post_meta( $existing_event_id, '_mi_full_payment_deadline_at', true ) : '' ) ) ) );
+		$deposit_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['deposit_payment_deadline_at'] ?? ( $existing_event ? get_post_meta( $existing_event_id, '_mi_deposit_deadline_at', true ) : '' ) ) ) );
+		$balance_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['balance_payment_deadline_at'] ?? ( $existing_event ? get_post_meta( $existing_event_id, '_mi_balance_deadline_at', true ) : '' ) ) ) );
+		$previous_dates = MI_Event_Payment_Schedule::stored( $existing_event_id, $economic_mode_default );
 		if ( $collects_payment ) {
 			$payment_deadline_validation = MI_Registration_Service::validate_payment_deadlines( array(
 				'economic_mode' => $portal_economic_mode,
@@ -251,10 +260,11 @@ trait MI_Portal_Request_Handlers {
 		$capacity_source_id = $existing_event_id ?: $copy_id;
 		$previous_capacity = $capacity_source_id ? max( 1, absint( get_post_meta( $capacity_source_id, '_mi_capacity', true ) ) ) : 30;
 		$event_capacity = min( 10000, max( 1, isset( $_POST['capacity'] ) ? absint( $_POST['capacity'] ) : $previous_capacity ) );
-		$waitlist_enabled = array_key_exists( 'waitlist_enabled', $_POST ) ? ! empty( $_POST['waitlist_enabled'] ) : ( array_key_exists( 'capacity', $_POST ) ? false : ( $capacity_source_id && '1' === (string) get_post_meta( $capacity_source_id, '_mi_waitlist_enabled', true ) ) );
+		$waitlist_enabled = array_key_exists( 'waitlist_enabled', $_POST ) ? ! empty( $_POST['waitlist_enabled'] ) : ( array_key_exists( 'waitlist_enabled_present', $_POST ) ? false : ( $capacity_source_id && '1' === (string) get_post_meta( $capacity_source_id, '_mi_waitlist_enabled', true ) ) );
 		$capacity_validation = self::validate_capacity_change( $existing_event_id, $event_capacity, $waitlist_enabled, $previous_capacity );
 		if ( is_wp_error( $capacity_validation ) ) return self::wizard_field_error( 'mi_waitlist_has_entries' === $capacity_validation->get_error_code() ? 'waitlist_enabled' : 'capacity', $capacity_validation->get_error_message() );
-		$overnight = ! empty( $_POST['overnight'] ) ? '1' : '0';
+		$rooms_present = ! $existing_event || isset( $_POST['overnight_present'] ) || isset( $_POST['overnight'] ) || isset( $_POST['accommodations'] );
+		$overnight = $rooms_present ? ( ! empty( $_POST['overnight'] ) ? '1' : '0' ) : (string) get_post_meta( $existing_event_id, '_mi_overnight_enabled', true );
 		$effective_overnight = 'CALCULATED' === $portal_pricing_mode ? $overnight : '0';
 		$saved_management_check = $existing_event_id ? ( get_post_meta( $existing_event_id, '_mi_accommodation_management', true ) ?: 'PREBOOKED' ) : 'ON_DEMAND';
 		$submitted_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management_check ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
@@ -267,6 +277,7 @@ trait MI_Portal_Request_Handlers {
 			}
 		}
 		$accommodations = '1' === $overnight ? array_values( array_intersect( array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $_POST['accommodations'] ?? array() ) ) ) ) ) : array();
+		if ( ! $rooms_present ) $accommodations = array_values( array_filter( (array) get_post_meta( $existing_event_id, '_mi_accommodations', true ) ) );
         if ( '1' === $effective_overnight && 'PREBOOKED' === $submitted_management ) {
             $legacy = $existing_event_id && 'PREBOOKED' === $saved_management_check && ! get_post_meta( $existing_event_id, '_mi_accommodation_inventory_mode', true );
             if ( ! in_array( $submitted_inv_mode, array( 'KNOWN', 'DEFERRED' ), true ) && ! ( $legacy && '' === $submitted_inv_mode ) ) {
@@ -281,6 +292,8 @@ trait MI_Portal_Request_Handlers {
         }
 
 		$candidate_options = self::wizard_priced_options( $existing_event_id ?: $copy_id, $portal_pricing_mode, $accommodations, $extra_services, $transport_settings_present, $bus_requested );
+		$options_present = ( isset( $_POST['pricing_mode'] ) && 'CALCULATED' === $pricing_mode_default && 'CALCULATED' !== $portal_pricing_mode ) || $rooms_present || $transport_settings_present || isset( $_POST['service_enabled'] ) || isset( $_POST['service_price'] ) || $extra_services;
+		if ( ! $options_present ) $candidate_options = array_values( array_filter( (array) get_post_meta( $existing_event_id, '_mi_options', true ), 'is_array' ) );
 		$options_valid = MI_Event_Limits::validate_options( $candidate_options );
 		if ( is_wp_error( $options_valid ) ) return self::wizard_field_error( 'pricing_mode', $options_valid->get_error_message() );
 		if ( $existing_event ) {
@@ -335,16 +348,18 @@ trait MI_Portal_Request_Handlers {
 				if ( $copy_id ) self::copy_configuration( $copy_id, $event_id );
 			}
 			// Il controllo C29 avviene sotto lock prima di modificare il post esistente.
-			$saved_management = get_post_meta( $event_id, '_mi_accommodation_management', true ) ?: ( $existing_event_id ? 'PREBOOKED' : 'ON_DEMAND' );
-			$accommodation_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
-			if ( '' === $submitted_inv_mode && ! get_post_meta( $event_id, '_mi_accommodation_inventory_mode', true ) ) {
-				update_post_meta( $event_id, '_mi_overnight_enabled', $effective_overnight );
-				update_post_meta( $event_id, '_mi_accommodation_management', $accommodation_management );
-			} else {
-				$inv_saved = MI_Room_Availability::apply_inventory_change( $event_id, $effective_overnight, $accommodation_management, $submitted_inv_mode, $submitted_quantities, ! empty( $_POST['room_required'] ), $save->inventory_parent() );
-				if ( is_wp_error( $inv_saved ) ) {
-					$failed_field = 'accommodation_management';
-					throw new MI_Event_Save_Rejected( $inv_saved->get_error_message() );
+			if ( $rooms_present || isset( $_POST['accommodation_inventory_mode'] ) || isset( $_POST['accommodation_management'] ) ) {
+				$saved_management = get_post_meta( $event_id, '_mi_accommodation_management', true ) ?: ( $existing_event_id ? 'PREBOOKED' : 'ON_DEMAND' );
+				$accommodation_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
+				if ( '' === $submitted_inv_mode && ! get_post_meta( $event_id, '_mi_accommodation_inventory_mode', true ) ) {
+					update_post_meta( $event_id, '_mi_overnight_enabled', $effective_overnight );
+					update_post_meta( $event_id, '_mi_accommodation_management', $accommodation_management );
+				} else {
+					$inv_saved = MI_Room_Availability::apply_inventory_change( $event_id, $effective_overnight, $accommodation_management, $submitted_inv_mode, $submitted_quantities, ! empty( $_POST['room_required'] ), $save->inventory_parent() );
+					if ( is_wp_error( $inv_saved ) ) {
+						$failed_field = 'accommodation_management';
+						throw new MI_Event_Save_Rejected( $inv_saved->get_error_message() );
+					}
 				}
 			}
 			if ( $existing_event ) {
@@ -355,14 +370,17 @@ trait MI_Portal_Request_Handlers {
 				if ( false !== $revision_priority ) remove_action( $revision_hook, $revision_callback, $revision_priority );
 				self::$portal_event_save = true;
 				try {
-					$event_id = wp_update_post( array( 'ID' => $existing_event_id, 'post_title' => $title, 'post_content' => $description ), true );
+					$content = isset( $_POST['description'] ) ? array( 'post_content' => $description ) : array();
+					$event_id = wp_update_post( array( 'ID' => $existing_event_id, 'post_title' => $title ) + $content, true );
 				} finally {
 					self::$portal_event_save = false;
 					if ( false !== $revision_priority ) add_action( $revision_hook, $revision_callback, $revision_priority, 2 );
 				}
 				if ( is_wp_error( $event_id ) || (int) $event_id !== $existing_event_id ) throw new MI_Event_Save_Rejected( 'Non è stato possibile aggiornare l’evento.' );
 			}
-			$save->slug( $public_slug, 'PERMANENT' === ( $_POST['event_link_mode'] ?? '' ) );
+			if ( ! $existing_event || isset( $_POST['public_slug'] ) || isset( $_POST['event_link_mode'] ) ) {
+				$save->slug( $public_slug, 'PERMANENT' === ( $_POST['event_link_mode'] ?? '' ) );
+			}
 			if ( class_exists( 'MI_Place_Links' ) ) {
 				$maps_saved = MI_Place_Links::save_from_request( $event_id, true );
 				if ( is_wp_error( $maps_saved ) ) throw new MI_Event_Save_Rejected( $maps_saved->get_error_message() );
@@ -377,79 +395,109 @@ trait MI_Portal_Request_Handlers {
 			if ( $gestore instanceof WP_User ) update_post_meta( $event_id, '_mi_manager_user_id', $gestore->ID );
 			self::save_date( $event_id, '_mi_event_starts_at', $starts_at );
 			self::save_date( $event_id, '_mi_event_ends_at', $ends_at );
-			self::save_date( $event_id, '_mi_registration_opens_at', $opens_at );
-			self::save_date( $event_id, '_mi_registration_closes_at', $closes_at );
-			update_post_meta( $event_id, '_mi_registration_closes_auto', $closes_auto ? '1' : '0' );
-			update_post_meta( $event_id, '_mi_event_location', mb_substr( sanitize_text_field( wp_unslash( $_POST['location'] ?? '' ) ), 0, 180 ) );
+			if ( ! $existing_event || isset( $_POST['opens_at'] ) || ! empty( $_POST['opens_at_present'] ) ) {
+				self::save_date( $event_id, '_mi_registration_opens_at', $opens_at );
+			}
+			if ( ! $existing_event || isset( $_POST['closes_at'] ) ) {
+				self::save_date( $event_id, '_mi_registration_closes_at', $closes_at );
+				update_post_meta( $event_id, '_mi_registration_closes_auto', $closes_auto ? '1' : '0' );
+			}
+			if ( ! $existing_event || isset( $_POST['location'] ) || ! empty( $_POST['location_present'] ) ) {
+				update_post_meta( $event_id, '_mi_event_location', mb_substr( sanitize_text_field( wp_unslash( $_POST['location'] ?? '' ) ), 0, 180 ) );
+			}
 			update_post_meta( $event_id, '_mi_capacity', $event_capacity );
 			$availability_count_visible = isset( $_POST['availability_count_visible'] ) ? '1' === (string) wp_unslash( $_POST['availability_count_visible'] ) : ( '0' !== (string) get_post_meta( $event_id, '_mi_availability_count_visible', true ) );
 			update_post_meta( $event_id, '_mi_availability_count_visible', $availability_count_visible ? '1' : '0' );
 			update_post_meta( $event_id, '_mi_waitlist_enabled', $waitlist_enabled ? '1' : '0' );
-			$saved_waitlist_capacity = absint( get_post_meta( $event_id, '_mi_waitlist_capacity', true ) );
-			$waitlist_capacity = isset( $_POST['waitlist_capacity'] ) ? absint( $_POST['waitlist_capacity'] ) : ( $saved_waitlist_capacity ?: 20 );
-			update_post_meta( $event_id, '_mi_waitlist_capacity', min( 10000, max( 1, $waitlist_capacity ) ) );
-			$saved_waitlist_offer_hours = absint( get_post_meta( $event_id, '_mi_waitlist_offer_hours', true ) );
-			$waitlist_offer_hours = isset( $_POST['waitlist_offer_hours'] ) ? absint( $_POST['waitlist_offer_hours'] ) : ( $saved_waitlist_offer_hours ?: 48 );
-			update_post_meta( $event_id, '_mi_waitlist_offer_hours', min( 168, max( 1, $waitlist_offer_hours ) ) );
-			update_post_meta( $event_id, '_mi_waitlist_fast', empty( $_POST['waitlist_fast'] ) ? '0' : '1' );
-			$saved_reopened_payment_hours = absint( get_post_meta( $event_id, '_mi_reopened_payment_hours', true ) );
-			$reopened_payment_hours = isset( $_POST['reopened_payment_hours'] ) ? absint( $_POST['reopened_payment_hours'] ) : ( $saved_reopened_payment_hours ?: 48 );
-			update_post_meta( $event_id, '_mi_reopened_payment_hours', min( 168, max( 1, $reopened_payment_hours ) ) );
+			if ( ! $existing_event || isset( $_POST['waitlist_capacity'] ) || ! empty( $_POST['waitlist_capacity_present'] ) ) {
+				update_post_meta( $event_id, '_mi_waitlist_capacity', MI_Event_Limits::resolve_stored_int( $event_id, '_mi_waitlist_capacity', $_POST, 'waitlist_capacity', 1, 10000, 20 ) );
+			}
+			if ( ! $existing_event || isset( $_POST['waitlist_offer_hours'] ) || ! empty( $_POST['waitlist_offer_hours_present'] ) ) {
+				update_post_meta( $event_id, '_mi_waitlist_offer_hours', MI_Event_Limits::resolve_stored_int( $event_id, '_mi_waitlist_offer_hours', $_POST, 'waitlist_offer_hours', 1, 168, 48 ) );
+			}
+			if ( ! $existing_event || isset( $_POST['waitlist_fast'] ) || ! empty( $_POST['waitlist_fast_present'] ) ) {
+				update_post_meta( $event_id, '_mi_waitlist_fast', MI_Event_Limits::resolve_waitlist_fast( $event_id, $waitlist_enabled, $_POST, 'waitlist_fast' ) );
+			}
+			if ( ! $existing_event || isset( $_POST['reopened_payment_hours'] ) || ! empty( $_POST['reopened_payment_hours_present'] ) ) {
+				update_post_meta( $event_id, '_mi_reopened_payment_hours', MI_Event_Limits::resolve_stored_int( $event_id, '_mi_reopened_payment_hours', $_POST, 'reopened_payment_hours', 1, 168, 48 ) );
+			}
 			$operational_profile_default = $existing_event_id ? get_post_meta( $existing_event_id, '_mi_operational_profile', true ) : ( $copy_id ? get_post_meta( $copy_id, '_mi_operational_profile', true ) : 'AUTOMATICO' );
-			update_post_meta( $event_id, '_mi_operational_profile', MI_Field_Schema::sanitize_operational_profile( wp_unslash( $_POST['operational_profile'] ?? $operational_profile_default ) ) );
+			if ( ! $existing_event || isset( $_POST['operational_profile'] ) || ! empty( $_POST['operational_profile_present'] ) ) {
+				update_post_meta( $event_id, '_mi_operational_profile', MI_Field_Schema::sanitize_operational_profile( wp_unslash( $_POST['operational_profile'] ?? $operational_profile_default ) ) );
+			}
 			if ( $transport_settings_present ) {
 				update_post_meta( $event_id, '_mi_bus_assignment_enabled', $bus_requested ? '1' : '0' );
 			} elseif ( array_key_exists( 'bus_assignment_enabled', $_POST ) ) {
 				update_post_meta( $event_id, '_mi_bus_assignment_enabled', empty( $_POST['bus_assignment_enabled'] ) ? '0' : '1' );
 			}
-			update_post_meta( $event_id, '_mi_accommodations', $accommodations );
-			$field_configuration = MI_Field_Schema::sanitize_configuration(
-				'CUSTOM',
-				(array) wp_unslash( $_POST['participant_fields'] ?? array() ),
-				(array) wp_unslash( $_POST['participant_required'] ?? array() )
-			);
-			update_post_meta( $event_id, '_mi_data_profile', $field_configuration['profile'] );
-			update_post_meta( $event_id, '_mi_participant_fields', $field_configuration['enabled'] );
-			update_post_meta( $event_id, '_mi_participant_required_fields', $field_configuration['required'] );
-			update_post_meta( $event_id, '_mi_high_impact_approved', MI_Field_Schema::has_high_impact_fields( $field_configuration ) ? '1' : '0' );
+			if ( $rooms_present ) {
+				update_post_meta( $event_id, '_mi_accommodations', $accommodations );
+			}
+			if ( ! $existing_event || isset( $_POST['participant_fields'] ) || isset( $_POST['participant_required'] ) || isset( $_POST['participant_fields_present'] ) ) {
+				$field_configuration = MI_Field_Schema::sanitize_configuration(
+					'CUSTOM',
+					(array) wp_unslash( $_POST['participant_fields'] ?? array() ),
+					(array) wp_unslash( $_POST['participant_required'] ?? array() )
+				);
+				update_post_meta( $event_id, '_mi_data_profile', $field_configuration['profile'] );
+				update_post_meta( $event_id, '_mi_participant_fields', $field_configuration['enabled'] );
+				update_post_meta( $event_id, '_mi_participant_required_fields', $field_configuration['required'] );
+				update_post_meta( $event_id, '_mi_high_impact_approved', MI_Field_Schema::has_high_impact_fields( $field_configuration ) ? '1' : '0' );
+			}
 			if ( isset( $_POST['booking_limit_mode'] ) ) {
-				$scope = strtoupper( sanitize_key( wp_unslash( $_POST['participant_extra_scope'] ?? 'ONE' ) ) );
+				$scope = strtoupper( sanitize_key( wp_unslash( $_POST['participant_extra_scope'] ?? get_post_meta( $event_id, '_mi_participant_extra_scope', true ) ) ) );
 				update_post_meta( $event_id, '_mi_participant_extra_scope', 'MULTIPLE' === strtoupper( (string) $_POST['booking_limit_mode'] ) && 'ALL' === $scope ? 'ALL' : 'ONE' );
 			}
-			$question_labels = (array) wp_unslash( $_POST['custom_question_label'] ?? array() );
-			$question_keys = (array) wp_unslash( $_POST['custom_question_key'] ?? array() );
-			$question_types = (array) wp_unslash( $_POST['custom_question_type'] ?? array() );
-			$question_required = (array) wp_unslash( $_POST['custom_question_required'] ?? array() );
-			$question_options = (array) wp_unslash( $_POST['custom_question_options'] ?? array() );
-			$question_retentions = (array) wp_unslash( $_POST['custom_question_retention'] ?? array() );
-			$existing_questions = MI_Field_Schema::sanitize_custom_fields( get_post_meta( $event_id, '_mi_custom_participant_fields', true ) );
-			$existing_questions_by_key = array_column( $existing_questions, null, 'key' );
-			$submitted_question_keys = array_values( array_filter( array_map( 'sanitize_key', $question_keys ) ) );
-			$custom_questions = array();
-			foreach ( array_slice( $question_labels, 0, 20, true ) as $index => $label ) {
-				$label = sanitize_text_field( $label );
-				if ( ! $label ) continue;
-				$question_key = sanitize_key( $question_keys[ $index ] ?? '' );
-				if ( ! preg_match( '/^custom_[a-z0-9_-]+$/', $question_key ) ) {
-					$question_key = 'custom_domanda_' . substr( str_replace( '-', '', wp_generate_uuid4() ), 0, 16 );
+			if ( ! $existing_event || isset( $_POST['custom_question_label'] ) || isset( $_POST['custom_questions_present'] ) ) {
+				$question_labels = (array) wp_unslash( $_POST['custom_question_label'] ?? array() );
+				$question_keys = (array) wp_unslash( $_POST['custom_question_key'] ?? array() );
+				$question_types = (array) wp_unslash( $_POST['custom_question_type'] ?? array() );
+				$question_required = (array) wp_unslash( $_POST['custom_question_required'] ?? array() );
+				$question_options = (array) wp_unslash( $_POST['custom_question_options'] ?? array() );
+				$question_retentions = (array) wp_unslash( $_POST['custom_question_retention'] ?? array() );
+				$existing_questions = MI_Field_Schema::sanitize_custom_fields( get_post_meta( $event_id, '_mi_custom_participant_fields', true ) );
+				$existing_questions_by_key = array_column( $existing_questions, null, 'key' );
+				$submitted_question_keys = array_values( array_filter( array_map( 'sanitize_key', $question_keys ) ) );
+				$custom_questions = array();
+				foreach ( array_slice( $question_labels, 0, 20, true ) as $index => $label ) {
+					$label = sanitize_text_field( $label );
+					if ( ! $label ) continue;
+					$question_key = sanitize_key( $question_keys[ $index ] ?? '' );
+					if ( ! preg_match( '/^custom_[a-z0-9_-]+$/', $question_key ) ) {
+						$question_key = 'custom_domanda_' . substr( str_replace( '-', '', wp_generate_uuid4() ), 0, 16 );
+					}
+					$existing_question = $existing_questions_by_key[ $question_key ] ?? array();
+					$existing_options = implode( "\n", (array) ( $existing_question['options'] ?? array() ) );
+					$custom_questions[] = array( 'key' => $question_key, 'label' => $label, 'type' => $question_types[ $index ] ?? ( $existing_question['type'] ?? 'text' ), 'options' => $question_options[ $index ] ?? $existing_options, 'required' => isset( $question_required[ $index ] ) ? ! empty( $question_required[ $index ] ) : ! empty( $existing_question['required'] ), 'retention' => $question_retentions[ $index ] ?? ( $existing_question['retention'] ?? 'STANDARD' ) );
 				}
-				$existing_question = $existing_questions_by_key[ $question_key ] ?? array();
-				$existing_options = implode( "\n", (array) ( $existing_question['options'] ?? array() ) );
-				$custom_questions[] = array( 'key' => $question_key, 'label' => $label, 'type' => $question_types[ $index ] ?? ( $existing_question['type'] ?? 'text' ), 'options' => $question_options[ $index ] ?? $existing_options, 'required' => ! empty( $question_required[ $index ] ), 'retention' => $question_retentions[ $index ] ?? ( $existing_question['retention'] ?? 'STANDARD' ) );
+				if ( empty( $_POST['custom_questions_present'] ) ) {
+					$custom_questions = MI_Field_Schema::merge_partial_configuration( $custom_questions, $existing_questions, 'key' );
+				} else {
+					foreach ( $existing_questions as $existing_question ) if ( ! in_array( $existing_question['key'], $submitted_question_keys, true ) ) $custom_questions[] = $existing_question;
+				}
+				update_post_meta( $event_id, '_mi_custom_participant_fields', MI_Field_Schema::sanitize_custom_fields( $custom_questions ) );
 			}
-			foreach ( $existing_questions as $existing_question ) if ( ! in_array( $existing_question['key'], $submitted_question_keys, true ) ) $custom_questions[] = $existing_question;
-			update_post_meta( $event_id, '_mi_custom_participant_fields', MI_Field_Schema::sanitize_custom_fields( $custom_questions ) );
-			update_post_meta( $event_id, '_mi_special_requests_enabled', ! empty( $_POST['special_requests_enabled'] ) ? '1' : '0' );
+			if ( ! $existing_event || isset( $_POST['special_requests_enabled'] ) || ! empty( $_POST['special_requests_enabled_present'] ) ) {
+				update_post_meta( $event_id, '_mi_special_requests_enabled', ! empty( $_POST['special_requests_enabled'] ) ? '1' : '0' );
+			}
 			if ( isset( $_POST['completion_url'] ) ) update_post_meta( $event_id, '_mi_completion_url', esc_url_raw( wp_unslash( $_POST['completion_url'] ), array( 'http', 'https' ) ) );
-			update_post_meta( $event_id, '_mi_marketing_enabled', ! empty( $_POST['marketing_enabled'] ) ? '1' : '0' );
+			if ( ! $existing_event || isset( $_POST['marketing_enabled'] ) || ! empty( $_POST['marketing_enabled_present'] ) ) {
+				update_post_meta( $event_id, '_mi_marketing_enabled', ! empty( $_POST['marketing_enabled'] ) ? '1' : '0' );
+			}
 			$pricing_mode = $portal_pricing_mode;
 			$priced_options = $candidate_options;
-			if ( 'CALCULATED' !== $pricing_mode ) {
-				$accommodations = array();
-				update_post_meta( $event_id, '_mi_accommodations', array() );
+			if ( $rooms_present ) {
+				if ( 'CALCULATED' !== $pricing_mode ) {
+					$accommodations = array();
+					update_post_meta( $event_id, '_mi_accommodations', array() );
+				}
 			}
-			update_post_meta( $event_id, '_mi_pricing_mode', $pricing_mode );
-			update_post_meta( $event_id, '_mi_fixed_price_cents', 'FIXED' === $pricing_mode && ! is_wp_error( $fixed_price ) ? max( 0, $fixed_price ) : 0 );
+			if ( ! $existing_event || isset( $_POST['pricing_mode'] ) || ! empty( $_POST['pricing_mode_present'] ) ) {
+				update_post_meta( $event_id, '_mi_pricing_mode', $pricing_mode );
+			}
+			if ( ! $existing_event || isset( $_POST['fixed_price'] ) || ! empty( $_POST['fixed_price_present'] ) ) {
+				update_post_meta( $event_id, '_mi_fixed_price_cents', MI_Event_Limits::resolve_fixed_price_cents( $event_id, $pricing_mode, $fixed_price, isset( $_POST['fixed_price'] ) ) );
+			}
 			$booking_limit_mode = strtoupper( sanitize_key( wp_unslash( $_POST['booking_limit_mode'] ?? 'ONE' ) ) );
 			$max_per_order = 'MULTIPLE' === $booking_limit_mode ? min( 20, max( 2, absint( $_POST['max_per_order'] ?? 2 ) ) ) : 1;
 			$existing_ticket_types = array_values( array_filter( (array) get_post_meta( $event_id, '_mi_ticket_types', true ), 'is_array' ) );
@@ -462,11 +510,17 @@ trait MI_Portal_Request_Handlers {
 				'capacity'      => 0,
 			) ) );
 			elseif ( 1 === count( $existing_ticket_types ) && 'standard' === sanitize_key( $existing_ticket_types[0]['code'] ?? '' ) ) {
-				$existing_ticket_types[0]['max_per_order'] = $max_per_order;
-				if ( 'ZERO' !== $pricing_mode ) $existing_ticket_types[0]['price_cents'] = $participation_ticket_price;
+				if ( 'ONE' === ( $_POST['booking_limit_mode'] ?? '' ) || isset( $_POST['max_per_order'] ) ) {
+					$existing_ticket_types[0]['max_per_order'] = $max_per_order;
+				}
+				if ( isset( $_POST['participation_price'] ) ) {
+					if ( 'ZERO' !== $pricing_mode ) $existing_ticket_types[0]['price_cents'] = $participation_ticket_price;
+				}
 				update_post_meta( $event_id, '_mi_ticket_types', $existing_ticket_types );
 			}
-			update_post_meta( $event_id, '_mi_options', $priced_options );
+			if ( $options_present ) {
+				update_post_meta( $event_id, '_mi_options', $priced_options );
+			}
 			$economic_mode = $portal_economic_mode;
 			$economic_mode = 'ZERO' === $pricing_mode || ! $has_positive_amount ? 'REGISTRATION_ONLY' : ( in_array( $economic_mode, array( 'PRICE_ONLY', 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ? $economic_mode : 'FULL_PAYMENT' );
 			update_post_meta( $event_id, '_mi_economic_mode', $economic_mode );
@@ -476,18 +530,12 @@ trait MI_Portal_Request_Handlers {
 			}
 			if ( 'FULL_PAYMENT' === $economic_mode ) {
 				self::save_date( $event_id, '_mi_full_payment_deadline_at', $full_payment_deadline );
-				delete_post_meta( $event_id, '_mi_deposit_deadline_at' );
-				delete_post_meta( $event_id, '_mi_balance_deadline_at' );
 				self::save_date( $event_id, '_mi_payment_deadline_at', $full_payment_deadline );
 			} elseif ( 'DEPOSIT_BALANCE' === $economic_mode ) {
-				delete_post_meta( $event_id, '_mi_full_payment_deadline_at' );
 				self::save_date( $event_id, '_mi_deposit_deadline_at', $deposit_payment_deadline );
 				self::save_date( $event_id, '_mi_balance_deadline_at', $balance_payment_deadline );
 				self::save_date( $event_id, '_mi_payment_deadline_at', $deposit_payment_deadline );
 			} else {
-				delete_post_meta( $event_id, '_mi_full_payment_deadline_at' );
-				delete_post_meta( $event_id, '_mi_deposit_deadline_at' );
-				delete_post_meta( $event_id, '_mi_balance_deadline_at' );
 				delete_post_meta( $event_id, '_mi_payment_deadline_at' );
 			}
 			if ( isset( $_POST['balance_phone_settings_present'] ) ) {
@@ -495,14 +543,26 @@ trait MI_Portal_Request_Handlers {
 				update_post_meta( $event_id, '_mi_balance_phone_check', $balance_phone_enabled ? '1' : '0' );
 			}
 			$deposit_mode = $portal_deposit_mode;
-			list( $deposit_percentage_to_save, $deposit_fixed_to_save ) = self::wizard_resolve_deposit_meta( $event_id, $deposit_mode, $_POST, $deposit_fixed );
-			update_post_meta( $event_id, '_mi_deposit_mode', $deposit_mode );
-			update_post_meta( $event_id, '_mi_deposit_percentage', $deposit_percentage_to_save );
-			update_post_meta( $event_id, '_mi_deposit_fixed_cents', $deposit_fixed_to_save );
-			update_post_meta( $event_id, '_mi_payment_methods', in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ? $payment_methods : array() );
+			$resolved_deposit = self::wizard_resolve_deposit_meta( $event_id, $deposit_mode, $_POST, $deposit_fixed, $economic_mode );
+			if ( is_wp_error( $resolved_deposit ) ) throw new MI_Event_Save_Rejected( $resolved_deposit->get_error_message() );
+			list( $deposit_percentage_to_save, $deposit_fixed_to_save ) = $resolved_deposit;
+			if ( ! $existing_event || isset( $_POST['deposit_mode'] ) || ! empty( $_POST['deposit_mode_present'] ) ) {
+				update_post_meta( $event_id, '_mi_deposit_mode', $deposit_mode );
+			}
+			if ( ! $existing_event || isset( $_POST['deposit_percentage'] ) || ! empty( $_POST['deposit_percentage_present'] ) ) {
+				update_post_meta( $event_id, '_mi_deposit_percentage', $deposit_percentage_to_save );
+			}
+			if ( ! $existing_event || isset( $_POST['deposit_fixed'] ) || ! empty( $_POST['deposit_fixed_present'] ) ) {
+				update_post_meta( $event_id, '_mi_deposit_fixed_cents', $deposit_fixed_to_save );
+			}
+			if ( ! $existing_event || isset( $_POST['payment_methods'] ) || ! empty( $_POST['payment_methods_present'] ) ) {
+				update_post_meta( $event_id, '_mi_payment_methods', in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ? $payment_methods : array() );
+			}
 			$cash_payment_place = mb_substr( sanitize_text_field( wp_unslash( $_POST['cash_payment_place'] ?? '' ) ), 0, 180 );
 			if ( isset( $_POST['cash_payment_hours'] ) ) update_post_meta( $event_id, '_mi_cash_payment_hours', mb_substr( sanitize_text_field( wp_unslash( $_POST['cash_payment_hours'] ) ), 0, 180 ) );
-			if ( $cash_payment_place ) update_post_meta( $event_id, '_mi_cash_payment_place', $cash_payment_place ); else delete_post_meta( $event_id, '_mi_cash_payment_place' );
+			if ( isset( $_POST['cash_payment_place'] ) ) {
+				if ( $cash_payment_place ) update_post_meta( $event_id, '_mi_cash_payment_place', $cash_payment_place ); else delete_post_meta( $event_id, '_mi_cash_payment_place' );
+			}
 			if ( isset( $_POST['event_email_style_present'] ) ) {
 				$email_style = array();
 				if ( ! empty( $_POST['event_email_identity_enabled'] ) ) $email_style = array( 'identity_name' => $_POST['event_email_identity_name'] ?? '', 'identity_detail' => $_POST['event_email_identity_detail'] ?? '', 'signature' => $_POST['event_email_signature'] ?? '' );
@@ -512,9 +572,13 @@ trait MI_Portal_Request_Handlers {
 				$email_style = MI_Modello_Email::sanitizza_stile( wp_unslash( $email_style ) );
 				if ( $email_style ) update_post_meta( $event_id, '_mi_email_style', wp_slash( $email_style ) ); else delete_post_meta( $event_id, '_mi_email_style' );
 			}
-			$email_result = MI_Modello_Email::salva_testo_portale( $event_id, $_POST['confirmation_email_subject'] ?? '', $_POST['confirmation_email_text'] ?? '', $_POST['mi_confirmation_mode'] ?? '' );
-			if ( is_wp_error( $email_result ) ) throw new MI_Event_Save_Rejected( $email_result->get_error_message() );
-			update_post_meta( $event_id, '_mi_event_qr_enabled', ! empty( $_POST['event_qr_enabled'] ) ? '1' : '0' );
+			if ( ! $existing_event || isset( $_POST['confirmation_email_subject'], $_POST['confirmation_email_text'] ) ) {
+				$email_result = MI_Modello_Email::salva_testo_portale( $event_id, $_POST['confirmation_email_subject'] ?? '', $_POST['confirmation_email_text'] ?? '', $_POST['mi_confirmation_mode'] ?? '' );
+				if ( is_wp_error( $email_result ) ) throw new MI_Event_Save_Rejected( $email_result->get_error_message() );
+			}
+			if ( ! $existing_event || isset( $_POST['event_qr_enabled'] ) || ! empty( $_POST['event_qr_enabled_present'] ) ) {
+				update_post_meta( $event_id, '_mi_event_qr_enabled', ! empty( $_POST['event_qr_enabled'] ) ? '1' : '0' );
+			}
 			$upload_warning = self::save_cover_upload( $event_id );
 			$is_published_edit = $existing_event && 'publish' === $existing_event->post_status;
 			$success_message = $is_published_edit ? 'Modifiche salvate.' : ( $existing_event ? 'Bozza aggiornata correttamente.' : 'Bozza creata correttamente.' );
@@ -573,17 +637,11 @@ trait MI_Portal_Request_Handlers {
 			&& 'CALCULATED' === get_post_meta( $event_id, '_mi_pricing_mode', true );
 	}
 
-	private static function wizard_resolve_deposit_meta( $event_id, $deposit_mode, array $request, $deposit_fixed ) {
-		$stored_percentage = $event_id ? absint( get_post_meta( $event_id, '_mi_deposit_percentage', true ) ) : 0;
-		$stored_percentage = $stored_percentage > 0 ? min( 99, max( 1, $stored_percentage ) ) : 30;
-		$stored_fixed = $event_id ? max( 0, (int) get_post_meta( $event_id, '_mi_deposit_fixed_cents', true ) ) : 0;
-		$percentage_submitted = array_key_exists( 'deposit_percentage', $request ) && '' !== trim( (string) $request['deposit_percentage'] );
-		$fixed_submitted = array_key_exists( 'deposit_fixed', $request ) && '' !== trim( (string) $request['deposit_fixed'] );
+	private static function wizard_resolve_deposit_meta( $event_id, $deposit_mode, array $request, $deposit_fixed, $economic_mode = '' ) {
 		// In pagamento intero anche una caparra di tipo FIXED può essere disabilitata.
 		// La validazione della caparra attiva precede la scrittura.
-		$percentage = $percentage_submitted ? min( 99, max( 1, absint( $request['deposit_percentage'] ) ) ) : $stored_percentage;
-		$fixed = $fixed_submitted && ! is_wp_error( $deposit_fixed ) ? max( 0, (int) $deposit_fixed ) : $stored_fixed;
-		return array( $percentage, $fixed );
+		if ( '' === $economic_mode ) $economic_mode = strtoupper( (string) ( $request['economic_mode'] ?? get_post_meta( $event_id, '_mi_economic_mode', true ) ) );
+		return MI_Event_Limits::resolve_deposit_meta( $event_id, $request, 'deposit_percentage', 'deposit_fixed', $deposit_fixed, $economic_mode, $deposit_mode );
 	}
 
 	private static function wizard_existing_options_by_code( array $options ) {

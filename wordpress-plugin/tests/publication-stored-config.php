@@ -13,7 +13,7 @@ function is_wp_error($v){return $v instanceof WP_Error;}function absint($v){retu
 function get_post_status($id){return $GLOBALS['status']??'draft';}
 function get_post_meta($id,$key,$single){return 9;}function get_post_type($id){return 'activity';}
 function get_current_user_id(){return 1;}function set_transient(...$args){}
-class MI_Event_Post_Type {const EVENT_TYPE='event',ACTIVITY_TYPE='activity';}
+class MI_Event_Post_Type {const EVENT_TYPE='event',ACTIVITY_TYPE='activity'; static function mark_publication_transition($id){}}
 class MI_Registration_Service {
  static function public_event(...$args){return $GLOBALS['config'];}
  static function validate_event_dates($config){return empty($config['dates_valid'])?new WP_Error():true;}

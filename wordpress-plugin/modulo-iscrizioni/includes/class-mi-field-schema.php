@@ -215,6 +215,35 @@ final class MI_Field_Schema {
 		return array_slice( $options, 0, 30 );
 	}
 
+	/**
+	 * Stessa regola del wizard: una domanda a scelta richiede almeno due opzioni distinte.
+	 * Una riga completamente vuota si ignora. Una riga parziale senza testo si respinge.
+	 *
+	 * @return array{code:string,field:string,message:string}
+	 */
+	public static function choice_question_error( $label, $type, $options, $index, $require_label = false ) {
+		$ok = array( 'code' => '', 'field' => '', 'message' => '' );
+		if ( 'select' !== (string) $type ) return $ok;
+		$label = sanitize_text_field( $label );
+		$parsed = self::choice_options( $options );
+		if ( '' === $label && ! $parsed ) return $ok;
+		if ( '' === $label ) {
+			return array(
+				'code'    => 'mi_choice_label_missing',
+				'field'   => 'label',
+				'message' => 'Inserisci il testo della domanda a scelta.',
+			);
+		}
+		if ( count( $parsed ) < 2 ) {
+			return array(
+				'code'    => 'mi_choice_options_invalid',
+				'field'   => 'options',
+				'message' => sprintf( 'Domanda %d: inserisci almeno due opzioni diverse, una per riga.', 1 + (int) $index ),
+			);
+		}
+		return $ok;
+	}
+
 	public static function sanitize_custom_fields( $raw_fields ) {
 		$result = array();
 		$seen = array();
@@ -252,6 +281,52 @@ final class MI_Field_Schema {
 			$result[] = $field;
 		}
 		return $result;
+	}
+
+	// Senza indicatore di elenco completo, una modifica parziale aggiorna le righe sul posto.
+	// L'elenco di tutte le righe esistenti, anche senza indicatore, resta un riordino esplicito.
+	public static function merge_partial_configuration( array $submitted, array $prior, $id_key ) {
+		$submitted_by = array();
+		$submitted_ids = array();
+		foreach ( $submitted as $row ) {
+			if ( ! is_array( $row ) ) continue;
+			$id = (string) ( $row[ $id_key ] ?? '' );
+			if ( '' === $id || isset( $submitted_by[ $id ] ) ) continue;
+			$submitted_by[ $id ] = $row;
+			$submitted_ids[] = $id;
+		}
+		$prior_ids = array();
+		foreach ( $prior as $old ) {
+			if ( is_array( $old ) && '' !== (string) ( $old[ $id_key ] ?? '' ) ) $prior_ids[] = (string) $old[ $id_key ];
+		}
+		if ( $prior_ids && ! array_diff( $prior_ids, $submitted_ids ) ) {
+			$merged = array();
+			foreach ( $submitted as $row ) {
+				if ( is_array( $row ) && '' !== (string) ( $row[ $id_key ] ?? '' ) ) $merged[] = $row;
+			}
+			return $merged;
+		}
+		$merged = array();
+		$seen = array();
+		foreach ( $prior as $old ) {
+			if ( ! is_array( $old ) ) continue;
+			$id = (string) ( $old[ $id_key ] ?? '' );
+			if ( '' !== $id && isset( $submitted_by[ $id ] ) ) {
+				$merged[] = $submitted_by[ $id ];
+				$seen[ $id ] = true;
+			} else {
+				$merged[] = $old;
+			}
+		}
+		foreach ( $submitted as $row ) {
+			if ( ! is_array( $row ) ) continue;
+			$id = (string) ( $row[ $id_key ] ?? '' );
+			if ( '' === $id || empty( $seen[ $id ] ) ) {
+				$merged[] = $row;
+				if ( '' !== $id ) $seen[ $id ] = true;
+			}
+		}
+		return $merged;
 	}
 
 	public static function has_high_impact_fields( $configuration ) {

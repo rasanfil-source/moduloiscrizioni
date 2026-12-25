@@ -20,6 +20,11 @@ final class MI_Registration_Repository implements MI_Registration_Counts {
 		return $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}mi_registration_events WHERE registration_id=%d AND event_type='WAITLIST_ACCEPTED' LIMIT 1", $registration_id ) );
 	}
 
+	public function event_post_status( $event_id ) {
+		$wpdb = $this->db;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT post_status FROM {$wpdb->posts} WHERE ID=%d", $event_id ) );
+	}
+
 	public function revision_by_hash( $event_id, $hash ) {
 		$wpdb = $this->db;
 		return $wpdb->get_row( $wpdb->prepare( "SELECT id, revision_number, config_hash, config_json FROM {$wpdb->prefix}mi_event_revisions WHERE event_id = %d AND config_hash = %s", $event_id, $hash ), ARRAY_A );

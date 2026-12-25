@@ -24,6 +24,7 @@ function metadata_exists( $type, $event_id, $key ) {
 
 require_once ABSPATH . 'includes/class-mi-option-rules.php';
 require_once ABSPATH . 'includes/class-mi-amount.php';
+require_once ABSPATH . 'includes/class-mi-event-limits.php';
 require_once ABSPATH . 'includes/trait-mi-portal-request-handlers.php';
 
 final class MI_Portal_Option_Preservation_Harness {

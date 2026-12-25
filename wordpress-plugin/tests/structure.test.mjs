@@ -598,7 +598,7 @@ test('ogni partecipante dispone di annullamento individuale confermato e auditab
   assert.doesNotMatch(portal, /L’operazione libera il posto di questa persona/);
   assert.match(portal, /\$is_free = self::is_free_configuration[\s\S]*if \( ! \$is_free \).*Se hai già effettuato un pagamento/);
   assert.match(portal, /<p>Buongiorno,<br>ci dispiace non possa più partecipare\.<\/p>/);
-  assert.match(portal, /mi_portal_message.*L’annullamento è stato registrato\./);
+  assert.match(portal, /L’annullamento è stato registrato\./);
   assert.match(service, /\$secretariat_recipient = MI_Spedizione_Email::destinatario_evento\( \$event_id \)/);
   assert.match(service, /crea_istantanea_annullamento_partecipazione_segreteria/);
   assert.match(service, /'template_type' => 'PARTICIPANT_CANCEL_SECRETARIAT'/);
