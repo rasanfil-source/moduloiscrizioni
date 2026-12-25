@@ -133,8 +133,10 @@ trait MI_Portal_Request_Handlers {
 		}
 		if ( $bus_requested && empty( $_POST['bus_route_code'] ) ) return self::wizard_field_error( 'bus_enabled', 'Aggiungi almeno una tratta per il pullman, oppure disattiva il pullman.' );
 		$fixed_price = self::parse_euro_cents( wp_unslash( $_POST['fixed_price'] ?? '' ) );
+		if ( $existing_event && ! isset( $_POST['fixed_price'] ) ) $fixed_price = absint( get_post_meta( $existing_event_id, '_mi_fixed_price_cents', true ) );
 		if ( 'FIXED' === $portal_pricing_mode && ( is_wp_error( $fixed_price ) || $fixed_price < 1 ) ) return self::wizard_field_error( 'fixed_price', 'Indica una quota valida, uguale per tutti.' );
 		$participation_price = self::parse_euro_cents( wp_unslash( $_POST['participation_price'] ?? '' ) );
+		if ( $existing_event && ! isset( $_POST['participation_price'] ) ) $participation_price = self::wizard_standard_price( $existing_event_id, $portal_pricing_mode );
 		if ( 'CALCULATED' === $portal_pricing_mode && is_wp_error( $participation_price ) ) return self::wizard_field_error( 'participation_price', 'Indica una quota di partecipazione valida.' );
 		if ( 'CALCULATED' === $portal_pricing_mode ) {
 			foreach ( array( 'colazione' => 'Colazione', 'assicurazione-disdetta' => 'Assicurazione disdetta', 'assicurazione-sanitaria' => 'Assicurazione sanitaria', 'pranzo' => 'Pranzo', 'rimborso-spese' => 'Rimborso spese' ) as $service_code => $service_label ) {
@@ -161,6 +163,7 @@ trait MI_Portal_Request_Handlers {
 		$portal_deposit_mode = strtoupper( sanitize_key( wp_unslash( $_POST['deposit_mode'] ?? $deposit_mode_default ) ) );
 		if ( ! in_array( $portal_deposit_mode, array( 'FIXED', 'PERCENTAGE' ), true ) ) return self::wizard_field_error( 'deposit_mode', 'La modalità della caparra non è valida. Le impostazioni precedenti sono state conservate.' );
 		$deposit_fixed = self::parse_euro_cents( wp_unslash( $_POST['deposit_fixed'] ?? '' ) );
+		if ( $existing_event && ! isset( $_POST['deposit_fixed'] ) ) $deposit_fixed = absint( get_post_meta( $existing_event_id, '_mi_deposit_fixed_cents', true ) );
 		$quote_copy_id = absint( $_POST['copy_event_id'] ?? 0 );
 		if ( $quote_copy_id && ! MI_Access::can_access_event( $quote_copy_id ) ) wp_die( 'Evento modello non accessibile.', 403 );
 		list( $max_ticket_cents, $max_selectable_cents, $has_positive_amount ) = self::wizard_quote_limits( $_POST, $existing_event_id ?: $quote_copy_id, $portal_pricing_mode, $fixed_price, $participation_price, $extra_services, $transport_settings_present, $bus_requested );
@@ -375,7 +378,9 @@ trait MI_Portal_Request_Handlers {
 				}
 				if ( is_wp_error( $event_id ) || (int) $event_id !== $existing_event_id ) throw new MI_Event_Save_Rejected( 'Non è stato possibile aggiornare l’evento.' );
 			}
-			$save->slug( $public_slug, 'PERMANENT' === ( $_POST['event_link_mode'] ?? '' ) );
+			if ( ! $existing_event || isset( $_POST['public_slug'] ) || isset( $_POST['event_link_mode'] ) ) {
+				$save->slug( $public_slug, 'PERMANENT' === ( $_POST['event_link_mode'] ?? '' ) );
+			}
 			if ( class_exists( 'MI_Place_Links' ) ) {
 				$maps_saved = MI_Place_Links::save_from_request( $event_id, true );
 				if ( is_wp_error( $maps_saved ) ) throw new MI_Event_Save_Rejected( $maps_saved->get_error_message() );
@@ -393,8 +398,10 @@ trait MI_Portal_Request_Handlers {
 			if ( ! $existing_event || isset( $_POST['opens_at'] ) || ! empty( $_POST['opens_at_present'] ) ) {
 				self::save_date( $event_id, '_mi_registration_opens_at', $opens_at );
 			}
-			self::save_date( $event_id, '_mi_registration_closes_at', $closes_at );
-			update_post_meta( $event_id, '_mi_registration_closes_auto', $closes_auto ? '1' : '0' );
+			if ( ! $existing_event || isset( $_POST['closes_at'] ) ) {
+				self::save_date( $event_id, '_mi_registration_closes_at', $closes_at );
+				update_post_meta( $event_id, '_mi_registration_closes_auto', $closes_auto ? '1' : '0' );
+			}
 			if ( ! $existing_event || isset( $_POST['location'] ) || ! empty( $_POST['location_present'] ) ) {
 				update_post_meta( $event_id, '_mi_event_location', mb_substr( sanitize_text_field( wp_unslash( $_POST['location'] ?? '' ) ), 0, 180 ) );
 			}
@@ -438,7 +445,7 @@ trait MI_Portal_Request_Handlers {
 				update_post_meta( $event_id, '_mi_high_impact_approved', MI_Field_Schema::has_high_impact_fields( $field_configuration ) ? '1' : '0' );
 			}
 			if ( isset( $_POST['booking_limit_mode'] ) ) {
-				$scope = strtoupper( sanitize_key( wp_unslash( $_POST['participant_extra_scope'] ?? 'ONE' ) ) );
+				$scope = strtoupper( sanitize_key( wp_unslash( $_POST['participant_extra_scope'] ?? get_post_meta( $event_id, '_mi_participant_extra_scope', true ) ) ) );
 				update_post_meta( $event_id, '_mi_participant_extra_scope', 'MULTIPLE' === strtoupper( (string) $_POST['booking_limit_mode'] ) && 'ALL' === $scope ? 'ALL' : 'ONE' );
 			}
 			if ( ! $existing_event || isset( $_POST['custom_question_label'] ) || isset( $_POST['custom_questions_present'] ) ) {
@@ -461,7 +468,7 @@ trait MI_Portal_Request_Handlers {
 					}
 					$existing_question = $existing_questions_by_key[ $question_key ] ?? array();
 					$existing_options = implode( "\n", (array) ( $existing_question['options'] ?? array() ) );
-					$custom_questions[] = array( 'key' => $question_key, 'label' => $label, 'type' => $question_types[ $index ] ?? ( $existing_question['type'] ?? 'text' ), 'options' => $question_options[ $index ] ?? $existing_options, 'required' => ! empty( $question_required[ $index ] ), 'retention' => $question_retentions[ $index ] ?? ( $existing_question['retention'] ?? 'STANDARD' ) );
+					$custom_questions[] = array( 'key' => $question_key, 'label' => $label, 'type' => $question_types[ $index ] ?? ( $existing_question['type'] ?? 'text' ), 'options' => $question_options[ $index ] ?? $existing_options, 'required' => isset( $question_required[ $index ] ) ? ! empty( $question_required[ $index ] ) : ! empty( $existing_question['required'] ), 'retention' => $question_retentions[ $index ] ?? ( $existing_question['retention'] ?? 'STANDARD' ) );
 				}
 				foreach ( $existing_questions as $existing_question ) if ( ! in_array( $existing_question['key'], $submitted_question_keys, true ) ) $custom_questions[] = $existing_question;
 				update_post_meta( $event_id, '_mi_custom_participant_fields', MI_Field_Schema::sanitize_custom_fields( $custom_questions ) );

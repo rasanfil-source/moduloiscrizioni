@@ -114,11 +114,12 @@ jobs:
             add_filter('pre_wp_mail','__return_true',PHP_INT_MAX);
             add_filter('pre_http_request',static function(){return new WP_Error('offline');},PHP_INT_MAX);
           PHP
-            wp core install --url=http://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
+            export LAB_PASS=$(openssl rand -hex 18)
+            wp core install --admin_password="$LAB_PASS" --url=http://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
             cp -R "$src/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
             wp plugin activate modulo-iscrizioni
             rc=0
-            wp eval 'require getenv("GITHUB_WORKSPACE")."/wordpress-plugin/tests/save-coherence-wp.php";' --user=lab > "$RUNNER_TEMP/$step.log" || rc=$?
+            php -r '$_SERVER["HTTP_HOST"]="127.0.0.1:8059";$_SERVER["REQUEST_URI"]="/";$_SERVER["REQUEST_METHOD"]="GET";require "wp-load.php";wp_set_current_user(1);require getenv("GITHUB_WORKSPACE")."/wordpress-plugin/tests/save-coherence-wp.php";' > "$RUNNER_TEMP/$step.log" || rc=$?
             cat "$RUNNER_TEMP/$step.log"
             if [[ "$step" == base ]]; then
               test "$rc" = 21
@@ -127,4 +128,12 @@ jobs:
               test "$rc" = 0
               grep -F '"failures":[]' "$RUNNER_TEMP/$step.log"
             fi
+            cp "$GITHUB_WORKSPACE/wordpress-plugin/tests/save-coherence-http.php" wp-content/mu-plugins/
+            php -S 127.0.0.1:8059 > "$RUNNER_TEMP/server-$step.log" 2>&1 &
+            pid=$!
+            trap 'kill "$pid"' EXIT
+            python3 "$GITHUB_WORKSPACE/wordpress-plugin/tests/save-coherence-http.py" "$step"
+            kill "$pid"
+            wait "$pid" || test $? = 143
+            trap - EXIT
           done

@@ -7,6 +7,10 @@ global $wpdb,$observer,$problems;
 $observer = new mysqli('127.0.0.1',DB_USER,DB_PASSWORD,DB_NAME,(int)explode(':',DB_HOST)[1]);
 $observer->set_charset('utf8mb4');
 if ( $observer->thread_id == $wpdb->get_var('SELECT CONNECTION_ID()') ) throw new Exception('observer');
+function mi61_post($id){
+ global $wpdb,$observer;
+ return $observer->query("SELECT post_title,post_content,post_status FROM {$wpdb->posts} WHERE ID=".(int)$id)->fetch_row();
+}
 function mi61_read($id) {
  global $observer,$wpdb;
  $r=$observer->query("SELECT meta_key,meta_value FROM {$wpdb->postmeta} WHERE post_id=".(int)$id." ORDER BY meta_id");
@@ -69,22 +73,45 @@ foreach([7,0,1,4,20] as $n){
  update_post_meta($id,'_mi_fixed_price_cents',7500);
  update_post_meta($id,'_mi_deposit_fixed_cents',1700);
  update_post_meta($id,'_mi_deposit_deadline_at','');
+ if($n===7){
+  $now=current_time('mysql');
+  $code='LAB61-'.wp_generate_password(14,false);
+  if(!$wpdb->insert($wpdb->prefix.'mi_registrations',[
+   'order_code'=>$code,'event_id'=>$id,'status'=>'CONFIRMED','buyer_first_name'=>'Test','buyer_last_name'=>'Demo',
+   'buyer_email'=>'demo@example.invalid','buyer_phone'=>'0000','total_qty'=>1,'idempotency_key'=>$code,'created_at'=>$now
+  ]))throw new Exception('demo');
+  $rid=(int)$wpdb->insert_id;
+  if(!$wpdb->insert($wpdb->prefix.'mi_registration_events',[
+   'registration_id'=>$rid,'event_type'=>'CREATED','actor_label'=>'admin_demo','created_at'=>$now
+  ]))throw new Exception('demo history');
+  $history=static function()use($observer,$wpdb,$rid){
+   return $observer->query("SELECT * FROM {$wpdb->prefix}mi_registrations r JOIN {$wpdb->prefix}mi_registration_events a ON a.registration_id=r.id WHERE r.id=$rid")->fetch_row();
+  };
+  $oldHistory=$history();
+  $saved=mi61_read($id);
+  $_POST=['mi_event_nonce'=>$nonce,'post_status'=>'publish','mi_event_location'=>'Respinta'];
+  $pub=wp_update_post(['ID'=>$id,'post_status'=>'publish'],true);
+  $_POST=[];
+  $why=get_transient('mi_publication_error_'.get_current_user_id());
+  mi61_check('demo',is_wp_error($pub)&&mi61_post($id)[2]==='draft'&&strpos((string)$why,'dimostrativa')!==false&&mi61_read($id)===$saved);
+ }
  $before=mi61_read($id);
  $status=mi61_edit($id,['mi_event_location'=>'Ignorata'],'Solo titolo');
  mi61_tick($before);
- mi61_check("ignored-$n",$status===['ok','']&&mi61_read($id)===$before&&get_the_title($id)==='Solo titolo',$status);
+ mi61_check("ignored-$n",$status===['ok','']&&mi61_read($id)===$before&&mi61_post($id)===['Solo titolo','','draft'],$status);
  $status=mi61_edit($id,$base,'Rifiutato');
- mi61_check("rejected-$n",$status[0]!=='ok'&&$status[1]!==''&&mi61_read($id)===$before,$status);
+ mi61_check("rejected-$n",$status[0]!=='ok'&&$status[1]!==''&&mi61_read($id)===$before&&mi61_post($id)===['Solo titolo','','draft'],$status);
  $req=$base+['mi_event_location'=>'Parziale','mi_event_starts_at'=>'2032-06-02T10:00'];
  $status=mi61_edit($id,$req,'Accettato');
  $r=mi61_read($id);
  $expected=$before;mi61_tick($expected);$expected['_mi_event_location']=['Parziale'];
  $diff=mi61_changed($expected,$r);
- mi61_check("partial-$n",$status===['ok','']&&$expected===$r,[$status,$diff,count(maybe_unserialize($r['_mi_custom_participant_fields'][0]??'a:0:{}')),maybe_unserialize($r['_mi_ticket_types'][0]??'a:0:{}')[0]['max_per_order']??null,$r['_mi_deposit_deadline_at'][0]??null]);
+ mi61_check("partial-$n",$status===['ok','']&&$expected===$r&&mi61_post($id)===['Accettato','','draft'],[$status,$diff,count(maybe_unserialize($r['_mi_custom_participant_fields'][0]??'a:0:{}')),maybe_unserialize($r['_mi_ticket_types'][0]??'a:0:{}')[0]['max_per_order']??null,$r['_mi_deposit_deadline_at'][0]??null]);
  $expected=$r;mi61_tick($expected);$expected['_mi_event_location']=['Solo luogo'];
  $status=mi61_edit($id,['mi_event_nonce'=>$nonce,'mi_event_location'=>'Solo luogo'],'Omissione sezioni');
  $r=mi61_read($id);
  mi61_check("sections-$n",$status===['ok','']&&$expected===$r,[$status,mi61_changed($expected,$r)]);
+ if($n===7)mi61_check('storia-demo',$oldHistory&&$history()===$oldHistory);
 }
 echo json_encode(['failures'=>$problems]).PHP_EOL;
 if($problems)exit(21);

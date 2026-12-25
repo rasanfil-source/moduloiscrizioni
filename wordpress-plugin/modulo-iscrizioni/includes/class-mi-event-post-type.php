@@ -601,7 +601,7 @@ final class MI_Event_Post_Type {
 		if ( ! in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {
 			$payment_methods = array();
 		}
-		if ( $included( 'mi_payment_methods' ) ) update_post_meta( $post_id, '_mi_payment_methods', $payment_methods );
+		if ( $new_event || ( $active && $included( 'mi_payment_methods' ) ) ) update_post_meta( $post_id, '_mi_payment_methods', $payment_methods );
 		$cash_payment_place = mb_substr( sanitize_text_field( wp_unslash( $_POST['mi_cash_payment_place'] ?? '' ) ), 0, 180 );
 		if ( isset( $_POST['mi_cash_payment_hours'] ) ) update_post_meta( $post_id, '_mi_cash_payment_hours', mb_substr( sanitize_text_field( wp_unslash( $_POST['mi_cash_payment_hours'] ) ), 0, 180 ) );
 		if ( isset( $_POST['mi_cash_payment_place'] ) ) {
@@ -653,7 +653,7 @@ final class MI_Event_Post_Type {
 		$participant_extra_scope = isset( $_POST['mi_participant_extra_scope'] ) ? strtoupper( sanitize_key( wp_unslash( $_POST['mi_participant_extra_scope'] ) ) ) : 'ONE';
 		if ( $included( 'mi_participant_extra_scope' ) ) update_post_meta( $post_id, '_mi_participant_extra_scope', 'ALL' === $participant_extra_scope ? 'ALL' : 'ONE' );
 
-		if ( $new_event || isset( $_POST['mi_ticket_code'] ) || ! empty( $_POST['mi_tickets_present'] ) ) {
+		if ( $new_event || isset( $_POST['mi_ticket_code'] ) || ( ! empty( $_POST['mi_tickets_present'] ) && ! isset( $_POST['mi_ticket_name'] ) ) ) {
 			$codes = isset( $_POST['mi_ticket_code'] ) ? (array) wp_unslash( $_POST['mi_ticket_code'] ) : array();
 			$names = isset( $_POST['mi_ticket_name'] ) ? (array) wp_unslash( $_POST['mi_ticket_name'] ) : array();
 			$prices = isset( $_POST['mi_ticket_price'] ) ? (array) wp_unslash( $_POST['mi_ticket_price'] ) : array();
@@ -687,7 +687,7 @@ final class MI_Event_Post_Type {
 			update_post_meta( $post_id, '_mi_ticket_types', $tickets );
 		}
 
-		if ( ! isset( $_POST['mi_option_code'] ) && ! isset( $_POST['mi_options_present'] ) ) return;
+		if ( ! isset( $_POST['mi_option_code'] ) && ( empty( $_POST['mi_options_present'] ) || isset( $_POST['mi_option_name'] ) ) ) return;
 		$option_codes = isset( $_POST['mi_option_code'] ) ? (array) wp_unslash( $_POST['mi_option_code'] ) : array();
 		$option_names = isset( $_POST['mi_option_name'] ) ? (array) wp_unslash( $_POST['mi_option_name'] ) : array();
 		$option_scopes = isset( $_POST['mi_option_scope'] ) ? (array) wp_unslash( $_POST['mi_option_scope'] ) : array();

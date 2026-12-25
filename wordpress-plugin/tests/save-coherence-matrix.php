@@ -4,6 +4,7 @@ require __DIR__.'/save-coherence-fixture.php';
 $wpdb=new class {
  public $prefix='lab_', $last_error='', $waiting=0;
  function prepare($sql,...$args){return $sql;}
+ function get_var($sql){return 0;}
  function get_row($sql,$mode){return ['confirmed_count'=>2,'waitlisted_count'=>$this->waiting];}
 };
 $keys=file(__DIR__.'/save-coherence-fields.txt',FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);
@@ -21,6 +22,7 @@ function exercise($label,$seed,$input,$changes=[],$reject=false){
  $GLOBALS['meta'][42]=$seed;
  $GLOBALS['transients']=[];
  $place='Sede '.$label;
+ if(strpos($label,'omesso-')!==0&&$label!=='sezioni')$input+=['mi_event_starts_at'=>$seed['_mi_event_starts_at']];
  $_POST=$input+['mi_event_nonce'=>'synthetic','mi_event_location'=>$place];
  $expected=$reject?$seed:array_replace($seed,$changes,['_mi_event_location'=>$place]);
  MI_Event_Post_Type::save_event(42,(object)['post_status'=>'draft']);
@@ -45,6 +47,9 @@ $seed['_mi_fixed_price_cents']=7500;
 $seed['_mi_deposit_deadline_at']='2027-05-22T11:00';
 $seed['_mi_balance_deadline_at']='2027-05-30T12:00';
 foreach($keys as $k)if($k[0]==='_'&&!array_key_exists($k,$seed))$seed[$k]='sentinel-'.$k;
+exercise('tecnici',$seed,['mi_event_starts_at'=>$seed['_mi_event_starts_at']]);
+// Una seconda fixture senza il campo obsoleto rende leggibili anche le differenze indipendenti.
+unset($seed['_mi_reservation_minutes']);
 unset($complete['mi_event_location']);
 exercise('sezioni',$seed,[]);
 foreach($complete as $k=>$v){
@@ -81,5 +86,11 @@ exercise('attesa-protetta',$seed,['mi_waitlist_enabled_present'=>1],[],true);
 exercise('incompleta',$multi,['mi_ticket_code'=>['standard','ridotto'],'mi_ticket_max'=>[7]],[],true);
 exercise('duplicato',$multi,['mi_ticket_code'=>['standard','standard']],[],true);
 exercise('opzioni-rimosse',$seed,['mi_options_present'=>1],['_mi_options'=>[],'_mi_overnight_enabled'=>'0']);
+exercise('scadenza-errata',$seed,$pay+['mi_economic_mode'=>'FULL_PAYMENT','mi_full_payment_deadline_at'=>'2032-02-31T11:00'],[],true);
+exercise('sconto',$seed,['mi_ticket_code'=>['standard'],'mi_ticket_price'=>['12,50']],['_mi_ticket_types'=>[array_replace($a,['price_cents'=>1250])]]);
+exercise('zero-prezzo',$seed,['mi_ticket_code'=>['standard'],'mi_ticket_price'=>['0']],['_mi_ticket_types'=>[array_replace($a,['price_cents'=>0])]]);
+exercise('modifica-capienza',$seed,['mi_capacity'=>51],['_mi_capacity'=>51]);
+exercise('orario',$seed,['mi_cash_payment_hours'=>'18-19'],['_mi_cash_payment_hours'=>'18-19']);
+exercise('richieste',$seed,['mi_special_requests_enabled_present'=>1],['_mi_special_requests_enabled'=>'0']);
 if($failures)exit(1);
 
