@@ -626,9 +626,9 @@ exit(3);
 PHP
 cases=(P01 P02 P03 P04 duplicate)
 if [[ ${MI_ORIGINAL_MYSQL:-0} == 1 ]]; then cases=(P01 P04); fi
-for c in "${cases[@]}"; do php ../pub.php "$c" || status=1; done
+for c in "${cases[@]}"; do php ../pub.php "$c" || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }; done
 exit "$status"
-) || status=1
+) || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
 
 }
 cat > ../functional.php <<'PHP'
@@ -758,23 +758,23 @@ if [[ -d "$RUNNER_TEMP/original59" ]]; then
  ln -sfn "$RUNNER_TEMP/original59/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
  if [[ ${LAB_ENGINE:-} == mysql:8.0.46 ]]; then
   export MI_ORIGINAL_MYSQL=1
-  node ../browser.cjs || status=1
+  node ../browser.cjs || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
  else
-  node ../browser.cjs || status=1
+  node ../browser.cjs || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
  fi
- php ../functional.php || status=1
+ php ../functional.php || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
  lab_publication
  mv ../publication ../original-publication
- for c in cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || status=1; done
+ for c in cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }; done
  exit "$status"
 fi
 echo 'BEGIN candidate'
-MI_FAULT60=yes node ../browser.cjs || status=1
+MI_FAULT60=yes node ../browser.cjs || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
 if [[ "${LATENCY60:-}" == yes ]]; then
  t="$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59"
  cp "$t/latency.cjs" ../latency.cjs
  python3 "$t/latency.py"
- node ../latency.cjs || status=1
+ node ../latency.cjs || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
  ln -sfn "$GITHUB_WORKSPACE/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/modulo-iscrizioni
  cp ../wpdb.orig wp-includes/class-wpdb.php
 fi
@@ -932,7 +932,7 @@ $save->revision();$save->commit('publish');$save->after(false);
 demand59((int)get_option('mi_public_slug_laboratorio59')===$other,'slug reuse');
 echo "LAB E04 slug reuse PASS\n";
 PHP
-timeout 180 php ../race.php || status=1
+timeout 180 php ../race.php || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
 lab_publication
 # Return zero only in the dedicated test copy and only at the two WP call sites.
 (
@@ -979,10 +979,10 @@ add_filter('wp_redirect',function($url)use($state,$before,$case,&$hit){
 MI_Portal::handle_actions();
 exit(3);
 PHP
-for c in insert update; do php ../zero.php "$c" || status=1; done
+for c in insert update; do php ../zero.php "$c" || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }; done
 exit "$status"
-) || status=1
-for c in native-alone native native-valid native-autosave cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || status=1; done
+) || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
+for c in native-alone native native-valid native-autosave cancel retry archive archive-retry; do timeout 30 php ../native.php "$c" || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }; done
 cat > ../r2.php <<'PHP'
 <?php
 require getcwd().'/wp-load.php';
@@ -1051,10 +1051,10 @@ foreach(['register','reduce'] as $order){
  echo "LAB R02 $order 20/20\n";
 }
 PHP
-timeout 240 php ../r2.php || status=1
+timeout 240 php ../r2.php || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
 wp eval 'global $wpdb; $id=json_decode(file_get_contents("../ids.json"))[0]; $r=MI_Room_Availability::apply_inventory_change($id,"1","PREBOOKED","KNOWN",["SINGOLA"=>300]);if(is_wp_error($r))throw new Exception($r->get_error_message());' --user=lab
 for fault in first title meta inventory revision before-commit lost-reply replay; do
- timeout 25 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/disconnect.php" "$fault" || status=1
+ timeout 25 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/disconnect.php" "$fault" || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
 done
 # Shared persistent cache, only in the isolated lab after all non-cache tests.
 curl -fsSL --retry 2 https://downloads.wordpress.org/plugin/redis-cache.2.5.4.zip -o ../redis-cache.zip
@@ -1115,9 +1115,9 @@ if($shared60!==$GLOBALS['wp_object_cache']||$read())throw new Exception('cache a
 echo "LAB R03 shared 20/20 during and after, commit visible\n";
 PHP
 timeout 240 php ../shared.php
-timeout 35 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/locks60.php" || status=1
-php ../functional.php || status=1
+timeout 35 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/locks60.php" || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
+php ../functional.php || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
 for fault in first title meta inventory revision before-commit lost-reply replay; do
- timeout 25 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/disconnect.php" "$fault" || status=1
+ timeout 25 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/disconnect.php" "$fault" || { echo "LAB failure line=$LINENO rc=$? case=${c:-} fault=${fault:-}"; status=1; }
 done
 exit "$status"

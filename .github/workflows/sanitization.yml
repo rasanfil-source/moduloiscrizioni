@@ -168,6 +168,7 @@ jobs:
           php wordpress-plugin/tests/save-coherence-32961.php
           php wordpress-plugin/tests/save-coherence-waitlist.php
           php wordpress-plugin/tests/save-coherence-title-only.php
+          php wordpress-plugin/tests/save-coherence-matrix.php
           php wordpress-plugin/tests/event-cancellation-retry.php
 
       - name: Verify consolidated audit regressions

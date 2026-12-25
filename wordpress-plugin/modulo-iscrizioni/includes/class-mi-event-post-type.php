@@ -351,8 +351,14 @@ final class MI_Event_Post_Type {
 		$submitted_pricing_mode = is_scalar( $submitted_pricing_mode_raw ) ? strtoupper( sanitize_key( wp_unslash( $submitted_pricing_mode_raw ) ) ) : '';
 		$collects_payment = in_array( $submitted_economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) && in_array( $submitted_pricing_mode, array( 'FIXED', 'CALCULATED' ), true );
 		if ( ! $collects_payment ) return true;
-		$read_deadline = static function ( $key ) {
-			$value = $_POST[ $key ] ?? '';
+		$dates = array(
+			'mi_full_payment_deadline_at' => '_mi_full_payment_deadline_at',
+			'mi_deposit_payment_deadline_at' => '_mi_deposit_deadline_at',
+			'mi_balance_payment_deadline_at' => '_mi_balance_deadline_at',
+			'mi_registration_opens_at' => '_mi_registration_opens_at',
+		);
+		$read_deadline = static function ( $key ) use ( $dates, $post_id ) {
+			$value = $_POST[ $key ] ?? ( isset( $dates[ $key ] ) ? get_post_meta( $post_id, $dates[ $key ], true ) : '' );
 			return is_scalar( $value ) ? sanitize_text_field( wp_unslash( $value ) ) : '';
 		};
 		return MI_Registration_Service::validate_payment_deadlines( array(
@@ -373,20 +379,41 @@ final class MI_Event_Post_Type {
 
 	/** Validazione condivisa, prima della scrittura del post e nel percorso save_post. */
 	private static function editor_error( $post_id, $event_ends_at ) {
+		// Le colonne HTML senza indici e di lunghezze diverse non identificano la riga omessa.
+		foreach ( array( 'ticket' => array( 'name', 'price', 'max', 'capacity' ), 'option' => array( 'name', 'price', 'scope', 'max' ) ) as $kind => $attributes ) {
+			$prefix = 'mi_' . $kind . '_';
+			if ( ! isset( $_POST[ $prefix . 'code' ] ) ) continue;
+			$codes = (array) wp_unslash( $_POST[ $prefix . 'code' ] );
+			$unique = array();
+			foreach ( $codes as $index => $raw ) {
+				$code = is_scalar( $raw ) ? sanitize_title( $raw ) : '';
+				if ( ! $code || isset( $unique[ $code ] ) || count( $unique ) >= 50 ) return new WP_Error( 'mi_row_code', 'Controlla i codici delle tipologie e delle opzioni.' );
+				$unique[ $code ] = true;
+			}
+			foreach ( $attributes as $attribute ) {
+				$values = $_POST[ $prefix . $attribute ] ?? array();
+				if ( ! is_array( $values ) || ( $values && count( $values ) !== count( $codes ) && array_keys( $values ) === range( 0, count( $values ) - 1 ) ) ) {
+					return new WP_Error( 'mi_row_alignment', 'Righe incomplete. Ricarica le tipologie e le opzioni prima di salvare.' );
+				}
+			}
+		}
 		$error = MI_Event_Limits::editor_error( $post_id, $_POST );
 		if ( is_wp_error( $error ) ) return $error;
 		if ( ! MI_Amount::valid_event_prices( $_POST ) ) {
 			return new WP_Error( 'mi_prices', 'Metadati dell’evento non salvati: correggi gli importi vuoti o non validi. Tutte le impostazioni precedenti sono state conservate, non soltanto i prezzi.' );
 		}
 		if ( '' !== $event_ends_at ) {
-			$error = MI_Registration_Service::validate_event_end( sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ), $event_ends_at );
+			$error = MI_Registration_Service::validate_event_end( sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? get_post_meta( $post_id, '_mi_event_starts_at', true ) ) ), $event_ends_at );
 			if ( is_wp_error( $error ) ) return $error;
 		}
 		$custom_labels = (array) wp_unslash( $_POST['mi_custom_field_label'] ?? array() );
 		$custom_types = (array) wp_unslash( $_POST['mi_custom_field_type'] ?? array() );
 		$custom_options = (array) wp_unslash( $_POST['mi_custom_field_options'] ?? array() );
+		$prior = array_column( array_filter( (array) get_post_meta( $post_id, '_mi_custom_participant_fields', true ), 'is_array' ), null, 'key' );
 		foreach ( $custom_labels as $index => $label ) {
-			$choice_error = MI_Field_Schema::choice_question_error( $label, $custom_types[ $index ] ?? '', $custom_options[ $index ] ?? '', $index );
+			$key = sanitize_key( wp_unslash( $_POST['mi_custom_field_key'][ $index ] ?? '' ) );
+			$old = $prior[ 'custom_' . preg_replace( '/^custom_/', '', $key ) ] ?? array();
+			$choice_error = MI_Field_Schema::choice_question_error( $label, $custom_types[ $index ] ?? ( $old['type'] ?? '' ), $custom_options[ $index ] ?? ( $old['options'] ?? array() ), $index );
 			if ( ! empty( $choice_error['code'] ) ) return new WP_Error( $choice_error['code'], $choice_error['message'] );
 		}
 		$publishing = 'publish' === ( $_POST['post_status'] ?? '' ) || isset( $_POST['publish'] );
@@ -599,7 +626,7 @@ final class MI_Event_Post_Type {
 			update_post_meta( $post_id, '_mi_participant_required_fields', $field_configuration['required'] );
 			update_post_meta( $post_id, '_mi_high_impact_approved', MI_Field_Schema::has_high_impact_fields( $field_configuration ) ? '1' : '0' );
 		}
-		if ( isset( $_POST['mi_custom_field_label'] ) || ! empty( $_POST['mi_custom_fields_present'] ) || $new_event ) {
+		if ( ( isset( $_POST['mi_custom_field_label'] ) && ( isset( $_POST['mi_custom_field_key'] ) || ! get_post_meta( $post_id, '_mi_custom_participant_fields', true ) ) ) || ( ! empty( $_POST['mi_custom_fields_present'] ) && ! isset( $_POST['mi_custom_field_label'] ) && ! isset( $_POST['mi_custom_field_key'] ) ) || $new_event ) {
 			$custom_keys = (array) wp_unslash( $_POST['mi_custom_field_key'] ?? array() );
 			$custom_labels = (array) wp_unslash( $_POST['mi_custom_field_label'] ?? array() );
 			$custom_types = (array) wp_unslash( $_POST['mi_custom_field_type'] ?? array() );
@@ -607,7 +634,7 @@ final class MI_Event_Post_Type {
 			$custom_retention = (array) wp_unslash( $_POST['mi_custom_field_retention'] ?? array() );
 			$custom_required = (array) wp_unslash( $_POST['mi_custom_field_required'] ?? array() );
 			$custom_rows = array();
-			$prior = array_column( (array) get_post_meta( $post_id, '_mi_custom_participant_fields', true ), null, 'key' );
+			$prior = array_column( array_filter( (array) get_post_meta( $post_id, '_mi_custom_participant_fields', true ), 'is_array' ), null, 'key' );
 			foreach ( $custom_labels as $index => $label ) {
 				$key = sanitize_key( $custom_keys[ $index ] ?? '' );
 				$stable = 'custom_' . preg_replace( '/^custom_/', '', $key );
@@ -632,7 +659,7 @@ final class MI_Event_Post_Type {
 			$prices = isset( $_POST['mi_ticket_price'] ) ? (array) wp_unslash( $_POST['mi_ticket_price'] ) : array();
 			$maximums = isset( $_POST['mi_ticket_max'] ) ? (array) wp_unslash( $_POST['mi_ticket_max'] ) : array();
 			$capacities = isset( $_POST['mi_ticket_capacity'] ) ? (array) wp_unslash( $_POST['mi_ticket_capacity'] ) : array();
-			$previous_tickets = array_column( (array) get_post_meta( $post_id, '_mi_ticket_types', true ), null, 'code' );
+			$previous_tickets = array_column( array_filter( (array) get_post_meta( $post_id, '_mi_ticket_types', true ), 'is_array' ), null, 'code' );
 			$tickets = array();
 			$seen = array();
 			foreach ( array_slice( $codes, 0, 50, true ) as $index => $raw_code ) {
@@ -650,9 +677,9 @@ final class MI_Event_Post_Type {
 					'max_per_order' => min( 20, max( 1, absint( $maximums[ $index ] ?? ( $old['max_per_order'] ?? 1 ) ) ) ),
 					'capacity'      => min( 10000, absint( $capacities[ $index ] ?? ( $old['capacity'] ?? 0 ) ) ),
 				) + $old;
+			}
 			if ( empty( $_POST['mi_tickets_present'] ) ) {
 				foreach ( $previous_tickets as $code => $old ) if ( ! isset( $seen[ $code ] ) ) $tickets[] = $old;
-			}
 			}
 			if ( empty( $tickets ) ) {
 				$tickets[] = array( 'code' => 'standard', 'name' => 'Iscrizione', 'price_cents' => 0, 'max_per_order' => 5, 'capacity' => 0 );
@@ -668,7 +695,7 @@ final class MI_Event_Post_Type {
 		$option_maximums = isset( $_POST['mi_option_max'] ) ? (array) wp_unslash( $_POST['mi_option_max'] ) : array();
 		$options = array();
 		$seen_options = array();
-		$previous_options = array_column( (array) get_post_meta( $post_id, '_mi_options', true ), null, 'code' );
+		$previous_options = array_column( array_filter( (array) get_post_meta( $post_id, '_mi_options', true ), 'is_array' ), null, 'code' );
 		foreach ( array_slice( $option_codes, 0, 50, true ) as $index => $raw_code ) {
 			$code = sanitize_title( $raw_code );
 			$old = $previous_options[ $code ] ?? array();
