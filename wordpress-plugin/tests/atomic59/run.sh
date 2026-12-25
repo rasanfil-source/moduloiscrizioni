@@ -292,8 +292,8 @@ async function bench(page,url,id){
  const form=page.locator('form:has(input[name="mi_portal_action"][value="'+(wizard?'create_event':'update_event')+'"])').first();
  const data=await form.evaluate(f=>[...new FormData(f)].filter(([k,v])=>typeof v==='string'));
  let fields=new URLSearchParams(data);fields.set('title','Benchmark '+mode);fields.set('lab_case','bench');
- let samples={58:[],61:[]};
- for(let i=-2;i<20;i++)for(let v of (i%2?[61,58]:[58,61])){
+ let samples={58:[],62:[]};
+ for(let i=-2;i<20;i++)for(let v of (i%2?[62,58]:[58,62])){
  restore();
  let opts={data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0};
  if(mode==='photo'){
@@ -307,7 +307,7 @@ async function bench(page,url,id){
  if(h['x-release']!==String(v)||d.get('mi_portal_error')!=='0'||sql('SELECT post_title FROM wp_posts WHERE ID='+id)!==fields.get('title'))throw Error('benchmark '+mode+' '+v+' '+h['x-release']+' '+d.get('mi_portal_message'));
  if(i>=0)samples[v].push([ms,+h['x-queries'],+h['x-tx'],+h['x-lease']]);
  }
- for(let v of [58,61])console.log('LAB bench',mode,v,JSON.stringify([0,1,2,3].map(k=>{const a=samples[v].map(x=>x[k]).sort((a,b)=>a-b);return [a[9],a[18]].map(x=>+x.toFixed(2))})));
+ for(let v of [58,62])console.log('LAB bench',mode,v,JSON.stringify([0,1,2,3].map(k=>{const a=samples[v].map(x=>x[k]).sort((a,b)=>a-b);return [a[9],a[18]].map(x=>+x.toFixed(2))})));
  restore();
  }
  }finally{restore()}
