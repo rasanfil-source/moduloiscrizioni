@@ -154,3 +154,161 @@ jobs:
               print('HOOK60',a,len(d['hooks']),sorted(d['control']),sorted(d['internal']))
           PY
           exit "$status"
+
+  candidate:
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Candidata 3.29.60 ')
+    needs: wordpress
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['127.0.0.1:16379:6379']
+      db:
+        image: mysql:8.0.46
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MYSQL_ALLOW_EMPTY_PASSWORD: '1'
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: mi_atomic59
+        options: >-
+          --health-cmd="mysqladmin ping -h127.0.0.1 || healthcheck.sh --connect --innodb_initialized"
+          --health-interval=3s --health-timeout=5s --health-retries=30
+        ports: ['127.0.0.1:33559:3306']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 2fc561d1e257f0f1d6e1acfc4fd9e9bb75ca7168
+          path: legacy60
+          sparse-checkout: wordpress-plugin/modulo-iscrizioni
+          persist-credentials: false
+      - run: mv legacy60 "$RUNNER_TEMP/legacy60"
+      - name: Verifica CI ordinaria e archivi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for i in {1..30}; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sanitization.yml/runs?head_sha=$GITHUB_SHA&event=push" --jq '.workflow_runs[0].conclusion // "pending"')
+            [[ "$result" == success ]] && break
+            [[ "$result" == pending ]] || exit 1
+            sleep 10
+          done
+          test "$result" = success
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rc60-encrypted" --jq .total_count)
+          test "$count" = 0
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/versions"
+          if grep -Fxq v3.29.60 "$RUNNER_TEMP/versions"; then exit 1; fi
+          if grep -Fxq v3.29.59 "$RUNNER_TEMP/versions"; then
+            gh release view v3.29.59 --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets59"
+            if grep -Fxq modulo-iscrizioni-3.29.59-pubblico.zip "$RUNNER_TEMP/assets59"; then
+              gh release download v3.29.59 -p modulo-iscrizioni-3.29.59-pubblico.zip -D "$RUNNER_TEMP"
+            fi
+          fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4.29'
+          ini-values: memory_limit=256M, opcache.enable=0, opcache.enable_cli=0
+          extensions: mysqli, gd, redis
+          tools: wp-cli
+      - name: Confeziona la sola variante pubblica
+        run: |
+          set -euo pipefail
+          wp --version
+          python3 -c 'import cryptography'
+          npm ci --prefix tools/asset-build
+          mkdir -p dist
+          pwsh -NoProfile -File tools/package-3.29.60.ps1 -PublicOnly
+          cd dist
+          sha256sum -c modulo-iscrizioni-3.29.60-pubblico.zip.sha256
+          cp modulo-iscrizioni-3.29.60-pubblico.zip* "$RUNNER_TEMP/"
+      - name: Cifra il trasferimento della candidata
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          mkdir delivery
+          echo 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0CY1W/vna1798j8/zkH3eWSjg+YU77RDGR5MUawoZtozJwh85sRHovOz8URowLMknAV10d+a24//7JiBTaZHkdihP4gdau7jnCXaZtxSFPb80Ndr8brLe7xpBMBl4c1k6JcpogbdJ4uKB0lW1pjFyte+aEsIJuRQ0urodlB6msDIJlRDQzHWtrO3o5JJYHfHXT+8X8N1SDr+jNPERYho/40AtswOrENsd2Weg4ZT3/l2maupO9LNVqLGW7Bt50BTbqu1vG0WB0qWNYXGCykOfzr1hLjisC+UB1aWQBnAkoAYnARHlvQR4OGRbNxl7yDgoTalox5oLMqkR9M1r09C3Lqr3a69tISSrL9lV0HPfAB6SQQwpmH2D8XAvAhVeaS4CZPPdba9CYvVCFjYqg/Q8po/qN+CjpyaoJ81OuNGe7QJWel8U2ymVWxR+o6Zmbn+sTUyX9kRNzyeTGvqmL2nX8t6i/inMmmXnzKEr7DXwd8E3FLCpqavCRbE/GEUoTcPAgMBAAE=' | base64 -d > receiver.der
+          python3 - <<'PY'
+          import os,pathlib
+          from cryptography.hazmat.primitives import serialization,hashes
+          from cryptography.hazmat.primitives.asymmetric import padding
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          pub=serialization.load_der_public_key(pathlib.Path("receiver.der").read_bytes())
+          key=os.urandom(32)
+          nonce=os.urandom(12)
+          sealed=pub.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+          data=pathlib.Path('modulo-iscrizioni-3.29.60-pubblico.zip').read_bytes()
+          pathlib.Path('delivery/rc.bin').write_bytes(sealed+nonce+AESGCM(key).encrypt(nonce,data,None))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc60-encrypted
+          path: ${{ runner.temp }}/delivery/rc.bin
+          retention-days: 1
+          if-no-files-found: error
+      - name: Aggiornamento isolato e regressioni sul pacchetto estratto
+        env:
+          LAB_ENGINE: mysql:8.0.46
+          LATENCY60: 'no'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/wordpress"
+          mkdir "$root"
+          cd "$root"
+          wp core download --version=7.2
+          wp config create --dbname=mi_atomic59 --dbhost=127.0.0.1:33559 --dbuser=root --dbpass='' --skip-check
+          wp config set DISABLE_WP_CRON true --raw
+          wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+          mkdir -p wp-content/mu-plugins
+          cat > wp-content/mu-plugins/isolation.php <<'PHP'
+          <?php
+          add_filter('pre_wp_mail','__return_true',PHP_INT_MAX);
+          add_filter('pre_http_request',static function(){return new WP_Error('offline');},PHP_INT_MAX);
+          PHP
+          wp core install --url=http://127.0.0.1:8059 --title=Atomic59 --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
+          wp config set WP_MAX_MEMORY_LIMIT 256M
+          old=../modulo-iscrizioni-3.29.59-pubblico.zip
+          if test -f "$old"; then
+            sha256sum "$old"
+            wp plugin install "$old" --activate
+            echo BASE60=release
+          else
+            cp -a ../legacy60/wordpress-plugin/modulo-iscrizioni wp-content/plugins/
+            wp plugin activate modulo-iscrizioni
+            echo BASE60=tag
+          fi
+          wp eval '$id=wp_insert_post(["post_type"=>MI_Event_Post_Type::EVENT_TYPE,"post_status"=>"draft","post_title"=>"Legacy60"]); update_post_meta($id,"_mi_portal_edit_version",1);file_put_contents("../id60",$id);' --user=lab
+          cat > ../upgrade60.php <<'PHP'
+          <?php
+          require_once ABSPATH.'wp-admin/includes/admin.php';
+          require_once ABSPATH.'wp-admin/includes/class-wp-upgrader.php';
+          $zip=getenv('RUNNER_TEMP').'/modulo-iscrizioni-3.29.60-pubblico.zip';
+          if(!defined('FS_METHOD'))define('FS_METHOD','direct');
+          if(MI_VERSION!=='3.29.59'||is_link(WP_PLUGIN_DIR.'/modulo-iscrizioni'))throw new Exception('source');
+          $skin=new Automatic_Upgrader_Skin();
+          $upgrader=new Plugin_Upgrader($skin);
+          $result=$upgrader->install($zip,['overwrite_package'=>true]);
+          if(is_wp_error($result)||!$result)throw new Exception(is_wp_error($result)?$result->get_error_code():'upgrade');
+          echo "Plugin_Upgrader 3.29.59 -> 3.29.60 OK\n";
+          PHP
+          wp eval-file ../upgrade60.php --user=lab
+          wp plugin activate modulo-iscrizioni
+          wp eval '$id=(int)file_get_contents("../id60");if(MI_VERSION!=="3.29.60"||get_the_title($id)!=="Legacy60"||get_post_meta($id,"_mi_portal_edit_version",true)!=="1")exit(1); echo "Legacy OK\n";'
+          mkdir ../expected60
+          unzip -q ../modulo-iscrizioni-3.29.60-pubblico.zip -d ../expected60
+          diff -qr ../expected60/modulo-iscrizioni wp-content/plugins/modulo-iscrizioni
+          test ! -f wp-content/plugins/modulo-iscrizioni/public-balance-config.json
+          wp db query "UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_transactions_current'; UPDATE performance_schema.setup_instruments SET ENABLED='YES' WHERE NAME='transaction'"
+          bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh"
+          diff -qr ../expected60/modulo-iscrizioni wp-content/plugins/modulo-iscrizioni
