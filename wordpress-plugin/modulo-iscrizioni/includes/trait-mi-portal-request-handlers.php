@@ -470,7 +470,11 @@ trait MI_Portal_Request_Handlers {
 					$existing_options = implode( "\n", (array) ( $existing_question['options'] ?? array() ) );
 					$custom_questions[] = array( 'key' => $question_key, 'label' => $label, 'type' => $question_types[ $index ] ?? ( $existing_question['type'] ?? 'text' ), 'options' => $question_options[ $index ] ?? $existing_options, 'required' => isset( $question_required[ $index ] ) ? ! empty( $question_required[ $index ] ) : ! empty( $existing_question['required'] ), 'retention' => $question_retentions[ $index ] ?? ( $existing_question['retention'] ?? 'STANDARD' ) );
 				}
-				foreach ( $existing_questions as $existing_question ) if ( ! in_array( $existing_question['key'], $submitted_question_keys, true ) ) $custom_questions[] = $existing_question;
+				if ( empty( $_POST['custom_questions_present'] ) ) {
+					$custom_questions = MI_Field_Schema::merge_partial_configuration( $custom_questions, $existing_questions, 'key' );
+				} else {
+					foreach ( $existing_questions as $existing_question ) if ( ! in_array( $existing_question['key'], $submitted_question_keys, true ) ) $custom_questions[] = $existing_question;
+				}
 				update_post_meta( $event_id, '_mi_custom_participant_fields', MI_Field_Schema::sanitize_custom_fields( $custom_questions ) );
 			}
 			if ( ! $existing_event || isset( $_POST['special_requests_enabled'] ) || ! empty( $_POST['special_requests_enabled_present'] ) ) {

@@ -1,2 +1,0 @@
-# Modulo Iscrizioni 3.29.54 — compatibilità Divi
-Sui link pubblici diretti di iscrizione per ID e slug, WordPress riceve come post corrente e oggetto della query il solo evento pubblicato. Riprodotto il contesto nullo della 3.29.53 in WordPress locale. Verificati ID, slug, home, noindex, esclusione delle bozze e test automatici. Divi originale non disponibile per il collaudo. Nessuna modifica al tema o alla visualizzazione degli errori.

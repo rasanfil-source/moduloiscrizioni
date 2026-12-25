@@ -1,7 +1,7 @@
 name: Collaudo WordPress 3.29.59
 on:
   push:
-    branches: [codex/atomicita-evento-3.29.59, cursor/coerenza-salvataggi-32961-792c]
+    branches: [main, codex/atomicita-evento-3.29.59, cursor/coerenza-salvataggi-32961-792c]
 permissions:
   contents: read
 jobs:

@@ -455,6 +455,20 @@ final class MI_Event_Post_Type {
 		return true;
 	}
 
+	// Un evento storico può mancare di capienza e tariffa e conservare comunque domande, prezzi e impostazioni.
+	private static function event_has_stored_configuration( $post_id ) {
+		foreach ( array(
+			'_mi_capacity', '_mi_pricing_mode', '_mi_event_starts_at', '_mi_event_location', '_mi_event_ends_at',
+			'_mi_custom_participant_fields', '_mi_ticket_types', '_mi_options', '_mi_economic_mode',
+			'_mi_fixed_price_cents', '_mi_payment_methods', '_mi_waitlist_enabled', '_mi_waitlist_capacity',
+			'_mi_registration_closes_at', '_mi_registration_opens_at', '_mi_activity_id',
+		) as $key ) {
+			$value = get_post_meta( $post_id, $key, true );
+			if ( is_array( $value ) ? array() !== $value : '' !== (string) $value ) return true;
+		}
+		return false;
+	}
+
 	public static function save_event( $post_id, $post ) {
 		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) return;
 		if ( ! isset( $_POST['mi_event_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) {
@@ -464,7 +478,7 @@ final class MI_Event_Post_Type {
 			return;
 		}
 		// Un controllo assente non equivale a una cancellazione. Le caselle hanno un indicatore nel modulo.
-		$new_event = '' === get_post_meta( $post_id, '_mi_capacity', true ) && '' === get_post_meta( $post_id, '_mi_pricing_mode', true );
+		$new_event = ! self::event_has_stored_configuration( $post_id );
 		$included = static function ( $key ) use ( $new_event ) {
 			return $new_event || isset( $_POST[ $key ] ) || ! empty( $_POST[ $key . '_present' ] );
 		};
@@ -497,7 +511,7 @@ final class MI_Event_Post_Type {
 			}
 		}
 
-		if ( isset( $_POST['mi_capacity'] ) || '' === get_post_meta( $post_id, '_mi_capacity', true ) ) {
+		if ( isset( $_POST['mi_capacity'] ) || ( $new_event && '' === get_post_meta( $post_id, '_mi_capacity', true ) ) ) {
 			$capacity = min( 10000, max( 1, absint( $_POST['mi_capacity'] ?? 30 ) ) );
 			update_post_meta( $post_id, '_mi_capacity', $capacity );
 		}
@@ -634,20 +648,20 @@ final class MI_Event_Post_Type {
 			$custom_retention = (array) wp_unslash( $_POST['mi_custom_field_retention'] ?? array() );
 			$custom_required = (array) wp_unslash( $_POST['mi_custom_field_required'] ?? array() );
 			$custom_rows = array();
-			$prior = array_column( array_filter( (array) get_post_meta( $post_id, '_mi_custom_participant_fields', true ), 'is_array' ), null, 'key' );
+			$prior_list = array_values( array_filter( (array) get_post_meta( $post_id, '_mi_custom_participant_fields', true ), 'is_array' ) );
+			$prior = array_column( $prior_list, null, 'key' );
 			foreach ( $custom_labels as $index => $label ) {
 				$key = sanitize_key( $custom_keys[ $index ] ?? '' );
 				$stable = 'custom_' . preg_replace( '/^custom_/', '', $key );
 				$old = $prior[ $stable ] ?? array();
-				unset( $prior[ $stable ] );
 				$custom_rows[] = array(
-					'key' => $key, 'label' => $label, 'type' => $custom_types[ $index ] ?? ( $old['type'] ?? 'text' ),
+					'key' => '' === $key ? '' : $stable, 'label' => $label, 'type' => $custom_types[ $index ] ?? ( $old['type'] ?? 'text' ),
 					'options' => $custom_options[ $index ] ?? implode( ' | ', $old['options'] ?? array() ),
 					'retention' => $custom_retention[ $index ] ?? ( $old['retention'] ?? 'STANDARD' ),
 					'required' => isset( $custom_required[ $index ] ) ? ! empty( $custom_required[ $index ] ) : ! empty( $old['required'] ),
 				);
 			}
-			if ( empty( $_POST['mi_custom_fields_present'] ) ) $custom_rows = array_merge( $custom_rows, array_values( $prior ) );
+			if ( empty( $_POST['mi_custom_fields_present'] ) ) $custom_rows = MI_Field_Schema::merge_partial_configuration( $custom_rows, $prior_list, 'key' );
 			update_post_meta( $post_id, '_mi_custom_participant_fields', MI_Field_Schema::sanitize_custom_fields( $custom_rows ) );
 		}
 		$participant_extra_scope = isset( $_POST['mi_participant_extra_scope'] ) ? strtoupper( sanitize_key( wp_unslash( $_POST['mi_participant_extra_scope'] ) ) ) : 'ONE';
@@ -659,7 +673,8 @@ final class MI_Event_Post_Type {
 			$prices = isset( $_POST['mi_ticket_price'] ) ? (array) wp_unslash( $_POST['mi_ticket_price'] ) : array();
 			$maximums = isset( $_POST['mi_ticket_max'] ) ? (array) wp_unslash( $_POST['mi_ticket_max'] ) : array();
 			$capacities = isset( $_POST['mi_ticket_capacity'] ) ? (array) wp_unslash( $_POST['mi_ticket_capacity'] ) : array();
-			$previous_tickets = array_column( array_filter( (array) get_post_meta( $post_id, '_mi_ticket_types', true ), 'is_array' ), null, 'code' );
+			$previous_list = array_values( array_filter( (array) get_post_meta( $post_id, '_mi_ticket_types', true ), 'is_array' ) );
+			$previous_tickets = array_column( $previous_list, null, 'code' );
 			$tickets = array();
 			$seen = array();
 			foreach ( array_slice( $codes, 0, 50, true ) as $index => $raw_code ) {
@@ -678,9 +693,7 @@ final class MI_Event_Post_Type {
 					'capacity'      => min( 10000, absint( $capacities[ $index ] ?? ( $old['capacity'] ?? 0 ) ) ),
 				) + $old;
 			}
-			if ( empty( $_POST['mi_tickets_present'] ) ) {
-				foreach ( $previous_tickets as $code => $old ) if ( ! isset( $seen[ $code ] ) ) $tickets[] = $old;
-			}
+			if ( empty( $_POST['mi_tickets_present'] ) ) $tickets = MI_Field_Schema::merge_partial_configuration( $tickets, $previous_list, 'code' );
 			if ( empty( $tickets ) ) {
 				$tickets[] = array( 'code' => 'standard', 'name' => 'Iscrizione', 'price_cents' => 0, 'max_per_order' => 5, 'capacity' => 0 );
 			}
@@ -695,7 +708,8 @@ final class MI_Event_Post_Type {
 		$option_maximums = isset( $_POST['mi_option_max'] ) ? (array) wp_unslash( $_POST['mi_option_max'] ) : array();
 		$options = array();
 		$seen_options = array();
-		$previous_options = array_column( array_filter( (array) get_post_meta( $post_id, '_mi_options', true ), 'is_array' ), null, 'code' );
+		$previous_option_list = array_values( array_filter( (array) get_post_meta( $post_id, '_mi_options', true ), 'is_array' ) );
+		$previous_options = array_column( $previous_option_list, null, 'code' );
 		foreach ( array_slice( $option_codes, 0, 50, true ) as $index => $raw_code ) {
 			$code = sanitize_title( $raw_code );
 			$old = $previous_options[ $code ] ?? array();
@@ -713,9 +727,7 @@ final class MI_Event_Post_Type {
 				'max_quantity' => min( 20, max( 1, absint( $option_maximums[ $index ] ?? ( $old['max_quantity'] ?? 1 ) ) ) ),
 			) + $old;
 		}
-		if ( empty( $_POST['mi_options_present'] ) ) {
-			foreach ( $previous_options as $code => $old ) if ( ! isset( $seen_options[ $code ] ) ) $options[] = $old;
-		}
+		if ( empty( $_POST['mi_options_present'] ) ) $options = MI_Field_Schema::merge_partial_configuration( $options, $previous_option_list, 'code' );
 		update_post_meta( $post_id, '_mi_options', $options );
 		update_post_meta( $post_id, '_mi_overnight_enabled', array_filter( $options, static function ( $option ) { return 0 === strpos( $option['code'], 'alloggio-' ); } ) ? '1' : '0' );
 	}
