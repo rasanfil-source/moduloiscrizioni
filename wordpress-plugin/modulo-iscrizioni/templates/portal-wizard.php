@@ -60,6 +60,7 @@ $wizard_fixed_deposit = 'PERCENTAGE' !== $deposit_mode_selected;
 					<label class="mi-custom-question-options" data-mi-custom-question-options <?php echo 'select' === $question_type ? '' : 'hidden'; ?>>Opzioni <small>Inseriscine almeno due, una per riga.</small><textarea name="custom_question_options[<?php echo esc_attr( $i ); ?>]" rows="2" <?php disabled( 'select' !== $question_type ); ?>><?php echo esc_textarea( $question_options ); ?></textarea></label>
 					<label class="mi-check"><input type="hidden" name="custom_question_required[<?php echo esc_attr( $i ); ?>]" value="0"><input type="checkbox" name="custom_question_required[<?php echo esc_attr( $i ); ?>]" value="1" <?php checked( ! empty( $question['required'] ) ); ?>> Obbligatoria</label>
 					<input type="hidden" name="custom_question_removed[<?php echo esc_attr( $i ); ?>]" value="0" data-mi-question-removed>
+					<input type="hidden" name="custom_question_retired_key[<?php echo esc_attr( $i ); ?>]" value="" data-mi-question-retired-key>
 					<button type="button" class="mi-secondary" data-mi-remove-question>Rimuovi domanda</button>
 				</div>
 			<?php endfor; ?>

@@ -1,7 +1,7 @@
 name: Compatibilità transazionale
 on:
   push:
-    branches: [main, codex/mysql-compat-3.29.60, cursor/coerenza-salvataggi-32961-792c]
+    branches: [main, codex/mysql-compat-3.29.60, cursor/coerenza-salvataggi-32961-792c, cursor/rimozione-domande-portale-a145]
   pull_request:
     paths:
       - 'wordpress-plugin/modulo-iscrizioni/**'
@@ -176,7 +176,7 @@ jobs:
           exit "$status"
 
   candidate:
-    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Candidata 3.29.61 ')
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Candidata 3.29.62 ')
     needs: wordpress
     permissions:
       contents: read
@@ -204,11 +204,11 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: 9afa19479b38787c5aa65ff03a1149070ca0db3a
-          path: legacy60
+          ref: 78aa400d8a3d2af7bbe993de04e7b7cb340612a1
+          path: legacy61
           sparse-checkout: wordpress-plugin/modulo-iscrizioni
           persist-credentials: false
-      - run: mv legacy60 "$RUNNER_TEMP/legacy60"
+      - run: mv legacy61 "$RUNNER_TEMP/legacy61"
       - name: Verifica CI ordinaria e archivi
         env:
           GH_TOKEN: ${{ github.token }}
@@ -221,14 +221,14 @@ jobs:
             sleep 10
           done
           test "$result" = success
-          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rc61-encrypted&per_page=100" --jq "[.artifacts[] | select(.expired==false and .workflow_run.head_sha==\"$GITHUB_SHA\")] | length")
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rc62-encrypted&per_page=100" --jq "[.artifacts[] | select(.expired==false and .workflow_run.head_sha==\"$GITHUB_SHA\")] | length")
           test "$count" = 0
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/versions"
-          if grep -Fxq v3.29.61 "$RUNNER_TEMP/versions"; then exit 1; fi
-          if grep -Fxq v3.29.60 "$RUNNER_TEMP/versions"; then
-            gh release view v3.29.60 --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets60"
-            if grep -Fxq modulo-iscrizioni-3.29.60-pubblico.zip "$RUNNER_TEMP/assets60"; then
-              gh release download v3.29.60 -p modulo-iscrizioni-3.29.60-pubblico.zip -D "$RUNNER_TEMP"
+          if grep -Fxq v3.29.62 "$RUNNER_TEMP/versions"; then exit 1; fi
+          if grep -Fxq v3.29.61 "$RUNNER_TEMP/versions"; then
+            gh release view v3.29.61 --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets61"
+            if grep -Fxq modulo-iscrizioni-3.29.61-pubblico.zip "$RUNNER_TEMP/assets61"; then
+              gh release download v3.29.61 -p modulo-iscrizioni-3.29.61-pubblico.zip -D "$RUNNER_TEMP"
             fi
           fi
       - uses: actions/setup-node@v6
@@ -268,10 +268,10 @@ jobs:
           python3 -c 'import cryptography'
           npm ci --prefix tools/asset-build
           mkdir -p dist
-          pwsh -NoProfile -File tools/package-3.29.61.ps1 -PublicOnly
+          pwsh -NoProfile -File tools/package-3.29.62.ps1 -PublicOnly
           cd dist
-          sha256sum -c modulo-iscrizioni-3.29.61-pubblico.zip.sha256
-          cp modulo-iscrizioni-3.29.61-pubblico.zip* "$RUNNER_TEMP/"
+          sha256sum -c modulo-iscrizioni-3.29.62-pubblico.zip.sha256
+          cp modulo-iscrizioni-3.29.62-pubblico.zip* "$RUNNER_TEMP/"
       - name: Cifra il trasferimento della candidata
         run: |
           set -euo pipefail
@@ -288,12 +288,12 @@ jobs:
           key=os.urandom(32)
           nonce=os.urandom(12)
           sealed=pub.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
-          data=pathlib.Path('modulo-iscrizioni-3.29.61-pubblico.zip').read_bytes()
+          data=pathlib.Path('modulo-iscrizioni-3.29.62-pubblico.zip').read_bytes()
           pathlib.Path('delivery/rc.bin').write_bytes(sealed+nonce+AESGCM(key).encrypt(nonce,data,None))
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: rc61-encrypted
+          name: rc62-encrypted
           path: ${{ runner.temp }}/delivery/rc.bin
           retention-days: 1
           if-no-files-found: error
@@ -318,37 +318,37 @@ jobs:
           PHP
           wp core install --url=http://127.0.0.1:8059 --title=Atomic59 --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
           wp config set WP_MAX_MEMORY_LIMIT 256M
-          old=../modulo-iscrizioni-3.29.60-pubblico.zip
+          old=../modulo-iscrizioni-3.29.61-pubblico.zip
           if test -f "$old"; then
             sha256sum "$old"
             wp plugin install "$old" --activate
-            echo BASE61=release
+            echo BASE62=release
           else
-            cp -a ../legacy60/wordpress-plugin/modulo-iscrizioni wp-content/plugins/
+            cp -a ../legacy61/wordpress-plugin/modulo-iscrizioni wp-content/plugins/
             wp plugin activate modulo-iscrizioni
-            echo BASE61=tag
+            echo BASE62=tag
           fi
-          wp eval '$id=wp_insert_post(["post_type"=>MI_Event_Post_Type::EVENT_TYPE,"post_status"=>"draft","post_title"=>"Legacy61"]); update_post_meta($id,"_mi_portal_edit_version",1);file_put_contents("../id61",$id);' --user=lab
-          cat > ../upgrade61.php <<'PHP'
+          wp eval '$id=wp_insert_post(["post_type"=>MI_Event_Post_Type::EVENT_TYPE,"post_status"=>"draft","post_title"=>"Legacy62"]); update_post_meta($id,"_mi_portal_edit_version",1);file_put_contents("../id62",$id);' --user=lab
+          cat > ../upgrade62.php <<'PHP'
           <?php
           require_once ABSPATH.'wp-admin/includes/admin.php';
           require_once ABSPATH.'wp-admin/includes/class-wp-upgrader.php';
-          $zip=getenv('RUNNER_TEMP').'/modulo-iscrizioni-3.29.61-pubblico.zip';
+          $zip=getenv('RUNNER_TEMP').'/modulo-iscrizioni-3.29.62-pubblico.zip';
           if(!defined('FS_METHOD'))define('FS_METHOD','direct');
-          if(MI_VERSION!=='3.29.60'||is_link(WP_PLUGIN_DIR.'/modulo-iscrizioni'))throw new Exception('source');
+          if(MI_VERSION!=='3.29.61'||is_link(WP_PLUGIN_DIR.'/modulo-iscrizioni'))throw new Exception('source');
           $skin=new Automatic_Upgrader_Skin();
           $upgrader=new Plugin_Upgrader($skin);
           $result=$upgrader->install($zip,['overwrite_package'=>true]);
           if(is_wp_error($result)||!$result)throw new Exception(is_wp_error($result)?$result->get_error_code():'upgrade');
-          echo "Plugin_Upgrader 3.29.60 -> 3.29.61 OK\n";
+          echo "Plugin_Upgrader 3.29.61 -> 3.29.62 OK\n";
           PHP
-          wp eval-file ../upgrade61.php --user=lab
+          wp eval-file ../upgrade62.php --user=lab
           wp plugin activate modulo-iscrizioni
-          wp eval '$id=(int)file_get_contents("../id61");if(MI_VERSION!=="3.29.61"||get_the_title($id)!=="Legacy61"||get_post_meta($id,"_mi_portal_edit_version",true)!=="1")exit(1); echo "Legacy OK\n";'
-          mkdir ../expected61
-          unzip -q ../modulo-iscrizioni-3.29.61-pubblico.zip -d ../expected61
-          diff -qr ../expected61/modulo-iscrizioni wp-content/plugins/modulo-iscrizioni
+          wp eval '$id=(int)file_get_contents("../id62");if(MI_VERSION!=="3.29.62"||get_the_title($id)!=="Legacy62"||get_post_meta($id,"_mi_portal_edit_version",true)!=="1")exit(1); echo "Legacy OK\n";'
+          mkdir ../expected62
+          unzip -q ../modulo-iscrizioni-3.29.62-pubblico.zip -d ../expected62
+          diff -qr ../expected62/modulo-iscrizioni wp-content/plugins/modulo-iscrizioni
           test ! -f wp-content/plugins/modulo-iscrizioni/public-balance-config.json
           wp db query "UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_transactions_current'; UPDATE performance_schema.setup_instruments SET ENABLED='YES' WHERE NAME='transaction'"
           bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh"
-          diff -qr ../expected61/modulo-iscrizioni wp-content/plugins/modulo-iscrizioni
+          diff -qr ../expected62/modulo-iscrizioni wp-content/plugins/modulo-iscrizioni

@@ -20,6 +20,8 @@
         input.setCustomValidity(enabled && choices.size < 2 ? 'Inserisci almeno due opzioni diverse, una per riga.' : '');
       };
       const removed = row.querySelector('[data-mi-question-removed]');
+      const retired = row.querySelector('[data-mi-question-retired-key]');
+      const keyField = row.querySelector('[name="custom_question_key[]"]');
       row.querySelector('[data-mi-remove-question]')?.addEventListener('click', () => {
         row.querySelector('[name="custom_question_label[]"]').value = '';
         row.querySelector('input[type="checkbox"]').checked = false;
@@ -29,7 +31,14 @@
         updateOptions();
         row.querySelector('[name="custom_question_label[]"]').focus();
       });
-      row.addEventListener('input', () => { if (removed) removed.value = '0'; updateOptions(); });
+      row.addEventListener('input', () => {
+        if (removed && removed.value === '1' && keyField && keyField.value) {
+          if (retired) retired.value = keyField.value;
+          keyField.value = '';
+        }
+        if (removed) removed.value = '0';
+        updateOptions();
+      });
       type.addEventListener('change', updateOptions);
       updateOptions();
     });

@@ -1,5 +1,6 @@
-﻿$ErrorActionPreference = 'Stop'
-$releaseVersion = '3.29.56'
+param([switch]$PublicOnly)
+$ErrorActionPreference = 'Stop'
+$releaseVersion = '3.29.62'
 $releaseRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $releaseSource = Join-Path $releaseRoot 'wordpress-plugin/modulo-iscrizioni'
 $releaseDist = Join-Path $releaseRoot 'dist'
@@ -22,6 +23,8 @@ if ($bootstrap -notmatch ('Version:\s*' + [regex]::Escape($releaseVersion) + '\b
 $previousArchives = @(Get-ChildItem -LiteralPath $releaseDist -Filter 'modulo-iscrizioni-*.zip' -File | Get-FileHash -Algorithm SHA256)
 node (Join-Path $releaseSource 'tools/build-mi-management.cjs') --check
 if ($LASTEXITCODE -ne 0) { throw 'Sorgenti di gestione non allineati con portal-management.js.' }
+node (Join-Path $releaseSource 'tools/build-mi-styles.cjs') --check-assets
+if ($LASTEXITCODE -ne 0) { throw 'Sorgenti CSS non allineati con assets.' }
 node (Join-Path $PSScriptRoot 'asset-build/build.cjs') --check
 if ($LASTEXITCODE -ne 0) {
  Push-Location -LiteralPath $assetBuildDirectory
@@ -44,9 +47,10 @@ foreach ($target in $targets) {
  if (Test-Path -LiteralPath $target) { throw "Archivio già esistente: $target" }
  if (Test-Path -LiteralPath ($target + '.sha256')) { throw "Checksum già esistente: $target.sha256" }
 }
-if (!(Test-Path -LiteralPath (Join-Path $releaseSource 'public-balance-config.json') -PathType Leaf)) { throw 'Configurazione saldo pubblico mancante.' }
+if (!$PublicOnly -and !(Test-Path -LiteralPath (Join-Path $releaseSource 'public-balance-config.json') -PathType Leaf)) { throw 'Configurazione saldo pubblico mancante.' }
 
 foreach ($public in @($false, $true)) {
+ if ($PublicOnly -and !$public) { continue }
  $suffix = if ($public) { '-pubblico' } else { '' }
  $destination = Join-Path $releaseDist "modulo-iscrizioni-$releaseVersion$suffix.zip"
  $selected = @($releaseFiles | Where-Object { !$public -or $_.Name -ne 'public-balance-config.json' })
