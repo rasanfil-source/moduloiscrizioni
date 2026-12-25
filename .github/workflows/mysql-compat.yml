@@ -210,7 +210,7 @@ jobs:
             sleep 10
           done
           test "$result" = success
-          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rc61-encrypted&per_page=100" --jq --arg sha "$GITHUB_SHA" '[.artifacts[] | select(.expired==false and .workflow_run.head_sha==$sha)] | length')
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rc61-encrypted&per_page=100" --jq "[.artifacts[] | select(.expired==false and .workflow_run.head_sha==\"$GITHUB_SHA\")] | length")
           test "$count" = 0
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/versions"
           if grep -Fxq v3.29.61 "$RUNNER_TEMP/versions"; then exit 1; fi
