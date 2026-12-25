@@ -37,6 +37,26 @@ jobs:
           php-version: '8.3'
           extensions: mysqli, gd, redis
           tools: wp-cli
+      - name: Verifica WP-CLI
+        run: |
+          set -eu
+          if command -v wp >/dev/null 2>&1; then
+            wp --version
+            exit 0
+          fi
+          for url in \
+            https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar \
+            https://github.com/wp-cli/wp-cli/releases/latest/download/wp-cli.phar
+          do
+            if curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$RUNNER_TEMP/wp-cli.phar" "$url"; then
+              chmod +x "$RUNNER_TEMP/wp-cli.phar"
+              sudo mv "$RUNNER_TEMP/wp-cli.phar" /usr/local/bin/wp
+              wp --version
+              exit 0
+            fi
+          done
+          echo "WP-CLI non disponibile" >&2
+          exit 1
       - name: WordPress isolato
         run: |
           set -eu
@@ -88,6 +108,26 @@ jobs:
           php-version: '8.4'
           extensions: mysqli, mbstring
           tools: wp-cli
+      - name: Verifica WP-CLI
+        run: |
+          set -eu
+          if command -v wp >/dev/null 2>&1; then
+            wp --version
+            exit 0
+          fi
+          for url in \
+            https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar \
+            https://github.com/wp-cli/wp-cli/releases/latest/download/wp-cli.phar
+          do
+            if curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$RUNNER_TEMP/wp-cli.phar" "$url"; then
+              chmod +x "$RUNNER_TEMP/wp-cli.phar"
+              sudo mv "$RUNNER_TEMP/wp-cli.phar" /usr/local/bin/wp
+              wp --version
+              exit 0
+            fi
+          done
+          echo "WP-CLI non disponibile" >&2
+          exit 1
       - name: Confronto su installazioni isolate
         env:
           MI_SAVE_LAB: isolated

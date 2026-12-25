@@ -75,12 +75,23 @@ jobs:
       - name: Verifica WP-CLI
         run: |
           set -eu
-          if ! command -v wp >/dev/null 2>&1; then
-            curl -fsSL -o "$RUNNER_TEMP/wp-cli.phar" https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
-            chmod +x "$RUNNER_TEMP/wp-cli.phar"
-            sudo mv "$RUNNER_TEMP/wp-cli.phar" /usr/local/bin/wp
+          if command -v wp >/dev/null 2>&1; then
+            wp --version
+            exit 0
           fi
-          wp --version
+          for url in \
+            https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar \
+            https://github.com/wp-cli/wp-cli/releases/latest/download/wp-cli.phar
+          do
+            if curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$RUNNER_TEMP/wp-cli.phar" "$url"; then
+              chmod +x "$RUNNER_TEMP/wp-cli.phar"
+              sudo mv "$RUNNER_TEMP/wp-cli.phar" /usr/local/bin/wp
+              wp --version
+              exit 0
+            fi
+          done
+          echo "WP-CLI non disponibile" >&2
+          exit 1
       - name: WordPress isolato
         env:
           LATENCY60: ${{ inputs.latency && !inputs.original && matrix.hosting && matrix.db == 'mysql:8.0.46' && 'yes' || 'no' }}
@@ -233,12 +244,23 @@ jobs:
       - name: Verifica WP-CLI
         run: |
           set -eu
-          if ! command -v wp >/dev/null 2>&1; then
-            curl -fsSL -o "$RUNNER_TEMP/wp-cli.phar" https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
-            chmod +x "$RUNNER_TEMP/wp-cli.phar"
-            sudo mv "$RUNNER_TEMP/wp-cli.phar" /usr/local/bin/wp
+          if command -v wp >/dev/null 2>&1; then
+            wp --version
+            exit 0
           fi
-          wp --version
+          for url in \
+            https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar \
+            https://github.com/wp-cli/wp-cli/releases/latest/download/wp-cli.phar
+          do
+            if curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$RUNNER_TEMP/wp-cli.phar" "$url"; then
+              chmod +x "$RUNNER_TEMP/wp-cli.phar"
+              sudo mv "$RUNNER_TEMP/wp-cli.phar" /usr/local/bin/wp
+              wp --version
+              exit 0
+            fi
+          done
+          echo "WP-CLI non disponibile" >&2
+          exit 1
       - name: Confeziona la sola variante pubblica
         run: |
           set -euo pipefail
