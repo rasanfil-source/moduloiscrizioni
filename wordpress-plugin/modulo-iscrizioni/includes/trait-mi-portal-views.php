@@ -284,8 +284,8 @@ trait MI_Portal_Views {
 		$balance_phone_visible = in_array( $pricing_mode_selected, array( 'FIXED', 'CALCULATED' ), true );
 		$legacy_payment_deadline = (string) $value( '_mi_payment_deadline_at' );
 		$payment_deadline_fields = self::payment_deadline_fields_markup(
-			(string) ( $value( '_mi_full_payment_deadline_at' ) ?: $legacy_payment_deadline ),
-			(string) ( $value( '_mi_deposit_deadline_at' ) ?: $legacy_payment_deadline ),
+			(string) ( $value( '_mi_full_payment_deadline_at' ) ?: ( 'FULL_PAYMENT' === $economic_mode_selected ? $legacy_payment_deadline : '' ) ),
+			(string) ( $value( '_mi_deposit_deadline_at' ) ?: ( 'DEPOSIT_BALANCE' === $economic_mode_selected ? $legacy_payment_deadline : '' ) ),
 			(string) $value( '_mi_balance_deadline_at' ),
 			(string) $value( '_mi_cash_payment_place' ),
 			$is_editing ? (string) $value( '_mi_balance_definition' ) : '',

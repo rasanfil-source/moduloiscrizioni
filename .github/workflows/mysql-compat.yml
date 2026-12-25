@@ -1,7 +1,7 @@
 name: Compatibilità transazionale
 on:
   push:
-    branches: [codex/mysql-compat-3.29.60]
+    branches: [codex/mysql-compat-3.29.60, cursor/coerenza-salvataggi-32961-792c]
   pull_request:
     paths:
       - 'wordpress-plugin/modulo-iscrizioni/**'

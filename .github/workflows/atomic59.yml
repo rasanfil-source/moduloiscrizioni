@@ -1,7 +1,7 @@
 name: Collaudo WordPress 3.29.59
 on:
   push:
-    branches: [codex/atomicita-evento-3.29.59]
+    branches: [codex/atomicita-evento-3.29.59, cursor/coerenza-salvataggi-32961-792c]
 permissions:
   contents: read
 jobs:
@@ -63,3 +63,68 @@ jobs:
           wp db query "SELECT VERSION(), DATABASE(); SHOW TABLES LIKE 'wp_mi_rooms'"
           google-chrome --version
           bash "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/run.sh"
+  partial:
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/cursor/coerenza-salvataggi-32961-792c'
+    strategy:
+      fail-fast: false
+      matrix:
+        db: ['mysql:8.0.46', 'mariadb:11.4.14']
+    services:
+      db:
+        image: ${{ matrix.db }}
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: mi_partial61
+        ports: ['127.0.0.1:33559:3306']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mysqli, mbstring
+          tools: wp-cli
+      - name: Confronto su installazioni isolate
+        env:
+          MI_SAVE_LAB: isolated
+        run: |
+          set -euo pipefail
+          for i in {1..60}; do
+            if mysql -h127.0.0.1 -P33559 -uroot mi_partial61 -e 'SELECT VERSION()'; then break; fi
+            sleep 2
+          done
+          mkdir "$RUNNER_TEMP/base"
+          git archive 608f0ffa26c235bb52794dbc1909639280853288 wordpress-plugin/modulo-iscrizioni | tar -x -C "$RUNNER_TEMP/base"
+          for step in base candidate; do
+            src="$GITHUB_WORKSPACE"
+            if [[ "$step" == base ]]; then src="$RUNNER_TEMP/base"; fi
+            mkdir "$RUNNER_TEMP/wp-$step"
+            cd "$RUNNER_TEMP/wp-$step"
+            wp core download --version=7.2
+            wp config create --dbname=mi_partial61 --dbhost=127.0.0.1:33559 --dbuser=root --dbpass='' --dbprefix="mi_${step}_" --skip-check
+            wp config set DISABLE_WP_CRON true --raw
+            wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+            mkdir -p wp-content/mu-plugins
+            cat > wp-content/mu-plugins/isolation.php <<'PHP'
+            <?php
+            add_filter('pre_wp_mail','__return_true',PHP_INT_MAX);
+            add_filter('pre_http_request',static function(){return new WP_Error('offline');},PHP_INT_MAX);
+            PHP
+            wp core install --url=http://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
+            cp -R "$src/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
+            wp plugin activate modulo-iscrizioni
+            rc=0
+            wp eval 'require getenv("GITHUB_WORKSPACE")."/wordpress-plugin/tests/save-coherence-wp.php";' --user=lab > "$RUNNER_TEMP/$step.log" || rc=$?
+            cat "$RUNNER_TEMP/$step.log"
+            if [[ "$step" == base ]]; then
+              test "$rc" = 21
+              grep -F '"test":"partial-7","pass":false' "$RUNNER_TEMP/$step.log" | grep '_mi_custom_participant_fields' | grep '_mi_ticket_types' | grep '_mi_deposit_deadline_at'
+            else
+              test "$rc" = 0
+              grep -F '"failures":[]' "$RUNNER_TEMP/$step.log"
+            fi
+          done

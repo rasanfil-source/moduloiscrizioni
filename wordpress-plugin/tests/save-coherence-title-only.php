@@ -1,15 +1,26 @@
 <?php
-// Integrità permanente: un salvataggio che reinvia la configurazione non deve alterare i parametri.
-$root = dirname( __DIR__, 2 );
-$fixture = $root . '/wordpress-plugin/tests/php-behavior.php';
-$prefix = explode( '$event = array(', file_get_contents( $fixture ), 2 )[0];
-$prefix = str_replace( '$format, $timestamp, $timezone = null', '$format, $timestamp = null, $timezone = null', $prefix );
-$prefix = str_replace( "new DateTimeImmutable( '@' . \$timestamp )", "new DateTimeImmutable( '@' . (\$timestamp ?? time()) )", $prefix );
-eval( '?>' . str_replace( '__DIR__', var_export( dirname( $fixture ), true ), $prefix ) );
+// Simulazione autonoma. Il collaudo WP verifica nonce reali e persistenza da una seconda connessione.
+define('ABSPATH',__DIR__.'/');
+final class WP_Error {
+ public $code, $message;
+ function __construct($code,$message,$data=null){$this->code=$code;$this->message=$message;}
+ function get_error_message(){return $this->message;}
+ function get_error_code(){return $this->code;}
+}
+function is_wp_error($v){return $v instanceof WP_Error;}
+function absint($v){return abs((int)$v);}
+function sanitize_key($v){return preg_replace('/[^a-z0-9_-]/','',strtolower((string)$v));}
+function sanitize_text_field($v){return trim(strip_tags((string)$v));}
+function sanitize_textarea_field($v){return sanitize_text_field($v);}
+function wp_timezone(){return new DateTimeZone('Europe/Rome');}
+function wp_date($format,$stamp=null,$tz=null){return (new DateTimeImmutable('@'.($stamp??time())))->setTimezone($tz?:wp_timezone())->format($format);}
+$root=dirname(__DIR__,2);
+require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-field-schema.php';
+require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-registration-service.php';
 define( 'MINUTE_IN_SECONDS', 60 );
 define( 'ARRAY_A', 'ARRAY_A' );
 function wp_unslash( $v ) { return $v; }
-function wp_verify_nonce( ...$v ) { return true; }
+function wp_verify_nonce( $nonce, $action ) { return 'synthetic' === $nonce && 'mi_save_event' === $action; }
 function wp_is_post_autosave( $id ) { return false; }
 function wp_is_post_revision( $id ) { return false; }
 function current_user_can( ...$v ) { return true; }
@@ -68,10 +79,12 @@ $GLOBALS['meta'][42] = array(
 	'_mi_full_payment_deadline_at' => '2027-05-20T10:00',
 	'_mi_ticket_types' => array( array( 'code' => 'standard', 'name' => 'Quota', 'price_cents' => 2500, 'max_per_order' => 5, 'capacity' => 0 ) ),
 );
+$GLOBALS['meta'][42]['_mi_event_location']='Prima';
 $before = $GLOBALS['meta'][42];
 $_POST = array(
 	'mi_event_nonce' => 'synthetic',
 	'mi_activity_id' => 5,
+	'mi_event_location' => 'Completo',
 	'mi_capacity' => 44,
 	'mi_waitlist_enabled' => '1',
 	'mi_waitlist_capacity' => 35,
@@ -98,6 +111,7 @@ $_POST = array(
 );
 MI_Event_Post_Type::save_event( 42, (object) array( 'post_status' => 'draft' ) );
 $after = $GLOBALS['meta'][42];
+if(!empty($GLOBALS['transients']) || 'Completo' !== $after['_mi_event_location']) title_only_fail('Salvataggio completo respinto o ignorato');
 foreach ( array( '_mi_capacity', '_mi_waitlist_enabled', '_mi_waitlist_capacity', '_mi_waitlist_offer_hours', '_mi_waitlist_fast', '_mi_reopened_payment_hours', '_mi_pricing_mode', '_mi_fixed_price_cents', '_mi_economic_mode', '_mi_deposit_mode', '_mi_deposit_fixed_cents', '_mi_deposit_percentage', '_mi_payment_methods' ) as $key ) {
 	if ( ( $after[ $key ] ?? null ) != ( $before[ $key ] ?? null ) ) {
 		title_only_fail( "Il salvataggio di sola configurazione ha alterato {$key}." );
@@ -110,7 +124,7 @@ if ( ( $saved_questions[4]['key'] ?? '' ) !== 'custom_q5' || ( $saved_questions[
 }
 
 $title_only_before = $GLOBALS['meta'][42];
-$_POST = array();
+$_POST = array('mi_event_location'=>'Ignorato');
 MI_Event_Post_Type::save_event( 42, (object) array( 'post_status' => 'draft' ) );
 foreach ( array( '_mi_capacity', '_mi_waitlist_enabled', '_mi_waitlist_capacity', '_mi_waitlist_offer_hours', '_mi_waitlist_fast', '_mi_reopened_payment_hours', '_mi_pricing_mode', '_mi_fixed_price_cents', '_mi_economic_mode', '_mi_deposit_mode', '_mi_deposit_fixed_cents', '_mi_deposit_percentage', '_mi_custom_participant_fields' ) as $key ) {
 	if ( ( get_post_meta( 42, $key ) ?? null ) != ( $title_only_before[ $key ] ?? null ) ) {
@@ -118,6 +132,7 @@ foreach ( array( '_mi_capacity', '_mi_waitlist_enabled', '_mi_waitlist_capacity'
 	}
 }
 
+if ($title_only_before !== $GLOBALS['meta'][42] || !empty($GLOBALS['transients'])) title_only_fail('Richiesta senza nonce non ignorata');
 $partial_before = $GLOBALS['meta'][42];
 $_POST = array(
 	'mi_event_nonce' => 'synthetic',
@@ -131,6 +146,20 @@ $_POST = array(
 	'mi_ticket_price' => array( '25' ),
 );
 MI_Event_Post_Type::save_event( 42, (object) array( 'post_status' => 'draft' ) );
+if (empty($GLOBALS['transients']['mi_publication_error_1']) || $partial_before !== $GLOBALS['meta'][42]) title_only_fail('Mancato rifiuto della richiesta senza data o scrittura parziale');
+echo "PASS completo, ignorato senza nonce, respinto senza data\n";
+$GLOBALS['transients']=array();
+$_POST['mi_event_starts_at']='2027-06-02T10:00';
+$_POST['mi_event_location']='Parziale';
+MI_Event_Post_Type::save_event(42,(object)array('post_status'=>'draft'));
+if (!empty($GLOBALS['transients']) || 'Parziale' !== get_post_meta(42,'_mi_event_location')) title_only_fail('Sentinella non salvata o richiesta respinta');
+$expected=$partial_before;
+$expected['_mi_event_location']='Parziale';
+$changed=array();
+foreach(array_unique(array_merge(array_keys($expected),array_keys($GLOBALS['meta'][42]))) as $k){
+ if(!array_key_exists($k,$expected)||!array_key_exists($k,$GLOBALS['meta'][42])||$expected[$k]!==$GLOBALS['meta'][42][$k])$changed[]=$k;
+}
+if($changed)title_only_fail('Modifiche inattese: '.implode(', ',$changed));
 foreach ( array( '_mi_waitlist_capacity', '_mi_waitlist_offer_hours', '_mi_waitlist_fast', '_mi_reopened_payment_hours', '_mi_fixed_price_cents', '_mi_deposit_fixed_cents', '_mi_deposit_percentage', '_mi_deposit_mode' ) as $key ) {
 	if ( ( get_post_meta( 42, $key ) ?? null ) != ( $partial_before[ $key ] ?? null ) ) {
 		title_only_fail( "Un salvataggio parziale ha alterato {$key}." );

@@ -132,9 +132,13 @@ final class MI_Event_Limits {
 		}
 		$options = self::validate_options( $codes );
 		if ( is_wp_error( $options ) ) return $options;
-		if ( isset( $input['mi_capacity'] ) ) {
-			$capacity = min( 10000, max( 1, absint( $input['mi_capacity'] ) ) );
-			$result = self::validate_capacity_change( $id, $capacity, isset( $input['mi_waitlist_enabled'] ), (int) get_post_meta( $id, '_mi_capacity', true ) );
+		if ( isset( $input['mi_capacity'] ) || isset( $input['mi_waitlist_enabled'] ) || ! empty( $input['mi_waitlist_enabled_present'] ) ) {
+			$previous = (int) get_post_meta( $id, '_mi_capacity', true );
+			$capacity = min( 10000, max( 1, absint( $input['mi_capacity'] ?? $previous ) ) );
+			$enabled = isset( $input['mi_waitlist_enabled'] ) || ! empty( $input['mi_waitlist_enabled_present'] )
+				? ! empty( $input['mi_waitlist_enabled'] )
+				: '1' === (string) get_post_meta( $id, '_mi_waitlist_enabled', true );
+			$result = self::validate_capacity_change( $id, $capacity, $enabled, $previous );
 			if ( is_wp_error( $result ) ) return $result;
 		}
 		if ( 'DEPOSIT_BALANCE' === strtoupper( (string) ( $input['mi_economic_mode'] ?? '' ) ) && 'PERCENTAGE' === strtoupper( (string) ( $input['mi_deposit_mode'] ?? 'PERCENTAGE' ) ) && isset( $input['mi_deposit_percentage'] ) && '' !== trim( (string) $input['mi_deposit_percentage'] ) ) {
