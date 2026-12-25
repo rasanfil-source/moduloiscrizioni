@@ -37,7 +37,7 @@ trait MI_Registration_Creation {
 		}
 		if ( 'ADMIN_DEMO' === strtoupper( (string) $audit_actor ) ) {
 			clean_post_cache( $event_id );
-			$demo_status = (string) $wpdb->get_var( $wpdb->prepare( "SELECT post_status FROM {$wpdb->posts} WHERE ID=%d", $event_id ) );
+			$demo_status = (string) self::repository()->event_post_status( $event_id );
 			if ( ! in_array( $demo_status, array( 'draft', 'private' ), true ) ) {
 				if ( $owns_event_lease ) MI_Event_Deletion::release( $event_id );
 				return new WP_Error( 'mi_demo_event', 'Le iscrizioni dimostrative si creano soltanto su un evento in bozza.', array( 'status' => 409 ) );
