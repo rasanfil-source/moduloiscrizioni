@@ -29,7 +29,13 @@ $GLOBALS['wpdb']=new class {
   if(str_contains($query,'FROM wp_options'))return null;
   return 0;
  }
- function get_row($query){return (object)['post_status'=>$GLOBALS['transport_post_status']??'draft','post_type'=>'mi_event'];}
+ function get_row($query,$output=null){
+ if(str_contains($query,'mi_event_counters')){
+  $counter=['confirmed_count'=>0,'waitlisted_count'=>0];
+  return (defined('ARRAY_A')&&ARRAY_A===$output)?$counter:(object)$counter;
+ }
+ return (object)['post_status'=>$GLOBALS['transport_post_status']??'draft','post_type'=>'mi_event'];
+}
  function get_col($query){return isset($GLOBALS['transport_meta']['_mi_portal_edit_version'])?[(string)$GLOBALS['transport_meta']['_mi_portal_edit_version']]:[];}
  function get_results($query){
   $rows=[];
@@ -59,6 +65,11 @@ function wp_timezone(){return new DateTimeZone('Europe/Rome');}
 function current_time($format){return (new DateTimeImmutable('now',wp_timezone()))->format($format);}
 function wp_date($format,$timestamp=null,$zone=null){return (new DateTimeImmutable('@'.($timestamp??time())))->setTimezone($zone??wp_timezone())->format($format);}
 function current_user_can($cap){return true;}
+function get_current_user_id(){return 1;}
+function set_transient($key,$value,$ttl=0){$GLOBALS['transients'][$key]=$value;return true;}
+function get_transient($key){return $GLOBALS['transients'][$key]??false;}
+function delete_transient($key){unset($GLOBALS['transients'][$key]);return true;}
+if(!defined('MINUTE_IN_SECONDS'))define('MINUTE_IN_SECONDS',60);
 function has_action(...$args){return false;}
 function remove_action(...$args){return true;}
 function add_action(...$args){return true;}
@@ -98,12 +109,12 @@ function wp_safe_redirect($url){
 }
 if(defined('MI_QUICK_UPDATE_FIXTURE')) require __DIR__.'/../modulo-iscrizioni/includes/class-mi-event-post-type.php';
 else { class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';} }
-if (!defined('MI_QUICK_UPDATE_FIXTURE')) { class MI_Registration_Service {static function validate_event_end(...$args){return true;}static function validate_payment_deadlines(...$args){return true;}} }
+if (!defined('MI_QUICK_UPDATE_FIXTURE')) { class MI_Registration_Service {static function validate_event_end(...$args){return true;}static function validate_payment_deadlines(...$args){return true;}static function ensure_published_revision($id,...$args){update_post_meta($id,'_mi_published_revision_id',1);return ['id'=>1];}} }
 class MI_Access {static function can_access_event(...$args){return true;}static function can_access_activity(...$args){return true;}}
 class MI_Extra_Services {static function parse($raw){return [];}}
 class MI_Shortcode {static function validate_public_slug(...$args){return '';}static function save_public_slug(...$args){return true;}}
 class MI_Modello_Email {static function valida_testo_portale(...$args){return true;}static function salva_testo_portale(...$args){return true;}}
-require __DIR__.'/../modulo-iscrizioni/includes/class-mi-field-schema.php';
+require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-field-schema.php';
 require_once __DIR__.'/../modulo-iscrizioni/includes/class-mi-amount.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-portal.php';
 require __DIR__.'/../modulo-iscrizioni/includes/class-mi-group-links.php';
@@ -125,7 +136,7 @@ function transport_save($mode,$enabled=true,$overrides=[], $tickets=[], $priorMo
  try {MI_Portal::handle_actions();throw new RuntimeException('Salvataggio non intercettato');}catch(TransportSaved $done){}
  return array_column($GLOBALS['transport_meta']['_mi_options'],null,'code');
 }
-if (defined('MI_QUICK_UPDATE_FIXTURE')) return;
+if (defined('MI_QUICK_UPDATE_FIXTURE')||defined('MI_SAVE_COHERENCE_FIXTURE')) return;
 foreach (["Uno", "Uno\nUno", " \nUno\n "] as $options) {
  try { transport_save('ZERO',false,['custom_question_label'=>['Nome','Preferenza'],'custom_question_type'=>['text','select'],'custom_question_options'=>[1=>$options]]); throw new RuntimeException('Domanda incompleta salvata'); }
  catch (TransportRejected $error) { transport_check(!$GLOBALS['transport_writes'] && $GLOBALS['rejected_field']==='custom_question_options[1]', 'La domanda deve essere respinta prima della scrittura e identificata per indice'); }

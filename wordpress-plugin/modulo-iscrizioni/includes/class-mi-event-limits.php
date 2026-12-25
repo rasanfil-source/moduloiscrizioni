@@ -9,6 +9,25 @@ final class MI_Event_Limits {
 		return is_numeric( $deposit ) && $deposit > 0 && $deposit < $maximum;
 	}
 
+	/** Conserva percentuale e importo fisso quando il campo è disabilitato o omesso. */
+	public static function resolve_deposit_meta( $event_id, array $request, $percentage_key, $fixed_key, $fixed_cents ) {
+		$stored_percentage = $event_id ? absint( get_post_meta( $event_id, '_mi_deposit_percentage', true ) ) : 0;
+		$stored_percentage = $stored_percentage > 0 ? min( 99, max( 1, $stored_percentage ) ) : 30;
+		$stored_fixed = $event_id ? max( 0, (int) get_post_meta( $event_id, '_mi_deposit_fixed_cents', true ) ) : 0;
+		$percentage_submitted = array_key_exists( $percentage_key, $request ) && '' !== trim( (string) $request[ $percentage_key ] );
+		$fixed_submitted = array_key_exists( $fixed_key, $request ) && '' !== trim( (string) $request[ $fixed_key ] );
+		$percentage = $percentage_submitted ? min( 99, max( 1, absint( $request[ $percentage_key ] ) ) ) : $stored_percentage;
+		$fixed = $fixed_submitted && ! is_wp_error( $fixed_cents ) && null !== $fixed_cents ? max( 0, (int) $fixed_cents ) : $stored_fixed;
+		return array( $percentage, $fixed );
+	}
+
+	/** Checkbox omesso: spegnimento esplicito se la lista è attiva, conservazione se è disabilitato. */
+	public static function resolve_waitlist_fast( $event_id, $waitlist_enabled, array $request, $key ) {
+		if ( array_key_exists( $key, $request ) ) return empty( $request[ $key ] ) ? '0' : '1';
+		if ( $waitlist_enabled ) return '0';
+		return '1' === (string) get_post_meta( $event_id, '_mi_waitlist_fast', true ) ? '1' : '0';
+	}
+
 	public static function validate_capacity_change( $event_id, $capacity, $waitlist_enabled = null, $previous_capacity = null ) {
 		$event_id = absint( $event_id );
 		if ( ! $event_id ) return true;

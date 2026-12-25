@@ -7,6 +7,8 @@ $fixture = str_replace('__DIR__', var_export($testDir, true), $fixture);
 $fixture = str_replace('class MI_Portal {', 'class MI_Portal { static function status_url(...$args) { return "https://example.invalid/status"; }', $fixture);
 eval('?>' . $fixture);
 function wp_date($format, $timestamp, $zone = null) { return (new DateTimeImmutable('@' . $timestamp))->setTimezone($zone ?: wp_timezone())->format($format); }
+function get_option($key, $default = false) { return $default; }
+function update_option($key, $value, $autoload = null) { return true; }
 
 class AuditRegistrationDatabase extends FaultDatabase {
     public $people = [], $items = [], $payments = [], $selectedDeadline = '', $deadlineAtLock = '';

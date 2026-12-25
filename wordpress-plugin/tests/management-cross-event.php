@@ -2,6 +2,7 @@
 define( 'ABSPATH', __DIR__ );
 define( 'ARRAY_A', 'ARRAY_A' );
 class WP_Error {}
+function is_wp_error($v){return $v instanceof WP_Error;}
 class MI_Portal_Management { static function allowed() { return true; } }
 class MI_Access { static function can_access_event( $id ) { return 42 === $id; } }
 class CrossEventDatabase {

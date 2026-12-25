@@ -5,6 +5,7 @@ require_once __DIR__ . '/class-mi-organization.php';
 require_once __DIR__ . '/class-mi-amount.php';
 require_once __DIR__ . '/class-mi-event-limits.php';
 require_once __DIR__ . '/class-mi-event-payment-schedule.php';
+require_once __DIR__ . '/class-mi-field-schema.php';
 
 final class MI_Event_Post_Type {
 	private static $rejected_saves = array();
@@ -372,6 +373,13 @@ final class MI_Event_Post_Type {
 			$error = MI_Registration_Service::validate_event_end( sanitize_text_field( wp_unslash( $_POST['mi_event_starts_at'] ?? '' ) ), $event_ends_at );
 			if ( is_wp_error( $error ) ) return $error;
 		}
+		$custom_labels = (array) wp_unslash( $_POST['mi_custom_field_label'] ?? array() );
+		$custom_types = (array) wp_unslash( $_POST['mi_custom_field_type'] ?? array() );
+		$custom_options = (array) wp_unslash( $_POST['mi_custom_field_options'] ?? array() );
+		foreach ( $custom_labels as $index => $label ) {
+			$choice_error = MI_Field_Schema::choice_question_error( $label, $custom_types[ $index ] ?? '', $custom_options[ $index ] ?? '', $index );
+			if ( '' !== $choice_error ) return new WP_Error( 'mi_custom_choice', $choice_error );
+		}
 		return self::validate_editor_schedule( $post_id );
 	}
 
@@ -447,7 +455,10 @@ final class MI_Event_Post_Type {
 			update_post_meta( $post_id, '_mi_waitlist_enabled', isset( $_POST['mi_waitlist_enabled'] ) ? '1' : '0' );
 		}
 		update_post_meta( $post_id, '_mi_waitlist_capacity', min( 10000, max( 1, absint( $_POST['mi_waitlist_capacity'] ?? 20 ) ) ) );
-		update_post_meta( $post_id, '_mi_waitlist_fast', empty( $_POST['mi_waitlist_fast'] ) ? '0' : '1' );
+		$waitlist_enabled_now = isset( $_POST['mi_capacity'] ) || '' === get_post_meta( $post_id, '_mi_capacity', true )
+			? isset( $_POST['mi_waitlist_enabled'] )
+			: ( '1' === (string) get_post_meta( $post_id, '_mi_waitlist_enabled', true ) );
+		update_post_meta( $post_id, '_mi_waitlist_fast', MI_Event_Limits::resolve_waitlist_fast( $post_id, $waitlist_enabled_now, $_POST, 'mi_waitlist_fast' ) );
 		update_post_meta( $post_id, '_mi_waitlist_offer_hours', min( 168, max( 1, absint( $_POST['mi_waitlist_offer_hours'] ?? 48 ) ) ) );
 		if ( isset( $_POST['mi_reopened_payment_hours'] ) ) update_post_meta( $post_id, '_mi_reopened_payment_hours', min( 168, max( 1, absint( $_POST['mi_reopened_payment_hours'] ) ) ) );
 		if ( ! get_post_meta( $post_id, '_mi_privacy_policy_version', true ) ) update_post_meta( $post_id, '_mi_privacy_policy_version', wp_date( 'Y-m' ) );
@@ -507,13 +518,18 @@ final class MI_Event_Post_Type {
 		update_post_meta( $post_id, '_mi_balance_deadline_at', $balance_deadline );
 		update_post_meta( $post_id, '_mi_payment_deadline_at', 'DEPOSIT_BALANCE' === $economic_mode ? $deposit_deadline : $full_deadline );
 		delete_post_meta( $post_id, '_mi_reservation_minutes' );
-		$deposit_mode = isset( $_POST['mi_deposit_mode'] ) && 'FIXED' === strtoupper( sanitize_key( wp_unslash( $_POST['mi_deposit_mode'] ) ) ) ? 'FIXED' : 'PERCENTAGE';
-		$deposit_percentage = isset( $_POST['mi_deposit_percentage'] ) ? min( 99, max( 1, absint( $_POST['mi_deposit_percentage'] ) ) ) : 30;
+		$stored_deposit_mode = (string) get_post_meta( $post_id, '_mi_deposit_mode', true );
+		if ( isset( $_POST['mi_deposit_mode'] ) ) {
+			$deposit_mode = 'FIXED' === strtoupper( sanitize_key( wp_unslash( $_POST['mi_deposit_mode'] ) ) ) ? 'FIXED' : 'PERCENTAGE';
+		} else {
+			$deposit_mode = 'FIXED' === $stored_deposit_mode ? 'FIXED' : 'PERCENTAGE';
+		}
 		$deposit_fixed_raw = isset( $_POST['mi_deposit_fixed'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['mi_deposit_fixed'] ) ) ) : '';
-		$deposit_fixed = self::price_cents( $deposit_fixed_raw );
+		$deposit_fixed = '' !== $deposit_fixed_raw ? self::price_cents( $deposit_fixed_raw ) : null;
+		list( $deposit_percentage, $deposit_fixed_cents ) = MI_Event_Limits::resolve_deposit_meta( $post_id, $_POST, 'mi_deposit_percentage', 'mi_deposit_fixed', $deposit_fixed );
 		update_post_meta( $post_id, '_mi_deposit_mode', $deposit_mode );
 		update_post_meta( $post_id, '_mi_deposit_percentage', $deposit_percentage );
-		update_post_meta( $post_id, '_mi_deposit_fixed_cents', 'DEPOSIT_BALANCE' === $economic_mode && 'FIXED' === $deposit_mode ? $deposit_fixed : 0 );
+		update_post_meta( $post_id, '_mi_deposit_fixed_cents', $deposit_fixed_cents );
 		$raw_payment_methods = isset( $_POST['mi_payment_methods'] ) ? (array) wp_unslash( $_POST['mi_payment_methods'] ) : array();
 		$payment_methods = array_values( array_intersect( array( 'BANK_TRANSFER', 'CARD', 'CASH' ), array_map( 'strtoupper', array_map( 'sanitize_key', $raw_payment_methods ) ) ) );
 		if ( ! in_array( $economic_mode, array( 'FULL_PAYMENT', 'DEPOSIT_BALANCE' ), true ) ) {

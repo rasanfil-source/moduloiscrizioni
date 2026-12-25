@@ -215,6 +215,17 @@ final class MI_Field_Schema {
 		return array_slice( $options, 0, 30 );
 	}
 
+	/** Stessa regola del wizard: una domanda a scelta richiede almeno due opzioni distinte. */
+	public static function choice_question_error( $label, $type, $options, $index, $require_label = false ) {
+		if ( 'select' !== (string) $type ) return '';
+		$label = sanitize_text_field( $label );
+		if ( '' === $label ) return $require_label ? 'Inserisci il testo della domanda a scelta.' : '';
+		if ( count( self::choice_options( $options ) ) < 2 ) {
+			return sprintf( 'Domanda %d: inserisci almeno due opzioni diverse, una per riga.', 1 + (int) $index );
+		}
+		return '';
+	}
+
 	public static function sanitize_custom_fields( $raw_fields ) {
 		$result = array();
 		$seen = array();

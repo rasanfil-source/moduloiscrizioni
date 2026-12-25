@@ -6,7 +6,15 @@ function is_wp_error($v){return $v instanceof WP_Error;}
 function absint($v){return abs((int)$v);} function wp_unslash($v){return $v;}
 function sanitize_textarea_field($v){return $v;} function sanitize_text_field($v){return $v;}
 function is_user_logged_in(){return true;} function current_user_can(...$a){return true;}
+function get_current_user_id(){return 1;}
+function set_transient($key,$value,$ttl=0){return true;}
+if(!defined('MINUTE_IN_SECONDS'))define('MINUTE_IN_SECONDS',60);
 function check_admin_referer(...$a){} function wp_get_current_user(){return (object)['display_name'=>'TEST'];}
+function get_option($key,$default=false){return $default;}
+function update_option($key,$value,$autoload=null){return true;}
+function has_shortcode($content,$tag){return false;}
+function wp_cache_delete($key,$group=''){return true;}
+function get_post_status($id){return $GLOBALS['post_status'];}
 function get_post_meta($id,$key,$single){return $GLOBALS['meta'][$key]??'';}
 function update_post_meta($id,$key,$value){$GLOBALS['meta'][$key]=$value;return true;}
 function current_time(...$a){return '2026-09-22 12:00:00';}

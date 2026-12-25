@@ -76,7 +76,8 @@ try {
 		'reopened-payment-deadline.php', 'management-cross-event.php', 'percentage-deposit-unit.php',
         'event-wizard.php', 'event-transport-save.php', 'event-quick-update.php', 'management-list.php', 'management-page-sql.php', 'payment-counts.php', 'code-image.php', 'assets.php',
         'registration-failures.php', 'email-transaction-failures.php', 'booking-update-email.php', 'portal-management-http-status.php', 'event-cancellation-retry.php', 'attendance-idempotency.php', 'publication-stored-config.php',
-        'audit-registration-regressions.php', 'audit-outbox-recovery.php', 'audit-publication-regressions.php', 'payment-ledger.php'
+        'audit-registration-regressions.php', 'audit-outbox-recovery.php', 'audit-publication-regressions.php', 'payment-ledger.php',
+        'save-coherence-32961.php', 'save-coherence-waitlist.php'
     )
     foreach ($test in $phpTests) {
         & $phpExecutable @phpArguments (Join-Path 'wordpress-plugin/tests' $test) | Out-Host

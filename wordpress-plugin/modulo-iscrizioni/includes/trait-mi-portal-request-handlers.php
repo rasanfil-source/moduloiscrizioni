@@ -85,11 +85,10 @@ trait MI_Portal_Request_Handlers {
 		}
 		foreach ( array_slice( (array) ( $_POST['custom_question_label'] ?? array() ), 0, 20, true ) as $index => $label ) {
 			if ( ! empty( $_POST['custom_question_removed'][ $index ] ) ) { $_POST['custom_question_label'][ $index ] = ''; continue; }
-			if ( 'select' !== ( $_POST['custom_question_type'][ $index ] ?? '' ) ) continue;
-			if ( '' === sanitize_text_field( wp_unslash( $label ) ) ) return self::wizard_field_error( 'custom_question_label[' . (int) $index . ']', 'Inserisci il testo della domanda a scelta.' );
-			$options = wp_unslash( $_POST['custom_question_options'][ $index ] ?? '' );
-			if ( count( MI_Field_Schema::choice_options( $options ) ) < 2 ) {
-				return self::wizard_field_error( 'custom_question_options[' . (int) $index . ']', sprintf( 'Domanda %d: inserisci almeno due opzioni diverse, una per riga.', 1 + (int) $index ) );
+			$choice_error = MI_Field_Schema::choice_question_error( wp_unslash( $label ), $_POST['custom_question_type'][ $index ] ?? '', wp_unslash( $_POST['custom_question_options'][ $index ] ?? '' ), $index, true );
+			if ( '' !== $choice_error ) {
+				$choice_field = 'Inserisci il testo della domanda a scelta.' === $choice_error ? 'custom_question_label[' . (int) $index . ']' : 'custom_question_options[' . (int) $index . ']';
+				return self::wizard_field_error( $choice_field, $choice_error );
 			}
 		}
 		$title = sanitize_text_field( wp_unslash( $_POST['title'] ?? '' ) );
@@ -391,7 +390,7 @@ trait MI_Portal_Request_Handlers {
 			$saved_waitlist_offer_hours = absint( get_post_meta( $event_id, '_mi_waitlist_offer_hours', true ) );
 			$waitlist_offer_hours = isset( $_POST['waitlist_offer_hours'] ) ? absint( $_POST['waitlist_offer_hours'] ) : ( $saved_waitlist_offer_hours ?: 48 );
 			update_post_meta( $event_id, '_mi_waitlist_offer_hours', min( 168, max( 1, $waitlist_offer_hours ) ) );
-			update_post_meta( $event_id, '_mi_waitlist_fast', empty( $_POST['waitlist_fast'] ) ? '0' : '1' );
+			update_post_meta( $event_id, '_mi_waitlist_fast', MI_Event_Limits::resolve_waitlist_fast( $event_id, $waitlist_enabled, $_POST, 'waitlist_fast' ) );
 			$saved_reopened_payment_hours = absint( get_post_meta( $event_id, '_mi_reopened_payment_hours', true ) );
 			$reopened_payment_hours = isset( $_POST['reopened_payment_hours'] ) ? absint( $_POST['reopened_payment_hours'] ) : ( $saved_reopened_payment_hours ?: 48 );
 			update_post_meta( $event_id, '_mi_reopened_payment_hours', min( 168, max( 1, $reopened_payment_hours ) ) );
@@ -574,16 +573,9 @@ trait MI_Portal_Request_Handlers {
 	}
 
 	private static function wizard_resolve_deposit_meta( $event_id, $deposit_mode, array $request, $deposit_fixed ) {
-		$stored_percentage = $event_id ? absint( get_post_meta( $event_id, '_mi_deposit_percentage', true ) ) : 0;
-		$stored_percentage = $stored_percentage > 0 ? min( 99, max( 1, $stored_percentage ) ) : 30;
-		$stored_fixed = $event_id ? max( 0, (int) get_post_meta( $event_id, '_mi_deposit_fixed_cents', true ) ) : 0;
-		$percentage_submitted = array_key_exists( 'deposit_percentage', $request ) && '' !== trim( (string) $request['deposit_percentage'] );
-		$fixed_submitted = array_key_exists( 'deposit_fixed', $request ) && '' !== trim( (string) $request['deposit_fixed'] );
 		// In pagamento intero anche una caparra di tipo FIXED può essere disabilitata.
 		// La validazione della caparra attiva precede la scrittura.
-		$percentage = $percentage_submitted ? min( 99, max( 1, absint( $request['deposit_percentage'] ) ) ) : $stored_percentage;
-		$fixed = $fixed_submitted && ! is_wp_error( $deposit_fixed ) ? max( 0, (int) $deposit_fixed ) : $stored_fixed;
-		return array( $percentage, $fixed );
+		return MI_Event_Limits::resolve_deposit_meta( $event_id, $request, 'deposit_percentage', 'deposit_fixed', $deposit_fixed );
 	}
 
 	private static function wizard_existing_options_by_code( array $options ) {

@@ -7,6 +7,10 @@ function esc_attr($v){return esc_html($v);}
 function get_post($id){return(object)['post_title'=>'Evento prova'];}
 function get_post_status($id){return 'publish';}
 function get_post_meta($id,$key,$single=true){return ['_mi_ticket_types'=>[['code'=>'base']], '_mi_operational_sheet_url'=>'https://docs.google.com/spreadsheets/d/demo-sheet/edit', '_mi_registration_url'=>'https://example.invalid/evento', '_mi_economic_mode'=>'DEPOSIT_BALANCE'][$key]??'';}
+function get_option($key,$default=false){return $default;}
+function get_the_title($id){return 'Gruppo';}
+function get_post_thumbnail_id($id){return 0;}
+function wp_get_attachment_image_url(...$args){return '';}
 function home_url($p){return 'https://example.invalid'.$p;}
 function add_query_arg($args,$url){return $url.'?'.http_build_query($args);}
 function admin_url($p){return 'https://example.invalid/wp-admin/'.$p;}

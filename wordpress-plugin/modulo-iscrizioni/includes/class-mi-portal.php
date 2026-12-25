@@ -289,12 +289,26 @@ final class MI_Portal {
 		return mb_substr( implode( "\n", $lines ), 0, max( 1, (int) $maximum_characters ) );
 	}
 
+	private static function remember_notice( $message, $error = false, $event_id = 0, $outputs = false ) {
+		if ( ! is_user_logged_in() ) return;
+		$user_id = get_current_user_id();
+		if ( ! $user_id ) return;
+		set_transient( 'mi_portal_notice_' . $user_id, array(
+			'message'  => (string) $message,
+			'error'    => (bool) $error,
+			'event_id' => absint( $event_id ),
+			'outputs'  => (bool) $outputs,
+		), 5 * MINUTE_IN_SECONDS );
+	}
+
 	private static function redirect_communication_preview( $token, $message, $error = false ) {
+		self::remember_notice( $message, $error );
 		wp_safe_redirect( add_query_arg( array( 'mi_portal_view' => 'communications', 'mi_comm_preview' => $token, 'mi_portal_message' => $message, 'mi_portal_error' => $error ? '1' : '0' ), self::base_url() ) );
 		exit;
 	}
 
 	private static function redirect_portal_result( $message, $error, $view ) {
+		self::remember_notice( $message, $error );
 		wp_safe_redirect( add_query_arg( array( 'mi_portal' => '1', 'mi_portal_view' => sanitize_key( $view ), 'mi_portal_message' => $message, 'mi_portal_error' => $error ? '1' : '0' ), self::url() ) );
 		exit;
 	}
@@ -487,6 +501,7 @@ final class MI_Portal {
 			wp_safe_redirect( add_query_arg( array( 'mi_portal' => '1', 'mi_cancel_result' => $error ? 'error' : 'success' ), self::url() ) );
 			exit;
 		}
+		self::remember_notice( $error ? $result->get_error_message() : 'L’annullamento è stato registrato.', $error );
 		wp_safe_redirect( add_query_arg( array( 'mi_portal' => '1', 'mi_portal_message' => $error ? $result->get_error_message() : 'L’annullamento è stato registrato.', 'mi_portal_error' => $error ? '1' : '0' ), self::url() ) ); exit;
 	}
 
@@ -572,6 +587,7 @@ final class MI_Portal {
 			'mi_portal_error'   => $error ? '1' : '0',
 		);
 		if ( $group_id ) $args['mi_portal_group'] = absint( $group_id );
+		self::remember_notice( $message, $error );
 		wp_safe_redirect( add_query_arg( $args, self::url() ) );
 		exit;
 	}
@@ -618,6 +634,7 @@ final class MI_Portal {
 		}
 		$destination = add_query_arg( $args, $url );
 		if ( $event_id && ! $error && $show_outputs ) $destination .= '#mi-produzioni-evento';
+		self::remember_notice( $message, $error, $event_id, $show_outputs );
 		wp_safe_redirect( $destination );
 		exit;
 	}
@@ -804,13 +821,20 @@ final class MI_Portal {
 		return class_exists( 'MI_Portal_PWA' ) ? MI_Portal_PWA::with_group_url( $url ) : $url;
 	}
 	private static function notice() {
-		if ( empty( $_GET['mi_portal_message'] ) ) return;
-		$error = ! empty( $_GET['mi_portal_error'] );
-		$event_id = absint( $_GET['mi_portal_event'] ?? 0 );
+		if ( ! is_user_logged_in() ) return;
+		$user_id = get_current_user_id();
+		if ( ! $user_id ) return;
+		$key = 'mi_portal_notice_' . $user_id;
+		$flash = get_transient( $key );
+		if ( ! is_array( $flash ) || empty( $flash['message'] ) ) return;
+		delete_transient( $key );
+		$error = ! empty( $flash['error'] );
+		$event_id = absint( $flash['event_id'] ?? 0 );
+		$outputs = ! empty( $flash['outputs'] );
 		// Il pannello conclusivo contiene già stato e collegamenti dell'evento:
 			// evitiamo di duplicare il riepilogo di pubblicazione nel riquadro sottostante.
-		if ( ! $error && $event_id && ! empty( $_GET['mi_portal_outputs'] ) && 'publish' === get_post_status( $event_id ) ) return;
-		echo '<div class="mi-portal-notice ' . ( $error ? 'mi-portal-error' : 'mi-portal-success' ) . '"><strong>' . esc_html( sanitize_text_field( wp_unslash( $_GET['mi_portal_message'] ) ) ) . '</strong>';
+		if ( ! $error && $event_id && $outputs && 'publish' === get_post_status( $event_id ) ) return;
+		echo '<div class="mi-portal-notice ' . ( $error ? 'mi-portal-error' : 'mi-portal-success' ) . '"><strong>' . esc_html( sanitize_text_field( $flash['message'] ) ) . '</strong>';
 		if ( ! $error && $event_id && MI_Access::can_access_event( $event_id ) ) {
 			// La bozza appartiene al percorso guidato della Segreteria: riprendiamo
 			// lo stesso evento senza passare dall'editor interno di WordPress.
