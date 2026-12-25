@@ -17,6 +17,7 @@ function get_posts($args){
 function get_post_meta($id,$key,$single){return $GLOBALS['meta'][$id][$key]??'';}
 function metadata_exists($type,$id,$key){return array_key_exists($key,$GLOBALS['meta'][$id]??[]);}
 function current_user_can($cap){return false;}function current_time($format,...$args){return $format==='timestamp'?time():date($format);}
+function is_user_logged_in(){return true;}function get_current_user_id(){return 1;}function get_transient($key){return false;}function delete_transient($key){return true;}function wp_unslash($v){return $v;}
 function wp_timezone(){return new DateTimeZone('Europe/Rome');}function wp_nonce_field(...$args){}
 function wp_date($format,$timestamp=null,$zone=null){return (new DateTimeImmutable('@'.($timestamp??time())))->setTimezone($zone??wp_timezone())->format($format);}
 function esc_attr($v){return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}function esc_html($v){return esc_attr($v);}function esc_url($v){return esc_attr($v);}function esc_textarea($v){return esc_attr($v);}

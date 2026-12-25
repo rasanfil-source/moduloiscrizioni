@@ -104,8 +104,12 @@ function add_query_arg($args,$url=null,$base=null){return is_array($args)?$url.'
 function wp_safe_redirect($url){
  parse_str(parse_url($url,PHP_URL_QUERY),$query);
  $GLOBALS['rejected_field']=$query['mi_wizard_field']??'';
- if(!defined('MI_QUICK_UPDATE_FIXTURE')&&empty($query['mi_portal_error'])&&($query['mi_portal_status']??'')!=='error'&&!isset($query['mi_wizard_field']))throw new TransportSaved($query['mi_portal_message']??$url);
- throw new TransportRejected($query['mi_portal_message']??$url);
+ $token=$query['mi_portal_notice']??'';
+ $flash=$token?get_transient('mi_portal_notice_'.get_current_user_id().'_'.$token):false;
+ $message=is_array($flash)?($flash['message']??$url):$url;
+ $error=is_array($flash)&&!empty($flash['error']);
+ if(!defined('MI_QUICK_UPDATE_FIXTURE')&&!$error&&($query['mi_portal_status']??'')!=='error'&&!isset($query['mi_wizard_field']))throw new TransportSaved($message);
+ throw new TransportRejected($message);
 }
 if(defined('MI_QUICK_UPDATE_FIXTURE')) require __DIR__.'/../modulo-iscrizioni/includes/class-mi-event-post-type.php';
 else { class MI_Event_Post_Type {const EVENT_TYPE='mi_event';const GROUP_TYPE='mi_activity';} }

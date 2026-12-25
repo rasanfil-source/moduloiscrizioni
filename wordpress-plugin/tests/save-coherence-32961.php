@@ -81,6 +81,19 @@ $valid_editor = array(
 	'mi_custom_field_retention' => array( 'STANDARD' ),
 );
 
+$label_missing = MI_Field_Schema::choice_question_error( '', 'select', "Mattina\nSera", 0 );
+if ( ( $label_missing['code'] ?? '' ) !== 'mi_choice_label_missing' || ( $label_missing['field'] ?? '' ) !== 'label' ) {
+	coherence_fail( 'Una domanda a scelta parziale senza testo deve usare il codice mi_choice_label_missing.' );
+}
+$empty_row = MI_Field_Schema::choice_question_error( '', 'select', '', 0 );
+if ( ( $empty_row['code'] ?? '' ) !== '' ) {
+	coherence_fail( 'Una riga completamente vuota non deve essere trattata come domanda incompleta.' );
+}
+$options_invalid = MI_Field_Schema::choice_question_error( 'Turno', 'select', 'Mattina', 0 );
+if ( ( $options_invalid['code'] ?? '' ) !== 'mi_choice_options_invalid' ) {
+	coherence_fail( 'Una domanda a scelta con una sola opzione deve usare il codice mi_choice_options_invalid.' );
+}
+
 $_POST = $valid_editor;
 $_POST['mi_custom_field_options'] = array( 'Mattina' );
 MI_Event_Post_Type::save_event( 42, (object) array( 'post_status' => 'draft' ) );
@@ -90,6 +103,14 @@ if ( $saved_questions !== $previous_questions ) {
 }
 if ( empty( $GLOBALS['transients']['mi_publication_error_1'] ) || false === strpos( (string) $GLOBALS['transients']['mi_publication_error_1'], 'due opzioni' ) ) {
 	coherence_fail( 'Il rifiuto della domanda incompleta deve registrare un errore visibile sulle opzioni.' );
+}
+
+$_POST = $valid_editor;
+$_POST['mi_custom_field_label'] = array( '' );
+$_POST['mi_custom_field_options'] = array( "Mattina\nSera" );
+MI_Event_Post_Type::save_event( 42, (object) array( 'post_status' => 'draft' ) );
+if ( get_post_meta( 42, '_mi_custom_participant_fields' ) !== $previous_questions ) {
+	coherence_fail( 'Una domanda a scelta senza testo deve essere respinta e conservare domande, identificativi e opzioni precedenti.' );
 }
 
 $_POST = $valid_editor;
@@ -139,10 +160,48 @@ if ( (int) get_post_meta( 42, '_mi_deposit_fixed_cents' ) !== 1000 || get_post_m
 	coherence_fail( 'Un salvataggio che reinvia la caparra attiva deve conservarne i valori.' );
 }
 
+$_POST = $valid_editor;
+$_POST['mi_deposit_percentage'] = '150';
+$_POST['mi_deposit_mode'] = 'PERCENTAGE';
+unset( $GLOBALS['transients']['mi_publication_error_1'] );
+MI_Event_Post_Type::save_event( 42, (object) array( 'post_status' => 'draft' ) );
+if ( (int) get_post_meta( 42, '_mi_deposit_percentage' ) !== 40 ) {
+	coherence_fail( 'Una percentuale attiva non valida deve essere respinta senza sostituire il valore precedente.' );
+}
+
+update_post_meta( 42, '_mi_pricing_mode', 'FIXED' );
+update_post_meta( 42, '_mi_fixed_price_cents', 4000 );
+$_POST = $valid_editor;
+$_POST['mi_pricing_mode'] = 'CALCULATED';
+unset( $_POST['mi_fixed_price'] );
+MI_Event_Post_Type::save_event( 42, (object) array( 'post_status' => 'draft' ) );
+if ( get_post_meta( 42, '_mi_pricing_mode' ) !== 'CALCULATED' || (int) get_post_meta( 42, '_mi_fixed_price_cents' ) !== 4000 ) {
+	coherence_fail( 'Il passaggio a quota calcolata deve conservare la quota fissa inattiva.' );
+}
+
+update_post_meta( 42, '_mi_waitlist_capacity', 35 );
+update_post_meta( 42, '_mi_waitlist_offer_hours', 36 );
+update_post_meta( 42, '_mi_reopened_payment_hours', 24 );
+$_POST = $valid_editor;
+unset( $_POST['mi_waitlist_capacity'], $_POST['mi_waitlist_offer_hours'], $_POST['mi_reopened_payment_hours'] );
+MI_Event_Post_Type::save_event( 42, (object) array( 'post_status' => 'draft' ) );
+if ( (int) get_post_meta( 42, '_mi_waitlist_capacity' ) !== 35 || (int) get_post_meta( 42, '_mi_waitlist_offer_hours' ) !== 36 || (int) get_post_meta( 42, '_mi_reopened_payment_hours' ) !== 24 ) {
+	coherence_fail( 'Capienza lista, durata offerta e ore di pagamento riaperto devono restare quelle già salvate se i campi non partono.' );
+}
+
 require_once $root . '/wordpress-plugin/modulo-iscrizioni/includes/class-mi-portal.php';
 $_GET = array( 'mi_portal_message' => 'Evento pubblicato correttamente.' );
 $notice = new ReflectionMethod( MI_Portal::class, 'notice' );
 $notice->setAccessible( true );
+$load = new ReflectionProperty( MI_Portal::class, 'notice_loaded' );
+$load->setAccessible( true );
+$flash_prop = new ReflectionProperty( MI_Portal::class, 'notice_flash' );
+$flash_prop->setAccessible( true );
+$reset_notice = static function () use ( $load, $flash_prop ) {
+	$load->setValue( null, false );
+	$flash_prop->setValue( null, null );
+};
+$reset_notice();
 ob_start();
 $notice->invoke( null );
 $html = ob_get_clean();
@@ -150,13 +209,33 @@ if ( false !== strpos( $html, 'mi-portal-success' ) || false !== strpos( $html, 
 	coherence_fail( 'L’avviso del portale non deve fidarsi del testo presente nella query string.' );
 }
 
-set_transient( 'mi_portal_notice_1', array( 'message' => 'Bozza aggiornata correttamente.', 'error' => false, 'event_id' => 0, 'outputs' => false ), 60 );
-$_GET = array( 'mi_portal_message' => 'Evento pubblicato correttamente.' );
+$token_a = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+$token_b = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+set_transient( 'mi_portal_notice_1_' . $token_a, array( 'message' => 'Bozza aggiornata correttamente.', 'error' => false, 'event_id' => 0, 'outputs' => false, 'user_id' => 1, 'destination' => 'manage|0|0|||0', 'expires' => time() + 60 ), 60 );
+set_transient( 'mi_portal_notice_1_' . $token_b, array( 'message' => 'Pubblicazione sospesa.', 'error' => true, 'event_id' => 7, 'outputs' => false, 'user_id' => 1, 'destination' => 'manage|7|0|||0', 'expires' => time() + 60 ), 60 );
+$_GET = array( 'mi_portal_view' => 'manage', 'mi_portal_notice' => $token_a, 'mi_portal_message' => 'Evento pubblicato correttamente.' );
+$reset_notice();
 ob_start();
 $notice->invoke( null );
 $html = ob_get_clean();
 if ( false === strpos( $html, 'mi-portal-success' ) || false === strpos( $html, 'Bozza aggiornata correttamente.' ) || false !== strpos( $html, 'Evento pubblicato correttamente.' ) ) {
 	coherence_fail( 'L’avviso legittimo deve provenire dal messaggio memorizzato sul server.' );
+}
+$reset_notice();
+ob_start();
+$notice->invoke( null );
+$html = ob_get_clean();
+if ( '' !== trim( $html ) ) {
+	coherence_fail( 'Il token dell’avviso deve essere consumato una sola volta.' );
+}
+
+$_GET = array( 'mi_portal_view' => 'manage', 'mi_portal_event' => 7, 'mi_portal_notice' => $token_b );
+$reset_notice();
+ob_start();
+$notice->invoke( null );
+$html = ob_get_clean();
+if ( false === strpos( $html, 'Pubblicazione sospesa.' ) ) {
+	coherence_fail( 'Due operazioni concorrenti dello stesso operatore non devono scambiarsi gli avvisi.' );
 }
 
 echo "PASS coerenza editor: domande a scelta, caparra inattiva e avviso non preso dalla query.\n";

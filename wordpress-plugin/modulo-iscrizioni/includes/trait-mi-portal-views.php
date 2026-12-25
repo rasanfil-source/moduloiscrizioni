@@ -224,7 +224,7 @@ trait MI_Portal_Views {
 		$saved_ticket_types = array_values( array_filter( (array) $value( '_mi_ticket_types', array() ), 'is_array' ) );
 		$participation_price_cents = 'CALCULATED' === $pricing_mode_saved ? max( 0, absint( $saved_ticket_types[0]['price_cents'] ?? 0 ) ) : 0;
 		$participation_price_value = $participation_price_cents > 0 ? number_format( $participation_price_cents / 100, 2, ',', '' ) : '';
-		$fixed_price_cents = 'FIXED' === $pricing_mode_saved ? max( 0, absint( $value( '_mi_fixed_price_cents', 0 ) ) ) : 0;
+		$fixed_price_cents = max( 0, absint( $value( '_mi_fixed_price_cents', 0 ) ) );
 		$fixed_price_value = $fixed_price_cents > 0 ? number_format( $fixed_price_cents / 100, 2, ',', '' ) : '';
 		$max_per_order = $configuration_id ? min( 20, max( 1, absint( $saved_ticket_types[0]['max_per_order'] ?? 1 ) ) ) : 1;
 		$multiple_per_order = $max_per_order > 1;
@@ -291,6 +291,8 @@ trait MI_Portal_Views {
 			$is_editing ? (string) $value( '_mi_balance_definition' ) : '',
 			(string) $value( '_mi_cash_payment_hours' )
 		);
+		$wizard_notice = self::wizard_notice();
+		$custom_question_total = count( $custom_questions );
 		require __DIR__ . '/../templates/portal-wizard.php';
 	}
 

@@ -188,7 +188,7 @@ final class MI_Event_Post_Type {
 			<?php MI_Place_Links::render_fields( $post->ID ); ?>
 			<p><label><input name="mi_waitlist_enabled" type="checkbox" value="1" <?php checked( $waitlist ); ?>> Attiva automaticamente la lista d’attesa a esaurimento posti</label></p>
 			<p><label for="mi_waitlist_capacity"><strong>Capienza massima lista d’attesa</strong></label><br><input id="mi_waitlist_capacity" name="mi_waitlist_capacity" type="number" min="1" max="10000" value="<?php echo esc_attr( $waitlist_capacity ); ?>"> persone<br><small>Quando la lista è piena, il modulo non accetta altre richieste. Valore predefinito: 20 persone.</small></p>
-			<p><label><input type="checkbox" name="mi_waitlist_fast" value="1" <?php checked( '1', get_post_meta( $post->ID, '_mi_waitlist_fast', true ) ); ?>> Coda rapida negli ultimi giorni</label><br><small>A una settimana dall’evento, il tempo per accettare un posto si dimezza. Negli ultimi 3 giorni si dimezza di nuovo. Le scadenze delle email già inviate non cambiano.</small></p><p><label for="mi_waitlist_offer_hours"><strong>Tempo per accettare un posto liberato</strong></label><br><input id="mi_waitlist_offer_hours" name="mi_waitlist_offer_hours" type="number" min="1" max="168" value="<?php echo esc_attr( $waitlist_offer_hours ); ?>"> ore<br><small>La proposta scade dopo queste ore o alla scadenza comune dell’evento, se precedente. Se la scadenza comune è già passata, non vengono inviate nuove proposte.</small></p>
+			<p><input type="hidden" name="mi_waitlist_fast_present" value="1"><label><input type="checkbox" name="mi_waitlist_fast" value="1" <?php checked( '1', get_post_meta( $post->ID, '_mi_waitlist_fast', true ) ); ?>> Coda rapida negli ultimi giorni</label><br><small>A una settimana dall’evento, il tempo per accettare un posto si dimezza. Negli ultimi 3 giorni si dimezza di nuovo. Le scadenze delle email già inviate non cambiano.</small></p><p><label for="mi_waitlist_offer_hours"><strong>Tempo per accettare un posto liberato</strong></label><br><input id="mi_waitlist_offer_hours" name="mi_waitlist_offer_hours" type="number" min="1" max="168" value="<?php echo esc_attr( $waitlist_offer_hours ); ?>"> ore<br><small>La proposta scade dopo queste ore o alla scadenza comune dell’evento, se precedente. Se la scadenza comune è già passata, non vengono inviate nuove proposte.</small></p>
 			<h3 class="mi-admin-section-title">Quote e pagamenti</h3>
 			<p data-mi-reopened-payment-setting data-mi-service-pricing-saved="<?php echo esc_attr( $service_pricing_saved ? '1' : '0' ); ?>" <?php echo $reopened_payment_visible ? '' : 'hidden'; ?>><label for="mi_reopened_payment_hours"><strong>Tempo per pagare dopo una rettifica</strong></label><br><input id="mi_reopened_payment_hours" name="mi_reopened_payment_hours" type="number" min="1" max="168" value="<?php echo esc_attr( $reopened_payment_hours ); ?>"> ore<br><small>Se la rettifica riapre un pagamento e la scadenza comune è trascorsa o troppo vicina, concede almeno queste ore; una scadenza futura più lontana resta valida. Senza scadenza comune non viene creato un nuovo termine. L’offerta della lista d’attesa ha un termine dedicato, limitato dalla scadenza comune se presente.</small></p>
 			<p data-mi-full-payment-deadline <?php echo 'FULL_PAYMENT' === $economic_mode ? '' : 'hidden'; ?>><label for="mi_full_payment_deadline_at"><strong>Scadenza per versare l’intera quota</strong></label><br><input id="mi_full_payment_deadline_at" name="mi_full_payment_deadline_at" type="datetime-local" <?php echo 'FULL_PAYMENT' === $economic_mode ? 'required' : 'disabled'; ?> value="<?php echo esc_attr( $full_payment_deadline_at ); ?>"><br><small>La scadenza sarà indicata nell’email di conferma.</small></p>
@@ -378,7 +378,12 @@ final class MI_Event_Post_Type {
 		$custom_options = (array) wp_unslash( $_POST['mi_custom_field_options'] ?? array() );
 		foreach ( $custom_labels as $index => $label ) {
 			$choice_error = MI_Field_Schema::choice_question_error( $label, $custom_types[ $index ] ?? '', $custom_options[ $index ] ?? '', $index );
-			if ( '' !== $choice_error ) return new WP_Error( 'mi_custom_choice', $choice_error );
+			if ( ! empty( $choice_error['code'] ) ) return new WP_Error( $choice_error['code'], $choice_error['message'] );
+		}
+		$publishing = 'publish' === ( $_POST['post_status'] ?? '' ) || isset( $_POST['publish'] );
+		if ( $publishing && $post_id && 'publish' !== get_post_status( $post_id ) ) {
+			$demo_error = MI_Event_Limits::demo_publication_error( $post_id );
+			if ( is_wp_error( $demo_error ) ) return $demo_error;
 		}
 		return self::validate_editor_schedule( $post_id );
 	}
@@ -454,13 +459,13 @@ final class MI_Event_Post_Type {
 			update_post_meta( $post_id, '_mi_capacity', $capacity );
 			update_post_meta( $post_id, '_mi_waitlist_enabled', isset( $_POST['mi_waitlist_enabled'] ) ? '1' : '0' );
 		}
-		update_post_meta( $post_id, '_mi_waitlist_capacity', min( 10000, max( 1, absint( $_POST['mi_waitlist_capacity'] ?? 20 ) ) ) );
+		update_post_meta( $post_id, '_mi_waitlist_capacity', MI_Event_Limits::resolve_stored_int( $post_id, '_mi_waitlist_capacity', $_POST, 'mi_waitlist_capacity', 1, 10000, 20 ) );
 		$waitlist_enabled_now = isset( $_POST['mi_capacity'] ) || '' === get_post_meta( $post_id, '_mi_capacity', true )
 			? isset( $_POST['mi_waitlist_enabled'] )
 			: ( '1' === (string) get_post_meta( $post_id, '_mi_waitlist_enabled', true ) );
 		update_post_meta( $post_id, '_mi_waitlist_fast', MI_Event_Limits::resolve_waitlist_fast( $post_id, $waitlist_enabled_now, $_POST, 'mi_waitlist_fast' ) );
-		update_post_meta( $post_id, '_mi_waitlist_offer_hours', min( 168, max( 1, absint( $_POST['mi_waitlist_offer_hours'] ?? 48 ) ) ) );
-		if ( isset( $_POST['mi_reopened_payment_hours'] ) ) update_post_meta( $post_id, '_mi_reopened_payment_hours', min( 168, max( 1, absint( $_POST['mi_reopened_payment_hours'] ) ) ) );
+		update_post_meta( $post_id, '_mi_waitlist_offer_hours', MI_Event_Limits::resolve_stored_int( $post_id, '_mi_waitlist_offer_hours', $_POST, 'mi_waitlist_offer_hours', 1, 168, 48 ) );
+		update_post_meta( $post_id, '_mi_reopened_payment_hours', MI_Event_Limits::resolve_stored_int( $post_id, '_mi_reopened_payment_hours', $_POST, 'mi_reopened_payment_hours', 1, 168, 48 ) );
 		if ( ! get_post_meta( $post_id, '_mi_privacy_policy_version', true ) ) update_post_meta( $post_id, '_mi_privacy_policy_version', wp_date( 'Y-m' ) );
 		if ( ! get_post_meta( $post_id, '_mi_privacy_consent_id', true ) ) update_post_meta( $post_id, '_mi_privacy_consent_id', 'privacy-' . $post_id );
 		update_post_meta( $post_id, '_mi_marketing_enabled', isset( $_POST['mi_marketing_enabled'] ) ? '1' : '0' );
@@ -490,8 +495,9 @@ final class MI_Event_Post_Type {
 		$pricing_mode = strtoupper( $pricing_mode );
 		$pricing_mode = in_array( $pricing_mode, array( 'NONE', 'ZERO', 'FIXED', 'CALCULATED' ), true ) ? $pricing_mode : 'NONE';
 		update_post_meta( $post_id, '_mi_pricing_mode', $pricing_mode );
-		$fixed_price_raw = isset( $_POST['mi_fixed_price'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['mi_fixed_price'] ) ) ) : '';
-		update_post_meta( $post_id, '_mi_fixed_price_cents', 'FIXED' === $pricing_mode ? self::price_cents( $fixed_price_raw ) : 0 );
+		$fixed_price_submitted = isset( $_POST['mi_fixed_price'] );
+		$fixed_price_raw = $fixed_price_submitted ? trim( sanitize_text_field( wp_unslash( $_POST['mi_fixed_price'] ) ) ) : '';
+		update_post_meta( $post_id, '_mi_fixed_price_cents', MI_Event_Limits::resolve_fixed_price_cents( $post_id, $pricing_mode, $fixed_price_submitted ? self::price_cents( $fixed_price_raw ) : null, $fixed_price_submitted ) );
 
 		$economic_mode = isset( $_POST['mi_economic_mode'] ) ? strtoupper( sanitize_key( wp_unslash( $_POST['mi_economic_mode'] ) ) ) : 'REGISTRATION_ONLY';
 		$economic_modes = array( 'REGISTRATION_ONLY', 'PRICE_ONLY', 'FULL_PAYMENT', 'DEPOSIT_BALANCE' );
@@ -526,7 +532,13 @@ final class MI_Event_Post_Type {
 		}
 		$deposit_fixed_raw = isset( $_POST['mi_deposit_fixed'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['mi_deposit_fixed'] ) ) ) : '';
 		$deposit_fixed = '' !== $deposit_fixed_raw ? self::price_cents( $deposit_fixed_raw ) : null;
-		list( $deposit_percentage, $deposit_fixed_cents ) = MI_Event_Limits::resolve_deposit_meta( $post_id, $_POST, 'mi_deposit_percentage', 'mi_deposit_fixed', $deposit_fixed );
+		$resolved_deposit = MI_Event_Limits::resolve_deposit_meta( $post_id, $_POST, 'mi_deposit_percentage', 'mi_deposit_fixed', $deposit_fixed, $economic_mode, $deposit_mode );
+		if ( is_wp_error( $resolved_deposit ) ) {
+			self::reject_save( $post_id );
+			set_transient( 'mi_publication_error_' . get_current_user_id(), $resolved_deposit->get_error_message(), MINUTE_IN_SECONDS );
+			return;
+		}
+		list( $deposit_percentage, $deposit_fixed_cents ) = $resolved_deposit;
 		update_post_meta( $post_id, '_mi_deposit_mode', $deposit_mode );
 		update_post_meta( $post_id, '_mi_deposit_percentage', $deposit_percentage );
 		update_post_meta( $post_id, '_mi_deposit_fixed_cents', $deposit_fixed_cents );

@@ -32,6 +32,17 @@ function lab_transaction59(){
  if(!$r||$r->num_rows!==1)throw new Exception('unknown thread');
  return (int)$r->fetch_row()[0];
 }
+function lab_notice59($args){
+ $token=$args['mi_portal_notice']??'';
+ if($token){
+  $flash=get_transient('mi_portal_notice_'.get_current_user_id().'_'.$token);
+  if(is_array($flash)){
+   $args['mi_portal_error']=!empty($flash['error'])?'1':'0';
+   $args['mi_portal_message']=(string)($flash['message']??'');
+  }
+ }
+ return $args;
+}
 PHP
 cat > "$RUNNER_TEMP/rooms.php" <<'PHP'
 <?php
@@ -245,7 +256,15 @@ trap 'kill "$server" "$proxy" ${oldserver:+"$oldserver"}' EXIT
 umask 077
 wp eval 'echo json_encode([LOGGED_IN_COOKIE,wp_generate_auth_cookie(1,time()+1800,"logged_in")]);' > ../auth.json
 cat > ../browser.cjs <<'JS'
-const {chromium}=require('playwright-core'),fs=require('fs');
+ const {chromium}=require('playwright-core'),fs=require('fs');
+function noticeParams(d){
+ const token=d.get('mi_portal_notice');
+ if(!token)return d;
+ const raw=require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-BN','mi_atomic59','-e',"SELECT option_value FROM wp_options WHERE option_name='_transient_mi_portal_notice_1_"+token.replace(/[^a-f0-9]/g,'')+"'"],{encoding:'utf8'}).trim();
+ if(!raw)return d;
+ const flash=JSON.parse(require('child_process').execFileSync('php',['-r','echo json_encode(unserialize(stream_get_contents(STDIN)));'],{input:raw,encoding:'utf8'}));
+ return {get(k){if(k==='mi_portal_error')return flash&&flash.error?'1':'0';if(k==='mi_portal_message')return flash&&flash.message||'';return d.get(k);}};
+}
 async function bench(page,url,id){
  const {execFileSync:run}=require('child_process');
  const args=['-h127.0.0.1','-P33559','-uroot'];
@@ -274,7 +293,7 @@ async function bench(page,url,id){
  opts.headers={...opts.headers,'X-Lab-Version':String(v)};
  const start=performance.now();
  const r=await page.request.post(url+'/?mi_portal=1',opts),ms=performance.now()-start;
- const h=r.headers(),d=new URL(h.location||url,url).searchParams;
+ const h=r.headers(),d=noticeParams(new URL(h.location||url,url).searchParams);
  if(h['x-release']!==String(v)||d.get('mi_portal_error')!=='0'||sql('SELECT post_title FROM wp_posts WHERE ID='+id)!==fields.get('title'))throw Error('benchmark '+mode+' '+v+' '+h['x-release']+' '+d.get('mi_portal_message'));
  if(i>=0)samples[v].push([ms,+h['x-queries'],+h['x-tx'],+h['x-lease']]);
  }
@@ -314,19 +333,19 @@ function snapshot(id){
  let waiting=page.waitForResponse(r=>r.request().method()==='POST');
  await form.evaluate((f,title)=>{f.querySelector('[name=title]').value=title;HTMLFormElement.prototype.submit.call(f)},fields.get('title'));
  let result=await waiting;
- await page.waitForURL(/mi_portal_message=/,{waitUntil:'domcontentloaded'});
+ await page.waitForURL(/mi_portal_notice=/,{waitUntil:'domcontentloaded'});
   let after=snapshot(id);
  if(incompatible){
   const redirect=new URL((await result.allHeaders()).location||url,url);
-  if(redirect.searchParams.get('mi_portal_error')!=='1'||JSON.stringify(after)!==JSON.stringify(before))throw Error('original title unexpected');
+  if(noticeParams(redirect.searchParams).get('mi_portal_error')!=='1'||JSON.stringify(after)!==JSON.stringify(before))throw Error('original title unexpected');
   console.log('ORIGINAL mysql title rejected and unchanged');
   break;
  }
  if(!after.meta.startsWith(fields.get('title')+'\n')||!after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')||!after.meta.includes('_mi_published_revision_id\t'))throw Error('version or revision');
  if(before.people!==after.people|| before.rows!==after.rows)throw Error('inventory changed');
- let dest=new URL((await result.allHeaders()).location||url,url);
- console.log('LAB response',result.status(),dest.searchParams.get('mi_portal_message'),dest.searchParams.get('mi_portal_error'));
- if(dest.searchParams.get('mi_portal_error')!=='0'){failed++;break;}
+ let dest=noticeParams(new URL((await result.allHeaders()).location||url,url).searchParams);
+ console.log('LAB response',result.status(),dest.get('mi_portal_message'),dest.get('mi_portal_error'));
+ if(dest.get('mi_portal_error')!=='0'){failed++;break;}
  }
  }
 for (const mode of ['wizard','quick']){
@@ -366,7 +385,7 @@ for (const mode of ['wizard','quick']){
  const images=()=>Object.fromEntries(fs.readdirSync('wp-content/uploads',{recursive:true}).filter(x=>/\.png$/i.test(x)).map(x=>[x,require('crypto').createHash('sha256').update(fs.readFileSync('wp-content/uploads/'+x)).digest('hex')]));
  const previous=images();
  let result=await page.request.post(url+'/?mi_portal=1',opts);
- let after=snapshot(id),h=result.headers(),d=new URL(h.location||url,url).searchParams;
+ let after=snapshot(id),h=result.headers(),d=noticeParams(new URL(h.location||url,url).searchParams);
  let ok=key==='ok'||key==='cover',hit=!['cover','stale','replay','w05','demand','deferred','remove0','remove300','ok'].includes(key);
  let pass=h['x-lab']===(hit?'1':'0')+'-0-1' && d.get('mi_portal_error')===(ok?'0':'1') && (ok?after.meta.startsWith(fields.get('title')+'\n'):JSON.stringify(before)===JSON.stringify(after));
  if(ok)pass=pass&&after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')&&after.meta.includes('_mi_published_revision_id\t');
@@ -422,7 +441,7 @@ for(const key of ['plain-ok','insert-error','copy-reject','new-reject','new-ok',
  if(key==='insert-error'){let f=new URLSearchParams(fields);f.delete('mi_portal_nonce');fs.writeFileSync('../insert.form',f.toString(),{mode:0o600})}
  let before=sql('SELECT COUNT(*) FROM wp_posts');
  let r=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
- let h=r.headers(),d=new URL(h.location||url,url).searchParams;
+ let h=r.headers(),d=noticeParams(new URL(h.location||url,url).searchParams);
  let ok=key.endsWith('ok');
  let created=sql("SELECT ID FROM wp_posts WHERE post_title='Draft "+key+"' AND post_status='draft'");
  let pass=h['x-lab']?.endsWith('-0-1')&&d.get('mi_portal_error')===(ok?'0':'1') && (ok?!!created&&sql('SELECT COUNT(*) FROM wp_mi_rooms WHERE event_id='+Number(created))===(key==='plain-ok'?'0':'300'):before===sql('SELECT COUNT(*) FROM wp_posts')&&h['x-lab']==='1-0-1');
@@ -447,7 +466,7 @@ if(!incompatible){
  fields.set('accommodations[]','TRIPLA');fields.set('accommodation_price[TRIPLA]','60,00');
  fields.set('economic_change_confirmed','1');
  let r=await page.request.post(url+'/?mi_portal=1',{data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0});
- let d=new URL(r.headers().location||url,url).searchParams;
+ let d=noticeParams(new URL(r.headers().location||url,url).searchParams);
  let options=sql("SELECT meta_value FROM wp_postmeta WHERE post_id="+id+" AND meta_key='_mi_options'");
  let pass=d.get('mi_portal_error')==='0'&&!options.includes('alloggio-singola')&&options.includes('alloggio-tripla')&&!sql("SELECT meta_value FROM wp_postmeta WHERE post_id="+id+" AND meta_key='_mi_accommodation_inventory_mode'");
  console.log('LAB C06',pass,d.get('mi_portal_message'));
@@ -496,7 +515,7 @@ $hit=false;
 if($case==='archive')add_filter('update_post_metadata',function($v,$post,$key)use(&$hit){if($key==='_mi_event_archived_at'){$hit=true;return false;}return $v;},20,3);
 if($case==='cancel')add_filter('wp_insert_post_data',function($data,$raw)use(&$hit,$id){if(($raw['ID']??0)==$id && $data['post_status']==='draft'){$data['post_status']='publish';$hit=true;}return $data;},100,2);
 add_filter('wp_redirect',function($url)use($id,$case,$archive,&$hit){
- parse_str(parse_url($url,PHP_URL_QUERY),$args);clean_post_cache($id);
+ parse_str(parse_url($url,PHP_URL_QUERY),$args);$args=lab_notice59($args);clean_post_cache($id);
  $done=$archive?(bool)get_post_meta($id,'_mi_event_archived_at',true):get_post_status($id)==='draft';
  echo 'LAB N02 '.json_encode([$case,$hit,$done,$args['mi_portal_error']??null,$args['mi_portal_message']??''],JSON_UNESCAPED_UNICODE)."\n";
  exit(!lab_transaction59()&&lab_consistent59($id)&&($hit!==$done)&&($args['mi_portal_error']??null)===($done?'0':'1')?0:1);
@@ -573,7 +592,7 @@ $hit=0;
 if($case==='P03')add_filter('update_post_metadata',function($v,$post,$k)use(&$hit){if($k==='_mi_published_revision_id'){$hit++;return false;}return $v;},PHP_INT_MAX,3);
 add_filter('wp_redirect',function($url)use($id,$case,&$called,&$hit){
  global $wpdb;
- parse_str(parse_url($url,PHP_URL_QUERY),$args);
+ parse_str(parse_url($url,PHP_URL_QUERY),$args);$args=lab_notice59($args);
  clean_post_cache($id);
  if(!lab_consistent59($id))exit(8);
  $meta=fn($k)=>get_post_meta($id,'_mi_'.$k,true);
@@ -938,7 +957,7 @@ $state=fn()=>[$wpdb->get_results('SELECT * FROM wp_posts ORDER BY ID',ARRAY_A),$
 $before=$state();
 add_filter('wp_redirect',function($url)use($state,$before,$case,&$hit){
  global $wpdb;
- parse_str(parse_url($url,PHP_URL_QUERY),$args);
+ parse_str(parse_url($url,PHP_URL_QUERY),$args);$args=lab_notice59($args);
  $ok=$hit&&$state()===$before&&($args['mi_portal_error']??'')==='1'&&!lab_transaction59();
  echo "LAB zero $case ".($ok?'PASS':'FAIL').' '.($args['mi_portal_message']??'')."\n";
  exit($ok?0:1);

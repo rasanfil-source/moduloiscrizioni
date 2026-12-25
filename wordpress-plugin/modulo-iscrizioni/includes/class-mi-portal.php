@@ -30,6 +30,8 @@ final class MI_Portal {
 	const CUSTOM_COMMUNICATION_TYPES_OPTION = 'mi_custom_communication_types';
 	private static $event_wizard_request = false;
 	private static $portal_event_save = false;
+	private static $notice_flash = null;
+	private static $notice_loaded = false;
 	public static function is_saving_event() {
 		return self::$portal_event_save;
 	}
@@ -289,28 +291,61 @@ final class MI_Portal {
 		return mb_substr( implode( "\n", $lines ), 0, max( 1, (int) $maximum_characters ) );
 	}
 
-	private static function remember_notice( $message, $error = false, $event_id = 0, $outputs = false ) {
-		if ( ! is_user_logged_in() ) return;
+	private static function notice_destination( array $args ) {
+		return implode( '|', array(
+			sanitize_key( $args['mi_portal_view'] ?? 'manage' ),
+			(string) absint( $args['mi_portal_event'] ?? 0 ),
+			(string) absint( $args['mi_portal_edit'] ?? 0 ),
+			sanitize_key( $args['mi_comm_job'] ?? '' ),
+			sanitize_key( $args['mi_comm_preview'] ?? '' ),
+			(string) absint( $args['mi_portal_group'] ?? 0 ),
+		) );
+	}
+
+	private static function current_notice_destination() {
+		return self::notice_destination( array(
+			'mi_portal_view'    => $_GET['mi_portal_view'] ?? 'manage',
+			'mi_portal_event'   => $_GET['mi_portal_event'] ?? 0,
+			'mi_portal_edit'    => $_GET['mi_portal_edit'] ?? 0,
+			'mi_comm_job'       => $_GET['mi_comm_job'] ?? '',
+			'mi_comm_preview'   => $_GET['mi_comm_preview'] ?? '',
+			'mi_portal_group'   => $_GET['mi_portal_group'] ?? 0,
+		) );
+	}
+
+	private static function remember_notice( $message, $error = false, $event_id = 0, $outputs = false, $destination = '', $field = '', $restore = false ) {
+		if ( ! is_user_logged_in() ) return '';
 		$user_id = get_current_user_id();
-		if ( ! $user_id ) return;
-		set_transient( 'mi_portal_notice_' . $user_id, array(
-			'message'  => (string) $message,
-			'error'    => (bool) $error,
-			'event_id' => absint( $event_id ),
-			'outputs'  => (bool) $outputs,
+		if ( ! $user_id ) return '';
+		$token = bin2hex( random_bytes( 16 ) );
+		set_transient( 'mi_portal_notice_' . $user_id . '_' . $token, array(
+			'message'     => (string) $message,
+			'error'       => (bool) $error,
+			'event_id'    => absint( $event_id ),
+			'outputs'     => (bool) $outputs,
+			'field'       => (string) $field,
+			'restore'     => (bool) $restore,
+			'user_id'     => $user_id,
+			'destination' => (string) $destination,
+			'expires'     => time() + 5 * MINUTE_IN_SECONDS,
 		), 5 * MINUTE_IN_SECONDS );
+		return $token;
+	}
+
+	private static function redirect_with_notice( array $args, $message, $error = false, $event_id = 0, $outputs = false, $field = '', $restore = false, $url = null ) {
+		$token = self::remember_notice( $message, $error, $event_id, $outputs, self::notice_destination( $args ), $field, $restore );
+		if ( $token ) $args['mi_portal_notice'] = $token;
+		unset( $args['mi_portal_message'], $args['mi_portal_error'] );
+		wp_safe_redirect( add_query_arg( $args, $url ?? self::url() ) );
+		exit;
 	}
 
 	private static function redirect_communication_preview( $token, $message, $error = false ) {
-		self::remember_notice( $message, $error );
-		wp_safe_redirect( add_query_arg( array( 'mi_portal_view' => 'communications', 'mi_comm_preview' => $token, 'mi_portal_message' => $message, 'mi_portal_error' => $error ? '1' : '0' ), self::base_url() ) );
-		exit;
+		self::redirect_with_notice( array( 'mi_portal_view' => 'communications', 'mi_comm_preview' => $token ), $message, $error, 0, false, '', false, self::base_url() );
 	}
 
 	private static function redirect_portal_result( $message, $error, $view ) {
-		self::remember_notice( $message, $error );
-		wp_safe_redirect( add_query_arg( array( 'mi_portal' => '1', 'mi_portal_view' => sanitize_key( $view ), 'mi_portal_message' => $message, 'mi_portal_error' => $error ? '1' : '0' ), self::url() ) );
-		exit;
+		self::redirect_with_notice( array( 'mi_portal' => '1', 'mi_portal_view' => sanitize_key( $view ) ), $message, $error );
 	}
 
 	/** Calcola la chiusura automatica, abbassandola alla prima scadenza futura di pagamento. */
@@ -501,8 +536,7 @@ final class MI_Portal {
 			wp_safe_redirect( add_query_arg( array( 'mi_portal' => '1', 'mi_cancel_result' => $error ? 'error' : 'success' ), self::url() ) );
 			exit;
 		}
-		self::remember_notice( $error ? $result->get_error_message() : 'L’annullamento è stato registrato.', $error );
-		wp_safe_redirect( add_query_arg( array( 'mi_portal' => '1', 'mi_portal_message' => $error ? $result->get_error_message() : 'L’annullamento è stato registrato.', 'mi_portal_error' => $error ? '1' : '0' ), self::url() ) ); exit;
+		self::redirect_with_notice( array( 'mi_portal' => '1' ), $error ? $result->get_error_message() : 'L’annullamento è stato registrato.', $error );
 	}
 
 	private static function save_date( $event_id, $key, $value ) {
@@ -581,15 +615,11 @@ final class MI_Portal {
 
 	private static function redirect_group_result( $message, $error = false, $group_id = 0 ) {
 		$args = array(
-			'mi_portal'         => '1',
-			'mi_portal_view'    => 'groups',
-			'mi_portal_message' => $message,
-			'mi_portal_error'   => $error ? '1' : '0',
+			'mi_portal'      => '1',
+			'mi_portal_view' => 'groups',
 		);
 		if ( $group_id ) $args['mi_portal_group'] = absint( $group_id );
-		self::remember_notice( $message, $error );
-		wp_safe_redirect( add_query_arg( $args, self::url() ) );
-		exit;
+		self::redirect_with_notice( $args, $message, $error );
 	}
 
 	private static function parse_euro_cents( $value ) {
@@ -614,13 +644,14 @@ final class MI_Portal {
 
 	private static function redirect_result( $message, $error = false, $event_id = 0, $show_outputs = false, $restore_wizard = true, $field = '' ) {
 		$url = self::url();
-		$args = array( 'mi_portal' => '1', 'mi_portal_message' => $message, 'mi_portal_error' => $error ? '1' : '0', 'mi_portal_view' => 'manage' );
+		$args = array( 'mi_portal' => '1', 'mi_portal_view' => 'manage' );
 		if ( $event_id ) {
 			$args['mi_portal_event'] = $event_id;
 			// Mantieni l'esito vicino alla scheda e al pulsante anche in caso di errore.
 			if ( $show_outputs ) $args['mi_portal_outputs'] = '1';
 		}
-		if ( $error && self::$event_wizard_request ) {
+		$wizard_error = $error && self::$event_wizard_request;
+		if ( $wizard_error ) {
 			$wizard_event_id = $event_id ?: absint( $_POST['event_id'] ?? 0 );
 			$args['mi_portal_view'] = 'create';
 			if ( $field ) $args['mi_wizard_field'] = $field;
@@ -632,9 +663,10 @@ final class MI_Portal {
 				if ( $copy_id ) $args['mi_copy_from'] = $copy_id;
 			}
 		}
+		$token = self::remember_notice( $message, $error, $event_id, $show_outputs, self::notice_destination( $args ), $field, $restore_wizard && $wizard_error );
+		if ( $token ) $args['mi_portal_notice'] = $token;
 		$destination = add_query_arg( $args, $url );
 		if ( $event_id && ! $error && $show_outputs ) $destination .= '#mi-produzioni-evento';
-		self::remember_notice( $message, $error, $event_id, $show_outputs );
 		wp_safe_redirect( $destination );
 		exit;
 	}
@@ -652,6 +684,7 @@ final class MI_Portal {
 		if ( MI_Access::is_suspended() ) return '<div class="mi-portal-empty"><h2>Accesso sospeso</h2><p>Questo account non può accedere alla Segreteria eventi. Contatta un amministratore.</p></div>';
 		if ( ! current_user_can( 'mi_portal_access' ) && ! current_user_can( 'manage_options' ) ) return '<div class="mi-portal-empty"><h2>C’è qualcuno qui…?</h2><p>Il tuo account non è abilitato al servizio iscrizioni.</p></div>';
 		$view = self::current_view();
+		self::load_notice();
 		if ( 'communications' === $view && ! self::can_manage_communications() ) return '<div class="mi-portal-notice mi-portal-error">Accesso ai messaggi non consentito.</div>';
 		$can_view_groups = self::can_manage_groups() || ( class_exists( 'MI_Portal_PWA' ) && MI_Portal_PWA::enabled() && MI_Portal_PWA::allowed_groups() );
 		$can_create = current_user_can( 'mi_create_events' ) || current_user_can( 'manage_options' );
@@ -820,14 +853,37 @@ final class MI_Portal {
 		$url = ! empty( $_GET['mi_portal'] ) ? add_query_arg( 'mi_portal', '1', home_url( '/' ) ) : get_permalink();
 		return class_exists( 'MI_Portal_PWA' ) ? MI_Portal_PWA::with_group_url( $url ) : $url;
 	}
-	private static function notice() {
-		if ( ! is_user_logged_in() ) return;
+	private static function load_notice() {
+		if ( self::$notice_loaded ) return self::$notice_flash;
+		self::$notice_loaded = true;
+		self::$notice_flash = null;
+		if ( ! is_user_logged_in() ) return null;
 		$user_id = get_current_user_id();
-		if ( ! $user_id ) return;
-		$key = 'mi_portal_notice_' . $user_id;
+		if ( ! $user_id ) return null;
+		$token = isset( $_GET['mi_portal_notice'] ) ? strtolower( preg_replace( '/[^a-f0-9]/', '', (string) wp_unslash( $_GET['mi_portal_notice'] ) ) ) : '';
+		if ( ! preg_match( '/^[a-f0-9]{32}$/', $token ) ) return null;
+		$key = 'mi_portal_notice_' . $user_id . '_' . $token;
 		$flash = get_transient( $key );
-		if ( ! is_array( $flash ) || empty( $flash['message'] ) ) return;
+		if ( ! is_array( $flash ) || empty( $flash['message'] ) ) return null;
+		if ( (int) ( $flash['user_id'] ?? 0 ) !== (int) $user_id ) return null;
+		if ( ! empty( $flash['expires'] ) && (int) $flash['expires'] < time() ) {
+			delete_transient( $key );
+			return null;
+		}
+		if ( (string) ( $flash['destination'] ?? '' ) !== self::current_notice_destination() ) return null;
 		delete_transient( $key );
+		self::$notice_flash = $flash;
+		return $flash;
+	}
+
+	public static function wizard_notice() {
+		$flash = self::load_notice();
+		return is_array( $flash ) ? $flash : array();
+	}
+
+	private static function notice() {
+		$flash = self::load_notice();
+		if ( ! is_array( $flash ) || empty( $flash['message'] ) ) return;
 		$error = ! empty( $flash['error'] );
 		$event_id = absint( $flash['event_id'] ?? 0 );
 		$outputs = ! empty( $flash['outputs'] );

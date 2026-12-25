@@ -13,6 +13,7 @@ function current_time($format,$gmt=false){return (new DateTimeImmutable('now',wp
 function get_privacy_policy_url(){return 'https://example.invalid/privacy';}
 function get_option($key,$default=false){return $default;}
 function get_post_type($id){return MI_Event_Post_Type::ACTIVITY_TYPE;}
+if(!function_exists('get_post_status')){function get_post_status($id){return $GLOBALS['audit_status']??'publish';}}
 function get_post_meta($id,$key,$single=true){return $GLOBALS['meta'][$id][$key]??'';}
 function update_post_meta($id,$key,$v){$GLOBALS['meta'][$id][$key]=$v;}
 function delete_post_meta($id,$key){unset($GLOBALS['meta'][$id][$key]);}

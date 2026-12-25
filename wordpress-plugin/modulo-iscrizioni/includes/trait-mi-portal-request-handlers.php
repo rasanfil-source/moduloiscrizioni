@@ -86,9 +86,9 @@ trait MI_Portal_Request_Handlers {
 		foreach ( array_slice( (array) ( $_POST['custom_question_label'] ?? array() ), 0, 20, true ) as $index => $label ) {
 			if ( ! empty( $_POST['custom_question_removed'][ $index ] ) ) { $_POST['custom_question_label'][ $index ] = ''; continue; }
 			$choice_error = MI_Field_Schema::choice_question_error( wp_unslash( $label ), $_POST['custom_question_type'][ $index ] ?? '', wp_unslash( $_POST['custom_question_options'][ $index ] ?? '' ), $index, true );
-			if ( '' !== $choice_error ) {
-				$choice_field = 'Inserisci il testo della domanda a scelta.' === $choice_error ? 'custom_question_label[' . (int) $index . ']' : 'custom_question_options[' . (int) $index . ']';
-				return self::wizard_field_error( $choice_field, $choice_error );
+			if ( ! empty( $choice_error['code'] ) ) {
+				$choice_field = 'mi_choice_label_missing' === $choice_error['code'] ? 'custom_question_label[' . (int) $index . ']' : 'custom_question_options[' . (int) $index . ']';
+				return self::wizard_field_error( $choice_field, $choice_error['message'] );
 			}
 		}
 		$title = sanitize_text_field( wp_unslash( $_POST['title'] ?? '' ) );
@@ -173,6 +173,13 @@ trait MI_Portal_Request_Handlers {
 			if ( is_wp_error( $deposit_fixed ) || $deposit_fixed < 1 ) return self::wizard_field_error( 'deposit_fixed', 'Indica un importo fisso valido per la caparra.' );
 			$deposit_limit_cents = 'FIXED' === $portal_pricing_mode ? $max_ticket_cents : $max_selectable_cents;
 			if ( ! MI_Event_Limits::valid_fixed_deposit( $deposit_fixed, $deposit_limit_cents ) ) return self::wizard_field_error( 'deposit_fixed', sprintf( 'La caparra fissa deve essere inferiore a %s € (%s).', number_format( $deposit_limit_cents / 100, 2, ',', '.' ), 'FIXED' === $portal_pricing_mode ? 'quota per persona senza supplementi' : 'quota massima selezionabile' ) );
+		}
+		if ( $collects_payment && 'DEPOSIT_BALANCE' === $portal_economic_mode && 'PERCENTAGE' === $portal_deposit_mode && isset( $_POST['deposit_percentage'] ) && '' !== trim( (string) wp_unslash( $_POST['deposit_percentage'] ) ) ) {
+			$raw_percentage = trim( (string) wp_unslash( $_POST['deposit_percentage'] ) );
+			$parsed_percentage = absint( $raw_percentage );
+			if ( ! preg_match( '/^\d+$/', $raw_percentage ) || $parsed_percentage < 1 || $parsed_percentage > 99 ) {
+				return self::wizard_field_error( 'deposit_percentage', 'La percentuale della caparra deve essere un numero intero da 1 a 99.' );
+			}
 		}
 		$full_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['full_payment_deadline_at'] ?? '' ) ) );
 		$deposit_payment_deadline = self::normalize_portal_date( sanitize_text_field( wp_unslash( $_POST['deposit_payment_deadline_at'] ?? '' ) ) );
@@ -384,16 +391,10 @@ trait MI_Portal_Request_Handlers {
 			$availability_count_visible = isset( $_POST['availability_count_visible'] ) ? '1' === (string) wp_unslash( $_POST['availability_count_visible'] ) : ( '0' !== (string) get_post_meta( $event_id, '_mi_availability_count_visible', true ) );
 			update_post_meta( $event_id, '_mi_availability_count_visible', $availability_count_visible ? '1' : '0' );
 			update_post_meta( $event_id, '_mi_waitlist_enabled', $waitlist_enabled ? '1' : '0' );
-			$saved_waitlist_capacity = absint( get_post_meta( $event_id, '_mi_waitlist_capacity', true ) );
-			$waitlist_capacity = isset( $_POST['waitlist_capacity'] ) ? absint( $_POST['waitlist_capacity'] ) : ( $saved_waitlist_capacity ?: 20 );
-			update_post_meta( $event_id, '_mi_waitlist_capacity', min( 10000, max( 1, $waitlist_capacity ) ) );
-			$saved_waitlist_offer_hours = absint( get_post_meta( $event_id, '_mi_waitlist_offer_hours', true ) );
-			$waitlist_offer_hours = isset( $_POST['waitlist_offer_hours'] ) ? absint( $_POST['waitlist_offer_hours'] ) : ( $saved_waitlist_offer_hours ?: 48 );
-			update_post_meta( $event_id, '_mi_waitlist_offer_hours', min( 168, max( 1, $waitlist_offer_hours ) ) );
+			update_post_meta( $event_id, '_mi_waitlist_capacity', MI_Event_Limits::resolve_stored_int( $event_id, '_mi_waitlist_capacity', $_POST, 'waitlist_capacity', 1, 10000, 20 ) );
+			update_post_meta( $event_id, '_mi_waitlist_offer_hours', MI_Event_Limits::resolve_stored_int( $event_id, '_mi_waitlist_offer_hours', $_POST, 'waitlist_offer_hours', 1, 168, 48 ) );
 			update_post_meta( $event_id, '_mi_waitlist_fast', MI_Event_Limits::resolve_waitlist_fast( $event_id, $waitlist_enabled, $_POST, 'waitlist_fast' ) );
-			$saved_reopened_payment_hours = absint( get_post_meta( $event_id, '_mi_reopened_payment_hours', true ) );
-			$reopened_payment_hours = isset( $_POST['reopened_payment_hours'] ) ? absint( $_POST['reopened_payment_hours'] ) : ( $saved_reopened_payment_hours ?: 48 );
-			update_post_meta( $event_id, '_mi_reopened_payment_hours', min( 168, max( 1, $reopened_payment_hours ) ) );
+			update_post_meta( $event_id, '_mi_reopened_payment_hours', MI_Event_Limits::resolve_stored_int( $event_id, '_mi_reopened_payment_hours', $_POST, 'reopened_payment_hours', 1, 168, 48 ) );
 			$operational_profile_default = $existing_event_id ? get_post_meta( $existing_event_id, '_mi_operational_profile', true ) : ( $copy_id ? get_post_meta( $copy_id, '_mi_operational_profile', true ) : 'AUTOMATICO' );
 			update_post_meta( $event_id, '_mi_operational_profile', MI_Field_Schema::sanitize_operational_profile( wp_unslash( $_POST['operational_profile'] ?? $operational_profile_default ) ) );
 			if ( $transport_settings_present ) {
@@ -448,7 +449,7 @@ trait MI_Portal_Request_Handlers {
 				update_post_meta( $event_id, '_mi_accommodations', array() );
 			}
 			update_post_meta( $event_id, '_mi_pricing_mode', $pricing_mode );
-			update_post_meta( $event_id, '_mi_fixed_price_cents', 'FIXED' === $pricing_mode && ! is_wp_error( $fixed_price ) ? max( 0, $fixed_price ) : 0 );
+			update_post_meta( $event_id, '_mi_fixed_price_cents', MI_Event_Limits::resolve_fixed_price_cents( $event_id, $pricing_mode, $fixed_price, isset( $_POST['fixed_price'] ) ) );
 			$booking_limit_mode = strtoupper( sanitize_key( wp_unslash( $_POST['booking_limit_mode'] ?? 'ONE' ) ) );
 			$max_per_order = 'MULTIPLE' === $booking_limit_mode ? min( 20, max( 2, absint( $_POST['max_per_order'] ?? 2 ) ) ) : 1;
 			$existing_ticket_types = array_values( array_filter( (array) get_post_meta( $event_id, '_mi_ticket_types', true ), 'is_array' ) );
@@ -494,7 +495,9 @@ trait MI_Portal_Request_Handlers {
 				update_post_meta( $event_id, '_mi_balance_phone_check', $balance_phone_enabled ? '1' : '0' );
 			}
 			$deposit_mode = $portal_deposit_mode;
-			list( $deposit_percentage_to_save, $deposit_fixed_to_save ) = self::wizard_resolve_deposit_meta( $event_id, $deposit_mode, $_POST, $deposit_fixed );
+			$resolved_deposit = self::wizard_resolve_deposit_meta( $event_id, $deposit_mode, $_POST, $deposit_fixed, $economic_mode );
+			if ( is_wp_error( $resolved_deposit ) ) throw new MI_Event_Save_Rejected( $resolved_deposit->get_error_message() );
+			list( $deposit_percentage_to_save, $deposit_fixed_to_save ) = $resolved_deposit;
 			update_post_meta( $event_id, '_mi_deposit_mode', $deposit_mode );
 			update_post_meta( $event_id, '_mi_deposit_percentage', $deposit_percentage_to_save );
 			update_post_meta( $event_id, '_mi_deposit_fixed_cents', $deposit_fixed_to_save );
@@ -572,10 +575,11 @@ trait MI_Portal_Request_Handlers {
 			&& 'CALCULATED' === get_post_meta( $event_id, '_mi_pricing_mode', true );
 	}
 
-	private static function wizard_resolve_deposit_meta( $event_id, $deposit_mode, array $request, $deposit_fixed ) {
+	private static function wizard_resolve_deposit_meta( $event_id, $deposit_mode, array $request, $deposit_fixed, $economic_mode = '' ) {
 		// In pagamento intero anche una caparra di tipo FIXED può essere disabilitata.
 		// La validazione della caparra attiva precede la scrittura.
-		return MI_Event_Limits::resolve_deposit_meta( $event_id, $request, 'deposit_percentage', 'deposit_fixed', $deposit_fixed );
+		if ( '' === $economic_mode ) $economic_mode = strtoupper( (string) ( $request['economic_mode'] ?? get_post_meta( $event_id, '_mi_economic_mode', true ) ) );
+		return MI_Event_Limits::resolve_deposit_meta( $event_id, $request, 'deposit_percentage', 'deposit_fixed', $deposit_fixed, $economic_mode, $deposit_mode );
 	}
 
 	private static function wizard_existing_options_by_code( array $options ) {

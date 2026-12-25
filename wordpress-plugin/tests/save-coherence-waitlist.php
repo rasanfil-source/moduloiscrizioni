@@ -69,11 +69,59 @@ $_POST['event_edit_version'] = absint( get_post_meta( 42, '_mi_portal_edit_versi
 unset( $_POST['waitlist_fast'] );
 try {
 	MI_Portal::handle_actions();
+	throw new RuntimeException( 'Salvataggio parziale non intercettato' );
+} catch ( TransportSaved $done ) {
+}
+if ( ( $GLOBALS['transport_meta']['_mi_waitlist_fast'] ?? '' ) !== '1' ) {
+	throw new RuntimeException( 'Senza il marcatore del modulo, l’assenza del checkbox non deve spegnere la coda rapida.' );
+}
+
+$_POST['event_edit_version'] = absint( get_post_meta( 42, '_mi_portal_edit_version', true ) );
+$_POST['waitlist_fast_present'] = '1';
+unset( $_POST['waitlist_fast'] );
+try {
+	MI_Portal::handle_actions();
 	throw new RuntimeException( 'Disattivazione esplicita non intercettata' );
 } catch ( TransportSaved $done ) {
 }
 if ( ( $GLOBALS['transport_meta']['_mi_waitlist_fast'] ?? '' ) !== '0' ) {
-	throw new RuntimeException( 'Con lista attiva, l’assenza del checkbox resta una disattivazione esplicita della coda rapida.' );
+	throw new RuntimeException( 'Con lista attiva e controllo presente, il checkbox deselezionato spegne la coda rapida.' );
 }
 
-echo "PASS coda rapida conservata con lista d’attesa temporaneamente spenta.\n";
+$seven = array();
+for ( $i = 1; $i <= 7; $i++ ) {
+	$seven[] = array(
+		'key' => 'custom_q' . $i,
+		'label' => 'Nota ' . $i,
+		'type' => 5 === $i ? 'select' : 'text',
+		'options' => 5 === $i ? array( 'A', 'B' ) : array(),
+		'required' => in_array( $i, array( 1, 5, 7 ), true ),
+		'retention' => 'STANDARD',
+	);
+}
+$GLOBALS['transport_meta']['_mi_custom_participant_fields'] = $seven;
+$_POST['event_edit_version'] = absint( get_post_meta( 42, '_mi_portal_edit_version', true ) );
+$_POST['waitlist_enabled'] = '1';
+$_POST['waitlist_capacity'] = 35;
+$_POST['waitlist_offer_hours'] = 36;
+$_POST['waitlist_fast'] = '1';
+$_POST['waitlist_fast_present'] = '1';
+$_POST['custom_question_label'] = array( 'Nota 1', 'Nota 2', 'Nota 3', 'Nota 4' );
+$_POST['custom_question_key'] = array( 'custom_q1', 'custom_q2', 'custom_q3', 'custom_q4' );
+$_POST['custom_question_type'] = array( 'text', 'text', 'text', 'text' );
+$_POST['custom_question_options'] = array( '', '', '', '' );
+$_POST['custom_question_required'] = array( 0 => '1' );
+try {
+	MI_Portal::handle_actions();
+	throw new RuntimeException( 'Salvataggio wizard con domande extra non intercettato' );
+} catch ( TransportSaved $done ) {
+}
+$kept_questions = $GLOBALS['transport_meta']['_mi_custom_participant_fields'] ?? array();
+if ( count( $kept_questions ) !== 7 ) {
+	throw new RuntimeException( 'Il wizard deve conservare le domande oltre la quarta.' );
+}
+if ( ( $kept_questions[4]['key'] ?? '' ) !== 'custom_q5' || ( $kept_questions[4]['options'] ?? array() ) !== array( 'A', 'B' ) || empty( $kept_questions[4]['required'] ) ) {
+	throw new RuntimeException( 'La quinta domanda deve conservare identificativo, opzioni e obbligatorietà.' );
+}
+
+echo "PASS coda rapida: conservazione se il campo manca, spegnimento solo se il controllo è presente.\n";

@@ -215,15 +215,33 @@ final class MI_Field_Schema {
 		return array_slice( $options, 0, 30 );
 	}
 
-	/** Stessa regola del wizard: una domanda a scelta richiede almeno due opzioni distinte. */
+	/**
+	 * Stessa regola del wizard: una domanda a scelta richiede almeno due opzioni distinte.
+	 * Una riga completamente vuota si ignora. Una riga parziale senza testo si respinge.
+	 *
+	 * @return array{code:string,field:string,message:string}
+	 */
 	public static function choice_question_error( $label, $type, $options, $index, $require_label = false ) {
-		if ( 'select' !== (string) $type ) return '';
+		$ok = array( 'code' => '', 'field' => '', 'message' => '' );
+		if ( 'select' !== (string) $type ) return $ok;
 		$label = sanitize_text_field( $label );
-		if ( '' === $label ) return $require_label ? 'Inserisci il testo della domanda a scelta.' : '';
-		if ( count( self::choice_options( $options ) ) < 2 ) {
-			return sprintf( 'Domanda %d: inserisci almeno due opzioni diverse, una per riga.', 1 + (int) $index );
+		$parsed = self::choice_options( $options );
+		if ( '' === $label && ! $parsed ) return $ok;
+		if ( '' === $label ) {
+			return array(
+				'code'    => 'mi_choice_label_missing',
+				'field'   => 'label',
+				'message' => 'Inserisci il testo della domanda a scelta.',
+			);
 		}
-		return '';
+		if ( count( $parsed ) < 2 ) {
+			return array(
+				'code'    => 'mi_choice_options_invalid',
+				'field'   => 'options',
+				'message' => sprintf( 'Domanda %d: inserisci almeno due opzioni diverse, una per riga.', 1 + (int) $index ),
+			);
+		}
+		return $ok;
 	}
 
 	public static function sanitize_custom_fields( $raw_fields ) {

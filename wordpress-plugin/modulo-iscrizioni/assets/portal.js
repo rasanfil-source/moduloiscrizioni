@@ -1214,7 +1214,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     show();
     const url = new URL(window.location.href);
-    const rejectedName = url.searchParams.get('mi_wizard_field');
+    const rejectedName = form.dataset.miWizardField || '';
     const serverEconomicReview = wizardRestoreRequested && rejectedName === 'economic_change_confirmed';
     const fieldName = serverEconomicReview ? 'pricing_mode' : rejectedName;
     const fields = [...form.elements];
@@ -1222,6 +1222,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const rejected = wizardRestoreRequested && (fields.find(field => field.name === fieldName) || (indexed && fields.filter(field => field.name === indexed[1] + '[]')[Number(indexed[2])]));
     if (rejected) {
       url.searchParams.delete('mi_wizard_field');
+      url.searchParams.delete('mi_portal_notice');
       window.history.replaceState(null, '', url.href);
       if (rejected.closest('.mi-custom-question')) rejected.closest('.mi-custom-question').hidden = false;
       const field = rejected.closest('.mi-wizard-date-control')?.querySelector('[data-mi-date-display]') || rejected;
@@ -1234,7 +1235,7 @@ document.addEventListener('DOMContentLoaded', () => {
         message.id = 'mi-wizard-field-error';
         message.className = 'mi-portal-notice mi-portal-error';
         message.setAttribute('role', 'alert');
-        message.textContent = url.searchParams.get('mi_portal_message') || 'Controlla questo campo.';
+        message.textContent = form.dataset.miWizardMessage || 'Controlla questo campo.';
         (field.closest('label') || field).after(message);
         field.setAttribute('aria-invalid', 'true');
         const previous = field.getAttribute('aria-describedby');

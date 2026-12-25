@@ -35,6 +35,13 @@ trait MI_Registration_Creation {
 				return $lease;
 			}
 		}
+		if ( 'ADMIN_DEMO' === strtoupper( (string) $audit_actor ) ) {
+			$demo_post = get_post( $event_id );
+			if ( ! $demo_post || ! in_array( $demo_post->post_status, array( 'draft', 'private' ), true ) ) {
+				if ( $owns_event_lease ) MI_Event_Deletion::release( $event_id );
+				return new WP_Error( 'mi_demo_event', 'Le iscrizioni dimostrative si creano soltanto su un evento in bozza.', array( 'status' => 409 ) );
+			}
+		}
 		$transaction_started = false;
 		try {
 			$existing = self::repository()->replay( $event_id, $idempotency_key );

@@ -214,6 +214,10 @@ final class MI_Admin {
 		$count = min( 6, max( 1, absint( $_POST['count'] ?? 3 ) ) );
 		$event_post = get_post( $event_id );
 		if ( ! $event_post || MI_Event_Post_Type::EVENT_TYPE !== $event_post->post_type || ! in_array( $event_post->post_status, array( 'draft', 'private' ), true ) ) wp_die( esc_html__( 'Seleziona un evento in bozza.', 'modulo-iscrizioni' ) );
+		$demo_lease = class_exists( 'MI_Event_Deletion' ) ? MI_Event_Deletion::enter( $event_id ) : true;
+		if ( is_wp_error( $demo_lease ) ) wp_die( esc_html( $demo_lease->get_error_message() ) );
+		$event_post = get_post( $event_id );
+		if ( ! $event_post || ! in_array( $event_post->post_status, array( 'draft', 'private' ), true ) ) wp_die( esc_html__( 'Seleziona un evento in bozza.', 'modulo-iscrizioni' ) );
 		if ( ! MI_Registration_Service::privacy_policy_url() ) wp_die( esc_html__( 'Configura prima una pagina pubblica per l’informativa privacy.', 'modulo-iscrizioni' ) );
 		if ( ! get_post_meta( $event_id, '_mi_privacy_policy_version', true ) ) update_post_meta( $event_id, '_mi_privacy_policy_version', wp_date( 'Y-m' ) );
 		if ( ! get_post_meta( $event_id, '_mi_privacy_consent_id', true ) ) update_post_meta( $event_id, '_mi_privacy_consent_id', 'privacy-' . $event_id );
@@ -980,6 +984,15 @@ final class MI_Admin {
 	public static function guard_publication( $data, $postarr ) {
 		if ( MI_Event_Post_Type::EVENT_TYPE !== ( $data['post_type'] ?? '' ) || 'publish' !== ( $data['post_status'] ?? '' ) ) {
 			return $data;
+		}
+		$guard_id = absint( $postarr['ID'] ?? 0 );
+		if ( $guard_id && 'publish' !== get_post_status( $guard_id ) ) {
+			$demo_error = MI_Event_Limits::demo_publication_error( $guard_id );
+			if ( is_wp_error( $demo_error ) ) {
+				$data['post_status'] = 'draft';
+				set_transient( 'mi_publication_error_' . get_current_user_id(), $demo_error->get_error_message(), MINUTE_IN_SECONDS );
+				return $data;
+			}
 		}
 		if ( ! isset( $_POST['mi_event_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mi_event_nonce'] ) ), 'mi_save_event' ) ) {
 			$id = absint( $postarr['ID'] ?? 0 );

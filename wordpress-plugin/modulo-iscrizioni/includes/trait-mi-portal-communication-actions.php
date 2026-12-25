@@ -131,8 +131,7 @@ trait MI_Portal_Communication_Actions {
 		$test_queued = 'PROVA' === ( $result['mode'] ?? '' ) && 'TEST_PENDING' === MI_Spedizione_Email::stato_nuova_email( array( 'attivo' => true ) );
 		$delivery_notice = $test_queued ? ' Invio previsto esclusivamente all’indirizzo configurato per i test, non ai destinatari reali.' : ( 'OPERATIVO' === ( $result['mode'] ?? '' ) ? ' Invio ai destinatari reali inserito in coda.' : ' Comunicazioni preparate senza invio.' );
 		$saved_message = 'Richiesta salvata per ' . absint( $result['count'] ) . ' destinatari. Preparazione e invio proseguono in background.' . $delivery_notice;
-		self::remember_notice( $saved_message, false );
-		wp_safe_redirect( add_query_arg( array( 'mi_portal_view' => 'communications', 'mi_comm_job' => $result['job_id'], 'mi_portal_message' => $saved_message ), self::base_url() ) );
+		self::redirect_with_notice( array( 'mi_portal_view' => 'communications', 'mi_comm_job' => $result['job_id'] ), $saved_message, false, 0, false, '', false, self::base_url() );
 		exit;
 	}
 
