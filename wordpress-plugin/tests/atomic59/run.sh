@@ -660,7 +660,13 @@ if(class_exists('MI_Transaction')){
  echo "TX writer change OK\n";
  echo "TX external and unknown OK\n";
 }
-$wpdb->query("UPDATE wp_mi_registrations SET capacity_released_at=NOW() WHERE event_id=$id AND capacity_released_at IS NULL ORDER BY id DESC LIMIT 2");
+// R02 may already have released a place. Establish exactly 298 commitments.
+$need60=MI_Room_Availability::required_by_group(MI_Room_Availability::snapshot($id))['SINGOLA'];
+$release60=$need60-298;
+if($release60<0||$release60>2)throw new Exception('W08 unexpected initial occupancy');
+echo "W08 initial=$need60 release=$release60\n";
+if($release60)$wpdb->query("UPDATE wp_mi_registrations SET capacity_released_at=NOW() WHERE event_id=$id AND capacity_released_at IS NULL ORDER BY id DESC LIMIT $release60");
+if(MI_Room_Availability::required_by_group(MI_Room_Availability::snapshot($id))['SINGOLA']!=298)throw new Exception('W08 precondition');
 $wpdb->query("UPDATE wp_mi_participants SET room_code='' WHERE registration_id IN (SELECT id FROM wp_mi_registrations WHERE event_id=$id AND capacity_released_at IS NOT NULL)");
 $max=(int)$wpdb->get_var("SELECT MAX(id) FROM wp_mi_registrations");
 $i=999;
