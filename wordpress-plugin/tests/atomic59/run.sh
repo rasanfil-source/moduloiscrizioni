@@ -172,9 +172,10 @@ add_filter('update_post_metadata',static function($pre,$post,$key)use($case,$id,
  return $pre;
 },PHP_INT_MAX,3);
 add_filter('query',static function($q)use($case,&$hit){
- if(!$hit && $case==='lostcover' && $q==='COMMIT' && DB_NAME==='mi_atomic59' && DB_HOST==='127.0.0.1:33559' && getenv('GITHUB_ACTIONS')==='true'){
+ if(!$hit && in_array($case,['lostcover','lostack'],true) && $q==='COMMIT' && DB_NAME==='mi_atomic59' && DB_HOST==='127.0.0.1:33559' && getenv('GITHUB_ACTIONS')==='true'){
   $observer=new mysqli('127.0.0.1','root', '',DB_NAME,33559);
   $cid=(int)$GLOBALS['wpdb']->dbh->thread_id;
+  if($case==='lostack'&&!$GLOBALS['wpdb']->dbh->commit())throw new RuntimeException('fixture commit');
   $hit=$observer->query("KILL CONNECTION $cid");
   usleep(30000);
  }
@@ -204,7 +205,7 @@ add_filter('wp_redirect',static function($url)use(&$hit,$id,&$tx59,&$rolled,&$le
  header('X-Release: '.substr(MI_VERSION,-2));
  header('X-Queries: '.$wpdb->num_queries);
  header('X-Tx: '.$tx59);
- if(($_POST['lab_case']??'')==='lostcover' && $hit)$wpdb->check_connection(false);
+ if(in_array($_POST['lab_case']??'',['lostcover','lostack'],true) && $hit)$wpdb->check_connection(false);
  $idle=lab_transaction59();
  $title=$wpdb->get_var($wpdb->prepare("SELECT post_title FROM wp_posts WHERE ID=%d",$id));
  $cache=lab_consistent59($id);
@@ -331,7 +332,7 @@ function snapshot(id){
 for (const mode of ['wizard','quick']){
  const id=JSON.parse(fs.readFileSync('../ids.json'))[0];
  const wizard=mode==='wizard';
- for(const key of ['stale','update-error','version','meta',...(wizard?['room','w05','demand','deferred','remove0','remove300','maps','increase','email','media','slug']:[]),'rev','token','commit',...(wizard&&process.env.MI_FAULT60?['lostcover']:[]),...(wizard?['cover']:[]),'ok','replay']){
+ for(const key of ['stale','update-error','version','meta',...(wizard?['room','w05','demand','deferred','remove0','remove300','maps','increase','email','media','slug']:[]),'rev','token','commit',...(wizard&&process.env.MI_FAULT60?['lostcover','lostack']:[]),...(wizard?['cover']:[]),'ok','replay']){
  await page.goto(url+'/?mi_portal=1&mi_portal_view='+(wizard?'create&mi_portal_edit=':'manage&mi_portal_event=')+id);
  await page.waitForTimeout(300);
  let form=page.locator('form:has(input[name="mi_portal_action"][value="'+(wizard?'create_event':'update_event')+'"])').first();
@@ -356,12 +357,14 @@ for (const mode of ['wizard','quick']){
  let before=snapshot(id);
  if(wizard&&key==='update-error'){let f=new URLSearchParams(fields);f.delete('mi_portal_nonce');fs.writeFileSync('../update.form',f.toString(),{mode:0o600})}
  let opts={data:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'},maxRedirects:0};
- if(['media','cover','lostcover'].includes(key)){
+ if(['media','cover','lostcover','lostack'].includes(key)){
   const multi=new FormData();
   for(let [k,v] of fields)multi.append(k,v);
-  multi.append('cover_image',new Blob([fs.readFileSync('../lab.png')],{type:'image/png'} ),key==='lostcover'?'interrupted.png':key==='cover'?'confirmed.png':'lab-new.png');
+  multi.append('cover_image',new Blob([fs.readFileSync('../lab.png')],{type:'image/png'} ),key==='lostack'?'retained.png':key==='lostcover'?'interrupted.png':key==='cover'?'confirmed.png':'lab-new.png');
   opts={multipart:multi,maxRedirects:0};
  }
+ const images=()=>Object.fromEntries(fs.readdirSync('wp-content/uploads',{recursive:true}).filter(x=>/\.png$/i.test(x)).map(x=>[x,require('crypto').createHash('sha256').update(fs.readFileSync('wp-content/uploads/'+x)).digest('hex')]));
+ const previous=images();
  let result=await page.request.post(url+'/?mi_portal=1',opts);
  let after=snapshot(id),h=result.headers(),d=new URL(h.location||url,url).searchParams;
  let ok=key==='ok'||key==='cover',hit=!['cover','stale','replay','w05','demand','deferred','remove0','remove300','ok'].includes(key);
@@ -370,11 +373,20 @@ for (const mode of ['wizard','quick']){
  if(key==='room')pass=pass&&/^ROLLBACK TO SAVEPOINT mi_inventory(?:_[0-9a-f]{24})?,ROLLBACK$/.test(h['x-rollbacks']);
  if(key==='remove300')pass=pass&&/tipologia|impegn/.test(d.get('mi_portal_message'));
  if(['demand','deferred','remove0','w05'].includes(key))pass=pass&&/impegn/i.test(d.get('mi_portal_message'));
- if(key==='lostcover'){
+ if(['lostcover','lostack'].includes(key)){
+  const current=images();
+  const intact=Object.keys(previous).length>0&&Object.entries(previous).every(([k,v])=>v===current[k]);
+  const additions=Object.keys(current).filter(x=>!previous[x]);
+  const kept=additions.filter(x=>x.includes('retained'));
+  const sql=q=>require('child_process').execFileSync('mysql',['-h127.0.0.1','-P33559','-uroot','-BN','mi_atomic59','-e',q],{encoding:'utf8'}).trim();
+  const refs=sql("SELECT a.meta_value,b.meta_value FROM wp_postmeta t JOIN wp_postmeta a ON a.post_id=t.meta_value AND a.meta_key='_wp_attached_file' JOIN wp_postmeta b ON b.post_id=t.meta_value AND b.meta_key='_wp_attachment_metadata' WHERE t.post_id="+id+" AND t.meta_key='_thumbnail_id'");
+  if(key==='lostack')pass=h['x-lab']==='1-0-1'&&d.get('mi_portal_error')==='1'&&after.meta.startsWith(fields.get('title')+'\n')&&kept.length>=2&&kept.every(x=>refs.includes(x.split('/').pop())&&fs.statSync('wp-content/uploads/'+x).size>0);
+  else pass=pass&&!additions.length;
+  pass=pass&&intact;
   const files=fs.readdirSync('wp-content/uploads',{recursive:true}).filter(x=>x.includes('interrupted'));
   const uncertain=/incerto.*ricarica.*verifica/i.test(d.get('mi_portal_message'));
-  console.log('COVER60',result.status(),h['x-lab'],JSON.stringify(before)===JSON.stringify(after),uncertain,files.length);
-  pass=pass&&uncertain;
+  console.log('COVER60',key,intact,kept.length,result.status(),h['x-lab'],JSON.stringify(before)===JSON.stringify(after),uncertain,files.length);
+  pass=pass&&uncertain&&!files.length;
  }
  if(key==='media'){
   const files=fs.readdirSync('wp-content/uploads',{recursive:true}).filter(x=>x.includes('lab-new'));
@@ -670,6 +682,7 @@ foreach(['','S299','S300'] as $dest){
 $r=MI_Payment_Ledger::save($rid,['request_id'=>'wp_1_'.wp_generate_uuid4(),'participant_ids'=>json_encode([(int)$wpdb->get_var("SELECT id FROM wp_mi_participants WHERE registration_id=$rid")]),'rata'=>'FULL','importo'=>'10','tipo'=>'INCASSO','metodo'=>'BONIFICO','data'=>current_time('Y-m-d')]);
 verify_tx_case($r,'payment',!is_wp_error($r)&&!empty($r['saved'])&&MI_Payment_Ledger::net_paid($rid)===1000);
 if(class_exists('MI_Transaction')){
+ $payment60=$r['payment_id'];
  $i=998;
 
   $person=['first_name'=>'Labo','last_name'=>'Prova','phone'=>'+393331234567','email'=>"lab$i@example.invalid"];
@@ -689,6 +702,14 @@ if(class_exists('MI_Transaction')){
  $patch2['before']='S299';$patch2['after']='S300';
  $r=MI_Management_Service::save_sheet($id,[$patch,$patch2],'wp_1_'.wp_generate_uuid4(),'ROOM_SWAP');
  verify_tx_case($r,'swap',!is_wp_error($r)&&!empty($r['saved'])&&$room()==='S299'&&$otherRoom()==='S300');
+ $count60=fn()=>MI_Room_Availability::required_by_group(MI_Room_Availability::snapshot($id))['SINGOLA'];
+ $start=$count60();
+ $reverse=MI_Payment_Ledger::save($rid,['request_id'=>'wp_1_'.wp_generate_uuid4(),'participant_ids'=>json_encode([(int)$wpdb->get_var("SELECT id FROM wp_mi_participants WHERE registration_id=$rid")]),'reverses_payment_id'=>$payment60,'importo'=>'10','tipo'=>'STORNO','metodo'=>'BONIFICO','data'=>current_time('Y-m-d'),'nota'=>'Lab']);
+ $mid=$count60();
+ verify_tx_case($reverse,'W08 reversal',!is_wp_error($reverse)&&!empty($reverse['saved'])&&MI_Payment_Ledger::net_paid($rid)===0&&$mid===$start);
+ $cancel=MI_Registration_Service::cancel_registration($rid,'ADMIN',false,false);
+ $end=$count60();
+ verify_tx_case($cancel,"W08 cancellation $start/$mid/$end",$start==300&&$end==299&&$wpdb->get_var("SELECT COUNT(*) FROM wp_mi_registrations WHERE id=$rid AND status='CANCELLED' AND capacity_released_at IS NOT NULL")==1);
 }
 exit($GLOBALS['bad']??0);
 PHP
@@ -1055,6 +1076,7 @@ if($shared60!==$GLOBALS['wp_object_cache']||$read())throw new Exception('cache a
 echo "LAB R03 shared 20/20 during and after, commit visible\n";
 PHP
 timeout 240 php ../shared.php
+timeout 35 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/locks60.php" || status=1
 php ../functional.php || status=1
 for fault in first title meta inventory revision before-commit lost-reply replay; do
  timeout 25 php "$GITHUB_WORKSPACE/wordpress-plugin/tests/atomic59/disconnect.php" "$fault" || status=1

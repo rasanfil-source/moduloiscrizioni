@@ -20,6 +20,7 @@ final class MI_Portal_Event_Save {
 	private $attached = false;
 	private $cover_prefix = '';
 	private $cover_directory = '';
+	private $cover_session;
 
 	// Isola i nomi del solo upload di copertina, incluse le varianti generate da WordPress.
 	public function name_cover( $file ) {
@@ -33,8 +34,48 @@ final class MI_Portal_Event_Save {
 	public function track_cover( $upload ) {
 		if ( $this->cover_prefix && ! empty( $upload['file'] ) && 0 === strpos( basename( $upload['file'] ), $this->cover_prefix ) ) {
 			$this->cover_directory = dirname( $upload['file'] );
+			try {
+				$this->cover_session = $this->cover_server();
+			} catch ( Throwable $e ) {
+				$this->cover_session = null;
+			}
 		}
 		return $upload;
+	}
+
+	// Use the actual WordPress writer. Never infer rollback from a failed read.
+	private function cover_server() {
+		global $wpdb;
+		$db = $wpdb->dbh;
+		$res = $db->query( 'SELECT CONNECTION_ID(), DATABASE(), CURRENT_USER(), USER(), @@hostname, @@port, @@server_id' );
+		if ( ! $res ) return null;
+		$row = $res->fetch_row();
+		$res->free();
+		return $row && ! in_array( null, $row, true ) ? $row : null;
+	}
+
+	private function cover_is_orphan() {
+		global $wpdb;
+		$old = $this->cover_session;
+		$attachment = (int) ( $this->expected['_thumbnail_id'] ?? 0 );
+		if ( ! $old || ! $attachment || ! $this->id || ! preg_match( '/^mi-[a-f0-9-]{36}-$/D', $this->cover_prefix ) ) return false;
+		if ( 'wpdb' !== get_class( $wpdb ) || ! $wpdb->check_connection( false ) ) return false;
+		$current = $this->cover_server();
+		if ( ! $current || $old[0] === $current[0] || array_slice( $old, 1 ) !== array_slice( $current, 1 ) ) return false;
+		$db = $wpdb->dbh;
+		$previous = (int) $old[0];
+		// Check session termination before opening the read view for the attachment.
+		$result = $db->query( "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID=$previous" );
+		if ( ! $result || '0' !== (string) $result->fetch_row()[0] ) return false;
+		if ( ( new MI_Transaction() )->active() ) return false;
+		$result = $db->query(
+			"SELECT EXISTS(SELECT 1 FROM {$wpdb->posts} WHERE ID=$attachment)
+			 OR EXISTS(SELECT 1 FROM {$wpdb->postmeta} WHERE post_id=$attachment
+			 OR (post_id={$this->id} AND meta_key='_thumbnail_id' AND meta_value='$attachment'))
+			 OR EXISTS(SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key='_wp_attached_file'
+			 AND meta_value LIKE '%{$this->cover_prefix}%')"
+		);
+		return $result && '0' === (string) $result->fetch_row()[0] && $current === $this->cover_server();
 	}
 
 	private function discard_rolled_back_cover() {
@@ -217,8 +258,12 @@ final class MI_Portal_Event_Save {
 		try {
 			$this->connection->control( 'ROLLBACK', true, false );
 		} catch ( Throwable $e ) { $this->uncertain = true; }
-		if ( ! $this->uncertain ) {
-			try { $this->discard_rolled_back_cover(); } catch ( Throwable $e ) { error_log( 'MI_COVER_ROLLBACK_FAILED' ); }
+		if ( $this->cover_directory ) {
+			try {
+				if ( ! $this->uncertain || $this->cover_is_orphan() ) $this->discard_rolled_back_cover();
+			} catch ( Throwable $e ) {
+				error_log( 'MI_COVER_ROLLBACK_FAILED' );
+			}
 		}
 		try { $this->cleanup(); } catch ( Throwable $e ) { $this->uncertain = true; }
 	}
