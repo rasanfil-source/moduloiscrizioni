@@ -169,6 +169,7 @@ function wizard_questions_payload($questions, $removed_indexes=array(), $label_o
 		'custom_question_type'=>array(),
 		'custom_question_required'=>array(),
 		'custom_question_removed'=>array(),
+		'custom_question_retired_key'=>array(),
 	);
 	for($i=0;$i<4;$i++){
 		$row=$questions[$i]??array();
@@ -178,6 +179,7 @@ function wizard_questions_payload($questions, $removed_indexes=array(), $label_o
 		$payload['custom_question_type'][$i]=$row['type']??'text';
 		$payload['custom_question_required'][$i]=!empty($row['required'])?'1':'0';
 		$payload['custom_question_removed'][$i]=$removed?'1':'0';
+		$payload['custom_question_retired_key'][$i]='';
 		if('select'===($row['type']??''))$payload['custom_question_options'][$i]=implode("\n",(array)($row['options']??array()));
 	}
 	return $payload;
@@ -187,7 +189,9 @@ $wizard=file_get_contents(__DIR__.'/../modulo-iscrizioni/templates/portal-wizard
 $js=file_get_contents(__DIR__.'/../modulo-iscrizioni/assets/portal.js');
 if(false!==strpos($wizard,'custom_questions_present')) question_fail('Il wizard non deve introdurre custom_questions_present come unica distinzione.');
 if(false===strpos($wizard,'custom_question_removed')) question_fail('Il wizard deve continuare a inviare custom_question_removed.');
+if(false===strpos($wizard,'custom_question_retired_key')) question_fail('Il wizard deve inviare la chiave ritirata quando una domanda rimossa viene sostituita nello stesso riquadro.');
 if(false===strpos($js,'data-mi-question-removed')) question_fail('Il JavaScript del portale deve continuare a marcare la rimozione esplicita.');
+if(false===strpos($js,'data-mi-question-retired-key')) question_fail('Il JavaScript del portale deve ritirare la chiave precedente quando si riscrive una domanda rimossa.');
 
 $one=question_rows(1);
 $saved=wizard_save($one, wizard_questions_payload($one, array(0)));
@@ -229,5 +233,42 @@ $payload['custom_question_label']=array_values($payload['custom_question_label']
 $payload['custom_question_key']=array_values($payload['custom_question_key']);
 $saved=wizard_save($seven, $payload);
 if(!in_array('custom_q2', question_keys($saved), true)) question_fail('L’omissione accidentale di una domanda senza marcatura di rimozione deve conservarla.');
+
+$saved=wizard_save($three, wizard_questions_payload($three, array(), array(1=>'Domanda 2 aggiornata')));
+if(($saved[1]['key']??'')!=='custom_q2' || ($saved[1]['label']??'')!=='Domanda 2 aggiornata') question_fail('La sola modifica dell’etichetta deve conservare la chiave originale.');
+
+$payload=wizard_questions_payload($three);
+$payload['custom_question_label'][1]='Domanda sostituta';
+$payload['custom_question_key'][1]='';
+$payload['custom_question_removed'][1]='0';
+$payload['custom_question_retired_key'][1]='custom_q2';
+$saved=wizard_save($three, $payload);
+if(in_array('custom_q2', question_keys($saved), true)) question_fail('Una nuova domanda nello stesso riquadro non deve ereditare la chiave della domanda rimossa.');
+if(question_labels($saved)!==array('Domanda 1','Domanda sostituta','Domanda 3')) question_fail('La sostituzione nello stesso riquadro deve conservare le altre domande e inserire la nuova.');
+if(($saved[0]['key']??'')!=='custom_q1' || ($saved[2]['key']??'')!=='custom_q3') question_fail('Le domande non sostituite devono conservare gli identificativi.');
+$replacement_key=$saved[1]['key']??'';
+if(!$replacement_key || $replacement_key==='custom_q2' || !preg_match('/^custom_[a-z0-9_-]+$/', $replacement_key)) question_fail('La domanda sostitutiva deve ricevere una chiave nuova.');
+
+$payload=wizard_questions_payload($three);
+$payload['custom_question_label'][1]='Domanda sostituta';
+$payload['custom_question_key'][1]='custom_q2';
+$payload['custom_question_removed'][1]='0';
+$payload['custom_question_retired_key'][1]='custom_q2';
+$saved=wizard_save($three, $payload);
+if(in_array('custom_q2', question_keys($saved), true)) question_fail('Anche se la chiave ritirata viene reinviata, la nuova domanda non deve riusarla.');
+
+$after_remove=question_rows(3);
+array_splice($after_remove, 1, 1);
+$payload=wizard_questions_payload($after_remove);
+$payload['custom_question_label'][2]='Domanda sostituta';
+$payload['custom_question_key'][2]='';
+$saved=wizard_save($after_remove, $payload);
+if(question_labels($saved)!==array('Domanda 1','Domanda 3','Domanda sostituta')) question_fail('Dopo un salvataggio intermedio la nuova domanda deve accodarsi senza recuperare quella rimossa.');
+if(in_array('custom_q2', question_keys($saved), true) || ($saved[2]['key']??'')==='custom_q2') question_fail('Dopo il salvataggio intermedio la nuova domanda non deve usare la chiave storica.');
+
+$payload=wizard_questions_payload($three, array(1));
+if($payload['custom_question_removed'][1]!=='1' || $payload['custom_question_key'][1]!=='custom_q2') question_fail('La rimozione deve marcare il riquadro e conservare la chiave finché non viene riscritto.');
+$saved=wizard_save($three, $payload);
+if(question_keys($saved)!==array('custom_q1','custom_q3')) question_fail('Un nuovo salvataggio dopo la rimozione deve applicare i flag di rimozione.');
 
 echo "PASS rimozione domande del portale: rimozione esplicita, domande oltre la quarta e salvataggio parziale.\n";

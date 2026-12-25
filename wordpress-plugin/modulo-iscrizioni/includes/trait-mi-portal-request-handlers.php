@@ -457,13 +457,24 @@ trait MI_Portal_Request_Handlers {
 				$question_retentions = (array) wp_unslash( $_POST['custom_question_retention'] ?? array() );
 				$existing_questions = MI_Field_Schema::sanitize_custom_fields( get_post_meta( $event_id, '_mi_custom_participant_fields', true ) );
 				$existing_questions_by_key = array_column( $existing_questions, null, 'key' );
+				$removed_question_keys = array();
+				foreach ( (array) wp_unslash( $_POST['custom_question_removed'] ?? array() ) as $removed_index => $removed_flag ) {
+					if ( empty( $removed_flag ) ) continue;
+					$removed_question_key = sanitize_key( $question_keys[ $removed_index ] ?? '' );
+					if ( $removed_question_key ) $removed_question_keys[] = $removed_question_key;
+				}
+				foreach ( (array) wp_unslash( $_POST['custom_question_retired_key'] ?? array() ) as $retired_question_key ) {
+					$retired_question_key = sanitize_key( $retired_question_key );
+					if ( $retired_question_key ) $removed_question_keys[] = $retired_question_key;
+				}
+				$removed_question_keys = array_values( array_unique( $removed_question_keys ) );
 				$submitted_question_keys = array_values( array_filter( array_map( 'sanitize_key', $question_keys ) ) );
 				$custom_questions = array();
 				foreach ( array_slice( $question_labels, 0, 20, true ) as $index => $label ) {
 					$label = sanitize_text_field( $label );
 					if ( ! $label ) continue;
 					$question_key = sanitize_key( $question_keys[ $index ] ?? '' );
-					if ( ! preg_match( '/^custom_[a-z0-9_-]+$/', $question_key ) ) {
+					if ( in_array( $question_key, $removed_question_keys, true ) || ! preg_match( '/^custom_[a-z0-9_-]+$/', $question_key ) ) {
 						$question_key = 'custom_domanda_' . substr( str_replace( '-', '', wp_generate_uuid4() ), 0, 16 );
 					}
 					$existing_question = $existing_questions_by_key[ $question_key ] ?? array();
@@ -471,19 +482,13 @@ trait MI_Portal_Request_Handlers {
 					$custom_questions[] = array( 'key' => $question_key, 'label' => $label, 'type' => $question_types[ $index ] ?? ( $existing_question['type'] ?? 'text' ), 'options' => $question_options[ $index ] ?? $existing_options, 'required' => isset( $question_required[ $index ] ) ? ! empty( $question_required[ $index ] ) : ! empty( $existing_question['required'] ), 'retention' => $question_retentions[ $index ] ?? ( $existing_question['retention'] ?? 'STANDARD' ) );
 				}
 				if ( empty( $_POST['custom_questions_present'] ) ) {
-					$removed_question_keys = array();
-					foreach ( (array) wp_unslash( $_POST['custom_question_removed'] ?? array() ) as $removed_index => $removed_flag ) {
-						if ( empty( $removed_flag ) ) continue;
-						$removed_question_key = sanitize_key( $question_keys[ $removed_index ] ?? '' );
-						if ( $removed_question_key ) $removed_question_keys[] = $removed_question_key;
-					}
 					$prior_questions = array();
 					foreach ( $existing_questions as $existing_question ) {
 						if ( ! in_array( $existing_question['key'], $removed_question_keys, true ) ) $prior_questions[] = $existing_question;
 					}
 					$custom_questions = MI_Field_Schema::merge_partial_configuration( $custom_questions, $prior_questions, 'key' );
 				} else {
-					foreach ( $existing_questions as $existing_question ) if ( ! in_array( $existing_question['key'], $submitted_question_keys, true ) ) $custom_questions[] = $existing_question;
+					foreach ( $existing_questions as $existing_question ) if ( ! in_array( $existing_question['key'], $submitted_question_keys, true ) && ! in_array( $existing_question['key'], $removed_question_keys, true ) ) $custom_questions[] = $existing_question;
 				}
 				update_post_meta( $event_id, '_mi_custom_participant_fields', MI_Field_Schema::sanitize_custom_fields( $custom_questions ) );
 			}
