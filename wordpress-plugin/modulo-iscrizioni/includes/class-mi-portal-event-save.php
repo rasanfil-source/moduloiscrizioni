@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-transaction.php';
 
 final class MI_Event_Save_Rejected extends RuntimeException {}
 
@@ -8,6 +9,7 @@ final class MI_Portal_Event_Save {
 	private $id = 0;
 	private $active = false;
 	private $cache_was_suspended;
+	private $shared_cache;
 	private $connection;
 	private $uncertain = false;
 	private $expected = array();
@@ -18,6 +20,7 @@ final class MI_Portal_Event_Save {
 	private $attached = false;
 	private $cover_prefix = '';
 	private $cover_directory = '';
+	private $cover_session;
 
 	// Isola i nomi del solo upload di copertina, incluse le varianti generate da WordPress.
 	public function name_cover( $file ) {
@@ -31,8 +34,48 @@ final class MI_Portal_Event_Save {
 	public function track_cover( $upload ) {
 		if ( $this->cover_prefix && ! empty( $upload['file'] ) && 0 === strpos( basename( $upload['file'] ), $this->cover_prefix ) ) {
 			$this->cover_directory = dirname( $upload['file'] );
+			try {
+				$this->cover_session = $this->cover_server();
+			} catch ( Throwable $e ) {
+				$this->cover_session = null;
+			}
 		}
 		return $upload;
+	}
+
+	// Use the actual WordPress writer. Never infer rollback from a failed read.
+	private function cover_server() {
+		global $wpdb;
+		$db = $wpdb->dbh;
+		$res = $db->query( 'SELECT CONNECTION_ID(), DATABASE(), CURRENT_USER(), USER(), @@hostname, @@port, @@server_id' );
+		if ( ! $res ) return null;
+		$row = $res->fetch_row();
+		$res->free();
+		return $row && ! in_array( null, $row, true ) ? $row : null;
+	}
+
+	private function cover_is_orphan() {
+		global $wpdb;
+		$old = $this->cover_session;
+		$attachment = (int) ( $this->expected['_thumbnail_id'] ?? 0 );
+		if ( ! $old || ! $attachment || ! $this->id || ! preg_match( '/^mi-[a-f0-9-]{36}-$/D', $this->cover_prefix ) ) return false;
+		if ( 'wpdb' !== get_class( $wpdb ) || ! $wpdb->check_connection( false ) ) return false;
+		$current = $this->cover_server();
+		if ( ! $current || $old[0] === $current[0] || array_slice( $old, 1 ) !== array_slice( $current, 1 ) ) return false;
+		$db = $wpdb->dbh;
+		$previous = (int) $old[0];
+		// Check session termination before opening the read view for the attachment.
+		$result = $db->query( "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID=$previous" );
+		if ( ! $result || '0' !== (string) $result->fetch_row()[0] ) return false;
+		if ( ( new MI_Transaction() )->active() ) return false;
+		$result = $db->query(
+			"SELECT EXISTS(SELECT 1 FROM {$wpdb->posts} WHERE ID=$attachment)
+			 OR EXISTS(SELECT 1 FROM {$wpdb->postmeta} WHERE post_id=$attachment
+			 OR (post_id={$this->id} AND meta_key='_thumbnail_id' AND meta_value='$attachment'))
+			 OR EXISTS(SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key='_wp_attached_file'
+			 AND meta_value LIKE '%{$this->cover_prefix}%')"
+		);
+		return $result && '0' === (string) $result->fetch_row()[0] && $current === $this->cover_server();
 	}
 
 	private function discard_rolled_back_cover() {
@@ -55,15 +98,30 @@ final class MI_Portal_Event_Save {
 	public function begin( $id, $version, $status ) {
 		global $wpdb;
 		$this->id = (int) $id;
-		if ( $this->active || '0' !== (string) $wpdb->get_var( 'SELECT @@in_transaction' ) ) throw new RuntimeException( 'nested' );
+		if ( $this->active ) throw new RuntimeException( 'nested' );
+		$this->connection = new MI_Transaction();
+		if ( $this->connection->active() ) throw new RuntimeException( 'nested' );
 		$tables = array( $wpdb->posts, $wpdb->postmeta, $wpdb->options, $wpdb->prefix . 'mi_rooms', $wpdb->prefix . 'mi_management_state', $wpdb->prefix . 'mi_event_revisions' );
 		$sql = "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND ENGINE='InnoDB' AND TABLE_NAME IN (%s,%s,%s,%s,%s,%s)";
 		if ( count( $tables ) !== (int) $wpdb->get_var( $wpdb->prepare( $sql, $tables ) ) ) throw new RuntimeException( 'engine' );
-		$this->connection = (int) $wpdb->get_var( 'SELECT CONNECTION_ID()' );
-		if ( ! $this->connection || false === $wpdb->query( 'START TRANSACTION' ) ) throw new RuntimeException( 'start' );
+		$this->connection->control( 'START TRANSACTION', false, true );
 		$this->active = true;
 		register_shutdown_function( array( $this, 'abort' ) );
 		$this->check();
+		// WP_Post::get_instance can use wp_cache_set even when additions are suspended.
+		// Keep Redis post groups request-local until the transaction has ended.
+		$cache = $GLOBALS['wp_object_cache'] ?? null;
+		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() &&
+			is_object( $cache ) && method_exists( $cache, 'redis_instance' ) &&
+			method_exists( $cache, 'add_non_persistent_groups' ) ) {
+			$local = clone $cache;
+			$local->add_non_persistent_groups( array( 'posts', 'post_meta' ) );
+			if ( isset( $local->ignored_groups ) && array_diff( array( 'posts', 'post_meta' ), $local->ignored_groups ) ) {
+				throw new RuntimeException( 'cache' );
+			}
+			$this->shared_cache = $cache;
+			$GLOBALS['wp_object_cache'] = $local;
+		}
 		if ( $id ) {
 			$row = $wpdb->get_row( $wpdb->prepare( "SELECT post_status,post_type FROM {$wpdb->posts} WHERE ID=%d FOR UPDATE", $id ) );
 			if ( ! $row || $row->post_status !== $status || MI_Event_Post_Type::EVENT_TYPE !== $row->post_type ) throw new MI_Event_Save_Rejected( 'Stato evento cambiato. Ricarica la scheda.' );
@@ -93,9 +151,16 @@ final class MI_Portal_Event_Save {
 		$this->id = (int) $id;
 	}
 
+	public function inventory_parent() {
+		$this->check();
+		return $this->connection;
+	}
+
 	private function check() {
 		global $wpdb;
-		if ( $this->connection !== (int) $wpdb->get_var( 'SELECT IF(@@in_transaction, CONNECTION_ID(), 0)' ) ) {
+		try {
+			$this->connection->expect( true );
+		} catch ( Throwable $e ) {
 			$this->uncertain = true;
 			throw new RuntimeException( 'session' );
 		}
@@ -159,12 +224,16 @@ final class MI_Portal_Event_Save {
 		}
 		$this->check();
 		$this->uncertain = true;
-		if ( false === $wpdb->query( 'COMMIT' ) ) throw new RuntimeException( 'commit' );
+		$this->connection->control( 'COMMIT', true, false );
 		$this->active = false;
 		$this->uncertain = false;
 	}
 
 	private function cleanup() {
+		if ( $this->shared_cache ) {
+			$GLOBALS['wp_object_cache'] = $this->shared_cache;
+			$this->shared_cache = null;
+		}
 		if ( null !== $this->cache_was_suspended ) wp_suspend_cache_addition( $this->cache_was_suspended );
 		if ( $this->attached ) {
 			remove_filter( 'wp_handle_upload_prefilter', array( $this, 'name_cover' ), PHP_INT_MAX );
@@ -187,10 +256,14 @@ final class MI_Portal_Event_Save {
 		if ( ! $this->active ) return;
 		$this->active = false;
 		try {
-			if ( $this->connection !== (int) $wpdb->get_var( 'SELECT IF(@@in_transaction, CONNECTION_ID(), 0)' ) || false === $wpdb->query( 'ROLLBACK' ) ) $this->uncertain = true;
+			$this->connection->control( 'ROLLBACK', true, false );
 		} catch ( Throwable $e ) { $this->uncertain = true; }
-		if ( ! $this->uncertain ) {
-			try { $this->discard_rolled_back_cover(); } catch ( Throwable $e ) { error_log( 'MI_COVER_ROLLBACK_FAILED' ); }
+		if ( $this->cover_directory ) {
+			try {
+				if ( ! $this->uncertain || $this->cover_is_orphan() ) $this->discard_rolled_back_cover();
+			} catch ( Throwable $e ) {
+				error_log( 'MI_COVER_ROLLBACK_FAILED' );
+			}
 		}
 		try { $this->cleanup(); } catch ( Throwable $e ) { $this->uncertain = true; }
 	}
@@ -206,7 +279,9 @@ final class MI_Portal_Event_Save {
 	public function after( $notify = true ) {
 		$warning = '';
 		$tasks = array( function () { $this->cleanup(); } );
-		if ( $this->published ) $tasks[] = function () { MI_Event_Workspace_Sync::schedule( $this->id, 30 ); };
+		if ( $this->published ) $tasks[] = function () {
+			if ( false === MI_Event_Workspace_Sync::schedule( $this->id, 30 ) ) throw new RuntimeException( 'cron' );
+		};
 		foreach ( $this->jobs as $job ) $tasks[] = static function () use ( $job ) {
 			if ( ! wp_schedule_single_event( $job->timestamp, $job->hook, $job->args ) && ! wp_next_scheduled( $job->hook, $job->args ) ) throw new RuntimeException( 'cron' );
 		};

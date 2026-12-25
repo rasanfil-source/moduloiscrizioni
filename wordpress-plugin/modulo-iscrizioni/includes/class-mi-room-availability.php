@@ -1,5 +1,6 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/class-mi-transaction.php';
 
 /**
  * Motore centralizzato per inventario fisico camere, calcolo disponibilità reale
@@ -619,7 +620,7 @@ final class MI_Room_Availability {
 	 * Applica atomicamente pernottamento, modalità gestione, inventario, quantità e righe mi_rooms
 	 * dentro una sola transazione usando gli stessi lock delle iscrizioni.
 	 */
-	public static function apply_inventory_change( $event_id, $overnight, $management, $inv_mode, array $quantities, $required = null ) {
+	public static function apply_inventory_change( $event_id, $overnight, $management, $inv_mode, array $quantities, $required = null, $parent = false ) {
 		global $wpdb;
 		$event_id   = absint( $event_id );
 		$overnight  = '1' === (string) $overnight ? '1' : '0';
@@ -646,11 +647,20 @@ final class MI_Room_Availability {
 		$sync = true;
 		$locked = null;
 		try {
-			$nested = $wpdb->get_var( 'SELECT @@in_transaction' );
-            if ( null === $nested || false === $wpdb->query( $nested ? 'SAVEPOINT mi_inventory' : 'START TRANSACTION' ) ) {
-                throw new RuntimeException( 'Impossibile iniziare il salvataggio delle camere.' );
-            }
-            $tx_started = true;
+			if ( false !== $parent ) {
+				if ( ! ( $parent instanceof MI_Transaction ) ) throw new RuntimeException( 'session' );
+				$parent->expect( true );
+			}
+			$tx = new MI_Transaction();
+			$nested = $tx->active();
+			if ( false !== $parent && ! $nested ) throw new RuntimeException( 'session' );
+			$point = 'mi_inventory_' . bin2hex( random_bytes( 12 ) );
+			$tx->control( $nested ? "SAVEPOINT $point" : 'START TRANSACTION', $nested, true );
+			$tx_started = true;
+			$cancel = static function () use ( $tx, $nested, $point ) {
+				$tx->control( $nested ? "ROLLBACK TO SAVEPOINT $point" : 'ROLLBACK', true, $nested );
+				if ( $nested ) $tx->control( "RELEASE SAVEPOINT $point", true, true );
+			};
 			if ( ! class_exists( 'MI_Management_Service' ) ) throw new RuntimeException( 'Servizio camere non disponibile.' );
 			{
 				MI_Management_Service::lock_room_event( $event_id );
@@ -673,7 +683,8 @@ final class MI_Room_Availability {
 			if ( '1' === $overnight && 'PREBOOKED' === $management && 'KNOWN' === $inv_mode ) {
 				$check = self::validate_inventory_change( $event_id, 'KNOWN', $quantities, true, $locked );
 				if ( is_wp_error( $check ) ) {
-					$wpdb->query( $nested ? 'ROLLBACK TO SAVEPOINT mi_inventory' : 'ROLLBACK' );
+					$cancel();
+					$tx_started = false;
 					wp_cache_delete( $event_id, 'post_meta' );
 					return $check;
 				}
@@ -697,17 +708,22 @@ final class MI_Room_Availability {
 			if ( 1 !== $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mi_management_state SET revision = revision + 1 WHERE event_id = %d", $event_id ) ) ) {
 				throw new RuntimeException( 'Impossibile aggiornare la versione dell’inventario.' );
 			}
-			if ( false === $wpdb->query( $nested ? 'RELEASE SAVEPOINT mi_inventory' : 'COMMIT' ) ) {
-				throw new RuntimeException( 'Conferma del salvataggio inventario non riuscita.' );
-			}
+			$closing = true;
+			$tx->control( $nested ? "RELEASE SAVEPOINT $point" : 'COMMIT', true, $nested );
 			$tx_started = false;
 			wp_cache_delete( $event_id, 'post_meta' );
 			return true;
 		} catch ( Throwable $error ) {
 			if ( $tx_started ) {
-				$wpdb->query( $nested ? 'ROLLBACK TO SAVEPOINT mi_inventory' : 'ROLLBACK' );
+				try {
+					$cancel();
+				} catch ( Throwable $ignored ) {
+					$closing = true;
+				}
 			}
 			wp_cache_delete( $event_id, 'post_meta' );
+			if ( ! empty( $closing ) ) return new WP_Error( 'mi_room_uncertain', 'Esito incerto. Ricarica e verifica lo stato prima di riprovare.' );
+			if ( $error instanceof mysqli_sql_exception || 'session' === $error->getMessage() ) return new WP_Error( 'mi_room_session', 'Stato della transazione non verificabile. Ricarica e verifica i dati.' );
 			return new WP_Error( 'mi_room_inventory_save', $error->getMessage() );
 		} finally {
 			if ( $owns_lease && class_exists( 'MI_Event_Deletion' ) ) {

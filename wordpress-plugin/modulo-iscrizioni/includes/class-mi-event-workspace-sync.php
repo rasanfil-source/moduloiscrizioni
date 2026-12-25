@@ -17,6 +17,7 @@ final class MI_Event_Workspace_Sync {
 		if ( ! wp_next_scheduled( 'mi_sync_workspace_event', $args ) ) {
 			if ( ! wp_schedule_single_event( time() + $delay, 'mi_sync_workspace_event', $args ) && ! wp_next_scheduled( 'mi_sync_workspace_event', $args ) ) {
 				error_log( 'MI_CRON_SCHEDULE_FAILED hook=mi_sync_workspace_event' );
+				return false;
 			}
 		}
 	}
