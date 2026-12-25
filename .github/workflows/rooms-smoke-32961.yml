@@ -1,0 +1,202 @@
+name: Rooms isolated smoke 32961
+on:
+  push:
+    branches: [codex/rooms-perf-3.29.61]
+    paths: ['.github/workflows/rooms-smoke-32961.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify assets and panel in Chromium
+        run: |
+          set -euo pipefail
+          npm ci --prefix tools/asset-build
+          node tools/asset-build/build.cjs --check
+          node tools/asset-build/verify.cjs
+          cd "$RUNNER_TEMP"
+          npm install --no-save playwright@1.66.1
+          npx playwright install chromium
+          cd "$GITHUB_WORKSPACE"
+          cat >"$RUNNER_TEMP/fixture.cjs" <<'ENDJS'
+          const fs=require('node:fs'), path=require('node:path');
+          const dir=path.resolve('wordpress-plugin/modulo-iscrizioni');
+          const read=f=>fs.readFileSync(path.join(dir,f),'utf8').replace(/\r\n/g,'\n');
+          const src=read('src/management/management-assignments.js');
+          const templates=read('templates/portal-management-panels.php');
+          const html=key=>{
+            const match=templates.match(new RegExp('<template data-mi-panel="'+key+'">([\\s\\S]*?)</template>'));
+            if(!match) throw Error(key);
+            return match[1];
+          };
+          function section(start,end){
+            const i=src.indexOf(start), j=src.indexOf(end,i+1);
+            if(i<0||j<i)throw Error('Frammento assente '+start);
+            return src.slice(i,j);
+          }
+          const code=(src.includes('const byCode = new Map()')?section('const byCode = new Map()', 'const admittedByRoom'): '')+
+            section('const renderAssignments=','if(!features.room_inventory)');
+          function dataset(n,mode='S'){
+           const stocked=mode!=='free',prefix=mode==='DS'?'DS':'S',key='alloggio-'+prefix;
+           const types={[key]:{name:prefix,individual:prefix==='S',capacity:prefix==='S'?1:2,prefix}};
+           const rooms=Array.from({length:n},(_,i)=>({code:prefix+(i+1),capacity:types[key].capacity,occupied:1,available:0,config:prefix}));
+           const admitted=rooms.map(({code},i)=>({id:i+1,name:'Persona '+(i+1),room:code,number:1,code:'Ord'+(i+1),options:[{quantity:1,code:key}]}));
+           return {rooms,admitted,types,data:{room_summary:{config:{enforced:stocked}}}};
+          }
+          const panels=Object.fromEntries(['room-plan','room-member','room-number','room-heading','room-vacancy','room-empty'].map(k=>[k,html(k)]));
+          module.exports={dataset,code,panels,src};
+          ENDJS
+          cat >"$RUNNER_TEMP/browser.cjs" <<'ENDJS'
+          // Esecuzione dalla radice Git con Playwright disponibile nel progetto.
+          const {dataset,code,panels,src}=require('./fixture.cjs');
+          const assert=require('node:assert/strict');
+          const pw=require(require.resolve('playwright',{paths:[process.cwd(),__dirname]}));
+          const before=process.argv.includes('--prima');
+          assert.equal(src.includes('const expandRoom ='),!before);
+          const setup=`
+           const root=document, host=document.querySelector('main'), content=document;
+           const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+           const fillPanel=(markup,values)=>markup.replace(/{{([a-z]+)}}/g,(_,k)=>esc(values[k]));
+           const panelFragment=(root,k)=>document.importNode(root.querySelector('template[data-mi-panel="'+k+'"]').content,true);
+           const typeSelect={value:''},assignmentFilter={value:'all'},listContext={};
+           let busy=false,pending=null,dirty=false,dirtyForm=null;
+           window.sent=[];const mutate=(k,c)=>sent.push([k,c]),say=t=>window.message=t;
+          `;
+          async function main(){
+           const browser=await pw.chromium.launch({headless:true});
+           try {
+            for(const mobile of [false,true]){
+             const page=await browser.newPage({viewport:mobile?{width:375,height:812}:{width:1366,height:768},isMobile:mobile,hasTouch:mobile});
+             const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+             const markup='<meta name="viewport" content="width=device-width, initial-scale=1">'+Object.entries(panels).map(([k,s])=>'<template data-mi-panel="'+k+'">'+s+'</template>').join('')+'<main></main>';
+             for(const n of before?[20,50,100,300]:[20,32,33,50,100,300,1500]){
+              await page.setContent(markup);
+              const outcome=await page.evaluate(async({fixture,setup,code})=>{
+               const render=Function(...Object.keys(fixture),setup+code);
+               const start=performance.now();render(...Object.values(fixture));
+               await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+               return {ms:performance.now()-start,count:document.querySelectorAll('[data-room-person] option').length};
+              },{fixture:dataset(n),setup,code});
+              const lazy=!before&&n>32;
+              assert.equal(outcome.count,lazy?2*n:n*(n+1));
+              const inputs=page.locator('[data-room-person]'),a=inputs.first(),b=inputs.nth(1);
+              assert.equal(await inputs.count(),n);
+              if(mobile){await a.tap({timeout:5000});await page.keyboard.press('Escape')}
+              else {await page.locator('[role=region]').focus();await page.keyboard.press('Tab');assert.ok(await a.evaluate(el=>el===document.activeElement))}
+              assert.equal(await a.locator('option').count(),n+1);
+              assert.equal(await a.inputValue(),'S1');
+              await a.selectOption('S2');assert.equal(await a.evaluate(e=>e.validity.valid),false);
+              await b.focus();await b.selectOption('S1');assert.equal(await a.inputValue(),'S2');
+              assert.equal(await a.evaluate(e=>e.validity.valid),true);
+              if(lazy)assert.equal(await a.locator('option').count(),2);
+              await page.locator('form').evaluate(f=>f.requestSubmit());
+              const sent=await page.evaluate(()=>window.sent);
+              assert.equal(sent.length,1);assert.equal(sent[0][0],'room_assign');assert.deepEqual(sent[0][1].map(x=>x.after),['S2','S1']);
+              await page.locator('[data-discard-room-assignments]').click();
+              assert.equal(await a.inputValue(),'S1');assert.equal(await b.inputValue(),'S2');
+              assert.deepEqual(errors,[]);console.log(JSON.stringify({mobile,n,...outcome}));
+             }
+             await page.close();
+            }
+           } finally {await browser.close()}
+          }
+          main().catch(e=>{console.error(e);process.exitCode=1});
+          ENDJS
+          cat >"$RUNNER_TEMP/test.cjs" <<'ENDJS'
+          const {dataset,code,panels,src}=require('./fixture.cjs');
+          const assert=require('node:assert/strict');
+          const before=process.argv.includes('--prima');
+          assert.equal(src.includes('const expandRoom ='),!before);
+          const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+          const fillPanel=(s,obj)=>s.replace(/{{([a-z]+)}}/g,(_,k)=>esc(obj[k]));
+          const panelFragment=(_,k)=>{
+            const el={outerHTML:panels[k],querySelector:()=>({append:x=>el.outerHTML=el.outerHTML.replace('</select>',x+'</select>')})};
+            return {firstElementChild:el};
+          };
+          const opt=s=>[...s.matchAll(/<option( selected)? value="([^"]*)">/g)].map(m=>({value:m[2],selected:!!m[1]}));
+          function field(m){
+           const options=opt(m[4]),preview={};
+           return {dataset:{roomPerson:m[1],roomType:m[2],initial:m[3]},options,value:options.find(o=>o.selected)?.value||'',
+             matches:()=>true,closest:()=>({querySelector:()=>preview}),get selectedOptions(){return this.options.filter(o=>o.value===this.value)},
+             replaceChildren(blank){this.options=[blank];this.value=''},append(o){this.options.push(o)},
+             insertAdjacentHTML(where,s){this.options.push(...opt(s))},setCustomValidity(v){this.err=v},checkValidity(){return !this.err},reportValidity(){}};
+          }
+          function run(d){
+           let fields,events,form,status,discard,lastHTML;
+           const result={sent:[],messages:[]};
+           const host={set innerHTML(s){
+            lastHTML=s;fields=Array.from(s.matchAll(/<select data-room-person="(.*?)" data-room-type="(.*?)" data-initial="(.*?)"[^>]*>(.*?)<\/select>/gs),field);
+            events={};status={};discard={};form={addEventListener:(k,cb)=>events[k]=cb,querySelectorAll:()=>fields,querySelector:k=>k.includes('discard')?discard:status};
+           },querySelector:()=>form,replaceChildren(){fields=[]}};
+           const filter={value:'all'},ctx={...d,root:{querySelector:()=>({innerHTML:panels['room-plan']})},panelFragment,esc,fillPanel,host,typeSelect:{value:''},assignmentFilter:filter,listContext:{},busy:false,pending:null,dirty:false,dirtyForm:null,content:{querySelectorAll:()=>[]},say:t=>result.messages.push(t),mutate:(k,c)=>result.sent.push([k,c])};
+           Function(...Object.keys(ctx),'"use strict";'+code)(...Object.values(ctx));
+           return Object.assign(result,{fields:()=>fields,html:()=>lastHTML,filter,discard:()=>discard.onclick(),submit:()=>form.onsubmit({preventDefault(){},stopPropagation(){}}),
+           open:(el,k='focus')=>events[k]?.({target:el}),change(el,v){assert.ok(el.options.some(o=>o.value===v));el.value=v;form.onchange({target:el})}});
+          }
+          function test(label,fn){fn();console.log('PASS',label)}
+          for(const n of before?[20,32,33,50,100,300]:[20,32,33,50,100,300,1500]){
+           test('N='+n,()=>{
+           const r=run(dataset(n)),fields=r.fields();
+           assert.equal(fields.length,n);const count=()=>fields.reduce((s,f)=>s+f.options.length,0);
+           const lazy=!before&&n>32;
+           assert.equal(count(),lazy?2*n:n*(n+1));
+           console.log('opzioni iniziali',count(),'caratteri HTML',r.html().length);
+           for(const f of fields)assert.equal(f.value,f.dataset.initial);
+           for(const [i,k] of ['pointerdown','mousedown','focus','keydown','click'].entries()){
+            const f=fields[i];r.open(f,k);r.open(f,k);assert.equal(f.options.length,n+1);
+            assert.deepEqual(f.options.map(x=>x.value),['',...Array.from({length:n},(_,j)=>'S'+(j+1))]);
+            assert.equal(count(),lazy?3*n-1:n*(n+1));
+           }
+           r.submit();assert.equal(r.sent.length,0);
+           });
+          }
+          test('sovracapienza bloccata e scambio cumulativo',()=>{
+           const r=run(dataset(50)),[a,b,c]=r.fields();r.open(a);r.change(a,'S2');r.submit();assert.ok(a.err);assert.equal(r.sent.length,0);
+           r.open(b);r.change(b,'S1');r.open(c);r.open(a);assert.equal(a.value,'S2');assert.equal(b.value,'S1');r.submit();
+           assert.deepEqual(r.sent,[['room_assign',[1,2].map(i=>({order_code:'Ord'+i,number:1,key:'room',before:'S'+i,after:'S'+(3-i),type:'alloggio-S'}))]]);
+          });
+          test('rimozione, riapertura, annulla',()=>{
+           const r=run(dataset(50)),[a,b]=r.fields();r.open(a);r.change(a,'');r.open(b);r.open(a);assert.equal(a.value,'');r.discard();assert.equal(r.fields()[0].value,'S1');r.submit();assert.equal(r.sent.length,0);
+          });
+          test('non vincolante, numeri e prefisso',()=>{
+           const r=run(dataset(50,'free')),[a,b]=r.fields();r.open(a);assert.equal(a.value,'1');r.change(a,'51');r.open(b);r.submit();assert.equal(r.sent[0][1][0].after,'S51');
+          });
+          test('camera piena fuori filtro e nome con markup',()=>{
+           const d=dataset(50);d.admitted[0].room='';d.admitted[0].name='<img src=x>';d.rooms[0].occupied=0;d.rooms[0].available=1;
+           const r=run(d);r.filter.value='unassigned';r.filter.onchange();assert.equal(r.fields().length,1);const a=r.fields()[0];r.open(a);assert.deepEqual(a.options.map(o=>o.value),['','S1']);assert.ok(!r.html().includes('<img'));r.change(a,'S1');r.submit();assert.equal(r.sent[0][1][0].before,'');
+          });
+          test('doppie DS, DM e D libera',()=>{
+           const d=dataset(50,'DS');d.rooms.push({code:'D59',occupied:0,available:2},{code:'DM60',config:'DM',occupied:1,available:1});
+           const r=run(d),a=r.fields()[0];r.open(a);assert.ok(a.options.some(o=>o.value==='D59'));assert.ok(!a.options.some(o=>o.value==='DM60'));
+          });
+          if(!before)test('limite 500',()=>{
+           const r=run(dataset(501));for(const a of r.fields())r.change(a,'');r.submit();assert.equal(r.sent.length,0);assert.match(r.messages.at(-1),/500/);
+          });
+          test('destinazioni, uscita da camera piena e nomi dei presenti',()=>{
+           const d=dataset(50);d.rooms.push({code:'S51',capacity:1,occupied:0});
+           const slice=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j)};
+           const indexes=src.includes('const groupByRoom =')?slice('const groupByRoom =','if(features.rooms&&Object.keys')+'const admittedByRoom=groupByRoom(admitted);':'';
+           const destination={value:'1',replaceChildren(o){this.options=[o];this.value=''},append(o){this.options.push(o)}};
+           const changeForm={elements:{namedItem:()=>({value:'alloggio-S'})},querySelectorAll:()=>[{value:'1'}]};
+           const params={...d,destination,changeForm,Option:class{constructor(text,value){Object.assign(this,{text,value})}}};
+           Function(...Object.keys(params),indexes+slice('const refreshDestinations=','changeForm.addEventListener')+'refreshDestinations();')(...Object.values(params));
+           assert.equal(destination.value,'1');assert.equal(destination.options.length,52);
+           assert.equal(destination.options[1].disabled,false);assert.equal(destination.options[2].disabled,true);
+           assert.match(destination.options[2].text,/Persona 2 /);assert.equal(destination.options[51].disabled,false);
+          });
+          test('filtri assegnati e camere parzialmente occupate',()=>{
+           const d=dataset(50,'DS');d.rooms[0].occupied=2;d.admitted[1].room='';
+           const r=run(d);r.filter.value='partial';r.filter.onchange();assert.equal(r.fields().length,48);
+           r.filter.value='assigned';r.filter.onchange();assert.equal(r.fields().length,49);
+          });
+          ENDJS
+          node "$RUNNER_TEMP/test.cjs" --prima
+          node "$RUNNER_TEMP/browser.cjs" --prima
