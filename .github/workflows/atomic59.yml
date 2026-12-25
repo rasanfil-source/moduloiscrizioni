@@ -115,7 +115,8 @@ jobs:
             add_filter('pre_http_request',static function(){return new WP_Error('offline');},PHP_INT_MAX);
           PHP
             export LAB_PASS=$(openssl rand -hex 18)
-            wp core install --admin_password="$LAB_PASS" --url=http://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
+            wp core install --url=http://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
+            php -r 'require "wp-load.php"; wp_set_password(getenv("LAB_PASS"), 1);'
             cp -R "$src/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
             wp plugin activate modulo-iscrizioni
             rc=0
