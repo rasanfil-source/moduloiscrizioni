@@ -1,0 +1,75 @@
+name: Pubblicazione 3.29.60
+on:
+  push:
+    branches: [codex/release-3.29.60]
+permissions:
+  contents: read
+  actions: read
+concurrency: release-3-29-60
+jobs:
+  publish:
+    if: github.repository == 'rasanfil-source/moduloiscrizioni' && github.ref == 'refs/heads/codex/release-3.29.60'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: rasanfil-source/moduloiscrizioni
+      TARGET: 9afa19479b38787c5aa65ff03a1149070ca0db3a
+      CANDIDATE: 515b0e682bb009a7b0fc6af64717916c76cf3069
+      SHA256: fcadeaf5822d3e3374a94487c98cfc98e676575ddc57c76e2c4edbe7a6f54209
+    steps:
+      - name: Controlla commit, CI e pacchetto collaudato
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$TARGET"
+          for run in 51738828841 51738828900 51747231898; do
+            expected="$CANDIDATE"
+            if [[ "$run" = 51747231898 ]]; then expected="$TARGET"; fi
+            test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq '.head_sha+" "+.conclusion')" = "$expected success"
+          done
+          test "$(gh api "repos/$GH_REPO/compare/$CANDIDATE...$TARGET" --jq '.files[].filename')" = AGENTS.md
+          test "$(gh api "repos/$GH_REPO/git/matching-refs/tags/v3.29.60" --jq '[.[]|select(.ref=="refs/tags/v3.29.60")]|length')" = 0
+          file=modulo-iscrizioni-3.29.60-pubblico.zip
+          gh api "repos/$GH_REPO/git/blobs/6f31a29ea67b678bd8fb5c5b3ce130aba594b989" --jq .content | base64 --decode > "$file"
+          echo "$SHA256  $file" > "$file.sha256"
+          sha256sum -c "$file.sha256"
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("modulo-iscrizioni-3.29.60-pubblico.zip") as z:
+              assert z.testzip() is None and len(z.namelist()) == 189
+              assert all(n.startswith("modulo-iscrizioni/") and "public-balance-config.json" not in n and ".." not in n.split("/") for n in z.namelist())
+              assert b"Version: 3.29.60" in z.read("modulo-iscrizioni/modulo-iscrizioni.php")
+          PY
+      - name: Pubblica e ricontrolla i due allegati
+        run: |
+          set -euo pipefail
+          file=modulo-iscrizioni-3.29.60-pubblico.zip
+          cat > notes.md <<'END'
+          ## Modulo Iscrizioni 3.29.60
+
+          Aggiornamento di compatibilità transazionale per MySQL e MariaDB.
+
+          - Controllo della transazione e della connessione durante il salvataggio degli eventi e le modifiche all’inventario.
+          - Protezione dalle scritture parziali dopo una disconnessione e isolamento della cache durante il salvataggio.
+          - Gestione prudente delle copertine quando manca la conferma del database.
+
+          In caso di esito incerto, ricaricare l’evento e verificarne lo stato prima di riprovare.
+
+          **Installazione su WordPress** — scaricare `modulo-iscrizioni-3.29.60-pubblico.zip` dagli allegati. Conservare una copia di sicurezza del database, dei file e dell’eventuale configurazione privata del saldo, esclusa dallo ZIP pubblico.
+
+          Aggiornamento diretto dalla 3.29.59 collaudato su WordPress 7.2 con PHP 8.4.29 e MySQL 8.0.46. Nessuna migrazione di schema.
+
+          SHA-256 `fcadeaf5822d3e3374a94487c98cfc98e676575ddc57c76e2c4edbe7a6f54209`
+          END
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$TARGET"
+          gh release create v3.29.60 "$file" "$file.sha256" --target "$TARGET" --title "Modulo Iscrizioni 3.29.60" --notes-file notes.md --latest
+          test "$(gh api "repos/$GH_REPO/commits/v3.29.60" --jq .sha)" = "$TARGET"
+          gh release view v3.29.60 --json isDraft,isPrerelease,url,assets --jq '{url,isDraft,isPrerelease,files:[.assets[].name]}'
+          mkdir verify
+          gh release download v3.29.60 --dir verify
+          cmp "$file.sha256" "verify/$file.sha256"
+          cd verify
+          sha256sum -c "$file.sha256"
