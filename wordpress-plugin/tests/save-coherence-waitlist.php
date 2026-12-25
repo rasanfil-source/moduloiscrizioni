@@ -36,6 +36,17 @@ $_POST = array(
 	'confirmation_email_text' => 'Testo conferma iscrizione laboratorio.',
 	'mi_confirmation_mode' => 'STANDARD',
 );
+$_POST['location'] = 'Sede aggiornata';
+try {
+	MI_Portal::handle_actions();
+	throw new RuntimeException( 'Salvataggio parziale non intercettato' );
+} catch ( TransportSaved $done ) {
+}
+if ( 'Sede aggiornata' !== get_post_meta( 42, '_mi_event_location', true ) || '1' !== get_post_meta( 42, '_mi_waitlist_enabled', true ) ) {
+	throw new RuntimeException( 'Modifica parziale ignorata o lista disattivata senza indicatore' );
+}
+$_POST['event_edit_version'] = absint( get_post_meta( 42, '_mi_portal_edit_version', true ) );
+$_POST['waitlist_enabled_present'] = '1';
 try {
 	MI_Portal::handle_actions();
 	throw new RuntimeException( 'Salvataggio non intercettato' );

@@ -550,7 +550,6 @@ final class MI_Event_Post_Type {
 				update_post_meta( $post_id, '_mi_payment_deadline_at', (string) get_post_meta( $post_id, $meta, true ) );
 			}
 		}
-		if ( ! $active && $previous_mode !== $economic_mode && isset( $_POST['mi_economic_mode'] ) ) delete_post_meta( $post_id, '_mi_payment_deadline_at' );
 		
 		$stored_deposit_mode = (string) get_post_meta( $post_id, '_mi_deposit_mode', true );
 		if ( isset( $_POST['mi_deposit_mode'] ) ) {

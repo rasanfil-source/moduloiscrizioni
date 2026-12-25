@@ -239,7 +239,6 @@ trait MI_Portal_Request_Handlers {
 		}
 		if ( ! $activity_id || MI_Event_Post_Type::GROUP_TYPE !== get_post_type( $activity_id ) || ( ! $keeps_assigned_activity && ! MI_Access::can_access_activity( $activity_id ) ) ) return self::wizard_field_error( 'activity_id', 'Scegli un gruppo organizzatore accessibile.' );
 		$description = self::limit_text_lines( sanitize_textarea_field( wp_unslash( $_POST['description'] ?? '' ) ), 6, 1200 );
-		if ( $existing_event && ! isset( $_POST['description'] ) ) $description = wp_slash( $existing_event->post_content );
 		$previous_group_link = $existing_event ? (string) get_post_meta( $existing_event_id, MI_Group_Links::EVENT_META, true ) : '';
 		$group_link = MI_Group_Links::validate_event_link( $activity_id, wp_unslash( 'INDIVIDUAL' === ( $_POST['event_link_mode'] ?? '' ) ? '' : ( $_POST['group_link'] ?? ( $keeps_assigned_activity ? $previous_group_link : '' ) ) ), $keeps_assigned_activity ? $previous_group_link : '' );
 		if ( is_wp_error( $group_link ) ) return self::redirect_result( $group_link->get_error_message(), true, $existing_event_id );
@@ -275,7 +274,7 @@ trait MI_Portal_Request_Handlers {
 			}
 		}
 		$accommodations = '1' === $overnight ? array_values( array_intersect( array( 'SINGOLA', 'DOPPIA_SEPARATI', 'DOPPIA_MATRIMONIALE', 'TRIPLA', 'MULTIPLA' ), array_map( 'strtoupper', array_map( 'sanitize_key', (array) wp_unslash( $_POST['accommodations'] ?? array() ) ) ) ) ) : array();
-		if ( ! $rooms_present ) $accommodations = (array) get_post_meta( $existing_event_id, '_mi_accommodations', true );
+		if ( ! $rooms_present ) $accommodations = array_values( array_filter( (array) get_post_meta( $existing_event_id, '_mi_accommodations', true ) ) );
         if ( '1' === $effective_overnight && 'PREBOOKED' === $submitted_management ) {
             $legacy = $existing_event_id && 'PREBOOKED' === $saved_management_check && ! get_post_meta( $existing_event_id, '_mi_accommodation_inventory_mode', true );
             if ( ! in_array( $submitted_inv_mode, array( 'KNOWN', 'DEFERRED' ), true ) && ! ( $legacy && '' === $submitted_inv_mode ) ) {
@@ -290,7 +289,7 @@ trait MI_Portal_Request_Handlers {
         }
 
 		$candidate_options = self::wizard_priced_options( $existing_event_id ?: $copy_id, $portal_pricing_mode, $accommodations, $extra_services, $transport_settings_present, $bus_requested );
-		$options_present = $rooms_present || $transport_settings_present || isset( $_POST['service_enabled'] ) || isset( $_POST['service_price'] ) || $extra_services;
+		$options_present = ( isset( $_POST['pricing_mode'] ) && 'CALCULATED' === $pricing_mode_default && 'CALCULATED' !== $portal_pricing_mode ) || $rooms_present || $transport_settings_present || isset( $_POST['service_enabled'] ) || isset( $_POST['service_price'] ) || $extra_services;
 		if ( ! $options_present ) $candidate_options = array_values( array_filter( (array) get_post_meta( $existing_event_id, '_mi_options', true ), 'is_array' ) );
 		$options_valid = MI_Event_Limits::validate_options( $candidate_options );
 		if ( is_wp_error( $options_valid ) ) return self::wizard_field_error( 'pricing_mode', $options_valid->get_error_message() );
@@ -346,16 +345,18 @@ trait MI_Portal_Request_Handlers {
 				if ( $copy_id ) self::copy_configuration( $copy_id, $event_id );
 			}
 			// Il controllo C29 avviene sotto lock prima di modificare il post esistente.
-			$saved_management = get_post_meta( $event_id, '_mi_accommodation_management', true ) ?: ( $existing_event_id ? 'PREBOOKED' : 'ON_DEMAND' );
-			$accommodation_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
-			if ( '' === $submitted_inv_mode && ! get_post_meta( $event_id, '_mi_accommodation_inventory_mode', true ) ) {
-				update_post_meta( $event_id, '_mi_overnight_enabled', $effective_overnight );
-				update_post_meta( $event_id, '_mi_accommodation_management', $accommodation_management );
-			} else {
-				$inv_saved = MI_Room_Availability::apply_inventory_change( $event_id, $effective_overnight, $accommodation_management, $submitted_inv_mode, $submitted_quantities, ! empty( $_POST['room_required'] ), $save->inventory_parent() );
-				if ( is_wp_error( $inv_saved ) ) {
-					$failed_field = 'accommodation_management';
-					throw new MI_Event_Save_Rejected( $inv_saved->get_error_message() );
+			if ( $rooms_present || isset( $_POST['accommodation_inventory_mode'] ) || isset( $_POST['accommodation_management'] ) ) {
+				$saved_management = get_post_meta( $event_id, '_mi_accommodation_management', true ) ?: ( $existing_event_id ? 'PREBOOKED' : 'ON_DEMAND' );
+				$accommodation_management = 'PREBOOKED' === strtoupper( sanitize_key( wp_unslash( $_POST['accommodation_management'] ?? $saved_management ) ) ) ? 'PREBOOKED' : 'ON_DEMAND';
+				if ( '' === $submitted_inv_mode && ! get_post_meta( $event_id, '_mi_accommodation_inventory_mode', true ) ) {
+					update_post_meta( $event_id, '_mi_overnight_enabled', $effective_overnight );
+					update_post_meta( $event_id, '_mi_accommodation_management', $accommodation_management );
+				} else {
+					$inv_saved = MI_Room_Availability::apply_inventory_change( $event_id, $effective_overnight, $accommodation_management, $submitted_inv_mode, $submitted_quantities, ! empty( $_POST['room_required'] ), $save->inventory_parent() );
+					if ( is_wp_error( $inv_saved ) ) {
+						$failed_field = 'accommodation_management';
+						throw new MI_Event_Save_Rejected( $inv_saved->get_error_message() );
+					}
 				}
 			}
 			if ( $existing_event ) {
@@ -366,7 +367,9 @@ trait MI_Portal_Request_Handlers {
 				if ( false !== $revision_priority ) remove_action( $revision_hook, $revision_callback, $revision_priority );
 				self::$portal_event_save = true;
 				try {
-					$event_id = wp_update_post( array( 'ID' => $existing_event_id, 'post_title' => $title, 'post_content' => $description ), true );
+					$changes = array( 'ID' => $existing_event_id, 'post_title' => $title );
+					if ( isset( $_POST['description'] ) ) $changes['post_content'] = $description;
+					$event_id = wp_update_post( $changes, true );
 				} finally {
 					self::$portal_event_save = false;
 					if ( false !== $revision_priority ) add_action( $revision_hook, $revision_callback, $revision_priority, 2 );

@@ -113,7 +113,7 @@ jobs:
             <?php
             add_filter('pre_wp_mail','__return_true',PHP_INT_MAX);
             add_filter('pre_http_request',static function(){return new WP_Error('offline');},PHP_INT_MAX);
-            PHP
+          PHP
             wp core install --url=http://127.0.0.1:8059 --title=Lab --admin_user=lab --admin_email=lab@example.invalid --quiet --skip-email
             cp -R "$src/wordpress-plugin/modulo-iscrizioni" wp-content/plugins/
             wp plugin activate modulo-iscrizioni
