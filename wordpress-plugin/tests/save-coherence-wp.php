@@ -3,7 +3,7 @@
 if ( PHP_SAPI !== 'cli' || !defined('ABSPATH') || !WP_HTTP_BLOCK_EXTERNAL || !DISABLE_WP_CRON
  || !in_array(DB_NAME, ['mi_lab61','mi_partial61'], true) || strpos(DB_HOST,'127.0.0.1:') !== 0
  || getenv('MI_SAVE_LAB') !== 'isolated' || !current_user_can('manage_options') ) exit(77);
-global $wpdb;
+global $wpdb,$observer,$problems;
 $observer = new mysqli('127.0.0.1',DB_USER,DB_PASSWORD,DB_NAME,(int)explode(':',DB_HOST)[1]);
 $observer->set_charset('utf8mb4');
 if ( $observer->thread_id == $wpdb->get_var('SELECT CONNECTION_ID()') ) throw new Exception('observer');

@@ -367,9 +367,8 @@ trait MI_Portal_Request_Handlers {
 				if ( false !== $revision_priority ) remove_action( $revision_hook, $revision_callback, $revision_priority );
 				self::$portal_event_save = true;
 				try {
-					$changes = array( 'ID' => $existing_event_id, 'post_title' => $title );
-					if ( isset( $_POST['description'] ) ) $changes['post_content'] = $description;
-					$event_id = wp_update_post( $changes, true );
+					$content = isset( $_POST['description'] ) ? array( 'post_content' => $description ) : array();
+					$event_id = wp_update_post( array( 'ID' => $existing_event_id, 'post_title' => $title ) + $content, true );
 				} finally {
 					self::$portal_event_save = false;
 					if ( false !== $revision_priority ) add_action( $revision_hook, $revision_callback, $revision_priority, 2 );

@@ -169,6 +169,16 @@ cd wordpress
 cat > wp-content/mu-plugins/observe.php <<'PHP'
 <?php
 if(PHP_SAPI!=='cli-server'||!isset($_POST['event_id']))return;
+// Read the one-time notice before the redirected browser GET consumes it.
+add_filter('wp_redirect',static function($url){
+ parse_str((string)parse_url($url,PHP_URL_QUERY),$args);
+ $token=$args['mi_portal_notice']??'';
+ if(preg_match('/^[a-f0-9]{32}$/D',$token)){
+  $flash=get_transient('mi_portal_notice_'.get_current_user_id().'_'.$token);
+  if(is_array($flash)&&array_key_exists('error',$flash))header('X-Lab-Notice: '.$token.':'.(int)$flash['error']);
+ }
+ return $url;
+},99);
 $case=$_POST['lab_case']??'title';
 $id=(int)$_POST['event_id'];
 $hit=false;
@@ -333,17 +343,21 @@ function snapshot(id){
  let waiting=page.waitForResponse(r=>r.request().method()==='POST');
  await form.evaluate((f,title)=>{f.querySelector('[name=title]').value=title;HTMLFormElement.prototype.submit.call(f)},fields.get('title'));
  let result=await waiting;
+ const headers=await result.allHeaders();
+ const redirectArgs=new URL(headers.location||url,url).searchParams;
+ const token=redirectArgs.get('mi_portal_notice');
+ if(!token||headers['x-lab-notice']!==token+':'+(incompatible?'1':'0'))throw Error('missing or unexpected one-time notice '+id);
  await page.waitForURL(/mi_portal_notice=/,{waitUntil:'domcontentloaded'});
   let after=snapshot(id);
  if(incompatible){
-  const redirect=new URL((await result.allHeaders()).location||url,url);
-  if(noticeParams(redirect.searchParams).get('mi_portal_error')!=='1'||JSON.stringify(after)!==JSON.stringify(before))throw Error('original title unexpected');
+  const redirect=new URL(headers.location||url,url);
+  if(headers['x-lab-notice']!==redirect.searchParams.get('mi_portal_notice')+':1'||JSON.stringify(after)!==JSON.stringify(before))throw Error('original title unexpected');
   console.log('ORIGINAL mysql title rejected and unchanged');
   break;
  }
  if(!after.meta.startsWith(fields.get('title')+'\n')||!after.meta.includes('_mi_portal_edit_version\t'+(1+Number(fields.get('event_edit_version')))+'\n')||!after.meta.includes('_mi_published_revision_id\t'))throw Error('version or revision');
  if(before.people!==after.people|| before.rows!==after.rows)throw Error('inventory changed');
- let dest=noticeParams(new URL((await result.allHeaders()).location||url,url).searchParams);
+ let dest=new URLSearchParams({mi_portal_error:headers['x-lab-notice'].split(':')[1]});
  console.log('LAB response',result.status(),dest.get('mi_portal_message'),dest.get('mi_portal_error'));
  if(dest.get('mi_portal_error')!=='0'){failed++;break;}
  }
